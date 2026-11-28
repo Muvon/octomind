@@ -1383,3 +1383,21 @@ fn public_role_validation_covers_every_step_kind() {
 	let err = validate_public_roles(&wf, &none).expect_err("unknown role must fail");
 	assert!(err.to_string().contains("is not a public tap role"), "got: {err}");
 }
+
+#[test]
+fn a_step_with_a_retired_tag_passes_when_its_current_agent_is_public() {
+	let wf = parse(
+		r#"
+		name = "saved"
+		[[steps]]
+		name = "leaf"
+		role = "developer:general"
+		prompt = "p"
+		"#,
+	);
+	let public: HashSet<String> = ["developer".to_string()].into_iter().collect();
+	validate_public_roles(&wf, &public).expect("the retired tag names a public agent");
+
+	let other: HashSet<String> = ["writer".to_string()].into_iter().collect();
+	validate_public_roles(&wf, &other).expect_err("its current agent is not installed");
+}

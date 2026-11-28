@@ -1275,3 +1275,36 @@ fn list_all_capabilities_skips_broken_unreadable_and_duplicate_entries() {
 
 	chmod(&locked, 0o755);
 }
+
+#[test]
+fn every_retired_tag_row_is_a_two_part_tag_and_a_current_name() {
+	let rows: Vec<(&str, &str)> = RETIRED_AGENT_TAGS
+		.lines()
+		.filter_map(|row| row.split_once('\t'))
+		.collect();
+	assert_eq!(rows.len(), RETIRED_AGENT_TAGS.lines().count());
+	assert_eq!(rows.len(), 203);
+	for (retired, current) in rows {
+		assert_eq!(retired.matches(':').count(), 1, "{retired}");
+		assert!(!current.contains(':') && !current.is_empty(), "{current}");
+		assert_eq!(current_agent_tag(retired), Some(current));
+	}
+}
+
+#[test]
+fn a_bare_retired_domain_names_the_agent_that_replaced_its_lead() {
+	assert_eq!(current_agent_tag("content"), Some("writer"));
+	assert_eq!(current_agent_tag("video"), Some("producer"));
+	// Still an agent under the same name, or never a community domain.
+	for name in ["developer", "lawyer", "writer", "acme"] {
+		assert_eq!(current_agent_tag(name), None, "{name}");
+	}
+}
+
+#[test]
+fn a_capability_bound_to_a_retired_domain_is_available_to_the_agent_that_replaced_it() {
+	let domains = vec!["content".to_string()];
+	assert!(cap_available_in_domain(&domains, "writer"));
+	assert!(cap_available_in_domain(&domains, "writer:blog"));
+	assert!(!cap_available_in_domain(&domains, "developer"));
+}

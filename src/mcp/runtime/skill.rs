@@ -468,7 +468,15 @@ pub(crate) fn parse_skill_meta(content: &str) -> Option<SkillMeta> {
 					capabilities = parse_space_or_array(&value);
 				}
 				"domains" => {
-					domains = parse_space_or_array(&value);
+					// A skill written before the community agents were merged names their old
+					// domains (`content`), which bind it to the agents that replaced them.
+					domains = parse_space_or_array(&value)
+						.into_iter()
+						.map(|domain| match crate::agent::registry::current_agent_tag(&domain) {
+							Some(current) => current.to_string(),
+							None => domain,
+						})
+						.collect();
 				}
 				_ => {}
 			}

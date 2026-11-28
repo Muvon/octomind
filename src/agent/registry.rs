@@ -59,6 +59,29 @@ pub fn manifest_parts(tag: &str) -> (&str, &str) {
 	tag.split_once(':').unwrap_or((tag, DEFAULT_VARIANT))
 }
 
+/// The community agent tags that were retired, one `old tag<TAB>current agent` row each. A tag
+/// of a private tap (`acme:reviewer`) is not in it.
+const RETIRED_AGENT_TAGS: &str = include_str!("retired_agent_tags.tsv");
+
+/// The lead agent of a retired domain: a bare domain name (`content`) started `content:chief`.
+const RETIRED_LEAD_VARIANT: &str = "chief";
+
+/// The agent that replaced the retired tag `tag`; `None` for every other tag. A bare name of a
+/// retired domain names the agent that replaced its lead; a name that is still an agent
+/// (`developer`) is not retired.
+pub fn current_agent_tag(tag: &str) -> Option<&'static str> {
+	let replaced = |retired_tag: &str| {
+		RETIRED_AGENT_TAGS
+			.lines()
+			.filter_map(|row| row.split_once('\t'))
+			.find_map(|(retired, current)| (retired == retired_tag).then_some(current))
+	};
+	if tag.contains(':') {
+		return replaced(tag);
+	}
+	replaced(&format!("{tag}:{RETIRED_LEAD_VARIANT}")).filter(|current| *current != tag)
+}
+
 /// Parse a tag string into `(canonical tag, version)`. A tag is `<ns>` or `<ns>:<variant>`.
 ///
 /// - `developer`          → `("developer", None)`
@@ -505,13 +528,17 @@ pub struct ResolvedCapability {
 
 /// True when the capability is available to the given runtime domain.
 /// Empty `cap_domains` means universal (no restriction). Non-empty restricts
-/// to namespaces: a session of an agent matches when the namespace of its tag is listed.
+/// to namespaces: a session of an agent matches when the namespace of its tag is listed. A
+/// listed name of a retired domain (`content`) is the agent that replaced it.
 ///
 /// The single shared filter — used at every consumption site so the rule is
 /// consistent (auto-activation, list, discover, enable, env-load).
 pub fn cap_available_in_domain(cap_domains: &[String], current: &str) -> bool {
 	let namespace = namespace_of(current);
-	cap_domains.is_empty() || cap_domains.iter().any(|d| d == namespace)
+	cap_domains.is_empty()
+		|| cap_domains
+			.iter()
+			.any(|d| d == namespace || current_agent_tag(d) == Some(namespace))
 }
 
 /// Every `{{ENV:KEY}}` in a capability's provider wiring — server env,

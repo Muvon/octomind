@@ -77,12 +77,13 @@ pub async fn resolve_config_and_role(
 	// Canonicalise once: the local-role check, the tap lookup and the `[taps]` keys all use the
 	// canonical tag, and no path is built from a tag that is not valid. A `@version` suffix asks
 	// for a tap agent, so it skips the local roles and belongs to the fetch below. An alias (an
-	// old name its tap keeps as a symlink) is the agent it points to.
+	// old name its tap keeps as a symlink) is the agent it points to, and a retired community tag
+	// is the agent that replaced it.
 	let (bare, version) = crate::agent::registry::parse_tag(tag)?;
 	if version.is_none() && config.roles.iter().any(|r| r.name == bare) {
 		return Ok((config.clone(), bare));
 	}
-	let resolved = crate::agent::taps::resolve_alias_tag(&bare)?;
+	let resolved = crate::agent::taps::resolve_current_tag(&bare)?;
 	let name = resolved.as_str();
 	let versioned = version.map_or_else(|| resolved.clone(), |version| format!("{resolved}@{version}"));
 	let tag = versioned.as_str();

@@ -20,6 +20,7 @@
 //! octomind's version steps and the CLI-facing entry points.
 
 use super::plugins::{DEFAULT_PLUGINS_TOML, DEFAULT_PLUGIN_NAME};
+use crate::agent::registry::current_agent_tag;
 use anyhow::{Context, Result};
 use octolib::utils::config_file;
 // `toml_edit` comes from octolib's re-export: the migration `apply` signature
@@ -651,18 +652,6 @@ fn upgrade_v35(document: &mut toml_edit::DocumentMut, template: &toml_edit::Docu
 	Ok(())
 }
 
-/// The community agent tags that were retired, one `old tag<TAB>current agent` row each. A tag
-/// of a private tap (`acme:reviewer`) is not in it and is never rewritten.
-const RETIRED_AGENT_TAGS: &str = include_str!("retired_agent_tags.tsv");
-
-/// The agent that replaced the retired tag `tag`; `None` for every other tag.
-fn current_agent_tag(tag: &str) -> Option<&'static str> {
-	RETIRED_AGENT_TAGS
-		.lines()
-		.filter_map(|row| row.split_once('\t'))
-		.find_map(|(retired, current)| (retired == tag).then_some(current))
-}
-
 /// Say that the retired `tag` is now `current`, once per tag.
 fn note_rewrite(notices: &mut Vec<String>, tag: &str, current: &str) {
 	let notice = format!("Agent tag '{tag}' is now '{current}'.");
@@ -723,7 +712,8 @@ fn item_text(item: &toml_edit::Item) -> String {
 
 /// v35: rewrite the retired community agent tags to the agents that replaced them, in the same
 /// places as v30: the root `default` and the `[taps]` keys, and in the role filter of a plugin and
-/// `auto_bind` of an MCP server. Any other tag, `:` or not, stays as written. Where a `[taps]` key
+/// `auto_bind` of an MCP server. A bare name of a retired domain (`content`) is rewritten the same
+/// way. Any other tag, `:` or not, stays as written. Where a `[taps]` key
 /// of the current agent exists already it keeps its value; where several retired keys name one
 /// agent, the first in file order is kept. One line per rewritten tag says what changed, and one
 /// line per dropped key with a different model names the kept key and the dropped ones.
@@ -1131,7 +1121,7 @@ fn upgrade_locked(config_path: &Path, report_up_to_date: bool) -> Result<bool> {
 	Ok(true)
 }
 
-/// The version that rewrites the retired community agent tags (see `RETIRED_AGENT_TAGS`).
+/// The version that rewrites the retired community agent tags (see `current_agent_tag`).
 const RETIRED_AGENT_TAGS_VERSION: u32 = 35;
 
 /// v36 drops `[[agents]]` and the builtin `agent` server from every file in the config directory.

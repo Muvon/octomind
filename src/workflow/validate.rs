@@ -571,7 +571,11 @@ pub fn var_regex() -> Regex {
 pub fn validate_public_roles(wf: &WorkflowDef, public_roles: &HashSet<String>) -> Result<()> {
 	for step in &wf.steps {
 		for s in step_sequentials(step) {
-			if !public_roles.contains(crate::agent::registry::canonical_tag(&s.role)) {
+			let role = crate::agent::registry::canonical_tag(&s.role);
+			// A workflow written before the agents were merged names a retired tag, which runs as
+			// the agent that replaced it.
+			let current = crate::agent::registry::current_agent_tag(role).unwrap_or(role);
+			if !public_roles.contains(role) && !public_roles.contains(current) {
 				bail!(
 					"step '{}': role '{}' is not a public tap role. \
 					 Public workflows may only use agents available in taps \

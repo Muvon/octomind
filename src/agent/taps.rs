@@ -656,6 +656,28 @@ pub fn resolve_alias_tag(tag: &str) -> Result<String> {
 	Ok(tag.to_string())
 }
 
+/// Map a tag that was saved or written earlier to the agent it names today; any other tag
+/// comes back unchanged.
+///
+/// A session file, a workflow or a script keeps the tag it was made with. An alias a tap keeps
+/// as a symlink is followed first ([`resolve_alias_tag`]). A tag no tap has that is a retired
+/// community tag (`developer:rust`) names the agent that replaced it (`developer`). A tap that
+/// has a manifest under that name keeps it: the manifest is an agent of its own. Local tap data
+/// only, no network. Logs one notice per mapping.
+pub fn resolve_current_tag(tag: &str) -> Result<String> {
+	let resolved = resolve_alias_tag(tag)?;
+	let Some(current) = crate::agent::registry::current_agent_tag(&resolved) else {
+		return Ok(resolved);
+	};
+	for tap in get_taps()? {
+		if tap.agent_manifest(&resolved)?.exists() {
+			return Ok(resolved);
+		}
+	}
+	crate::log_info!("`{}` was retired; using `{}`", resolved, current);
+	Ok(current.to_string())
+}
+
 /// Tags that are aliases of `tag`: the symlinks in its namespace that point to its manifest.
 /// Sorted, each once. Local tap data only, no network.
 pub fn alias_tags_of(tag: &str) -> Result<Vec<String>> {

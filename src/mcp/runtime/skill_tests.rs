@@ -144,6 +144,13 @@ mod tests {
 	}
 
 	#[test]
+	fn a_skill_bound_to_retired_domains_is_bound_to_the_agents_that_replaced_them() {
+		let content = "---\nname: s\ndescription: d\ndomains: content developer video\n---\n";
+		let meta = parse_skill_meta(content).expect("should parse");
+		assert_eq!(meta.domains, vec!["writer", "developer", "producer"]);
+	}
+
+	#[test]
 	fn test_parse_skill_meta_domains_array_syntax() {
 		let content = "---\nname: s\ndescription: d\ndomains: [\"developer\", \"devops\"]\n---\n";
 		let meta = parse_skill_meta(content).expect("should parse");

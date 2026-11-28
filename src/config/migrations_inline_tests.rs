@@ -697,21 +697,6 @@ fn v35_notices_name_each_rewritten_tag_and_the_keys_it_dropped() {
 }
 
 #[test]
-fn every_retired_tag_row_is_a_two_part_tag_and_a_current_name() {
-	let rows: Vec<(&str, &str)> = RETIRED_AGENT_TAGS
-		.lines()
-		.filter_map(|row| row.split_once('\t'))
-		.collect();
-	assert_eq!(rows.len(), RETIRED_AGENT_TAGS.lines().count());
-	assert_eq!(rows.len(), 203);
-	for (retired, current) in rows {
-		assert_eq!(retired.matches(':').count(), 1, "{retired}");
-		assert!(!current.contains(':') && !current.is_empty(), "{current}");
-		assert_eq!(current_agent_tag(retired), Some(current));
-	}
-}
-
-#[test]
 fn v35_adds_the_registry_fields_the_config_requires() {
 	let value = migrate_v35("version = 34\n[registry]\ncache_ttl_hours = 5\n");
 	assert_eq!(value["registry"]["cache_ttl_hours"].as_integer(), Some(5));

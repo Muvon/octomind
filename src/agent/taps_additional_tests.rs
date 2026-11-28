@@ -201,6 +201,32 @@ fn a_real_manifest_in_an_earlier_tap_is_not_redirected_by_a_later_alias() {
 
 #[serial]
 #[test]
+fn a_retired_community_tag_resolves_to_the_agent_that_replaced_it() {
+	let _data = DataDirGuard::new();
+	let tap = Tap {
+		name: "alice/tools".to_string(),
+		local_path: None,
+	};
+	let agents = tap.local_dir().expect("local dir").join("agents");
+	fs::create_dir_all(agents.join("developer")).unwrap();
+	fs::write(agents.join("developer/default.toml"), "").unwrap();
+	fs::create_dir_all(agents.join("lawyer")).unwrap();
+	fs::write(agents.join("lawyer/us.toml"), "").unwrap();
+	write_taps(vec![tap]);
+
+	assert_eq!(resolve_current_tag("developer:general").unwrap(), "developer");
+	assert_eq!(resolve_current_tag("content:editor").unwrap(), "writer");
+	assert_eq!(resolve_current_tag("content").unwrap(), "writer");
+	// A tap that has a manifest under a retired name keeps it as an agent of its own.
+	assert_eq!(resolve_current_tag("lawyer:us").unwrap(), "lawyer:us");
+	// Not retired: a current agent, a tag of a private tap, a name no tap has.
+	for tag in ["developer", "acme:reviewer", "developer:missing"] {
+		assert_eq!(resolve_current_tag(tag).unwrap(), tag);
+	}
+}
+
+#[serial]
+#[test]
 fn agent_manifests_leave_out_names_a_run_would_reject() {
 	let _data = DataDirGuard::new();
 	let tap = Tap {

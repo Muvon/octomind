@@ -1,5 +1,48 @@
 # Changelog
 
+## [0.75.0] - 2026-11-28
+
+Agent delegation now uses authored tap roles, MCP scripts run without a separate input parameter, and agent/skill resolution and background-job handling are fixed.
+
+### 🚨 Breaking Changes
+
+- **delegation**: move agent delegation to authored tap roles `e79256c8`
+- **embeddings**: load the 2026-11 octomind-embed refresh at route 0.66 `d961a8c4`
+- **mcp-code**: run scripts without a separate input parameter `f9f7c0a4`
+
+### ✨ New Features & Enhancements
+
+- **tap**: add tap role unpersist action `2326405e`
+
+### 🔧 Improvements & Optimizations
+
+- **config**: assert supported theme list on invalid markdown_theme `fc1861b0`
+- **mcp**: clarify watcher stream re-arming `363e61de`
+- **routing**: refresh default agent routing examples and tests `c57e8da4`
+- **mcp**: fix test setup for current capability types `89d38e5e`
+- **agents**: rework tap agent name resolution `c27c6326`
+
+### 🐛 Bug Fixes & Stability
+
+- **agent-tags**: resolve retired agent tags to current agents `b9e67e2d`
+- **config**: validate markdown theme names `33e51c38`
+- **config**: reject change flags combined with --show/--validate `64fa3a2a`
+- **workdir**: prevent git status from escaping non-ASCII paths in fingerprint (#328) `1de8d683`
+- fix tag and skill resolution `9a52be8a`
+- fix agent and skill resolution rules `c3b18b38`
+- **role-aliases**: resolve legacy agent aliases `e5d687bb`
+- **jobs**: track background jobs through outages `9656698e`
+- **jobs**: guard background-job delivery and expiry `ea0bac1d`
+- **markdown**: balance overflowing markdown table columns `af029620`
+
+### 📚 Documentation & Examples
+
+- **taps**: document namespaced tap agents and variants `2675865b`
+
+### 🔄 Other Changes
+
+1 maintenance, dependency, and tooling update not listed individually.
+
 ## [0.74.0] - 2026-11-26
 
 Delegated context search, approval-based loading of remote MCP skills, and formatting for recognized plugin responses are now available.

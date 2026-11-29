@@ -255,7 +255,26 @@ async fn initialize_resume_puts_the_logged_plan_and_schedule_into_the_session_st
 	crate::session::logger::log_plan_snapshot(&name, &plan).unwrap();
 	crate::session::logger::log_schedule_snapshot(&name, &[entry]).unwrap();
 
+	use sha2::{Digest, Sha256};
+	let counter = crate::directories::get_sessions_dir()
+		.unwrap()
+		.join("handles")
+		.join(hex::encode(Sha256::digest(&name)))
+		.join("schedule");
 	let config = test_config();
+	std::fs::write(&counter, b"corrupt").unwrap();
+	let params = SessionInitParams::new(&config, "assistant").with_resume(name.clone());
+	let error = ChatSession::initialize(params).await.err().expect("bad counter");
+	assert!(format!("{error:#}").contains("invalid identifier store"));
+	assert!(schedule.lock().unwrap().entries().is_empty());
+	assert!(!crate::session::context::get_plan_storage(&name)
+		.lock()
+		.unwrap()
+		.has_active_plan()
+		.unwrap());
+
+	// Restore just the transcript, without its counter: the first add must not alias the saved entry.
+	std::fs::remove_file(counter).unwrap();
 	let params = SessionInitParams::new(&config, "assistant").with_name(name.clone());
 	let resumed = ChatSession::initialize(params).await.expect("resume session");
 	assert!(resumed.was_resumed);

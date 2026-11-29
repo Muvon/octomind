@@ -76,8 +76,8 @@ struct Response {
 
 /// One endpoint per model revision: a process only shares weights it would load
 /// itself, so an older build left running never blocks a newer one.
-fn endpoint_path() -> Result<PathBuf> {
-	Ok(crate::directories::get_run_dir()?.join(format!("embed-{}.json", super::MODEL_REVISION)))
+fn endpoint_path(run_dir: &Path) -> PathBuf {
+	run_dir.join(format!("embed-{}.json", super::MODEL_REVISION))
 }
 
 /// One short-lived connection per request makes a dead owner observable.
@@ -195,7 +195,7 @@ pub(super) fn is_disconnected(error: &anyhow::Error) -> bool {
 
 /// Join the shared embedding service, becoming its owner if nobody else is.
 pub(super) async fn join() -> Result<Elected> {
-	join_at(&endpoint_path()?).await
+	join_at(&endpoint_path(&crate::directories::get_run_dir()?)).await
 }
 
 async fn join_at(path: &Path) -> Result<Elected> {

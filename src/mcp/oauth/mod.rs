@@ -217,17 +217,25 @@ pub fn is_sign_in_unavailable(error: &anyhow::Error) -> bool {
 /// Uses a per-server lock to prevent concurrent OAuth flows.
 ///
 /// # Arguments
-/// * `config` - OAuth configuration (discovered via RFC 9728)
+/// * `discover` - Cached RFC 9728 discovery for this server
 /// * `server_name` - Server name for token storage (each server has separate token)
 /// * `force_refresh` - Force token refresh even if valid token exists
-pub async fn get_access_token(
-	config: &OAuthConfig,
+pub async fn get_access_token<F: std::future::Future<Output = anyhow::Result<OAuthConfig>>>(
 	server_name: &str,
 	force_refresh: bool,
+	discover: impl Fn() -> F,
 ) -> Result<Option<String>, anyhow::Error> {
 	// One OAuth flow or refresh per server at a time
 	let lock = server_lock(server_name).await;
 	let _guard = lock.lock().await;
+
+	let config = match discover().await {
+		Ok(config) => config,
+		Err(e) => {
+			crate::log_debug!("MCP Authorization discovery failed for server '{}': {}", server_name, e);
+			return Ok(None);
+		}
+	};
 
 	// Check for valid token again after acquiring lock (another thread might have completed OAuth)
 	if !force_refresh {
@@ -252,12 +260,14 @@ pub async fn get_access_token(
 
 	// A stored refresh token renews the access token without the user; only a
 	// missing or rejected refresh token needs the browser sign-in.
-	if let Some(access_token) = refresh_stored_token(config, server_name).await? {
+	if let Some(access_token) = refresh_stored_token(&config, server_name).await? {
 		return Ok(Some(access_token));
 	}
 
-	// No usable token - start standard web OAuth flow (PKCE + callback)
-	let result = start_oauth_flow(config, server_name).await?;
+	// Usually a cache hit. An invalid_client refresh evicted the rejected identity:
+	// sign in with its replacement, not the config we used for the refresh.
+	let config = discover().await?;
+	let result = start_oauth_flow(&config, server_name).await?;
 
 	match result {
 		OAuthCallbackResult::Success { access_token, .. } => Ok(Some(access_token)),
@@ -328,7 +338,7 @@ async fn refresh_stored_token(config: &OAuthConfig, server_name: &str) -> Result
 				status,
 				body
 			);
-			if error.as_deref() == Some(INVALID_CLIENT_ERROR) {
+			if error == INVALID_CLIENT_ERROR {
 				if let Err(e) = token_store::clear_registration(server_name).await {
 					crate::log_error!("Failed to delete client registration for '{}': {}", server_name, e);
 				}

@@ -239,14 +239,9 @@ pub const INVALID_CLIENT_ERROR: &str = "invalid_client";
 /// for `Rejected`; `Transient` leaves them so a later attempt can succeed.
 #[derive(Debug, thiserror::Error)]
 pub enum RefreshError {
-	/// The token endpoint answered 400/401: the refresh token or client is dead.
+	/// The token endpoint explicitly rejected the grant or client.
 	#[error("Token refresh rejected: {status} - {body}")]
-	Rejected {
-		status: u16,
-		/// OAuth `error` code from the response body, when it carried one.
-		error: Option<String>,
-		body: String,
-	},
+	Rejected { status: u16, error: String, body: String },
 	#[error("{0}")]
 	Transient(String),
 }
@@ -292,9 +287,14 @@ pub async fn refresh_access_token(
 		.map_err(|e| RefreshError::Transient(format!("Read error: {}", e)))?;
 
 	if !status.is_success() {
-		// Only 400/401 say the credentials themselves are bad; 5xx, 429 and the like may pass.
-		if status == reqwest::StatusCode::BAD_REQUEST || status == reqwest::StatusCode::UNAUTHORIZED {
-			let error = serde_json::from_str::<OAuthErrorResponse>(&text).ok().map(|e| e.error);
+		// RFC 6749 §5.2: invalid_scope and invalid_request also use 400; neither revokes a credential.
+		let rejection = serde_json::from_str::<OAuthErrorResponse>(&text).ok().filter(|e| {
+			matches!(
+				status,
+				reqwest::StatusCode::BAD_REQUEST | reqwest::StatusCode::UNAUTHORIZED
+			) && matches!(e.error.as_str(), "invalid_grant" | INVALID_CLIENT_ERROR)
+		});
+		if let Some(OAuthErrorResponse { error, .. }) = rejection {
 			return Err(RefreshError::Rejected {
 				status: status.as_u16(),
 				error,

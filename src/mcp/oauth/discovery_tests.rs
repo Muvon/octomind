@@ -670,12 +670,10 @@ async fn test_second_discovery_reuses_stored_dcr_registration() {
 		} else if method == "GET" && path == "/.well-known/oauth-authorization-server" {
 			(200, vec![], asm)
 		} else if method == "POST" && path == "/register" {
-			counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-			(
-				200,
-				vec![],
-				"{\"client_id\":\"dcr-client-123\",\"client_secret\":\"dcr-secret\"}".to_string(),
-			)
+			let n = counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+			(200, vec![], format!(r#"{{"client_id":"client-{n}","client_secret":"dcr-secret"}}"#))
+		} else if method == "POST" && path == "/oauth/token" {
+			(401, vec![], r#"{"error":"invalid_client"}"#.to_string())
 		} else {
 			(404, vec![], String::new())
 		}
@@ -685,15 +683,38 @@ async fn test_second_discovery_reuses_stored_dcr_registration() {
 	let server_url = format!("{base}/mcp/");
 
 	let first = discover_oauth_from_mcp_server(&server_url, &name).await.unwrap();
-	assert_eq!(first.client_id, "dcr-client-123");
+	assert_eq!(first.client_id, "client-1");
 
 	// A new process starts with an empty in-memory cache but the same stored registration.
 	clear_discovered_oauth_cache(&name);
 	let second = discover_oauth_from_mcp_server(&server_url, &name).await.unwrap();
 
-	assert_eq!(second.client_id, "dcr-client-123");
+	assert_eq!(second.client_id, "client-1");
 	assert_eq!(second.client_secret, "dcr-secret");
 	assert_eq!(registrations.load(std::sync::atomic::Ordering::SeqCst), 1);
+
+	use super::super::{get_access_token, is_sign_in_unavailable, save_token, TokenMetadata};
+	save_token(
+		&name,
+		&TokenMetadata {
+			server_name: name.clone(),
+			access_token: "expired".into(),
+			refresh_token: Some("refresh".into()),
+			expires_at: 1, // Zero denotes a non-expiring token.
+			scopes: vec![],
+		},
+	)
+	.await
+	.unwrap();
+	let error = get_access_token(&name, false, || discover_oauth_from_mcp_server(&server_url, &name))
+		.await
+		.unwrap_err();
+	assert!(is_sign_in_unavailable(&error));
+	assert_eq!(
+		cached_discovery(&name).expect("rediscovered before sign-in").client_id,
+		"client-2"
+	);
+	assert_eq!(registrations.load(std::sync::atomic::Ordering::SeqCst), 2);
 
 	clear_discovered_oauth_cache(&name);
 	super::super::token_store::clear_registration(&name).await.unwrap();

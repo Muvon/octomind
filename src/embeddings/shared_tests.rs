@@ -142,7 +142,7 @@ async fn a_surviving_process_recovers_automatically_after_owner_exit() {
 	let directory = tempfile::tempdir().unwrap();
 	let run_dir = directory.path().join("octomind");
 	std::fs::create_dir(&run_dir).unwrap();
-	let owner = join_at(&run_dir.join("embed.json")).await.unwrap();
+	let owner = join_at(&endpoint_path(&run_dir)).await.unwrap();
 	let mut command = tokio::process::Command::new(std::env::current_exe().unwrap());
 	command.args([
 		"--exact",

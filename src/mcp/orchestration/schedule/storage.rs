@@ -180,11 +180,15 @@ impl ScheduleStore {
 
 	/// A persisted session reserves a fresh namespace at open, not on every schedule add:
 	/// an unavailable snapshot destination must not stop the live scheduler.
-	pub(crate) fn open_namespace(&mut self, session: &str) -> Result<()> {
-		self.scope = Some(format!(
-			"{}-",
-			crate::directories::next_handle("schedule", Some(session))?
-		));
+	pub(crate) fn open_namespace(&mut self, session: &str, restored: &[ScheduleEntry]) -> Result<()> {
+		// A transcript can outlive its counter. Don't reuse a namespace still named in it.
+		loop {
+			let scope = format!("{}-", crate::directories::next_handle("schedule", Some(session))?);
+			if !restored.iter().chain(&self.entries).any(|e| e.id.starts_with(&scope)) {
+				self.scope = Some(scope);
+				break;
+			}
+		}
 		self.last_id = 0;
 		Ok(())
 	}

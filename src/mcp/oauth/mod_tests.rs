@@ -80,7 +80,7 @@ async fn get_access_token_returns_stored_valid_token_without_flow() {
 	let server = unique_server("oauth-valid");
 	store_token(&server, "stored-access-token", now_secs() + 3600).await;
 
-	let token = get_access_token(&valid_config(), &server, false)
+	let token = get_access_token(&server, false, || async { Ok(valid_config()) })
 		.await
 		.expect("valid stored token must be returned");
 	assert_eq!(token.as_deref(), Some("stored-access-token"));
@@ -97,7 +97,9 @@ async fn get_access_token_expired_token_falls_through_to_flow() {
 
 	// Flow starts (no valid token) and aborts on the invalid config —
 	// proving the expired token was NOT returned.
-	let err = get_access_token(&invalid_config(), &server, false).await.unwrap_err();
+	let err = get_access_token(&server, false, || async { Ok(invalid_config()) })
+		.await
+		.unwrap_err();
 	assert!(err.to_string().contains("OAuth config validation failed"), "{err}");
 
 	clear_token(&server, false, None, None, None).await.unwrap();
@@ -111,7 +113,9 @@ async fn get_access_token_force_refresh_skips_valid_stored_token() {
 
 	// force_refresh bypasses the token check and goes straight to the flow,
 	// which aborts on the invalid config instead of returning the token.
-	let err = get_access_token(&invalid_config(), &server, true).await.unwrap_err();
+	let err = get_access_token(&server, true, || async { Ok(invalid_config()) })
+		.await
+		.unwrap_err();
 	assert!(err.to_string().contains("OAuth config validation failed"), "{err}");
 
 	clear_token(&server, false, None, None, None).await.unwrap();
@@ -122,7 +126,9 @@ async fn get_access_token_force_refresh_skips_valid_stored_token() {
 async fn get_access_token_missing_token_starts_flow() {
 	let server = unique_server("oauth-missing");
 
-	let err = get_access_token(&invalid_config(), &server, false).await.unwrap_err();
+	let err = get_access_token(&server, false, || async { Ok(invalid_config()) })
+		.await
+		.unwrap_err();
 	assert!(err.to_string().contains("OAuth config validation failed"), "{err}");
 }
 
@@ -200,7 +206,7 @@ async fn get_access_token_renews_near_expiry_token_with_refresh_token() {
 	let mut config = valid_config();
 	config.token_url = token_url;
 
-	let token = get_access_token(&config, &server, false)
+	let token = get_access_token(&server, false, || async { Ok(config.clone()) })
 		.await
 		.expect("refresh must succeed without a browser flow");
 	assert_eq!(token.as_deref(), Some("refreshed-token"));
@@ -235,7 +241,9 @@ async fn get_access_token_rejected_refresh_falls_back_to_sign_in() {
 	let mut config = invalid_config();
 	config.token_url = token_url;
 
-	let err = get_access_token(&config, &server, false).await.unwrap_err();
+	let err = get_access_token(&server, false, || async { Ok(config.clone()) })
+		.await
+		.unwrap_err();
 	assert!(err.to_string().contains("OAuth config validation failed"), "{err}");
 	let request = endpoint.await.expect("refresh was attempted first");
 	assert!(request.contains("refresh_token"), "{request}");
@@ -435,6 +443,28 @@ async fn server_error_on_refresh_keeps_token() {
 	let stored = token_store::load_token(&server).await.unwrap().expect("token kept");
 	assert_eq!(stored.refresh_token.as_deref(), Some("stored-refresh-token"));
 
+	clear_token(&server, false, None, None, None).await.unwrap();
+}
+
+#[serial]
+#[tokio::test]
+async fn invalid_scope_on_refresh_keeps_token() {
+	let server = unique_server("oauth-refresh-invalid-scope");
+	store_refreshable_token(&server, now_secs() + 60).await;
+	let (url, endpoint) = spawn_token_endpoint("400 Bad Request", r#"{"error":"invalid_scope"}"#.into()).await;
+	let mut config = valid_config();
+	config.token_url = url;
+	assert_eq!(get_access_token_non_interactive(&config, &server).await.unwrap(), None);
+	endpoint.await.unwrap();
+	assert_eq!(
+		load_token(&server)
+			.await
+			.unwrap()
+			.expect("credential retained")
+			.refresh_token
+			.as_deref(),
+		Some("stored-refresh-token")
+	);
 	clear_token(&server, false, None, None, None).await.unwrap();
 }
 

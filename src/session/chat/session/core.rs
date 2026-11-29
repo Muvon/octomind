@@ -494,6 +494,7 @@ impl ChatSession {
 			false
 		};
 
+		let mut restored = None;
 		let chat_session = if should_resume {
 			use colored::*;
 
@@ -672,21 +673,7 @@ impl ChatSession {
 						.filter(|content| !content.is_empty())
 						.collect();
 
-					// The one place a session read from disk puts its plan, schedule and tap runs into the
-					// session-scoped stores. Last, so a resume that fails above leaves none behind.
-					if let Some(plan) = plan {
-						crate::mcp::core::plan::core::restore_plan(&chat_session.session.info.name, plan);
-					}
-					if let Some(entries) = schedule {
-						crate::mcp::orchestration::schedule::core::restore_schedule(
-							&chat_session.session.info.name,
-							entries,
-						);
-					}
-					crate::session::tap_runs::restore_runs(
-						&chat_session.session.info.name,
-						&chat_session.session.info.agent_runs,
-					);
+					restored = Some((plan, schedule));
 
 					// Read-only is fixed for the life of a session: a flag adds it, nothing removes it.
 					chat_session.session.info.readonly |= params.readonly;
@@ -758,7 +745,23 @@ impl ChatSession {
 		crate::session::context::get_schedule_storage(name)
 			.lock()
 			.unwrap()
-			.open_namespace(name)?;
+			.open_namespace(
+				name,
+				restored
+					.as_ref()
+					.and_then(|(_, schedule)| schedule.as_deref())
+					.unwrap_or_default(),
+			)?;
+		// Publish restored state only after the last fallible part of opening the session.
+		if let Some((plan, schedule)) = restored {
+			if let Some(plan) = plan {
+				crate::mcp::core::plan::core::restore_plan(name, plan);
+			}
+			if let Some(entries) = schedule {
+				crate::mcp::orchestration::schedule::core::restore_schedule(name, entries);
+			}
+			crate::session::tap_runs::restore_runs(name, &chat_session.session.info.agent_runs);
+		}
 		Ok(chat_session)
 	}
 

@@ -4,7 +4,7 @@
   </a>
 
   <h3>Open-source coding agent harness. One Rust binary, any model, every surface.</h3>
-  <p>Interactive, stdin, daemon, WebSocket, or ACP — one binary, one config.<br />A supervising model plans and checks the work.<br />Policy lives in TOML guardrails, not approval prompts.</p>
+  <p>Interactive, stdin, daemon, WebSocket, or ACP — one binary, one config.<br /><a href="https://besydr.com">Besydr</a> plans the work, checks it and learns from it.<br />Policy lives in TOML guardrails, not approval prompts.</p>
 
   [![CI](https://github.com/Muvon/octomind/actions/workflows/ci.yml/badge.svg)](https://github.com/Muvon/octomind/actions/workflows/ci.yml)
   [![Crates.io](https://img.shields.io/crates/v/octomind?style=flat-square&color=7c3aed)](https://crates.io/crates/octomind)
@@ -17,23 +17,37 @@
 
 ---
 
-Octomind is an open-source coding agent harness. It gives any LLM the tools to work in a repository — read and edit files, run shells, search code, delegate to sub-agents — through [MCP](https://modelcontextprotocol.io), and runs the result as an interactive CLI, a stdin pipe, a daemon, a WebSocket server, or an ACP agent in your editor. Most agents stop and ask a human before each risky step, which works at a keyboard and blocks everything in CI. Octomind writes that policy down as TOML guardrails, and its optional Besydr plugin plans and checks the work, so the same session can run with nobody watching. On 25 tasks taken from merged pull requests it solved 24; OpenCode solved 19 with the same model at about twice the cost ([benchmarks](#benchmarks)).
+Octomind is an open-source coding agent harness. It gives any LLM the tools to work in a repository — read and edit files, run shells, search code, delegate to sub-agents — through [MCP](https://modelcontextprotocol.io), and runs the result as an interactive CLI, a stdin pipe, a daemon, a WebSocket server, or an ACP agent in your editor. Most agents stop and ask a human before each risky step, which works at a keyboard and blocks everything in CI. Octomind writes that policy down as TOML guardrails, and [Besydr](https://besydr.com), a separate program it runs beside every session, plans and checks the work, so the same session can run with nobody watching. On 25 tasks taken from merged pull requests it solved 24; OpenCode solved 19 with the same model at about twice the cost ([benchmarks](#benchmarks)).
 
 ## How It Works
 
-One diagram, the whole turn: what is assembled before the model sees the request, the tool loop, how a turn is allowed to end, and what carries over to the next session.
+One diagram, the whole turn: what is assembled before the model sees the request, the tool loop, how a turn is allowed to end, and what carries over to the next session. Octomind, on the left, runs the loop. [Besydr](https://besydr.com), on the right, is asked at five points of it.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/how-it-works-dark.svg">
-  <img src="assets/how-it-works-light.svg" width="100%" alt="Octomind turn flow: request, context assembly (AGENTS.md and skills, compression), model, tool loop (guards, MCP tools, hooks), validators, response; with the Besydr plugin, lesson recall, completion check and tool output condensing are added">
+  <img src="assets/how-it-works-light.svg" width="100%" alt="Two lanes. Octomind (open source) runs the agent loop: prompt, context assembly (AGENTS.md and skills, compression), model, tool loop (guards, MCP tools, hooks, repeat stop), turn end, validators, response. Besydr (closed source, free with Octomind, besydr.com) answers five events from that loop: on each prompt it adds matching lessons and standing rules, before tools it may refuse a call, after tools it condenses big results and adds loop notes, when the model says done it runs the completion check, and on /done or exit it learns lessons that later sessions recall">
 </picture>
 
-- **What the model sees** is built once per user message, not per tool round: `AGENTS.md`, the skills whose rules match the prompt (standard `SKILL.md` folders), and the tool bundles those skills need (they start their own MCP servers on demand). With the Besydr plugin, the few past lessons that match are added too. [Skills](doc/usage/15-skills.md) · [Learning](doc/usage/13-learning.md)
+- **What the model sees** is built once per user message, not per tool round: `AGENTS.md`, the skills whose rules match the prompt (standard `SKILL.md` folders), and the tool bundles those skills need (they start their own MCP servers on demand). Besydr adds the few past lessons that match and your standing rules. [Skills](doc/usage/15-skills.md) · [Learning](doc/usage/13-learning.md)
 - **Compression** folds older turns into a summary that cites content-addressed blocks; the raw messages stay in a per-session archive and the `recall` tool brings any block back verbatim as a normal tool result, so history is never rewritten and the prompt cache survives. [Compression](doc/usage/08-compression.md)
 - **Guards, hooks, validators** are deterministic and live in `.agents/guardrails.toml` plus scripts; they run before any model opinion. [Guardrails](doc/usage/18-guardrails.md)
-- **Repeated tool rounds** end the turn with a notice once `max_identical_rounds` (default 10) identical rounds in a row have run. Octomind does this itself, with or without a plugin.
-- **The Besydr plugin** is a separate program that octomind runs as a plugin: octomind sends it events (session start, each prompt, before and after tool calls, the end of a turn) and applies its answers. It keeps the plan, cuts oversized tool results down to the lines the task needs, refuses a self-reported "done" until the evidence checks out, and learns lessons from sessions. A new config lists it; octomind downloads it on first use. Set `enabled = false` on its entry to run a plain agent loop. [Besydr plugin](doc/usage/14-supervisor.md) · [Besydr docs](https://besydr.com/docs)
-- **Learning** is provided by the Besydr plugin: it extracts lessons in your own words and recalls the ones that match in later sessions. [Learning](doc/usage/13-learning.md)
+- **Repeated tool rounds** end the turn with a notice once `max_identical_rounds` (default 10) identical rounds in a row have run. Octomind does this itself, with or without Besydr.
+
+### Besydr
+
+[Besydr](https://besydr.com) is the core and the heart of Octomind: the part that plans the work, checks it and learns from it. It is a separate, closed-source program, and so far it is free with Octomind. Octomind itself is open source (Apache 2.0) and runs the agent loop, the tools and the guardrails.
+
+Octomind runs Besydr as a plugin. At fixed points of the loop Octomind sends it an event, waits for the answer and applies it:
+
+| When | What Besydr does |
+|---|---|
+| Each prompt | Adds the few past lessons that match and your standing rules to what the model sees |
+| Before tool calls | Checks the round of calls and refuses one only when it confirms a conflict |
+| After tool calls | Cuts an oversized result down to the lines the task needs, and adds a note when rounds repeat or bring nothing new |
+| The model says it is done | Checks the work against a checklist built from your request; gaps send the agent back to work |
+| `/done` or session end | Extracts lessons from the session in your own words; later sessions recall the ones that match |
+
+Besydr also creates and advances the plan that `/plan` shows. A new config lists Besydr, and Octomind downloads it on first use; one Besydr server then serves all your sessions. Set `enabled = false` on its entry to run a plain agent loop without it. [How Octomind runs Besydr](doc/usage/14-supervisor.md) · [Plugin protocol](doc/integration/05-plugins.md) · [Learning](doc/usage/13-learning.md) · [Besydr docs](https://besydr.com/docs)
 
 ## Why Octomind?
 
@@ -43,7 +57,7 @@ Built for the work that keeps going after you leave:
 - **Measured, not claimed.** All four agents ran stock on the same tasks with the same judge. Per-case table, artifacts, and a reproduction guide are in the [benchmarks](#benchmarks).
 - **Ready-made agents.** `octomind run developer` pulls a packaged agent (prompt, model, MCP servers, tool permissions) from a [tap](doc/integration/04-tap-system.md). An agent is one file, `agents/<name>/default.toml`, and its specialties are skills that load when your request matches them; a private tap can add variants such as `acme:reviewer`. Publish your own with one repo.
 - **Sessions that stay sharp.** Adaptive [compression](doc/usage/08-compression.md) keeps long tasks moving without forgetting the task or your last few messages.
-- **Learns the project as you work.** With the Besydr plugin, corrections and rules you state become lessons, quoted from your own words and scoped to the project and role, and come back in later sessions. [Learning](doc/usage/13-learning.md)
+- **Learns the project as you work.** Through [Besydr](https://besydr.com), corrections and rules you state become lessons, quoted from your own words and scoped to the project and role, and come back in later sessions. [Learning](doc/usage/13-learning.md)
 - **Any model, any budget.** Use Octomind Cloud or your own key (OpenRouter, Anthropic, OpenAI, DeepSeek, Ollama, and more), pick a model per role, and cap spend per request and per session. Over budget, a terminal session asks y/N; a non-interactive run stops with exit code 75.
 - **One config.** Models, tools, roles, guardrails, budgets: all TOML, no framework code.
 
@@ -173,7 +187,7 @@ Need machine-readable results? Pass `--schema schema.json` to constrain the fina
 | **Agent Skills** | Standard `SKILL.md` skills from taps, project `.agents/skills/`, and `~/.agents/skills/` in that order. They activate on demand, so your context stays small | [Skills](doc/usage/15-skills.md) |
 | **Local project tools** | Executable scripts in `.agents/tools/` auto-register as tools | [Local tools](doc/usage/17-local-tools.md) |
 | **Plugins & `AGENTS.md`** | Agent Plugins (`plugin.json` + skills + `mcp.json`) from taps, `.agents/plugins/`, or `~/.config/agents/plugins/`; project `AGENTS.md` loads at session start | [Configuration](doc/usage/03-configuration.md) |
-| **Besydr plugin** | Optional plugin that plans, checks completion, condenses tool output and keeps lessons per project and role; octomind runs it, and `enabled = false` turns it off | [Besydr plugin](doc/usage/14-supervisor.md), [Learning](doc/usage/13-learning.md) |
+| **Besydr** | The core of Octomind: a separate closed-source program, so far free with Octomind, that plans, checks completion, condenses tool output and keeps lessons per project and role; Octomind runs it as a plugin, and `enabled = false` turns it off | [besydr.com](https://besydr.com), [How Octomind runs it](doc/usage/14-supervisor.md), [Learning](doc/usage/13-learning.md) |
 | **Sandbox** | `--sandbox` locks writes to the working directory via Landlock (Linux) or Seatbelt (macOS), inherited by every shell, MCP server, and sub-agent | [Config reference](doc/reference/03-config-reference.md) |
 | **Token efficiency** | Cache-aware cost accounting and adaptive compression | [Token efficiency](doc/usage/16-token-efficiency.md) |
 

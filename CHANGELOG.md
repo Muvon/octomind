@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.76.2] - 2026-11-29
+
+Request intent is preserved during compression, and agent workflow documentation has been revised.
+
+### 🐛 Bug Fixes & Stability
+
+- preserve request intent during compression `05765e2a`
+
+### 📚 Documentation & Examples
+
+- **workflow**: revise agent workflow documentation `ea9faa61`
+
 ## [0.76.1] - 2026-11-29
 
 Script tool calls can now stream to MCP clients.

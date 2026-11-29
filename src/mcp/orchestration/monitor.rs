@@ -35,7 +35,6 @@ use tokio::io::{AsyncRead, AsyncReadExt};
 use tokio::process::{ChildStderr, ChildStdout, Command};
 use tokio::sync::watch;
 use tokio::time::{Instant, MissedTickBehavior};
-use uuid::Uuid;
 
 const DEFAULT_FLUSH_INTERVAL_SECS: u64 = 30;
 const MIN_FLUSH_INTERVAL_SECS: u64 = 5;
@@ -142,7 +141,7 @@ The runtime starts the watcher once, accumulates its stdout, and injects bounded
 Actions:
 - start: launch one watcher command. Required: command. Optional: description, working_directory, flush_interval_seconds, max_batch_bytes, timeout_ms, persistent.
 - list: show what is running, to get an ID for stop. Not a way to wait or to check progress, not even once: batches and background task results arrive on their own.
-- stop: cancel one monitor, or one background MCP task (id `mcp-task:...`), by id.
+- stop: cancel one monitor, or one background MCP task (id such as `job1-2`), by id.
 
 The command runs through `sh -c` in the session working directory. It should remain running, write event text to stdout as events arrive, and use stderr for diagnostics. Empty intervals produce no turn. Output is capped per batch; excess bytes are reported as omitted rather than growing memory. A pending delivery from the same monitor is coalesced and bounded. Non-zero exit, I/O failure, or an unexpected clean exit is injected once as terminal status; monitors are never auto-restarted, preventing broken-command failure loops.
 
@@ -197,7 +196,7 @@ On Unix, the deadline kills the watcher and every process it started."#.to_strin
 				},
 				"id": {
 					"type": "string",
-					"description": "Monitor ID from start/list, or a background task ID (`mcp-task:...`) from list or the task's launch notice. Required for stop."
+					"description": "Monitor ID from start/list, or a background task ID (such as `job1-2`) from list or the task's launch notice. Required for stop."
 				}
 			},
 			"required": ["action"],
@@ -430,7 +429,7 @@ struct MonitorSpec {
 }
 
 async fn start_monitor(session_id: SessionId, spec: MonitorSpec, flush_interval: Duration) -> Result<String> {
-	let id = format!("mon-{}", &Uuid::new_v4().simple().to_string()[..8]);
+	let id = crate::directories::next_handle("monitor", Some(&session_id))?;
 	let mut command = Command::new("sh");
 	command
 		.arg("-c")

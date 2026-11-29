@@ -22,14 +22,13 @@ use anyhow::Result;
 use chrono::{DateTime, Utc};
 use colored::Colorize;
 use std::time::{SystemTime, UNIX_EPOCH};
-use uuid::Uuid;
 
 /// Parameters for chat session initialization
 ///
 /// This struct groups all parameters needed for creating or resuming a chat session,
 /// following best practices for parameter passing and future extensibility.
 pub struct SessionInitParams<'a> {
-	/// Optional session name (if None, generates UUID)
+	/// Optional session name (otherwise generated)
 	pub name: Option<String>,
 	/// Optional session ID to resume
 	pub resume: Option<String>,
@@ -137,8 +136,8 @@ impl<'a> SessionInitParams<'a> {
 	}
 }
 
-// Generate a session name in format: YYMMDD-basename-HHMM-uuid4
-pub(crate) fn generate_session_name() -> String {
+// Generate a session name in format: YYMMDD-basename-HHMM-sessionN
+pub(crate) fn generate_session_name() -> Result<String> {
 	let now = chrono::Local::now();
 	let date_str = now.format("%y%m%d").to_string();
 	let time_str = now.format("%H%M").to_string();
@@ -151,11 +150,7 @@ pub(crate) fn generate_session_name() -> String {
 		.to_string_lossy()
 		.to_string();
 
-	// Generate a short UUID (first 4 characters)
-	let uuid = Uuid::new_v4().to_string();
-	let short_uuid: String = uuid.chars().take(4).collect();
-
-	format!("{}-{}-{}-{}", date_str, basename, time_str, short_uuid)
+	crate::directories::next_transcript_name(&format!("{date_str}-{basename}-{time_str}"), "session")
 }
 
 /// Which spending threshold stopped the current request. Set by the checks in
@@ -468,7 +463,7 @@ impl ChatSession {
 			resume_name.clone()
 		} else {
 			// Generate a name using the new format
-			generate_session_name()
+			generate_session_name()?
 		};
 
 		let session_file = sessions_dir.join(format!("{}.jsonl.zst", session_name));
@@ -491,7 +486,7 @@ impl ChatSession {
 				));
 			}
 			true
-		} else if params.name.is_some() && session_file.exists() {
+		} else if params.name.is_some() && !params.config.bound_tap_run && session_file.exists() {
 			// Named session that exists - resume it
 			true
 		} else {
@@ -499,7 +494,7 @@ impl ChatSession {
 			false
 		};
 
-		if should_resume {
+		let chat_session = if should_resume {
 			use colored::*;
 
 			// Try to load session
@@ -695,7 +690,7 @@ impl ChatSession {
 
 					// Read-only is fixed for the life of a session: a flag adds it, nothing removes it.
 					chat_session.session.info.readonly |= params.readonly;
-					Ok(chat_session)
+					chat_session
 				}
 				Err(e) => {
 					// If this was an explicit resume request, return the error
@@ -708,7 +703,7 @@ impl ChatSession {
 					}
 
 					// If loading fails for named session, inform the user and create a new session
-					let new_session_name = generate_session_name();
+					let new_session_name = generate_session_name()?;
 					if !suppress_cli_output {
 						println!(
 							"{}: {}",
@@ -731,7 +726,7 @@ impl ChatSession {
 					chat_session.session.session_file = Some(new_session_file);
 					chat_session.session.info.readonly = params.readonly;
 
-					Ok(chat_session)
+					chat_session
 				}
 			}
 		} else {
@@ -746,11 +741,25 @@ impl ChatSession {
 				profile: effective_profile,
 				role: params.role.to_string(),
 			});
-			chat_session.session.session_file = Some(session_file);
 			chat_session.session.info.readonly = params.readonly;
+			if params.config.bound_tap_run {
+				// A fresh child must never inherit another transcript, including one that
+				// appeared between allocation in the parent and startup here.
+				let entry = crate::session::persistence::summary_entry_of(&chat_session.session.info);
+				let mut staging = tempfile::NamedTempFile::new_in(&sessions_dir)?;
+				zstd::stream::copy_encode(format!("{entry}\n").as_bytes(), staging.as_file_mut(), 1)?;
+				staging.persist_noclobber(&session_file)?;
+			}
+			chat_session.session.session_file = Some(session_file);
 
-			Ok(chat_session)
-		}
+			chat_session
+		};
+		let name = &chat_session.session.info.name;
+		crate::session::context::get_schedule_storage(name)
+			.lock()
+			.unwrap()
+			.open_namespace(name)?;
+		Ok(chat_session)
 	}
 
 	/// Get the effective model for this session (uses session.info.model directly)

@@ -531,10 +531,10 @@ fn case12_compression_moves_second_marker_to_latest_preserved_message() {
 
 #[test]
 fn generate_session_name_format() {
-	// Format: YYMMDD-<basename>-HHMM-<uuid4>. The basename is the working
+	// Format: YYMMDD-<basename>-HHMM-sessionN. The basename is the working
 	// directory name and may itself contain dashes, so parse from the ends
 	// instead of by dash position.
-	let name = generate_session_name();
+	let name = generate_session_name().unwrap();
 	let parts: Vec<&str> = name.split('-').collect();
 	assert!(
 		parts.len() >= 4,
@@ -561,11 +561,14 @@ fn generate_session_name_format() {
 		"time part should be all digits, got: {time_part}"
 	);
 
-	// Last part: uuid4 (4 hex chars)
-	let uuid_part = parts[parts.len() - 1];
-	assert_eq!(uuid_part.len(), 4, "uuid part should be 4 chars, got: {uuid_part}");
 	assert!(
-		uuid_part.chars().all(|c| c.is_ascii_hexdigit()),
-		"uuid part should be hex, got: {uuid_part}"
+		parts
+			.last()
+			.unwrap()
+			.strip_prefix("session")
+			.unwrap()
+			.parse::<u64>()
+			.unwrap() > 0
 	);
+	assert_ne!(name, generate_session_name().unwrap());
 }

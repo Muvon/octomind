@@ -1462,6 +1462,45 @@ impl PactContext {
 		}
 	}
 
+	fn display_block<'a>(&'a self, archive: Option<&'a super::archive::ArchiveBundle>, id: &'a str) -> &'a str {
+		archive
+			.and_then(|a| a.entry(id))
+			.and_then(|e| e.handle.as_deref())
+			.or_else(|| self.prior_recall.get(id).and_then(|e| e.handle.as_deref()))
+			.unwrap_or(id)
+	}
+
+	fn pinned_band(&self, archive: Option<&super::archive::ArchiveBundle>, carried: Option<&str>) -> String {
+		let mut pins = self.pinned.clone();
+		for item in std::iter::once(&mut pins.task).chain(&mut pins.constraints) {
+			item.source = item
+				.source
+				.as_deref()
+				.map(|id| self.display_block(archive, id).to_owned());
+		}
+		let carried = carried.is_some_and(|r| r.trim() == pins.task.text);
+		format!("<pinned_state>\n{}</pinned_state>", render_pinned_lines(&pins, carried))
+	}
+
+	pub(super) fn named_body(&self, body: &str, archive: Option<&super::archive::ArchiveBundle>) -> String {
+		// These tags come from render_folded_state; its text and attribute values are XML-escaped.
+		static REFS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(<unit [^<>]* refs=")([^"]+)">"#).unwrap());
+		REFS.replace_all(body, |m: &regex::Captures| {
+			let refs = &m[2];
+			let handles = refs
+				.split_whitespace()
+				.map(|id| self.display_block(archive, id))
+				.collect::<Vec<_>>()
+				.join(" ");
+			if handles == refs {
+				m[0].to_owned()
+			} else {
+				format!(r#"{}{refs}" handles="{handles}">"#, &m[1])
+			}
+		})
+		.into_owned()
+	}
+
 	/// `carried_request` is the exact request the post-fold user turn holds
 	/// (continuation wrapper or preserved bridge). When it IS the pinned task,
 	/// the band points at it instead of repeating it: one oversized request
@@ -1473,11 +1512,7 @@ impl PactContext {
 		carried_request: Option<&str>,
 		folded_body: &str,
 	) -> (String, String) {
-		let task_carried = carried_request.is_some_and(|request| request.trim() == self.pinned.task.text);
-		let pinned_band = format!(
-			"<pinned_state>\n{}</pinned_state>",
-			render_pinned_lines(&self.pinned, task_carried)
-		);
+		let pinned_band = self.pinned_band(archive, carried_request);
 		if !self.enabled {
 			return (pinned_band, String::new());
 		}
@@ -2155,7 +2190,6 @@ fn render_pinned_lines(pinned: &PinnedState, task_carried: bool) -> String {
 			.unwrap_or_default();
 		out.push_str(&format!("{label}{source}: {}\n", constraint.text));
 	}
-	out.push_str(&format!("governance_hash: {}\n", pinned.governance_hash));
 	out
 }
 

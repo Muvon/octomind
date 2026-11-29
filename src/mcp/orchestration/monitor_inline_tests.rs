@@ -13,6 +13,7 @@
 // limitations under the License.
 
 use super::*;
+use uuid::Uuid;
 
 #[test]
 fn bounded_buffer_caps_output_and_reports_omission() {

@@ -436,7 +436,7 @@ pub async fn discover_oauth_from_mcp_server(server_url: &str, server_name: &str)
 	let oauth_config = build_oauth_config_from_metadata(&auth_metadata, &resource_metadata, &challenge_scopes);
 
 	// Step 6: Resolve client_id via CIMD or DCR
-	let oauth_config = resolve_client_id(oauth_config, &auth_metadata)
+	let oauth_config = resolve_client_id(oauth_config, &auth_metadata, server_name)
 		.await
 		.context("Failed to resolve OAuth client_id via CIMD/DCR")?;
 

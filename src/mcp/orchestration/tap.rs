@@ -98,7 +98,7 @@ Actions:
 				},
 				"session": {
 					"type": "string",
-					"description": "Run id (e.g. 'tap-developer-a3f1c2'). Required for stop or send. For run, supply this to resume an existing run instead of starting fresh."
+					"description": "Run id (e.g. 'tap-developer-run3'). Required for stop or send. For run, supply this to resume an existing run instead of starting fresh."
 				},
 				"readonly": {
 					"type": "boolean",
@@ -240,7 +240,16 @@ async fn handle_workflow(call: &McpToolCall) -> Result<McpToolResult> {
 	};
 
 	let role = format!("workflow:{name}");
-	let id = tap_runs::generate_id(&role);
+	let id = match tap_runs::generate_id(&role) {
+		Ok(id) => id,
+		Err(e) => {
+			return Ok(McpToolResult::error(
+				call.tool_name.clone(),
+				call.tool_id.clone(),
+				format!("Cannot allocate run ID: {e:#}"),
+			))
+		}
+	};
 	let workdir = crate::mcp::get_thread_working_directory().to_string_lossy().to_string();
 	let status = Arc::new(RwLock::new(TapJobStatus::Running));
 	let (cancel_tx, mut cancel_rx) = watch::channel(false);
@@ -523,7 +532,16 @@ async fn handle_run(call: &McpToolCall, config: &Config) -> Result<McpToolResult
 		};
 		let role = agent.manifest.tag.clone();
 		let workdir = workdir_param.unwrap_or(cwd_default);
-		let id = tap_runs::generate_id(&role);
+		let id = match tap_runs::generate_id(&role) {
+			Ok(id) => id,
+			Err(e) => {
+				return Ok(McpToolResult::error(
+					call.tool_name.clone(),
+					call.tool_id.clone(),
+					format!("Cannot allocate run ID: {e:#}"),
+				))
+			}
+		};
 		if let Err(error) = agent.manifest.pin(&id) {
 			return Ok(McpToolResult::error(
 				call.tool_name.clone(),
@@ -557,6 +575,7 @@ async fn handle_run(call: &McpToolCall, config: &Config) -> Result<McpToolResult
 
 	let workdir_path = std::path::PathBuf::from(&workdir);
 	let session_id = crate::session::context::current_session_id();
+	let resume = launch.is_none();
 	let context_grant = (|| -> Result<Option<delegation::ActiveGrant>> {
 		let Some(parent) = &session_id else { return Ok(None) };
 		match launch {
@@ -613,9 +632,7 @@ async fn handle_run(call: &McpToolCall, config: &Config) -> Result<McpToolResult
 			));
 		}
 	};
-	// `--name <id>` creates a fresh session if `<id>.jsonl` doesn't exist
-	// and resumes it if it does — works for both the first call and
-	// every subsequent turn against the same tap-run id.
+	// --name binds the manifest; only an explicit continuation may load its transcript.
 	let mut acp_args: Vec<String> = vec![
 		"acp".to_string(),
 		role.clone(),
@@ -623,6 +640,9 @@ async fn handle_run(call: &McpToolCall, config: &Config) -> Result<McpToolResult
 		id.clone(),
 		"--bound-tap".into(),
 	];
+	if resume {
+		acp_args.extend(["--resume".into(), id.clone()]);
+	}
 	if mode.readonly {
 		acp_args.push("--readonly".to_string());
 	}

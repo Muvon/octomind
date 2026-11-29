@@ -166,6 +166,7 @@ fn plan_cleared_writes_marker() {
 fn schedule_snapshot_writes_entries() {
 	let _guard = DataDirGuard::new();
 	let entry = ScheduleEntry::new(
+		"schedule1".into(),
 		"check builds".to_string(),
 		ScheduleAction::Message {
 			message: "run cargo check".to_string(),

@@ -48,7 +48,7 @@ pub fn get_recall_function() -> McpFunction {
 		annotations: Some(rmcp::model::ToolAnnotations::new().read_only(true).open_world(false)),
 		description: "Retrieve the verbatim archived messages behind compressed-context block IDs.
 
-After conversation compression, the summary's <folded_state> units cite block IDs like b:1a2b3c4d (refs attribute), and archived tool packets are listed with the same IDs. The raw messages are archived losslessly; this tool returns them exactly as they were.
+After conversation compression, the summary's <folded_state> units cite block IDs like block17 (refs attribute), and archived tool packets are listed with the same IDs. The raw messages are archived losslessly; this tool returns them exactly as they were.
 
 Use when the summary elided something you now need — exact code, error text, tool output, or user wording. Do not guess elided content; recall it. Max 2 block IDs per call; call again for more."
 			.to_string(),
@@ -60,7 +60,7 @@ Use when the summary elided something you now need — exact code, error text, t
 					"items": { "type": "string" },
 					"minItems": 1,
 					"maxItems": MAX_BLOCKS_PER_CALL,
-					"description": "Block IDs to dereference (as cited in <folded_state> refs, e.g. \"b:1a2b3c4d\")"
+					"description": "Block IDs to dereference (as cited in <folded_state> refs, e.g. \"block17\")"
 				}
 			},
 			"required": ["ids"],
@@ -96,30 +96,36 @@ pub async fn execute_recall(call: &McpToolCall) -> Result<McpToolResult> {
 		));
 	}
 
-	let unknown: Vec<&str> = ids
-		.iter()
-		.filter(|id| !registry.contains_key(id.as_str()))
-		.map(String::as_str)
-		.collect();
-	if !unknown.is_empty() {
-		return Err(anyhow!(
-			"unknown block ID(s): {} — valid IDs are cited in <folded_state> refs",
-			unknown.join(", ")
-		));
+	// Resolve only handles belonging to this session; old summaries cite the canonical IDs directly.
+	let mut by_index: BTreeMap<PathBuf, Vec<(&str, &str)>> = BTreeMap::new();
+	for requested in &ids {
+		let (id, entry) = if let Some(pair) = registry.get_key_value(requested) {
+			pair
+		} else {
+			let mut matches = registry
+				.iter()
+				.filter(|(_, entry)| entry.handle.as_ref() == Some(requested));
+			let pair = matches
+				.next()
+				.ok_or_else(|| anyhow!("unknown block ID: {requested} — use the refs cited in <folded_state>"))?;
+			anyhow::ensure!(matches.next().is_none(), "ambiguous archive handle: {requested}");
+			pair
+		};
+		by_index
+			.entry(entry.index_path.clone())
+			.or_default()
+			.push((requested, id));
 	}
-
-	// Blocks may span several compression cycles, each with its own sidecar
-	// index; group the dereferences per index file.
-	let mut by_index: BTreeMap<PathBuf, Vec<String>> = BTreeMap::new();
-	for id in &ids {
-		let entry = &registry[id.as_str()];
-		by_index.entry(entry.index_path.clone()).or_default().push(id.clone());
-	}
-
 	let mut output = String::new();
-	for (index_path, block_ids) in by_index {
-		let messages = archive::read_blocks(&index_path, &block_ids)?;
-		output.push_str(&format!("<recall ids=\"{}\">\n", block_ids.join(" ")));
+	for (index_path, blocks) in by_index {
+		let canonical = blocks.iter().map(|(_, id)| (*id).to_owned()).collect::<Vec<_>>();
+		let messages = archive::read_blocks(&index_path, &canonical)?;
+		let cited = blocks
+			.iter()
+			.map(|(requested, _)| *requested)
+			.collect::<Vec<_>>()
+			.join(" ");
+		output.push_str(&format!("<recall ids=\"{cited}\">\n"));
 		for message in &messages {
 			output.push_str(&format!("[{}] {}\n", message.role, message.content.trim()));
 		}

@@ -182,7 +182,7 @@ contain 15 sessions; the default is 1. Zero, invalid, or out-of-range pages retu
 
 ### `/new [TITLE]`
 
-- `/new` (no argument) creates a **new** session with a generated name in the same format as `octomind run`: `YYMMDD-basename-HHMM-uuid4short`.
+- `/new` (no argument) creates a **new** session with a generated name in the same format as `octomind run`: `YYMMDD-basename-HHMM-sessionN`.
 - `/new <title...>` creates a new session and sets the given title (same as `/rename`). The title may contain spaces (all arguments are joined).
 
 This command does **not** display current session info — use [`/info`](#info) for that.

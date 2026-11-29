@@ -420,6 +420,8 @@ async fn test_schedule_tool_permissions_entries_and_workdir_are_session_isolated
 		let id =
 			extract_id(&success(json!({"command": "add", "tool_call": {"name": "schedule", "arguments": {}}})).await);
 		crate::mcp::set_thread_working_directory(captured.join("changed-after-add"));
+		// The first handle can exist in both sessions; the second exists only in the owner.
+		let owner_only = extract_id(&success(json!({"command": "add", "message": "owner only"})).await);
 		let first_entries = entries();
 		assert_eq!(first_entries[0]["workdir"], json!(captured));
 
@@ -439,6 +441,7 @@ async fn test_schedule_tool_permissions_entries_and_workdir_are_session_isolated
 				denied.extract_content()
 			);
 			let own_id = extract_id(&success(json!({"command": "add", "message": "second session"})).await);
+			assert_eq!(own_id, id, "the same local handle must name independent entries");
 			let second_entries = entries();
 			let denied_edit = execute_schedule_tool(&call(json!({
 				"command": "edit", "id": own_id, "description": "must not change",
@@ -458,10 +461,11 @@ async fn test_schedule_tool_permissions_entries_and_workdir_are_session_isolated
 				"a tool grant in another session must not permit this edit"
 			);
 			for command in ["edit", "remove"] {
-				let result =
-					execute_schedule_tool(&call(json!({"command": command, "id": id, "message": "intrusion"})))
-						.await
-						.expect("cross-session id is an error result");
+				let result = execute_schedule_tool(&call(
+					json!({"command": command, "id": owner_only, "message": "intrusion"}),
+				))
+				.await
+				.expect("cross-session id is an error result");
 				assert!(result.is_error(), "{command}: {}", result.extract_content());
 				assert!(
 					result.extract_content().contains("No scheduled entry"),
@@ -534,7 +538,13 @@ fn test_schedule_entry_flattened_actions_roundtrip_and_legacy_message_defaults_t
 			json!({"tool_call": {"name": "schedule", "arguments": {"nested": [null, false, 0]}}, "workdir": workdir}),
 		),
 	] {
-		let entry = ScheduleEntry::new("snapshot".to_string(), action, chrono::Local::now(), Some(300));
+		let entry = ScheduleEntry::new(
+			"schedule1".into(),
+			"snapshot".to_string(),
+			action,
+			chrono::Local::now(),
+			Some(300),
+		);
 		let encoded = serde_json::to_value(&entry).expect("serialize action entry");
 		assert!(encoded.get("action").is_none(), "action must be flattened: {encoded}");
 		for key in ["message", "tool_call", "workdir"] {

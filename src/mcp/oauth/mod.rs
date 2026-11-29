@@ -30,7 +30,7 @@ pub use cimd::resolve_client_id;
 pub use discovery::{clear_all_discovered_oauth_cache, clear_discovered_oauth_cache, discover_oauth_from_mcp_server};
 pub use flow::{
 	build_authorization_url, exchange_code_for_token, generate_pkce_pair, generate_state, is_token_expired,
-	refresh_access_token, token_expires_at, OAuthTokenResponse, PkcePair,
+	refresh_access_token, token_expires_at, OAuthTokenResponse, PkcePair, RefreshError, INVALID_CLIENT_ERROR,
 };
 pub use token_store::{clear_token, get_valid_token, load_token, save_token, TokenMetadata, TokenResult};
 
@@ -304,7 +304,10 @@ async fn server_lock(server_name: &str) -> Arc<Mutex<()>> {
 /// Renew the stored access token with its refresh token (RFC 6749 §6).
 /// `Ok(None)` when no refresh token is stored or the authorization server
 /// rejects it; the rejection is logged because it is why the user is asked to
-/// sign in again.
+/// sign in again. A rejected token is deleted so it is never sent again; a
+/// transient failure (network, 5xx) keeps it. `invalid_client` means the server
+/// forgot our registered client, so the registration goes too and the next
+/// sign-in registers once.
 async fn refresh_stored_token(config: &OAuthConfig, server_name: &str) -> Result<Option<String>, anyhow::Error> {
 	let stored = load_token(server_name)
 		.await
@@ -318,9 +321,27 @@ async fn refresh_stored_token(config: &OAuthConfig, server_name: &str) -> Result
 
 	let response = match refresh_access_token(config, &refresh_token).await {
 		Ok(response) => response,
-		Err(e) => {
+		Err(RefreshError::Rejected { status, error, body }) => {
 			crate::log_error!(
-				"OAuth token refresh for '{}' rejected, sign-in required: {}",
+				"OAuth token refresh for '{}' rejected ({}), sign-in required: {}",
+				server_name,
+				status,
+				body
+			);
+			if error.as_deref() == Some(INVALID_CLIENT_ERROR) {
+				if let Err(e) = token_store::clear_registration(server_name).await {
+					crate::log_error!("Failed to delete client registration for '{}': {}", server_name, e);
+				}
+				clear_discovered_oauth_cache(server_name);
+			}
+			if let Err(e) = clear_token(server_name, false, None, None, None).await {
+				crate::log_error!("Failed to delete rejected OAuth token for '{}': {}", server_name, e);
+			}
+			return Ok(None);
+		}
+		Err(e @ RefreshError::Transient(_)) => {
+			crate::log_error!(
+				"OAuth token refresh for '{}' failed, keeping the token: {}",
 				server_name,
 				e
 			);

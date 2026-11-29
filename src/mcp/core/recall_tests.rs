@@ -250,6 +250,40 @@ async fn recall_filters_non_string_id_entries() {
 	assert!(content.contains("[user] kept"), "content: {content}");
 }
 
+#[tokio::test]
+#[serial_test::serial]
+async fn readable_handle_and_legacy_hash_recall_the_same_verified_block() {
+	let _lock = crate::session::chat::test_support::ENV_LOCK.lock().await;
+	let tmp = tempfile::tempdir().unwrap();
+	let _env = crate::session::chat::test_support::EnvGuard::new(&["OCTOMIND_DATA_DIR"]);
+	std::env::set_var("OCTOMIND_DATA_DIR", tmp.path());
+	write_sidecar(
+		tmp.path(),
+		"one",
+		"fold",
+		&[msg("tool", "literal block1")],
+		&[("b:legacy", 1, 1)],
+	);
+	let path = tmp.path().join("sessions/archive/one/fold.blocks.jsonl");
+	let mut row: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+	row["handle"] = json!("block1");
+	std::fs::write(path, row.to_string()).unwrap();
+	crate::session::context::with_session_id("one".into(), async {
+		for id in ["block1", "b:legacy"] {
+			let text = execute_recall(&call(json!({"ids":[id]})))
+				.await
+				.unwrap()
+				.extract_content();
+			assert!(text.contains(&format!("<recall ids=\"{id}\">\n[tool] literal block1")));
+		}
+	})
+	.await;
+	crate::session::context::with_session_id("other".into(), async {
+		assert!(execute_recall(&call(json!({"ids":["block1"]}))).await.is_err());
+	})
+	.await;
+}
+
 #[test]
 fn recall_function_schema_bounds_the_batch_size() {
 	let f = get_recall_function();

@@ -364,3 +364,103 @@ async fn is_authenticated_reflects_stored_token_lifecycle() {
 		"cleared token must deauthenticate"
 	);
 }
+
+// ------------------------------------------------------------------
+// refresh rejection — stored credentials
+// ------------------------------------------------------------------
+
+/// Token endpoint that answers every request and counts them.
+async fn spawn_counting_token_endpoint(
+	status: &'static str,
+	body: &'static str,
+) -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+	use tokio::io::{AsyncReadExt, AsyncWriteExt};
+	let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+		.await
+		.expect("bind token stub");
+	let url = format!("http://{}/oauth/token", listener.local_addr().expect("addr"));
+	let requests = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+	let counter = requests.clone();
+	tokio::spawn(async move {
+		while let Ok((mut sock, _)) = listener.accept().await {
+			counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+			let mut buf = vec![0u8; 8192];
+			let _ = sock.read(&mut buf).await;
+			let response = format!(
+				"HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+				body.len()
+			);
+			let _ = sock.write_all(response.as_bytes()).await;
+		}
+	});
+	(url, requests)
+}
+
+#[serial]
+#[tokio::test]
+async fn rejected_refresh_deletes_token_and_is_not_retried() {
+	let server = unique_server("oauth-refresh-dead");
+	store_refreshable_token(&server, now_secs() + 60).await;
+	let (token_url, requests) = spawn_counting_token_endpoint("400 Bad Request", r#"{"error":"invalid_grant"}"#).await;
+	let mut config = valid_config();
+	config.token_url = token_url;
+
+	let token = get_access_token_non_interactive(&config, &server).await.unwrap();
+	assert_eq!(token, None);
+	assert_eq!(requests.load(std::sync::atomic::Ordering::SeqCst), 1);
+	assert!(token_store::load_token(&server).await.unwrap().is_none());
+
+	let token = get_access_token_non_interactive(&config, &server).await.unwrap();
+	assert_eq!(token, None);
+	assert_eq!(
+		requests.load(std::sync::atomic::Ordering::SeqCst),
+		1,
+		"the dead refresh token must not be sent again"
+	);
+}
+
+#[serial]
+#[tokio::test]
+async fn server_error_on_refresh_keeps_token() {
+	let server = unique_server("oauth-refresh-5xx");
+	store_refreshable_token(&server, now_secs() + 60).await;
+	let (token_url, requests) =
+		spawn_counting_token_endpoint("503 Service Unavailable", r#"{"error":"temporarily_unavailable"}"#).await;
+	let mut config = valid_config();
+	config.token_url = token_url;
+
+	let token = get_access_token_non_interactive(&config, &server).await.unwrap();
+	assert_eq!(token, None);
+	assert_eq!(requests.load(std::sync::atomic::Ordering::SeqCst), 1);
+	let stored = token_store::load_token(&server).await.unwrap().expect("token kept");
+	assert_eq!(stored.refresh_token.as_deref(), Some("stored-refresh-token"));
+
+	clear_token(&server, false, None, None, None).await.unwrap();
+}
+
+#[serial]
+#[tokio::test]
+async fn invalid_client_on_refresh_deletes_registration() {
+	let server = unique_server("oauth-refresh-invalid-client");
+	store_refreshable_token(&server, now_secs() + 60).await;
+	token_store::save_registration(
+		&server,
+		&token_store::ClientRegistration {
+			client_id: "forgotten-client".to_string(),
+			client_secret: None,
+			registration_endpoint: "https://auth.example.com/register".to_string(),
+			redirect_uri: "http://localhost:34567/oauth/callback".to_string(),
+		},
+	)
+	.await
+	.unwrap();
+	let (token_url, _requests) =
+		spawn_counting_token_endpoint("401 Unauthorized", r#"{"error":"invalid_client"}"#).await;
+	let mut config = valid_config();
+	config.token_url = token_url;
+
+	let token = get_access_token_non_interactive(&config, &server).await.unwrap();
+	assert_eq!(token, None);
+	assert!(token_store::load_registration(&server).await.unwrap().is_none());
+	assert!(token_store::load_token(&server).await.unwrap().is_none());
+}

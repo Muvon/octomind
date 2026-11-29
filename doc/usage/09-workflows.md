@@ -436,8 +436,8 @@ raw output — the session already holds the full context, so it just needs the 
 makes the generator↔tester GAN pattern work without re-feeding the whole spec each iteration.
 
 Each step owns its own session ID. In a loop, `developer` and `tester` accumulate independent histories. The generated
-session name has the form `wf-<sanitized-workflow-name>-<step-name>-<short-uuid>` (workflow name sanitized to ASCII
-alphanumerics and `-`; short-uuid is the first segment of a UUIDv4). The workflow remembers these names only for this
+session name has the form `wf-<sanitized-workflow-name>-<step-name>-runN` (workflow and step names sanitized to ASCII
+alphanumerics and `-`; N is reserved in the shared sessions directory). The workflow remembers these names only for this
 invocation and does not reuse them in a later workflow run. This does not delete their persisted session files or undo
 filesystem changes.
 

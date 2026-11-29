@@ -522,13 +522,6 @@ fn fmt_stats_renders_duration_cost_tokens_and_tools() {
 }
 
 #[test]
-fn short_uuid_is_the_first_uuid_segment() {
-	let id = short_uuid();
-	assert_eq!(id.len(), 8, "uuid v4 first segment is 8 hex chars");
-	assert!(id.chars().all(|c| c.is_ascii_hexdigit()), "got: {id}");
-}
-
-#[test]
 fn display_helpers_write_without_panicking() {
 	// These render to stderr only; the contract under test is that every
 	// block/line shape completes for both empty and populated content.

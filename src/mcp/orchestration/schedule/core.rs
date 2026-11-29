@@ -453,8 +453,17 @@ fn handle_add(call: &McpToolCall) -> Result<McpToolResult> {
 		}
 
 		let repeating = every_is_idle;
-		let entry = ScheduleEntry::new_idle(description.clone(), action, repeating);
-		let id = entry.id.clone();
+		let id = match get_store().lock().unwrap().next_id() {
+			Ok(id) => id,
+			Err(e) => {
+				return Ok(McpToolResult::error(
+					call.tool_name.clone(),
+					call.tool_id.clone(),
+					format!("Cannot allocate schedule ID: {e:#}"),
+				))
+			}
+		};
+		let entry = ScheduleEntry::new_idle(id.clone(), description.clone(), action, repeating);
 		get_store().lock().unwrap().add(entry);
 		persist_schedule_snapshot();
 		if let Some(sid) = crate::session::context::current_session_id() {
@@ -524,8 +533,17 @@ fn handle_add(call: &McpToolCall) -> Result<McpToolResult> {
 		None => None,
 	};
 
-	let entry = ScheduleEntry::new(description.clone(), action, trigger_at, interval_secs);
-	let id = entry.id.clone();
+	let id = match get_store().lock().unwrap().next_id() {
+		Ok(id) => id,
+		Err(e) => {
+			return Ok(McpToolResult::error(
+				call.tool_name.clone(),
+				call.tool_id.clone(),
+				format!("Cannot allocate schedule ID: {e:#}"),
+			))
+		}
+	};
+	let entry = ScheduleEntry::new(id.clone(), description.clone(), action, trigger_at, interval_secs);
 	let countdown = entry.countdown();
 	let trigger_fmt = entry.trigger_at.format("%Y-%m-%d %H:%M:%S").to_string();
 

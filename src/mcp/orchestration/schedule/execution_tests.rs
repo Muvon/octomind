@@ -72,6 +72,7 @@ impl TestSession {
 
 	fn entry(&self, name: &str, arguments: Value) -> ScheduleEntry {
 		ScheduleEntry::new(
+			get_schedule_storage(&self.id).lock().unwrap().next_id().unwrap(),
 			format!("scheduled execution fixture {}", self.tool),
 			ScheduleAction::ToolCall {
 				tool_call: ScheduledToolCall {

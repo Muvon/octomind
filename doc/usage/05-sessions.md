@@ -473,8 +473,11 @@ grows as the session continues rather than being rewritten.
 `OCTOMIND_DATA_DIR` changes the parent data directory. Runtime processes, monitors, and MCP connections must be
 initialized again on restart; saving a conversation does not preserve running processes.
 
-Auto-generated session names follow the pattern `YYMMDD-<project-basename>-HHMM-<uuid>`, where `<uuid>` is the first 4
-characters of a UUID. A `--name` you pass replaces this generated name.
+Auto-generated session names follow `YYMMDD-<project-basename>-HHMM-sessionN`. Processes sharing a data directory
+reserve distinct numbers. A `--name` you pass replaces the generated name; existing sessions are not renamed.
+
+When backing up or moving sessions, include `sessions/handles/` (the allocation counters) and `sessions/archive/`
+(the archived messages, indexes and block-name maps). These are persistent state, not disposable caches.
 
 To inspect a saved session, resume it and open the local viewer:
 

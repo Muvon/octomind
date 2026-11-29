@@ -78,6 +78,26 @@ pub fn get_config_dir() -> Result<PathBuf> {
 	Ok(config_dir)
 }
 
+/// A named sequence lives as long as its owner, including across process restarts.
+pub(crate) fn next_handle(kind: &str, session: Option<&str>) -> Result<String> {
+	use sha2::{Digest, Sha256};
+	let root = get_sessions_dir()?.join("handles");
+	let scope = session.map_or_else(|| root.join("global"), |id| root.join(hex::encode(Sha256::digest(id))));
+	octolib::utils::scoped_id::next(&scope.join(kind), kind)
+}
+
+/// A user can explicitly name a transcript in the same directory as generated sessions.
+pub(crate) fn next_transcript_name(stem: &str, kind: &str) -> Result<String> {
+	let dir = get_sessions_dir()?;
+	loop {
+		let suffix = next_handle(kind, None)?;
+		let name = format!("{stem}-{suffix}");
+		if !dir.join(format!("{name}.jsonl.zst")).try_exists()? {
+			return Ok(name);
+		}
+	}
+}
+
 /// Get the sessions directory path
 pub fn get_sessions_dir() -> Result<PathBuf> {
 	let data_dir = get_octomind_data_dir()?;

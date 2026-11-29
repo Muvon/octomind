@@ -103,17 +103,16 @@ async fn test_monitor_start_list_stop_lifecycle() {
 		.expect("stop dispatches");
 		assert!(is_err(&result), "got: {}", text_of(&result));
 
-		// If the start output names an id (mon-N), stopping it must work
-		// whether it is still running or already done.
-		if let Some(id) = start_text
-			.split_whitespace()
-			.find(|w| w.starts_with("mon-"))
-			.map(|w| w.trim_matches(|c: char| !c.is_alphanumeric() && c != '-'))
-		{
-			let _ = execute_monitor_tool(&monitor_call(serde_json::json!({"action": "stop", "id": id})))
-				.await
-				.expect("stop dispatches");
-		}
+		let id = start_text
+			.strip_prefix("Started monitor [")
+			.and_then(|s| s.split_once("]."))
+			.unwrap()
+			.0;
+		assert!(id.strip_prefix("monitor").unwrap().parse::<u64>().unwrap() > 0);
+		// A short-lived command may already be finished when stop reaches it.
+		let _ = execute_monitor_tool(&monitor_call(serde_json::json!({"action":"stop","id":id})))
+			.await
+			.expect("stop dispatches");
 	})
 	.await;
 	crate::session::context::cleanup_session(&sid);
@@ -316,7 +315,7 @@ async fn monitor_stop_cancels_a_running_monitor() {
 		assert!(!is_err(&result), "start failed: {}", text_of(&result));
 		let id = text_of(&result)
 			.split_whitespace()
-			.find(|w| w.starts_with("[mon-"))
+			.find(|w| w.starts_with("[monitor"))
 			.expect("start output names the monitor id")
 			.trim_matches(|c| c == '[' || c == ']' || c == '.')
 			.to_string();
@@ -359,7 +358,7 @@ async fn monitor_lists_and_stops_a_background_task() {
 	let sid = format!("monitor-task-{}", uuid::Uuid::new_v4());
 	crate::session::context::with_session_id(sid.clone(), async {
 		init_for_session();
-		let key = crate::session::shell_jobs::task_key("toolu_monitor");
+		let key = "job1-2".to_string();
 		let (stop, claim) =
 			crate::session::shell_jobs::register_task_for_session(&sid, "octofs", &key, "shell: cargo test");
 		crate::session::shell_jobs::set_status_for_claim(
@@ -404,11 +403,9 @@ async fn monitor_lists_and_stops_a_background_task() {
 		);
 		assert!(*stop.borrow(), "the task's poller is told to stop");
 
-		let missing = execute_monitor_tool(&monitor_call(
-			serde_json::json!({"action": "stop", "id": "mcp-task:none"}),
-		))
-		.await
-		.expect("dispatch");
+		let missing = execute_monitor_tool(&monitor_call(serde_json::json!({"action": "stop", "id": "job9-999"})))
+			.await
+			.expect("dispatch");
 		assert!(is_err(&missing));
 		crate::session::shell_jobs::clear_for_session(&sid);
 	})

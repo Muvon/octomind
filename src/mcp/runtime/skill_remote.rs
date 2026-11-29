@@ -148,8 +148,12 @@ pub(super) async fn load((server_name, uri): (Option<&str>, &str), call: &crate:
 	let resource = match call.parameters.get("resource") {
 		Some(Value::String(resource)) if !resource.is_empty() => {
 			ensure!(
-				call.parameters.get("manifest").and_then(Value::as_str) == Some(manifest.as_str())
-					&& context::has_remote_skill_manifest(&session_id, &reference, &manifest),
+				context::has_remote_skill_manifest(
+					&session_id,
+					&reference,
+					&manifest,
+					call.parameters.get("manifest").and_then(Value::as_str)
+				),
 				"MCP skill manifest changed or is missing. Load '{name}:{uri}' again"
 			);
 			ensure!(
@@ -201,9 +205,9 @@ pub(super) async fn load((server_name, uri): (Option<&str>, &str), call: &crate:
 		.filter(|file| file.uri != uri)
 		.map(|file| file.uri.as_str())
 		.collect::<Vec<_>>();
-	context::record_remote_skill_manifest(&session_id, reference, manifest.clone());
+	let handle = context::record_remote_skill_manifest(&session_id, reference, manifest)?;
 	Ok(format!(
-		"MCP skill {name}:{uri}\nManifest {manifest}\nSupporting resources: {}\n\n{body}",
+		"MCP skill {name}:{uri}\nManifest {handle}\nSupporting resources: {}\n\n{body}",
 		resources.join(", ")
 	))
 }

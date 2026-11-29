@@ -25,7 +25,6 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::Semaphore;
-use uuid::Uuid;
 
 use super::proc::{run_step, send_done, RunOutcome, RunStepArgs, StepStats};
 use super::schema::{
@@ -294,11 +293,16 @@ impl Executor {
 						self.session_ids.remove(&s.name);
 						self.cost_baseline.remove(&s.name);
 					}
-					let id = self
-						.session_ids
-						.entry(s.name.clone())
-						.or_insert_with(|| format!("wf-{}-{}-{}", sanitize(&self.wf_name), s.name, short_uuid()))
-						.clone();
+					let id = match self.session_ids.entry(s.name.clone()) {
+						std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
+						std::collections::hash_map::Entry::Vacant(e) => {
+							e.insert(crate::directories::next_transcript_name(
+								&format!("wf-{}-{}", sanitize(&self.wf_name), sanitize(&s.name)),
+								"run",
+							)?)
+						}
+					}
+					.clone();
 					// If this session has been used before, compress it with /done first.
 					if *self.used_continue.get(&s.name).unwrap_or(&false) {
 						let _ = send_done(&id, workdir.as_deref()).await;
@@ -983,15 +987,6 @@ fn fmt_dur(d: Duration) -> String {
 		let total = secs.round() as u64;
 		format!("{}m{:02}s", total / 60, total % 60)
 	}
-}
-
-fn short_uuid() -> String {
-	Uuid::new_v4()
-		.to_string()
-		.split('-')
-		.next()
-		.unwrap_or("0000")
-		.to_string()
 }
 
 fn sanitize(s: &str) -> String {

@@ -450,3 +450,27 @@ async fn a_session_initialised_writable_stays_writable() {
 	.await;
 	cleanup_session(&sid);
 }
+
+#[test]
+fn manifest_handle_is_stable_for_exact_approval_only() {
+	let session = format!("manifest-test-{}", uuid::Uuid::new_v4());
+	let skill = "server:skill";
+	let one = record_remote_skill_manifest(&session, skill.into(), "digest-a".into()).unwrap();
+	assert_eq!(
+		one,
+		record_remote_skill_manifest(&session, skill.into(), "digest-a".into()).unwrap()
+	);
+	assert!(has_remote_skill_manifest(&session, skill, "digest-a", Some(&one)));
+	assert!(!has_remote_skill_manifest(
+		&session,
+		"other:skill",
+		"digest-a",
+		Some(&one)
+	));
+	assert!(!has_remote_skill_manifest(&session, skill, "digest-b", Some(&one)));
+	let two = record_remote_skill_manifest(&session, skill.into(), "digest-b".into()).unwrap();
+	assert_ne!(one, two);
+	assert!(!has_remote_skill_manifest(&session, skill, "digest-b", Some(&one)));
+	clear_remote_skill_manifests(&session);
+	assert!(!has_remote_skill_manifest(&session, skill, "digest-b", Some(&two)));
+}

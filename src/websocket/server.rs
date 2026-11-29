@@ -1526,10 +1526,16 @@ async fn handle_session_message(
 
 	// A requested role is resolved and pinned under the session's id before the
 	// session exists, so an auto-named bind that asks for one is named now.
-	let session_id = msg
-		.session_id
-		.clone()
-		.unwrap_or_else(crate::session::chat::session::generate_session_name);
+	let session_id = match msg.session_id.clone() {
+		Some(id) => id,
+		None => match crate::session::chat::session::generate_session_name() {
+			Ok(id) => id,
+			Err(e) => {
+				let error = ServerMessage::error(format!("Internal error: cannot allocate session name: {e:#}"));
+				return refuse_bind(ws_sender, ack, &error).await;
+			}
+		},
+	};
 	let Some(guard) = lock_for_bind(&session_id, &ctx.server).await else {
 		return attach_to_running_turn(&msg, session_id, ack, ws_sender, ctx, active_session_ids).await;
 	};

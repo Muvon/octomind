@@ -42,12 +42,24 @@ fn time_entry(id: &str, trigger_at: DateTime<Local>) -> ScheduleEntry {
 }
 
 #[test]
-fn new_mints_short_unique_ids_and_defaults_to_time_mode() {
-	let a = ScheduleEntry::new("a".into(), Message { message: "m".into() }, Local::now(), None);
-	let b = ScheduleEntry::new("b".into(), Message { message: "m".into() }, Local::now(), Some(60));
-	assert_eq!(a.id.len(), 8);
-	assert_eq!(b.id.len(), 8);
-	assert_ne!(a.id, b.id);
+fn store_allocates_unique_ids_and_new_defaults_to_time_mode() {
+	let mut store = ScheduleStore::new();
+	let a = ScheduleEntry::new(
+		store.next_id().unwrap(),
+		"a".into(),
+		Message { message: "m".into() },
+		Local::now(),
+		None,
+	);
+	let b = ScheduleEntry::new(
+		store.next_id().unwrap(),
+		"b".into(),
+		Message { message: "m".into() },
+		Local::now(),
+		Some(60),
+	);
+	assert_eq!(a.id, "schedule1");
+	assert_eq!(b.id, "schedule2");
 	assert_eq!(a.trigger_mode, TriggerMode::Time);
 	assert_eq!(b.trigger_mode, TriggerMode::Time);
 	assert_eq!(a.interval_secs, None);
@@ -57,8 +69,8 @@ fn new_mints_short_unique_ids_and_defaults_to_time_mode() {
 
 #[test]
 fn new_idle_encodes_repeating_via_interval_flag() {
-	let one_shot = ScheduleEntry::new_idle("d".into(), Message { message: "m".into() }, false);
-	let repeating = ScheduleEntry::new_idle("d".into(), Message { message: "m".into() }, true);
+	let one_shot = ScheduleEntry::new_idle("schedule3".into(), "d".into(), Message { message: "m".into() }, false);
+	let repeating = ScheduleEntry::new_idle("schedule4".into(), "d".into(), Message { message: "m".into() }, true);
 	assert_eq!(one_shot.trigger_mode, TriggerMode::Idle);
 	assert_eq!(repeating.trigger_mode, TriggerMode::Idle);
 	assert_eq!(one_shot.interval_secs, None, "one-shot idle entry");
@@ -67,7 +79,7 @@ fn new_idle_encodes_repeating_via_interval_flag() {
 
 #[test]
 fn countdown_formats_by_magnitude() {
-	let idle = ScheduleEntry::new_idle("d".into(), Message { message: "m".into() }, false);
+	let idle = ScheduleEntry::new_idle("schedule5".into(), "d".into(), Message { message: "m".into() }, false);
 	assert_eq!(idle.countdown(), "when idle");
 
 	assert_eq!(time_entry("p", Local::now() - Duration::seconds(60)).countdown(), "now");
@@ -124,7 +136,7 @@ fn reschedule_skips_catch_up_burst_when_overdue() {
 
 #[test]
 fn reschedule_idle_entry_resets_trigger_to_now() {
-	let mut e = ScheduleEntry::new_idle("d".into(), Message { message: "m".into() }, true);
+	let mut e = ScheduleEntry::new_idle("schedule6".into(), "d".into(), Message { message: "m".into() }, true);
 	e.trigger_at = Local::now() - Duration::hours(3);
 	let next = e.reschedule();
 	assert_eq!(next.id, e.id);
@@ -159,8 +171,14 @@ fn serde_roundtrip_preserves_every_field() {
 fn tool_action_roundtrip_preserves_payload_and_workdir() {
 	let action = tool_action("scheduled-workdir");
 	for entry in [
-		ScheduleEntry::new("tool".into(), action.clone(), Local::now(), Some(60)),
-		ScheduleEntry::new_idle("tool".into(), action, true),
+		ScheduleEntry::new(
+			"schedule7".into(),
+			"tool".into(),
+			action.clone(),
+			Local::now(),
+			Some(60),
+		),
+		ScheduleEntry::new_idle("schedule8".into(), "tool".into(), action, true),
 	] {
 		let json = serde_json::to_value(&entry).expect("serialize tool entry");
 		assert!(json.get("action").is_none(), "action must be flattened");
@@ -178,7 +196,12 @@ fn tool_action_roundtrip_preserves_payload_and_workdir() {
 
 #[test]
 fn tool_action_snapshot_requires_tool_fields_and_workdir() {
-	let entry = ScheduleEntry::new_idle("tool".into(), tool_action("scheduled-workdir"), false);
+	let entry = ScheduleEntry::new_idle(
+		"schedule9".into(),
+		"tool".into(),
+		tool_action("scheduled-workdir"),
+		false,
+	);
 	let json = serde_json::to_value(&entry).unwrap();
 	let mut missing_workdir = json.clone();
 	missing_workdir.as_object_mut().unwrap().remove("workdir");
@@ -197,8 +220,14 @@ fn tool_action_snapshot_requires_tool_fields_and_workdir() {
 fn reschedule_preserves_tool_action_and_captured_workdir() {
 	let action = tool_action("scheduled-workdir");
 	for entry in [
-		ScheduleEntry::new("tool".into(), action.clone(), Local::now(), Some(60)),
-		ScheduleEntry::new_idle("tool".into(), action, true),
+		ScheduleEntry::new(
+			"schedule10".into(),
+			"tool".into(),
+			action.clone(),
+			Local::now(),
+			Some(60),
+		),
+		ScheduleEntry::new_idle("schedule11".into(), "tool".into(), action, true),
 	] {
 		let next = entry.reschedule();
 		assert_eq!(next.id, entry.id);
@@ -346,6 +375,7 @@ fn store_edit_retriggers_sorting_by_new_time() {
 fn pop_due_ignores_idle_and_pop_idle_drains_idle_only() {
 	let mut store = ScheduleStore::new();
 	store.add(ScheduleEntry::new_idle(
+		"schedule12".into(),
 		"d".into(),
 		Message {
 			message: "idle msg".into(),
@@ -372,6 +402,7 @@ fn next_due_duration_tracks_earliest_time_entry() {
 	assert_eq!(store.next_due_duration(), None);
 
 	store.add(ScheduleEntry::new_idle(
+		"schedule13".into(),
 		"d".into(),
 		Message { message: "m".into() },
 		true,

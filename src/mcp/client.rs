@@ -1558,24 +1558,23 @@ fn background_task(
 	service: Arc<McpService>,
 	server: McpServerConfig,
 	task: rmcp::model::CreateTaskResult,
-	tool_id: &str,
+	key: String,
 	session_id: String,
 ) -> rmcp::model::CallToolResult {
 	use crate::session::shell_jobs;
 
-	let key = shell_jobs::task_key(tool_id);
 	let label = task
 		.task
 		.status_message
 		.clone()
 		.filter(|message| !message.is_empty())
-		.unwrap_or_else(|| format!("MCP task {}", task.task.task_id));
+		.unwrap_or_else(|| format!("{} task", server.name()));
 	let (stop, registration) = shell_jobs::register_task_for_session(&session_id, server.name(), &key, &label);
 	let notice = format!(
 		"Still running as background task `{key}` ({label}). Its result arrives by itself as your next user \
 		 message. Do not call `monitor` to check on it: listing shows no progress and does not bring the \
 		 result sooner. Keep doing work that doesn't need it. If none is left, reply with a short status and \
-		 no tool call; the result wakes you. To stop it early, call `monitor` with action `stop` and id `{key}`."
+		 no tool call; the result wakes you. To stop it early, pass this ID to `monitor` with action `stop`."
 	);
 
 	// Task-locals do not cross `tokio::spawn`: re-enter the session so a reconnect
@@ -1845,6 +1844,17 @@ pub async fn call_tool(
 		params = params.with_arguments(arguments);
 	}
 
+	// Any server can answer tools/call with a task. Reserve a process namespace before
+	// dispatch so a naming error can never strand a task already started on the server.
+	static JOB_NAMESPACE: tokio::sync::OnceCell<String> = tokio::sync::OnceCell::const_new();
+	let job_scope = if let Some(session) = crate::session::context::current_session_id() {
+		let namespace = JOB_NAMESPACE
+			.get_or_try_init(|| async { crate::directories::next_handle("job", None) })
+			.await?;
+		Some((session, namespace))
+	} else {
+		None
+	};
 	let mut state_only_rounds = 0usize;
 	for _ in 0..DEFAULT_MRTR_MAX_ROUNDS {
 		match call_tool_round(&service, server, params.clone(), &call.tool_id, &mut cancellation_token).await? {
@@ -1880,12 +1890,14 @@ pub async fn call_tool(
 				// In a session the task runs in the background like a detached shell
 				// job, so a long one never holds the turn. Outside one there is no
 				// inbox to deliver it to later, so the call waits for it.
-				if let Some(session_id) = crate::session::context::current_session_id() {
+				if let Some((session_id, namespace)) = job_scope {
+					static JOB_NUMBER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+					let number = JOB_NUMBER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
 					return Ok(background_task(
 						service,
 						server.clone(),
 						task,
-						&call.tool_id,
+						format!("{namespace}-{number}"),
 						session_id.to_string(),
 					));
 				}

@@ -1706,8 +1706,9 @@ async fn session_task_runs_in_the_background_and_reaches_the_inbox() {
 			.await
 			.expect("a session task must not hold the call")
 			.expect("the call must hand back a notice");
+		let key = launched_job(&result);
 		let notice = result.content[0].as_text().expect("text notice").text.clone();
-		assert!(notice.contains("mcp-task:bg-1"), "{notice}");
+		assert!(notice.contains(&key), "{notice}");
 		assert!(notice.contains("shell: cargo test"), "{notice}");
 		assert!(crate::session::shell_jobs::has_pending_for_session(&session_id));
 
@@ -1715,7 +1716,7 @@ async fn session_task_runs_in_the_background_and_reaches_the_inbox() {
 		assert!(
 			batch[0]
 				.content
-				.starts_with("<background_job task=\"mcp-task:bg-1\">\nbuilt"),
+				.starts_with(&format!("<background_job task=\"{key}\">\nbuilt")),
 			"{}",
 			batch[0].content
 		);
@@ -1831,29 +1832,31 @@ async fn session_task_errors_reach_the_inbox_flagged() {
 	crate::session::context::with_session_id(session_id.clone(), async {
 		crate::session::inbox::init_inbox_for_session();
 
-		tokio::time::timeout(WAIT, call_tool(&server, &tool_call("err-1"), None))
+		let result = tokio::time::timeout(WAIT, call_tool(&server, &tool_call("err-1"), None))
 			.await
 			.expect("a session task must not hold the call")
 			.expect("the call must hand back a notice");
+		let key = launched_job(&result);
 		let batch = next_inbox_batch().await;
 		assert!(
-			batch[0].content.starts_with(
-				"<background_job task=\"mcp-task:err-1\" is_error=\"true\">\n\
+			batch[0].content.starts_with(&format!(
+				"<background_job task=\"{key}\" is_error=\"true\">\n\
 				 Command failed with exit code 3"
-			),
+			)),
 			"{}",
 			batch[0].content
 		);
 
-		tokio::time::timeout(WAIT, call_tool(&server, &tool_call("fail-1"), None))
+		let result = tokio::time::timeout(WAIT, call_tool(&server, &tool_call("fail-1"), None))
 			.await
 			.expect("a session task must not hold the call")
 			.expect("the call must hand back a notice");
+		let key = launched_job(&result);
 		let batch = next_inbox_batch().await;
 		assert!(
 			batch[0]
 				.content
-				.starts_with("<background_job task=\"mcp-task:fail-1\" is_error=\"true\">"),
+				.starts_with(&format!("<background_job task=\"{key}\" is_error=\"true\">")),
 			"{}",
 			batch[0].content
 		);
@@ -1902,13 +1905,13 @@ async fn stopping_a_background_task_cancels_it_and_reports_the_stop() {
 			.await
 			.expect("a session task must not hold the call")
 			.expect("the call must hand back a notice");
+		let key = launched_job(&result);
 		let notice = result.content[0].as_text().expect("text notice").text.clone();
 		assert!(
-			notice.contains("`monitor` with action `stop` and id `mcp-task:stop-1`"),
+			notice.contains(&key) && notice.contains("`monitor` with action `stop`"),
 			"{notice}"
 		);
 
-		let key = crate::session::shell_jobs::task_key("stop-1");
 		tokio::time::timeout(WAIT, async {
 			loop {
 				let status = crate::session::shell_jobs::pending_resources_for_session(&session_id)
@@ -1927,10 +1930,10 @@ async fn stopping_a_background_task_cancels_it_and_reports_the_stop() {
 		assert!(crate::session::shell_jobs::stop_task_for_session(&session_id, &key));
 		let batch = next_inbox_batch().await;
 		assert!(
-			batch[0].content.starts_with(
-				"<background_job task=\"mcp-task:stop-1\" is_error=\"true\">\n\
+			batch[0].content.starts_with(&format!(
+				"<background_job task=\"{key}\" is_error=\"true\">\n\
 				 stopped on request"
-			),
+			)),
 			"{}",
 			batch[0].content
 		);
@@ -2132,11 +2135,12 @@ async fn a_background_task_is_tracked_for_as_long_as_it_keeps_answering() {
 	let session_id = format!("cov-task-long-{}", uuid::Uuid::new_v4());
 	crate::session::context::with_session_id(session_id.clone(), async {
 		crate::session::inbox::init_inbox_for_session();
-		tokio::time::timeout(WAIT, call_tool(&server, &tool_call("long-1"), None))
+		let result = tokio::time::timeout(WAIT, call_tool(&server, &tool_call("long-1"), None))
 			.await
 			.expect("a session task must not hold the call")
 			.expect("the call must hand back a notice");
-		let key = crate::session::shell_jobs::task_key("long-1");
+		let key = launched_job(&result);
+
 		// Four hours in and silent: still tracked, nothing delivered, nobody woken.
 		crate::session::shell_jobs::age_for_tests(&session_id, &key);
 		tokio::time::sleep(Duration::from_millis(200)).await;
@@ -2154,7 +2158,7 @@ async fn a_background_task_is_tracked_for_as_long_as_it_keeps_answering() {
 		assert!(
 			batch[0]
 				.content
-				.starts_with("<background_job task=\"mcp-task:long-1\">\nbuilt after hours"),
+				.starts_with(&format!("<background_job task=\"{key}\">\nbuilt after hours")),
 			"{}",
 			batch[0].content
 		);
@@ -2247,12 +2251,18 @@ async fn a_dropped_connection_then_the_same_task_id_completes_once() {
 		// Dropping the first responder drops the first connection's transport.
 		first_responder.abort();
 
+		let result = tokio::time::timeout(WAIT, call)
+			.await
+			.expect("the call returned at once")
+			.expect("the call task must not panic")
+			.expect("the call must hand back a notice");
+		let key = launched_job(&result);
 		let batch = next_inbox_batch().await;
 		assert_eq!(batch.len(), 1, "{batch:?}");
 		assert!(
 			batch[0]
 				.content
-				.starts_with("<background_job task=\"mcp-task:drop-1\">\ndone after the drop"),
+				.starts_with(&format!("<background_job task=\"{key}\">\ndone after the drop")),
 			"{}",
 			batch[0].content
 		);
@@ -2262,11 +2272,6 @@ async fn a_dropped_connection_then_the_same_task_id_completes_once() {
 			0,
 			"a dropped connection cancels nothing"
 		);
-		tokio::time::timeout(WAIT, call)
-			.await
-			.expect("the call returned at once")
-			.expect("the call task must not panic")
-			.expect("the call must hand back a notice");
 		second_responder.abort();
 	})
 	.await;
@@ -2327,11 +2332,12 @@ async fn a_task_nobody_could_observe_for_the_whole_budget_is_reported_lost_once(
 	let session_id = format!("cov-task-lost-{}", uuid::Uuid::new_v4());
 	crate::session::context::with_session_id(session_id.clone(), async {
 		crate::session::inbox::init_inbox_for_session();
-		tokio::time::timeout(WAIT, call_tool(&server, &tool_call("gone-1"), None))
+		let result = tokio::time::timeout(WAIT, call_tool(&server, &tool_call("gone-1"), None))
 			.await
 			.expect("a session task must not hold the call")
 			.expect("the call must hand back a notice");
-		let key = crate::session::shell_jobs::task_key("gone-1");
+		let key = launched_job(&result);
+
 		// The first miss starts the budget; mark it as run out, as two hours of
 		// misses would.
 		tokio::time::timeout(WAIT, async {
@@ -2431,11 +2437,12 @@ async fn a_recovered_task_clears_its_outage_and_still_completes() {
 	let session_id = format!("cov-task-blip-{}", uuid::Uuid::new_v4());
 	crate::session::context::with_session_id(session_id.clone(), async {
 		crate::session::inbox::init_inbox_for_session();
-		tokio::time::timeout(WAIT, call_tool(&server, &tool_call("blip-1"), None))
+		let result = tokio::time::timeout(WAIT, call_tool(&server, &tool_call("blip-1"), None))
 			.await
 			.expect("a session task must not hold the call")
 			.expect("the call must hand back a notice");
-		let key = crate::session::shell_jobs::task_key("blip-1");
+		let key = launched_job(&result);
+
 		tokio::time::timeout(WAIT, async {
 			while !crate::session::shell_jobs::exhaust_outage_for_tests(&session_id, &key) {
 				tokio::time::sleep(Duration::from_millis(10)).await;
@@ -2451,7 +2458,7 @@ async fn a_recovered_task_clears_its_outage_and_still_completes() {
 		assert!(
 			batch[0]
 				.content
-				.starts_with("<background_job task=\"mcp-task:blip-1\">\ndone after a blip"),
+				.starts_with(&format!("<background_job task=\"{key}\">\ndone after a blip")),
 			"{}",
 			batch[0].content
 		);
@@ -2573,11 +2580,12 @@ async fn dropping_the_observer_ends_the_polling_without_cancelling_the_task() {
 	let session_id = format!("cov-task-orphan-{}", uuid::Uuid::new_v4());
 	crate::session::context::with_session_id(session_id.clone(), async {
 		crate::session::inbox::init_inbox_for_session();
-		tokio::time::timeout(WAIT, call_tool(&server, &tool_call("orphan-1"), None))
+		let result = tokio::time::timeout(WAIT, call_tool(&server, &tool_call("orphan-1"), None))
 			.await
 			.expect("a session task must not hold the call")
 			.expect("the call must hand back a notice");
-		let key = crate::session::shell_jobs::task_key("orphan-1");
+		let key = launched_job(&result);
+
 		tokio::time::timeout(WAIT, async {
 			while polls.load(Ordering::SeqCst) == 0 {
 				tokio::time::sleep(Duration::from_millis(10)).await;
@@ -3633,6 +3641,7 @@ async fn remote_skill_loads_verified_files_only_after_approval() {
 		assert!(content.contains("Follow the checklist."));
 		assert!(content.contains(REFERENCE));
 		let manifest = content.lines().find_map(|line| line.strip_prefix("Manifest ")).unwrap();
+		assert!(manifest.strip_prefix("manifest").unwrap().parse::<u64>().unwrap() > 0);
 		assert_eq!(reads.load(Ordering::SeqCst), 1);
 
 		let supporting =
@@ -3737,4 +3746,21 @@ async fn a_resource_link_from_a_server_that_cannot_signal_updates_is_not_watched
 #[tokio::test]
 async fn a_resource_link_from_a_server_that_signals_updates_is_watched() {
 	assert!(link_is_watched_after_call_tool("link-gate-subscribe", true).await);
+}
+
+fn launched_job(result: &rmcp::model::CallToolResult) -> String {
+	let notice = &result.content[0].as_text().unwrap().text;
+	let id = notice
+		.split_once("background task `")
+		.unwrap()
+		.1
+		.split_once('`')
+		.unwrap()
+		.0;
+	assert!(id
+		.strip_prefix("job")
+		.and_then(|n| n.split_once('-'))
+		.is_some_and(|(run, seq)| run.parse::<u64>().is_ok() && seq.parse::<u64>().is_ok()));
+	assert_eq!(notice.matches(id).count(), 1);
+	id.to_owned()
 }

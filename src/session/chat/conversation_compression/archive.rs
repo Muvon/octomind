@@ -38,6 +38,8 @@ use std::path::{Path, PathBuf};
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct ArchiveBlockEntry {
 	pub id: String,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub handle: Option<String>,
 	pub kind: super::attention::PacketKind,
 	pub provenance: super::attention::Provenance,
 	pub dependencies: Vec<String>,
@@ -60,6 +62,8 @@ pub(crate) struct ArchiveBundle {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct ArchivedBlockRef {
+	#[serde(default)]
+	pub handle: Option<String>,
 	pub provenance: super::attention::Provenance,
 	pub archive_path: PathBuf,
 	pub index_path: PathBuf,
@@ -134,12 +138,15 @@ pub(super) fn write_archive_with_index_to(
 	let path = write_archive_to(dir, compression_id, messages)?;
 	let index_path = dir.join(format!("{compression_id}.blocks.jsonl"));
 	let mut entries = Vec::with_capacity(packets.len());
-	for packet in packets {
+	let ids: Vec<_> = packets.iter().map(|p| p.id.as_str()).collect();
+	let handles = octolib::utils::scoped_id::intern(&dir.join("block-names.json"), "block", &ids)?;
+	for (packet, handle) in packets.iter().zip(handles) {
 		let block = messages
 			.get(packet.message_start..=packet.message_end)
 			.ok_or_else(|| anyhow::anyhow!("PACT packet {} points outside the archive range", packet.id))?;
 		entries.push(ArchiveBlockEntry {
 			id: packet.id.clone(),
+			handle: Some(handle),
 			kind: packet.kind,
 			provenance: packet.provenance,
 			dependencies: packet.depends_on.clone(),
@@ -229,6 +236,7 @@ pub(crate) fn read_session_block_registry(session_name: &str) -> BTreeMap<String
 			registry.insert(
 				entry.id,
 				ArchivedBlockRef {
+					handle: entry.handle,
 					provenance: entry.provenance,
 					archive_path: archive_path.clone(),
 					index_path: path.clone(),

@@ -23,6 +23,7 @@
 //! always valid, and a lost update at worst forces one extra re-auth.
 
 use anyhow::{anyhow, Context, Result};
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::io::Write;
@@ -57,6 +58,8 @@ pub enum TokenStoreError {
 /// Serializes in-process read-modify-write cycles on the keystore file.
 static FILE_LOCK: Mutex<()> = Mutex::new(());
 
+const REGISTRATIONS_FILE: &str = "client-registrations.json";
+
 /// Plain JSON keystore file: `<data_dir>/keystore.json`, map of server name →
 /// [`TokenMetadata`], mode 0600.
 fn keystore_path() -> Result<PathBuf> {
@@ -70,7 +73,7 @@ fn keystore_path() -> Result<PathBuf> {
 	}
 }
 
-fn read_all(path: &Path) -> Result<HashMap<String, TokenMetadata>, TokenStoreError> {
+fn read_all<T: DeserializeOwned>(path: &Path) -> Result<HashMap<String, T>, TokenStoreError> {
 	match std::fs::read_to_string(path) {
 		// A corrupt file surfaces as SerializationError — it must not silently
 		// degrade into an endless re-auth loop.
@@ -87,8 +90,8 @@ fn read_all(path: &Path) -> Result<HashMap<String, TokenMetadata>, TokenStoreErr
 /// Atomically replace the keystore: write a private (0600) temp file in the
 /// same directory, then rename over the target. Rename is atomic on POSIX and
 /// on NFS, so readers never observe a partial file.
-fn write_all(path: &Path, tokens: &HashMap<String, TokenMetadata>) -> Result<()> {
-	let json = serde_json::to_string_pretty(tokens)?;
+fn write_all<T: Serialize>(path: &Path, records: &HashMap<String, T>) -> Result<()> {
+	let json = serde_json::to_string_pretty(records)?;
 	let dir = path.parent().context("keystore path has no parent")?;
 	std::fs::create_dir_all(dir)?;
 	let tmp = dir.join(format!(".keystore.{}.tmp", std::process::id()));
@@ -121,7 +124,7 @@ pub async fn save_token(server_name: &str, metadata: &TokenMetadata) -> Result<(
 	);
 	let path = keystore_path()?;
 	let _guard = FILE_LOCK.lock().unwrap();
-	let mut tokens = read_all(&path)?;
+	let mut tokens: HashMap<String, TokenMetadata> = read_all(&path)?;
 	tokens.insert(server_name.to_string(), metadata.clone());
 	write_all(&path, &tokens)?;
 	crate::log_debug!("✅ SAVE_TOKEN: stored token for server '{}'", server_name);
@@ -130,7 +133,8 @@ pub async fn save_token(server_name: &str, metadata: &TokenMetadata) -> Result<(
 
 pub async fn load_token(server_name: &str) -> TokenResult {
 	let path = keystore_path().map_err(TokenStoreError::CredentialStoreError)?;
-	match read_all(&path)?.get(server_name).cloned() {
+	let tokens: HashMap<String, TokenMetadata> = read_all(&path)?;
+	match tokens.get(server_name).cloned() {
 		Some(metadata) => {
 			crate::log_debug!(
 				"✅ LOAD_TOKEN: loaded token for '{}', token_prefix='{}...'",
@@ -161,12 +165,58 @@ pub async fn clear_token(
 
 	let path = keystore_path()?;
 	let _guard = FILE_LOCK.lock().unwrap();
-	let mut tokens = read_all(&path)?;
+	let mut tokens: HashMap<String, TokenMetadata> = read_all(&path)?;
 	if tokens.remove(server_name).is_some() {
 		write_all(&path, &tokens)?;
 	}
 
 	tracing::debug!("Cleared OAuth token for server: {}", server_name);
+	Ok(())
+}
+
+/// Client registered with the authorization server by Dynamic Client Registration
+/// (RFC 7591). Kept apart from the token so clearing a token never loses it: the
+/// server binds refresh tokens to this client, so registering again would orphan them.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ClientRegistration {
+	pub client_id: String,
+	#[serde(default)]
+	pub client_secret: Option<String>,
+	/// Endpoint the client was registered at; a different one means a different server.
+	pub registration_endpoint: String,
+	/// Redirect URI sent at registration; the server only accepts this one.
+	pub redirect_uri: String,
+}
+
+/// `<data_dir>/client-registrations.json`: map of server name → [`ClientRegistration`],
+/// stored exactly like the keystore, next to it.
+fn registrations_path() -> Result<PathBuf> {
+	Ok(keystore_path()?.with_file_name(REGISTRATIONS_FILE))
+}
+
+pub async fn save_registration(server_name: &str, registration: &ClientRegistration) -> Result<()> {
+	let path = registrations_path()?;
+	let _guard = FILE_LOCK.lock().unwrap();
+	let mut registrations: HashMap<String, ClientRegistration> = read_all(&path)?;
+	registrations.insert(server_name.to_string(), registration.clone());
+	write_all(&path, &registrations)?;
+	crate::log_debug!("Stored client registration for server '{}'", server_name);
+	Ok(())
+}
+
+pub async fn load_registration(server_name: &str) -> Result<Option<ClientRegistration>> {
+	let registrations: HashMap<String, ClientRegistration> = read_all(&registrations_path()?)?;
+	Ok(registrations.get(server_name).cloned())
+}
+
+pub async fn clear_registration(server_name: &str) -> Result<()> {
+	let path = registrations_path()?;
+	let _guard = FILE_LOCK.lock().unwrap();
+	let mut registrations: HashMap<String, ClientRegistration> = read_all(&path)?;
+	if registrations.remove(server_name).is_some() {
+		write_all(&path, &registrations)?;
+		crate::log_debug!("Cleared client registration for server '{}'", server_name);
+	}
 	Ok(())
 }
 

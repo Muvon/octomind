@@ -240,7 +240,11 @@ async fn initialize_resume_puts_the_logged_plan_and_schedule_into_the_session_st
 		created_at: chrono::Utc::now(),
 		status: PlanStatus::Active,
 	};
+	let schedule = crate::session::context::get_schedule_storage(&name);
+	let first_id = schedule.lock().unwrap().next_id().unwrap();
+	assert_eq!(first_id, "schedule1-1");
 	let entry = ScheduleEntry::new(
+		first_id.clone(),
 		"logged entry".to_string(),
 		ScheduleAction::Message {
 			message: "ping".to_string(),
@@ -262,6 +266,11 @@ async fn initialize_resume_puts_the_logged_plan_and_schedule_into_the_session_st
 		assert_eq!(plan_store.get_plan().expect("plan restored").title, "logged plan");
 	}
 	let schedule_store = crate::session::context::get_schedule_storage(&name);
+	{
+		let mut store = schedule_store.lock().unwrap();
+		assert_eq!(store.entries()[0].id, first_id);
+		assert_eq!(store.next_id().unwrap(), "schedule2-1");
+	}
 	let descriptions: Vec<String> = schedule_store
 		.lock()
 		.unwrap()
@@ -1021,4 +1030,35 @@ async fn a_read_only_session_stays_read_only_on_resume_with_or_without_the_flag(
 		again.session.info.readonly,
 		"the flag stays for the life of the session"
 	);
+}
+
+#[serial_test::serial]
+#[tokio::test]
+async fn fresh_bound_tap_cannot_claim_an_existing_named_transcript() {
+	let _data = DataDirGuard::new();
+	let first = initialized_named_session("tap-developer-run1").await;
+	let file = first.session.session_file.unwrap();
+	let before = std::fs::read(&file).unwrap();
+	let mut config = test_config();
+	config.bound_tap_run = true;
+	assert!(ChatSession::initialize(
+		SessionInitParams::new(&config, "assistant").with_name("tap-developer-run1".into())
+	)
+	.await
+	.is_err());
+	assert_eq!(std::fs::read(file).unwrap(), before);
+	let id = crate::session::tap_runs::generate_id("developer").unwrap();
+	assert_eq!(id, "tap-developer-run2");
+	let fresh = ChatSession::initialize(SessionInitParams::new(&config, "assistant").with_name(id.clone()))
+		.await
+		.unwrap();
+	assert!(!fresh.was_resumed);
+	let resumed = ChatSession::initialize(
+		SessionInitParams::new(&config, "assistant")
+			.with_name(id.clone())
+			.with_resume(id),
+	)
+	.await
+	.unwrap();
+	assert!(resumed.was_resumed);
 }

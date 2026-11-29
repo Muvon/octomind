@@ -326,17 +326,14 @@ fn format_job_info_maps_remaining_status_variants() {
 }
 
 #[test]
-fn generate_id_formats_role_slug_with_hex_suffix() {
-	let id = tap_runs::generate_id("Developer:General");
+fn generate_id_formats_role_slug_with_scoped_sequence() {
+	let id = tap_runs::generate_id("Developer:General").unwrap();
 	assert!(id.starts_with("tap-developer-"), "id: {id}");
 	let suffix = id.rsplit('-').next().expect("suffix");
-	assert_eq!(suffix.len(), 6, "id: {id}");
-	assert!(suffix.chars().all(|c| c.is_ascii_hexdigit()), "suffix: {suffix}");
-	// Consecutive calls differ: the counter is mixed through an odd
-	// multiplier, so distinct counters cannot collide in the low 24 bits.
+	assert!(suffix.strip_prefix("run").unwrap().parse::<u64>().unwrap() > 0);
 	assert_ne!(
-		tap_runs::generate_id("developer:general"),
-		tap_runs::generate_id("developer:general")
+		tap_runs::generate_id("developer:general").unwrap(),
+		tap_runs::generate_id("developer:general").unwrap()
 	);
 }
 

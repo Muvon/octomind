@@ -840,6 +840,7 @@ fn schedule_snapshot_line(descriptions: &[&str]) -> String {
 		.iter()
 		.map(|description| {
 			ScheduleEntry::new(
+				"schedule1".into(),
 				description.to_string(),
 				ScheduleAction::Message {
 					message: "ping".to_string(),

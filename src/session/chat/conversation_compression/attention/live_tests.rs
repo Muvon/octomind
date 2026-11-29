@@ -236,3 +236,49 @@ fn legacy_summaries_without_a_projection_budget_are_sent_as_stored() {
 		None
 	);
 }
+
+#[test]
+fn live_handles_resolve_after_reopen_without_rewriting_quoted_evidence() {
+	let messages = [Message {
+		timestamp: 1,
+		..message("tool", "verbatim payload")
+	}];
+	let packet = build_packets("scope", &messages, "test").remove(0);
+	let id = packet.id.clone();
+	let mut pact = pact_with(packet);
+	pact.live_tokens = 2000;
+	let tmp = tempfile::tempdir().unwrap();
+	for cycle in ["first", "next"] {
+		let archive =
+			super::super::super::archive::write_archive_with_index_to(tmp.path(), cycle, &messages, &pact.packets)
+				.unwrap();
+		let body = format!(r#"<unit id="old" kind="decision" status="established" refs="{id}">literal {id}</unit>"#);
+		let stored = render(&pact, &body, "", cycle, Some(&archive), None);
+		assert!(stored.contains(&format!("refs=\"{id}\" handles=\"block1\"")));
+		let fold_input = super::super::super::knowledge::strip_regrown_sections(&stored);
+		assert!(fold_input.contains(&format!("refs=\"{id}\">literal {id}</unit>")));
+		assert!(!fold_input.contains("handles="));
+		let live = view(&stored);
+		assert!(live.contains(&format!("refs=\"block1\">literal {id}</unit>")));
+		assert!(!live.contains("handles="));
+		assert!(live.contains("block1 L1-1"));
+		let mut governed = pact.clone();
+		governed.enabled = false;
+		let unbounded = super::super::super::knowledge::format_compressed_entry_with_pact(
+			&format!("<folded_state>\n{body}\n</folded_state>"),
+			"",
+			cycle.into(),
+			Some(&archive),
+			&governed,
+			None,
+		);
+		assert!(view(&unbounded).contains(&format!("refs=\"block1\">literal {id}</unit>")));
+		assert_eq!(archive.entries[0].id, id);
+		assert_eq!(archive.entries[0].handle.as_deref(), Some("block1"));
+		let tokens = tiktoken_rs::cl100k_base().unwrap();
+		let named = tokens.encode_ordinary(&live).len();
+		let legacy = tokens.encode_ordinary(&live.replace("block1", &id)).len();
+		assert!(named < legacy, "named {named}, canonical {legacy}");
+		println!("same projected summary, cl100k_base: {legacy} canonical vs {named} named tokens");
+	}
+}

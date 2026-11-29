@@ -615,6 +615,7 @@ fn validator_rejects_prior_sources_that_are_not_exactly_recoverable() {
 	pact.prior_recall.insert(
 		prior_id.clone(),
 		super::super::archive::ArchivedBlockRef {
+			handle: None,
 			provenance: Provenance::ToolObserved,
 			archive_path: std::path::PathBuf::from("/missing/prior.jsonl"),
 			index_path: std::path::PathBuf::from("/missing/prior.blocks.jsonl"),
@@ -1636,6 +1637,7 @@ fn repeated_compaction_keeps_visible_prior_block_recall_coordinates() {
 	pact.prior_recall.insert(
 		"b:prior".into(),
 		super::super::archive::ArchivedBlockRef {
+			handle: None,
 			provenance: Provenance::ToolObserved,
 			archive_path: "/tmp/prior.jsonl".into(),
 			index_path: "/tmp/prior.blocks.jsonl".into(),
@@ -1894,7 +1896,7 @@ fn render_pinned_lines_covers_sources() {
 	assert!(lines.contains("task (source: b:task): ship the release"));
 	assert!(lines.contains("constraint: no force pushes"));
 	assert!(!lines.contains("verification_policy:"));
-	assert!(lines.contains("governance_hash: abc"));
+	assert!(!lines.contains("governance_hash"));
 }
 
 #[test]

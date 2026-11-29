@@ -77,7 +77,25 @@ fn units(body: &str) -> Vec<&str> {
 
 fn compact_unit(unit: &str) -> String {
 	let id = attribute(unit, "id");
+	let unit = select_refs(unit, true);
 	unit.replacen(&format!(" id=\"{id}\""), "", 1)
+}
+
+/// Persist both spellings. The agent sees stable handles; the next fold sees only canonical
+/// refs (which its own prompt encoder converts to fold-local numbers).
+fn select_refs(body: &str, live: bool) -> std::borrow::Cow<'_, str> {
+	static NAMED: LazyLock<Regex> =
+		LazyLock::new(|| Regex::new(r#"(<unit [^<>]* refs=")([^"]*)" handles="([^"]*)">"#).unwrap());
+	NAMED.replace_all(body, if live { r#"${1}${3}">"# } else { r#"${1}${2}">"# })
+}
+
+pub(in crate::session::chat::conversation_compression) fn folded_refs(content: &str, live: bool) -> Option<String> {
+	let start = content.find(FOLDED_OPEN)? + FOLDED_OPEN.len();
+	let end = content[start..].find(FOLDED_CLOSE)? + start;
+	match select_refs(&content[start..end], live) {
+		std::borrow::Cow::Owned(body) => Some(format!("{}{body}{}", &content[..start], &content[end..])),
+		std::borrow::Cow::Borrowed(_) => None,
+	}
 }
 
 fn unit_text(unit: &str) -> &str {
@@ -147,12 +165,13 @@ fn persisted_units(body: &str, pinned: &str) -> String {
 	retained.into_iter().rev().map(|unit| format!("{unit}\n")).collect()
 }
 
-/// The bounded view the provider receives for a summary written by [`render`]:
-/// `None` for a summary without a projection budget (legacy render) or one
-/// whose units already fit.
+/// The provider view: apply the budget when present, and show stable handles even
+/// for governance-only summaries. Unchanged and legacy summaries need no copy.
 pub(crate) fn project(content: &str) -> Option<String> {
 	let open_tag = &content[..content.find('>')?];
-	let state_budget: usize = attribute(open_tag, STATE_ATTRIBUTE).parse().ok()?;
+	let Ok(state_budget) = attribute(open_tag, STATE_ATTRIBUTE).parse::<usize>() else {
+		return folded_refs(content, true);
+	};
 	let start = content.find(FOLDED_OPEN)? + FOLDED_OPEN.len();
 	let end = content[start..].find(FOLDED_CLOSE)? + start;
 	let pinned = band(content, "<pinned_state>", "</pinned_state>").unwrap_or("");
@@ -173,7 +192,9 @@ pub(super) fn render(
 	archive: Option<&super::super::archive::ArchiveBundle>,
 	carried_request: Option<&str>,
 ) -> String {
-	let (pinned, _) = pact.render_live_bands(None, carried_request, "");
+	let named = pact.named_body(body, archive);
+	let body = named.as_str();
+	let pinned = pact.pinned_band(archive, carried_request);
 	let guide = archive
 		.map(|bundle| {
 			format!(
@@ -235,13 +256,26 @@ pub(super) fn render(
 	// sidecar remains linked even if no individual entry fits.
 	let mut index = String::new();
 	let mut entries: Vec<_> = pact.packets.iter().rev().collect();
-	entries.sort_by_key(|packet| std::cmp::Reverse((projected.contains(&packet.id), body.contains(&packet.id))));
+	let visible: HashSet<_> = units(&projected)
+		.into_iter()
+		.flat_map(|u| attribute(u, "refs").split_whitespace())
+		.collect();
+	entries.sort_by_cached_key(|packet| {
+		std::cmp::Reverse((
+			visible.contains(pact.display_block(archive, &packet.id)),
+			body.contains(&packet.id),
+		))
+	});
 	for packet in entries {
 		let lines = archive
 			.and_then(|a| a.entry(&packet.id))
 			.map(|e| format!(" L{}-{}", e.archive_line_start, e.archive_line_end))
 			.unwrap_or_default();
-		let candidate = format!("{index}{}{lines} {}\n", packet.id, packet.descriptor.replace('\n', " "));
+		let candidate = format!(
+			"{index}{}{lines} {}\n",
+			pact.display_block(archive, &packet.id),
+			packet.descriptor.replace('\n', " ")
+		);
 		if crate::session::estimate_tokens(&candidate) <= state_share && view(&frontier, &candidate) <= cap {
 			index = candidate;
 		}
@@ -251,7 +285,8 @@ pub(super) fn render(
 			continue;
 		}
 		let candidate = format!(
-			"{index}{id} {} L{}-{} {}\n",
+			"{index}{} {} L{}-{} {}\n",
+			pact.display_block(archive, id),
 			entry.archive_path.display(),
 			entry.archive_line_start,
 			entry.archive_line_end,

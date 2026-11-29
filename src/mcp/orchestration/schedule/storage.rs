@@ -17,7 +17,6 @@
 use anyhow::{bail, Result};
 use chrono::{DateTime, Duration, Local, NaiveTime};
 use serde::{Deserialize, Serialize};
-use uuid::Uuid;
 
 /// How an entry decides to fire.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
@@ -55,7 +54,7 @@ pub enum ScheduleAction {
 /// A single scheduled task.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ScheduleEntry {
-	/// Short unique ID (first 8 chars of UUID).
+	/// Stable schedule handle; old snapshots retain their original IDs.
 	pub id: String,
 	/// Human-readable description of what this task is about.
 	pub description: String,
@@ -76,12 +75,12 @@ pub struct ScheduleEntry {
 
 impl ScheduleEntry {
 	pub fn new(
+		id: String,
 		description: String,
 		action: ScheduleAction,
 		trigger_at: DateTime<Local>,
 		interval_secs: Option<i64>,
 	) -> Self {
-		let id = Uuid::new_v4().to_string()[..8].to_string();
 		Self {
 			id,
 			description,
@@ -94,8 +93,7 @@ impl ScheduleEntry {
 	}
 
 	/// Build an idle-mode entry. `repeating = true` fires on every idle until removed.
-	pub fn new_idle(description: String, action: ScheduleAction, repeating: bool) -> Self {
-		let id = Uuid::new_v4().to_string()[..8].to_string();
+	pub fn new_idle(id: String, description: String, action: ScheduleAction, repeating: bool) -> Self {
 		Self {
 			id,
 			description,
@@ -171,11 +169,28 @@ impl ScheduleEntry {
 #[derive(Default)]
 pub struct ScheduleStore {
 	entries: Vec<ScheduleEntry>,
+	scope: Option<String>,
+	last_id: u64,
 }
 
 impl ScheduleStore {
 	pub fn new() -> Self {
 		Self::default()
+	}
+
+	/// A persisted session reserves a fresh namespace at open, not on every schedule add:
+	/// an unavailable snapshot destination must not stop the live scheduler.
+	pub(crate) fn open_namespace(&mut self, session: &str) -> Result<()> {
+		self.scope = Some(format!(
+			"{}-",
+			crate::directories::next_handle("schedule", Some(session))?
+		));
+		self.last_id = 0;
+		Ok(())
+	}
+
+	pub(crate) fn next_id(&mut self) -> Result<String> {
+		octolib::utils::scoped_id::advance(&mut self.last_id, self.scope.as_deref().unwrap_or("schedule"))
 	}
 
 	/// Add a new entry. Returns the entry ID.

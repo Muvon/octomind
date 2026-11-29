@@ -548,13 +548,13 @@ These are JSON argument objects for separate MCP calls:
 Use the actual `id` returned by `run` in place of the illustrative ID below:
 
 ```json
-{"action": "stop", "session": "tap-my-agents-9b2c1d"}
+{"action": "stop", "session": "tap-my-agents-run3"}
 ```
 
 After a run has stopped or finished, resume it within the same parent session:
 
 ```json
-{"action": "run", "session": "tap-my-agents-9b2c1d", "prompt": "Summarize your conclusions"}
+{"action": "run", "session": "tap-my-agents-run3", "prompt": "Summarize your conclusions"}
 ```
 
 `workdir` defaults to the parent session's directory. Resume reuses the original role and workdir and rejects an
@@ -566,7 +566,7 @@ To activate capabilities matching an intent in the current session, use the addi
 {"action": "capability", "prompt": "Search the codebase for authentication handlers"}
 ```
 
-Each `run` returns a run id of the form `tap-<role-with-dashes>-<6hex>` (e.g. `tap-my-agents-9b2c1d` for
+Each `run` returns a run id of the form `tap-<role-with-dashes>-runN` (e.g. `tap-my-agents-run3` for
 `my-agents`). Use that id to `stop` a run or to resume it (pass it back as `session` on a subsequent `run`).
 
 `run` ranks the agents the caller may reach by cosine similarity between the prompt and each agent's title and

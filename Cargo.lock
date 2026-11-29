@@ -3398,9 +3398,7 @@ dependencies = [
 
 [[package]]
 name = "octolib"
-version = "0.57.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "833cec8c5b428d8b78d14731c033c4cbf3f51c63b29fd3e7fa70493cf5c360ff"
+version = "0.58.0"
 dependencies = [
  "anyhow",
  "arc-swap",

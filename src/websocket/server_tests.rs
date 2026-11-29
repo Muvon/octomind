@@ -373,6 +373,7 @@ async fn releasing_a_client_turn_wakes_pending_idle_tool_calls_without_inbox_mes
 	let notify = with_session_id(id.clone(), async {
 		init_session_services("assistant", Default::default());
 		let entry = ScheduleEntry::new_idle(
+			"schedule1".into(),
 			String::new(),
 			ScheduleAction::ToolCall {
 				tool_call: ScheduledToolCall {
@@ -3468,6 +3469,7 @@ async fn a_due_timed_schedule_fires_after_the_connection_closed() {
 		.lock()
 		.unwrap()
 		.add(crate::mcp::orchestration::schedule::storage::ScheduleEntry::new(
+			"schedule2".into(),
 			"tick".to_string(),
 			crate::mcp::orchestration::schedule::storage::ScheduleAction::Message {
 				message: "timer says go".to_string(),

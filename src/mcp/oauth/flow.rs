@@ -232,10 +232,32 @@ pub async fn exchange_code_for_token(
 	}
 }
 
+/// OAuth error code of a server that no longer knows our client (RFC 6749 §5.2).
+pub const INVALID_CLIENT_ERROR: &str = "invalid_client";
+
+/// Why a refresh did not yield a token. Callers delete stored credentials only
+/// for `Rejected`; `Transient` leaves them so a later attempt can succeed.
+#[derive(Debug, thiserror::Error)]
+pub enum RefreshError {
+	/// The token endpoint answered 400/401: the refresh token or client is dead.
+	#[error("Token refresh rejected: {status} - {body}")]
+	Rejected {
+		status: u16,
+		/// OAuth `error` code from the response body, when it carried one.
+		error: Option<String>,
+		body: String,
+	},
+	#[error("{0}")]
+	Transient(String),
+}
+
 /// Exchange a stored refresh token for a new access token (RFC 6749 §6).
 /// Mirrors [`exchange_code_for_token`]'s body: public PKCE clients send no
 /// secret, and the RFC 9728 resource scopes the refreshed token too.
-pub async fn refresh_access_token(config: &OAuthConfig, refresh_token: &str) -> Result<OAuthTokenResponse, String> {
+pub async fn refresh_access_token(
+	config: &OAuthConfig,
+	refresh_token: &str,
+) -> Result<OAuthTokenResponse, RefreshError> {
 	let client = reqwest::Client::new();
 
 	// RFC 6749 §6: form-encoded body, same as the code exchange.
@@ -255,19 +277,37 @@ pub async fn refresh_access_token(config: &OAuthConfig, refresh_token: &str) -> 
 		.post(&config.token_url)
 		.header(reqwest::header::ACCEPT, "application/json")
 		.header(reqwest::header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-		.body(serde_urlencoded::to_string(&params).map_err(|e| format!("Encode error: {}", e))?)
+		.body(
+			serde_urlencoded::to_string(&params)
+				.map_err(|e| RefreshError::Transient(format!("Encode error: {}", e)))?,
+		)
 		.send()
 		.await
-		.map_err(|e| format!("Network error: {}", e))?;
+		.map_err(|e| RefreshError::Transient(format!("Network error: {}", e)))?;
 
 	let status = response.status();
-	let text = response.text().await.map_err(|e| format!("Read error: {}", e))?;
+	let text = response
+		.text()
+		.await
+		.map_err(|e| RefreshError::Transient(format!("Read error: {}", e)))?;
 
 	if !status.is_success() {
-		return Err(format!("Token refresh failed: {} - {}", status, text));
+		// Only 400/401 say the credentials themselves are bad; 5xx, 429 and the like may pass.
+		if status == reqwest::StatusCode::BAD_REQUEST || status == reqwest::StatusCode::UNAUTHORIZED {
+			let error = serde_json::from_str::<OAuthErrorResponse>(&text).ok().map(|e| e.error);
+			return Err(RefreshError::Rejected {
+				status: status.as_u16(),
+				error,
+				body: text,
+			});
+		}
+		return Err(RefreshError::Transient(format!(
+			"Token refresh failed: {} - {}",
+			status, text
+		)));
 	}
 
-	serde_json::from_str(&text).map_err(|e| format!("Invalid response: {}", e))
+	serde_json::from_str(&text).map_err(|e| RefreshError::Transient(format!("Invalid response: {}", e)))
 }
 
 /// Lifetime assumed for tokens issued without `expires_in` (GitHub's never

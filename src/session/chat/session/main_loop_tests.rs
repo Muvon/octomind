@@ -209,7 +209,7 @@ async fn background_job_left_running_at_turn_end_is_checked_at_once() {
 #[tokio::test]
 async fn background_task_left_running_at_turn_end_is_never_reported_however_long_it_runs() {
 	let session_id = "main-loop-background-task";
-	let key = crate::session::shell_jobs::task_key("toolu_task");
+	let key = "job1-2".to_string();
 	let status = "shell: cargo test · PID 42 (stop: kill -- -42) · running 30s · test a ... ok";
 	crate::session::shell_jobs::clear_for_session(session_id);
 	let (_stop, claim) =

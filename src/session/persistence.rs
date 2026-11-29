@@ -108,7 +108,7 @@ pub fn find_most_recent_session_for_project(project_dir: &Path) -> Result<Option
 			let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or_default();
 			let name = stem.strip_suffix(".jsonl").unwrap_or(stem);
 
-			// Session name format: YYMMDD-HHMMSS-basename-uuid. Match the basename
+			// Session name format: YYMMDD-basename-HHMM-suffix. Match the basename
 			// as a dash-delimited segment, not a raw substring — otherwise project
 			// "app" also matches sessions of "myapp"/"application".
 			if name.contains(&format!("-{project_basename}-")) {

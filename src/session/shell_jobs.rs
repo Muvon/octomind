@@ -35,7 +35,7 @@
 //! launching call independently of the replaceable inbox deliveries.
 //!
 //! A tool call that a server answers with an MCP task (SEP-2663) is tracked the
-//! same way under `task_key(tool_id)`: there is no resource to read, the client
+//! same way under a unique runtime job handle: there is no resource to read, the client
 //! polls the task itself (`mcp::client::background_task`) and delivers its result.
 //!
 //! Nothing here expires by age: a job is tracked for as long as it can be
@@ -222,12 +222,6 @@ fn note_watched(server_name: &str, server: Option<Arc<McpServerConfig>>, result:
 /// connection it was registered under is gone.
 pub fn register_for_session(session_id: &str, server_name: &str, uri: &str, label: &str) {
 	register(session_id, server_name, uri, label, None, None);
-}
-
-/// Registry key of the MCP task a tool call became. Keyed by the call, which is
-/// unique per session, without depending on the server's task id.
-pub fn task_key(tool_id: &str) -> String {
-	format!("mcp-task:{tool_id}")
 }
 
 /// Register an MCP task. Returns its stop signal for the poller — it turns true

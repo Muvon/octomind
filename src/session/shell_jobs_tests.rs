@@ -138,10 +138,9 @@ fn clear_drops_banked_completions() {
 }
 
 #[tokio::test]
-async fn a_task_is_pending_under_its_call_key_and_banks_its_call_id() {
+async fn a_task_is_pending_under_its_handle_and_banks_its_call_id() {
 	let sid = "shell-jobs-task-session";
-	let key = task_key("toolu_1");
-	assert_eq!(key, "mcp-task:toolu_1");
+	let key = "job1-2".to_string();
 	clear_for_session(sid);
 	let (_stop, _) = crate::mcp::with_plugin_call_id(Some("launch-4".into()), async {
 		register_task_for_session(sid, "octofs", &key, "shell: cargo test")
@@ -167,7 +166,7 @@ async fn a_task_is_pending_under_its_call_key_and_banks_its_call_id() {
 #[test]
 fn a_task_records_its_status_and_is_stopped_through_its_entry() {
 	let sid = "shell-jobs-task-stop-session";
-	let key = task_key("toolu_stop");
+	let key = "job1-2".to_string();
 	let resource = "octofs://jobs/not-a-task";
 	clear_for_session(sid);
 	let (mut stop, claim) = register_task_for_session(sid, "octofs", &key, "shell: cargo test");
@@ -179,7 +178,7 @@ fn a_task_records_its_status_and_is_stopped_through_its_entry() {
 	assert_eq!(pending[1].status, None);
 
 	assert!(!stop_task_for_session(sid, resource), "a resource is not a task");
-	assert!(!stop_task_for_session(sid, "mcp-task:unknown"));
+	assert!(!stop_task_for_session(sid, "job9-999"));
 	assert!(!*stop.borrow());
 	assert!(stop_task_for_session(sid, &key));
 	assert!(*stop.borrow_and_update(), "the poller sees the stop request");
@@ -367,7 +366,7 @@ async fn losing_track_of_a_job_drops_only_that_job() {
 async fn a_job_is_never_dropped_by_age_alone() {
 	let sid = "shell-jobs-age-session";
 	let fresh = "octofs://jobs/fresh";
-	let key = task_key("toolu_fresh");
+	let key = "job1-2".to_string();
 	clear_for_session(sid);
 	let (stop, claim) = register_task_for_session(sid, "octofs", &key, "shell: cargo test");
 	register_for_session(sid, "octofs", fresh, "shell: cargo check");
@@ -395,7 +394,7 @@ async fn a_job_is_never_dropped_by_age_alone() {
 #[tokio::test]
 async fn losing_track_of_the_last_task_releases_its_poller_without_a_stop() {
 	let sid = "shell-jobs-outage-last-task";
-	let key = task_key("toolu_lost");
+	let key = "job1-2".to_string();
 	clear_for_session(sid);
 	let (mut stop, claim) = register_task_for_session(sid, "octofs", &key, "shell: cargo test");
 	assert!(!*stop.borrow_and_update());
@@ -481,7 +480,7 @@ fn an_outage_budget_runs_from_the_first_failure_and_resets_on_success() {
 #[test]
 fn teardown_requests_a_stop_but_a_dropped_entry_only_closes_the_signal() {
 	let sid = "shell-jobs-stop-ownership";
-	let key = task_key("toolu_owner");
+	let key = "job1-2".to_string();
 	clear_for_session(sid);
 	let (stop, _) = register_task_for_session(sid, "octofs", &key, "shell: cargo test");
 	assert!(complete_for_session(sid, &key, "built"));
@@ -729,7 +728,7 @@ async fn a_stale_observer_cannot_touch_a_replaced_registration() {
 #[test]
 fn a_task_registration_comes_with_its_own_claim() {
 	let sid = "shell-jobs-task-claim";
-	let key = task_key("toolu_claim");
+	let key = "job1-2".to_string();
 	clear_for_session(sid);
 	let (_stop, claim) = register_task_for_session(sid, "octofs", &key, "shell: cargo test");
 

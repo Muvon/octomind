@@ -245,6 +245,7 @@ async fn test_flush_due_to_inbox_outside_session_uses_global_store() {
 	drain_global_store();
 	let store = get_store();
 	let entry = ScheduleEntry::new(
+		"schedule1".into(),
 		"global one-shot".to_string(),
 		ScheduleAction::Message {
 			message: "fire and forget".to_string(),
@@ -270,6 +271,7 @@ async fn test_next_schedule_sleep_timer_and_notify_arms_in_session() {
 		// (Some(d), Some(sid)): a due entry resolves via the timer arm.
 		let store = crate::session::context::get_schedule_storage(&"sched-sleep".to_string());
 		store.lock().unwrap().add(ScheduleEntry::new(
+			"schedule2".into(),
 			String::new(),
 			ScheduleAction::Message {
 				message: "due".to_string(),
@@ -301,6 +303,7 @@ async fn test_next_due_in_reads_the_session_store() {
 
 		let store = crate::session::context::get_schedule_storage(&"sched-next-due".to_string());
 		store.lock().unwrap().add(ScheduleEntry::new(
+			"schedule3".into(),
 			String::new(),
 			ScheduleAction::Message {
 				message: "later".to_string(),
@@ -329,6 +332,7 @@ async fn test_next_schedule_sleep_no_session_arms() {
 
 	// (Some(d), None): a due global entry resolves via plain sleep.
 	get_store().lock().unwrap().add(ScheduleEntry::new(
+		"schedule4".into(),
 		String::new(),
 		ScheduleAction::Message {
 			message: "global due".to_string(),
@@ -361,6 +365,7 @@ async fn test_restore_schedule_round_trip_through_session_log() {
 
 	let entries = vec![
 		ScheduleEntry::new(
+			"schedule5".into(),
 			"poll ci".to_string(),
 			ScheduleAction::Message {
 				message: "check the build".to_string(),
@@ -369,6 +374,7 @@ async fn test_restore_schedule_round_trip_through_session_log() {
 			Some(600),
 		),
 		ScheduleEntry::new_idle(
+			"schedule6".into(),
 			"wrap up".to_string(),
 			ScheduleAction::Message {
 				message: "finish the task".to_string(),

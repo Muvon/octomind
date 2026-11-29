@@ -36,10 +36,10 @@ fn test_job(id: &str, role: &str, started_at: SystemTime, status: TapJobStatus) 
 
 #[test]
 fn id_format_is_stable() {
-	let id = generate_id("developer:general");
+	let id = generate_id("developer:general").unwrap();
 	assert!(id.starts_with("tap-developer-general-"));
-	// 4 (tap-) + 17 (developer-general-) + 6 (hex) = 27
-	assert_eq!(id.len(), "tap-developer-general-".len() + 6);
+	assert!(validate_run_id(&id).is_ok());
+	assert!(id.starts_with("tap-developer-general-run"));
 }
 
 #[tokio::test]

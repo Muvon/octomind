@@ -91,7 +91,7 @@ pub(super) fn format_compressed_entry_with_pact(
 	let mut sections = pinned;
 	sections.push('\n');
 	if !body.is_empty() {
-		sections.push_str(body);
+		sections.push_str(&pact.named_body(body, archive));
 		sections.push('\n');
 	}
 	if !frontier_and_recall.is_empty() {
@@ -148,7 +148,8 @@ pub(super) fn strip_regrown_sections(summary: &str) -> String {
 	let stripped = super::attention::working_set::strip_regions(&stripped);
 	let stripped = strip_block(&stripped, "<pinned_state>", "</pinned_state>");
 	let stripped = strip_block(&stripped, ANALYSIS_OPEN, ANALYSIS_CLOSE);
-	strip_recall_index(&stripped)
+	let stripped = strip_recall_index(&stripped);
+	super::attention::live::folded_refs(&stripped, false).unwrap_or(stripped)
 }
 
 /// Remove every `<recall_index>` block from `text`.

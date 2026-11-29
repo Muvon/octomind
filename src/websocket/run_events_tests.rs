@@ -376,7 +376,7 @@ fn acp_events_preserve_terminal_results_and_usage() {
 
 #[test]
 fn run_id_validation_matches_generator_and_rejects_paths_and_package_names() {
-	assert!(tap_runs::validate_run_id(&tap_runs::generate_id("developer:cto")).is_ok());
+	assert!(tap_runs::validate_run_id(&tap_runs::generate_id("developer:cto").unwrap()).is_ok());
 	for id in [
 		"",
 		"owner/repo",

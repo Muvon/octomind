@@ -654,3 +654,47 @@ async fn test_discover_refuses_server_without_pkce() {
 	assert!(err.to_string().contains("PKCE S256"), "{err}");
 	assert!(cached_discovery(&name).is_none(), "failures must not be cached");
 }
+
+#[tokio::test]
+#[serial_test::serial]
+async fn test_second_discovery_reuses_stored_dcr_registration() {
+	let registrations = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+	let counter = registrations.clone();
+	let base = spawn_http_stub(move |method, path, host| {
+		let prm = format!("{{\"resource\":\"http://{host}/mcp\",\"authorization_servers\":[\"http://{host}\"]}}");
+		let asm = format!(
+			"{{\"issuer\":\"http://{host}\",\"authorization_endpoint\":\"http://{host}/oauth/authorize\",\"token_endpoint\":\"http://{host}/oauth/token\",\"code_challenge_methods_supported\":[\"S256\"],\"registration_endpoint\":\"http://{host}/register\"}}"
+		);
+		if method == "GET" && path.ends_with("/.well-known/oauth-protected-resource") {
+			(200, vec![], prm)
+		} else if method == "GET" && path == "/.well-known/oauth-authorization-server" {
+			(200, vec![], asm)
+		} else if method == "POST" && path == "/register" {
+			counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+			(
+				200,
+				vec![],
+				"{\"client_id\":\"dcr-client-123\",\"client_secret\":\"dcr-secret\"}".to_string(),
+			)
+		} else {
+			(404, vec![], String::new())
+		}
+	})
+	.await;
+	let name = unique_server_name("dcr-reuse");
+	let server_url = format!("{base}/mcp/");
+
+	let first = discover_oauth_from_mcp_server(&server_url, &name).await.unwrap();
+	assert_eq!(first.client_id, "dcr-client-123");
+
+	// A new process starts with an empty in-memory cache but the same stored registration.
+	clear_discovered_oauth_cache(&name);
+	let second = discover_oauth_from_mcp_server(&server_url, &name).await.unwrap();
+
+	assert_eq!(second.client_id, "dcr-client-123");
+	assert_eq!(second.client_secret, "dcr-secret");
+	assert_eq!(registrations.load(std::sync::atomic::Ordering::SeqCst), 1);
+
+	clear_discovered_oauth_cache(&name);
+	super::super::token_store::clear_registration(&name).await.unwrap();
+}

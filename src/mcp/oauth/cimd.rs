@@ -23,6 +23,7 @@ use anyhow::{anyhow, Context, Result};
 use serde::{Deserialize, Serialize};
 
 use super::discovery::AuthServerMetadata;
+use super::token_store::{load_registration, save_registration, ClientRegistration};
 use super::OAuthConfig;
 
 /// Octomind's published client metadata document, served by octomind.run. Its URL is the
@@ -135,17 +136,24 @@ async fn register_via_dcr(
 ///
 /// # Strategy (MCP Authorization spec priority order)
 /// 1. CIMD (`client_id_metadata_document_supported: true`): `CLIENT_METADATA_URL`
-/// 2. DCR (RFC 7591) via `registration_endpoint`
+/// 2. DCR (RFC 7591) via `registration_endpoint`; the registration is stored per
+///    server and reused while the endpoint and redirect URI match, because the
+///    server binds refresh tokens to the client they were issued to
 /// 3. If neither is available, return an error — no fallback to hardcoded IDs
 ///
 /// # Arguments
 /// * `oauth_config` - The OAuth config with empty client_id (will be populated)
 /// * `auth_metadata` - Authorization server metadata (drives CIMD/DCR decision)
+/// * `server_name` - Key of the stored registration
 ///
 /// # Returns
 /// * `Ok(OAuthConfig)` - Config with resolved client_id
 /// * `Err` - If neither CIMD nor DCR is available
-pub async fn resolve_client_id(oauth_config: OAuthConfig, auth_metadata: &AuthServerMetadata) -> Result<OAuthConfig> {
+pub async fn resolve_client_id(
+	oauth_config: OAuthConfig,
+	auth_metadata: &AuthServerMetadata,
+	server_name: &str,
+) -> Result<OAuthConfig> {
 	// Strategy 1: CIMD — the published metadata document URL is the client_id
 	if auth_metadata.client_id_metadata_document_supported.unwrap_or(false) {
 		crate::log_debug!("Auth server supports CIMD, using client_id: {}", CLIENT_METADATA_URL);
@@ -159,8 +167,32 @@ pub async fn resolve_client_id(oauth_config: OAuthConfig, auth_metadata: &AuthSe
 	if let Some(ref registration_endpoint) = auth_metadata.registration_endpoint {
 		crate::log_debug!("Auth server provides DCR endpoint: {}", registration_endpoint);
 
+		let stored = load_registration(server_name)
+			.await
+			.context("Failed to read stored client registration")?;
+		if let Some(stored) = stored.filter(|r| {
+			r.registration_endpoint == *registration_endpoint && r.redirect_uri == oauth_config.callback_url
+		}) {
+			crate::log_debug!("Reusing stored client registration for server '{}'", server_name);
+			return Ok(OAuthConfig {
+				client_id: stored.client_id,
+				client_secret: stored.client_secret.unwrap_or_default(),
+				..oauth_config
+			});
+		}
+
 		match register_via_dcr(registration_endpoint, &oauth_config.callback_url, &oauth_config.scopes).await {
 			Ok(dcr_response) => {
+				let registration = ClientRegistration {
+					client_id: dcr_response.client_id.clone(),
+					client_secret: dcr_response.client_secret.clone(),
+					registration_endpoint: registration_endpoint.clone(),
+					redirect_uri: oauth_config.callback_url.clone(),
+				};
+				// The client works for this process either way; a failed save only costs a re-registration next start.
+				if let Err(e) = save_registration(server_name, &registration).await {
+					crate::log_error!("Failed to persist client registration for '{}': {}", server_name, e);
+				}
 				return Ok(OAuthConfig {
 					client_id: dcr_response.client_id,
 					client_secret: dcr_response.client_secret.unwrap_or_default(),

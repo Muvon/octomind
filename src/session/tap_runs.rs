@@ -703,8 +703,11 @@ pub fn validate_run_id(id: &str) -> Result<(), String> {
 				&& role
 					.bytes()
 					.all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
-				&& hash.len() == 6
-				&& hash.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+				&& (hash.strip_prefix("run").is_some_and(|n| {
+					!n.starts_with('0')
+						&& !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())
+						&& n.parse::<u64>().is_ok()
+				}) || hash.len() == 6 && hash.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
 		});
 	if valid {
 		Ok(())
@@ -757,20 +760,8 @@ pub(crate) fn with_run_events<R>(
 	f(events, &session_id).map(Some)
 }
 
-/// Generate a fresh tap-run id from a role tag — `tap-<role-with-dash>-<6hex>`.
-///
-/// The hash component is taken from process id + monotonic counter to
-/// avoid collisions inside a single session without pulling a uuid crate.
-pub fn generate_id(role: &str) -> String {
-	use std::sync::atomic::{AtomicU64, Ordering};
-	static COUNTER: AtomicU64 = AtomicU64::new(0);
-	let n = COUNTER.fetch_add(1, Ordering::Relaxed);
-	let pid = std::process::id() as u64;
-	let now = SystemTime::now()
-		.duration_since(std::time::UNIX_EPOCH)
-		.map(|d| d.as_nanos() as u64)
-		.unwrap_or(0);
-	let h = pid ^ now ^ (n.wrapping_mul(0x9E37_79B9_7F4A_7C15));
+/// The child transcript and manifest share a global on-disk namespace across parents.
+pub fn generate_id(role: &str) -> anyhow::Result<String> {
 	let slug: String = role
 		.chars()
 		.map(|c| match c {
@@ -779,7 +770,7 @@ pub fn generate_id(role: &str) -> String {
 			_ => '-',
 		})
 		.collect();
-	format!("tap-{slug}-{:06x}", (h & 0xFF_FFFF))
+	crate::directories::next_transcript_name(&format!("tap-{slug}"), "run")
 }
 
 #[cfg(test)]

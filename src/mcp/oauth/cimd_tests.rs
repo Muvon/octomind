@@ -23,6 +23,10 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 // Helpers
 // ------------------------------------------------------------------
 
+fn unique_server(prefix: &str) -> String {
+	format!("{prefix}-{}", uuid::Uuid::new_v4())
+}
+
 fn auth_metadata(cimd: Option<bool>, registration_endpoint: Option<String>) -> AuthServerMetadata {
 	AuthServerMetadata {
 		issuer: "https://auth.example.com".to_string(),
@@ -123,7 +127,7 @@ fn dcr_registration_response_requires_client_id() {
 #[tokio::test]
 async fn resolve_client_id_uses_published_document_when_cimd_supported() {
 	let metadata = auth_metadata(Some(true), None);
-	let config = resolve_client_id(oauth_config(), &metadata)
+	let config = resolve_client_id(oauth_config(), &metadata, &unique_server("cimd"))
 		.await
 		.expect("CIMD resolution must succeed");
 	assert_eq!(config.client_id, CLIENT_METADATA_URL);
@@ -134,7 +138,7 @@ async fn resolve_client_id_uses_published_document_when_cimd_supported() {
 #[tokio::test]
 async fn resolve_client_id_prefers_cimd_over_dcr() {
 	let metadata = auth_metadata(Some(true), Some(closed_port_url("register").await));
-	let config = resolve_client_id(oauth_config(), &metadata)
+	let config = resolve_client_id(oauth_config(), &metadata, &unique_server("cimd"))
 		.await
 		.expect("CIMD resolution must succeed");
 	assert_eq!(config.client_id, CLIENT_METADATA_URL);
@@ -152,7 +156,7 @@ fn client_metadata_url_is_a_valid_cimd_client_id() {
 async fn resolve_client_id_registers_via_dcr_when_cimd_unsupported() {
 	let endpoint = spawn_http_stub("200 OK", r#"{"client_id":"dcr-client-1","client_secret":"dcr-secret"}"#).await;
 	let metadata = auth_metadata(Some(false), Some(endpoint));
-	let config = resolve_client_id(oauth_config(), &metadata)
+	let config = resolve_client_id(oauth_config(), &metadata, &unique_server("cimd"))
 		.await
 		.expect("DCR resolution must succeed");
 	assert_eq!(config.client_id, "dcr-client-1");
@@ -163,7 +167,9 @@ async fn resolve_client_id_registers_via_dcr_when_cimd_unsupported() {
 async fn resolve_client_id_surfaces_dcr_http_failure() {
 	let endpoint = spawn_http_stub("400 Bad Request", r#"{"error":"invalid_client_metadata"}"#).await;
 	let metadata = auth_metadata(None, Some(endpoint));
-	let err = resolve_client_id(oauth_config(), &metadata).await.unwrap_err();
+	let err = resolve_client_id(oauth_config(), &metadata, &unique_server("cimd"))
+		.await
+		.unwrap_err();
 	assert!(
 		err.to_string().contains("DCR registration failed with status 400"),
 		"{err}"
@@ -174,14 +180,18 @@ async fn resolve_client_id_surfaces_dcr_http_failure() {
 async fn resolve_client_id_surfaces_dcr_connection_failure() {
 	let endpoint = closed_port_url("register").await;
 	let metadata = auth_metadata(None, Some(endpoint));
-	let err = resolve_client_id(oauth_config(), &metadata).await.unwrap_err();
+	let err = resolve_client_id(oauth_config(), &metadata, &unique_server("cimd"))
+		.await
+		.unwrap_err();
 	assert!(err.to_string().contains("DCR registration failed"), "{err}");
 }
 
 #[tokio::test]
 async fn resolve_client_id_fails_without_cimd_or_dcr() {
 	let metadata = auth_metadata(Some(false), None);
-	let err = resolve_client_id(oauth_config(), &metadata).await.unwrap_err();
+	let err = resolve_client_id(oauth_config(), &metadata, &unique_server("cimd"))
+		.await
+		.unwrap_err();
 	assert!(err.to_string().contains("Cannot resolve OAuth client_id"), "{err}");
 	assert!(err.to_string().contains("auth.example.com"), "{err}");
 }

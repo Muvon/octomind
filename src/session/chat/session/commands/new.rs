@@ -20,8 +20,8 @@ use anyhow::Result;
 
 pub fn handle_new(session: &mut ChatSession, params: &[&str]) -> Result<CommandResult> {
 	// Generate a session name using the same format as `octomind run`:
-	// YYMMDD-basename-HHMM-uuid4short
-	let new_session_name = generate_session_name();
+	// YYMMDD-basename-HHMM-sessionN
+	let new_session_name = generate_session_name()?;
 
 	// If a title argument was provided, set it as the display title for the
 	// new session — same mechanism as /rename.

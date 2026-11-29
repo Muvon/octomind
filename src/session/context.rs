@@ -532,9 +532,10 @@ pub fn get_schedule_storage(session_id: &SessionId) -> Arc<Mutex<ScheduleStore>>
 	// Create new storage
 	let mut guard = SCHEDULE_REGISTRIES.write().unwrap();
 	let registry = guard.get_or_insert_with(HashMap::new);
-	let storage = Arc::new(Mutex::new(ScheduleStore::new()));
-	registry.insert(session_id.clone(), storage.clone());
-	storage
+	registry
+		.entry(session_id.clone())
+		.or_insert_with(|| Arc::new(Mutex::new(ScheduleStore::new())))
+		.clone()
 }
 
 // ---------------------------------------------------------------------------
@@ -890,26 +891,52 @@ pub fn clear_dynamic_servers_for_session(session_id: &SessionId) {
 static ACTIVE_SKILLS: RwLock<Option<HashMap<SessionId, Vec<String>>>> = RwLock::new(None);
 
 // Server-qualified skill reference -> verified manifest in the calling session.
-static REMOTE_SKILL_MANIFESTS: RwLock<Option<HashMap<SessionId, HashMap<String, String>>>> = RwLock::new(None);
+struct ApprovedManifest {
+	digest: String,
+	handle: String,
+}
+type SkillApprovals = HashMap<SessionId, HashMap<String, ApprovedManifest>>;
+static REMOTE_SKILL_MANIFESTS: RwLock<Option<SkillApprovals>> = RwLock::new(None);
 
-pub(crate) fn record_remote_skill_manifest(session_id: &SessionId, skill: String, manifest: String) {
-	REMOTE_SKILL_MANIFESTS
-		.write()
-		.unwrap()
+pub(crate) fn record_remote_skill_manifest(
+	session_id: &SessionId,
+	skill: String,
+	digest: String,
+) -> anyhow::Result<String> {
+	let mut store = REMOTE_SKILL_MANIFESTS.write().unwrap();
+	let approvals = store
 		.get_or_insert_with(HashMap::new)
 		.entry(session_id.clone())
-		.or_default()
-		.insert(skill, manifest);
+		.or_default();
+	if let Some(approved) = approvals.get(&skill).filter(|a| a.digest == digest) {
+		return Ok(approved.handle.clone());
+	}
+	let handle = crate::directories::next_handle("manifest", Some(session_id))?;
+	approvals.insert(
+		skill,
+		ApprovedManifest {
+			digest,
+			handle: handle.clone(),
+		},
+	);
+	Ok(handle)
 }
 
-pub(crate) fn has_remote_skill_manifest(session_id: &SessionId, skill: &str, manifest: &str) -> bool {
+pub(crate) fn has_remote_skill_manifest(
+	session_id: &SessionId,
+	skill: &str,
+	manifest: &str,
+	supplied: Option<&str>,
+) -> bool {
 	REMOTE_SKILL_MANIFESTS
 		.read()
 		.unwrap()
 		.as_ref()
 		.and_then(|sessions| sessions.get(session_id))
 		.and_then(|skills| skills.get(skill))
-		.is_some_and(|approved| approved == manifest)
+		.is_some_and(|approved| {
+			approved.digest == manifest && supplied.is_some_and(|id| id == approved.handle || id == manifest)
+		})
 }
 
 fn clear_remote_skill_manifests(session_id: &SessionId) {

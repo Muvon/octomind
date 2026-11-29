@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.76.1] - 2026-11-29
+
+Script tool calls can now stream to MCP clients.
+
+### ✨ New Features & Enhancements
+
+- **mcp**: stream script tool calls to clients `18b7a829`
+
 ## [0.76.0] - 2026-11-29
 
 Session resources use stable scoped identifiers; OAuth refresh, restored sessions, model-revision embedding paths, MCP allowlists, and agent guidance are corrected.

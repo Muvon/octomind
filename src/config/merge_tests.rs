@@ -210,3 +210,48 @@ fn authored_grants_cap_auto_bind_and_interactive_overlays_on_every_merge() {
 		.servers
 		.is_empty());
 }
+
+#[test]
+fn global_allowlist_caps_roles_auto_bind_and_repeated_merges() {
+	let mut config = test_config();
+	config
+		.mcp
+		.servers
+		.push(McpServerConfig::builtin("octofs", 30, Vec::new()));
+	let role = &mut config.role_map.get_mut("restricted").unwrap().mcp;
+	role.server_refs = vec!["octofs".into(), "testsrv".into()];
+	role.allowed_tools = vec!["octofs:*".into(), "testsrv:*".into()];
+	config.mcp.allowed_tools = vec!["octofs:shell".into()];
+
+	let merged = config.get_merged_config_for_role("restricted");
+	assert_eq!(server_names(&merged), ["octofs"]);
+	assert_eq!(merged.mcp.servers[0].tools(), ["shell"]);
+	assert_eq!(merged.mcp.allowed_tools, ["octofs:shell"]);
+	assert_eq!(merged.role_map["restricted"].mcp.server_refs, ["octofs"]);
+	let again = merged.get_merged_config_for_role("restricted");
+	assert_eq!(again.mcp, merged.mcp);
+	assert_eq!(again.global_allowed_tools(), ["octofs:shell"]);
+
+	for role in ["binder", "filtered_binder"] {
+		let excluded = config.get_merged_config_for_role(role);
+		assert!(excluded.mcp.servers.is_empty(), "auto-bind escaped the global cap");
+		assert!(excluded.get_merged_config_for_role(role).mcp.servers.is_empty());
+	}
+
+	config.role_map.get_mut("restricted").unwrap().mcp.allowed_tools.clear();
+	assert_eq!(config.get_merged_config_for_role("restricted").mcp, merged.mcp);
+}
+
+#[test]
+fn global_empty_preserves_role_and_auto_bind_grants() {
+	let config = test_config();
+	for role in ["restricted", "excluded", "binder", "filtered_binder"] {
+		let expected = config.role_map[role]
+			.mcp
+			.get_enabled_servers(&config.mcp.servers, Some(role));
+		let merged = config.get_merged_config_for_role(role);
+		assert_eq!(merged.mcp.servers, expected, "{role}");
+		assert!(merged.global_allowed_tools().is_empty());
+		assert_eq!(merged.get_merged_config_for_role(role).mcp, merged.mcp);
+	}
+}

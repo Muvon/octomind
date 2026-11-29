@@ -1686,7 +1686,7 @@ async fn bind_session(
 			},
 		);
 		crate::session::tap_runs::enable_run_events(Some(ws_sender.clone()))?;
-		crate::mcp::runtime::skill_auto::load_env_skills(&mut chat_session).await;
+		crate::mcp::runtime::skill_auto::load_env_skills(&mut chat_session, &config_for_role).await;
 		crate::mcp::runtime::capability::load_env_capabilities(&config_for_role, None).await;
 
 		// Plugins connect once per load, before the system prompt: its status-line

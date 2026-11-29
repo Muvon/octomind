@@ -824,3 +824,42 @@ async fn completed_result_with_resource_links_is_returned_outside_sessions() {
 	responder.abort();
 	disconnect(&name);
 }
+
+#[serial]
+#[tokio::test]
+async fn background_task_registration_retains_the_outer_plugin_call_id() {
+	let name = unique_server("task-call-link");
+	let sid = "task-call-link-session".to_string();
+	let InMemoryPeer {
+		service,
+		incoming,
+		outgoing,
+	} = serve_in_memory(&name);
+	register(&name, service);
+	let server = stdin_config(&name, "unused-in-memory", Vec::new(), 5);
+	let responder = spawn_responder(outgoing, incoming, |request| match request {
+		ClientRequest::CallToolRequest(_) => Some(ServerResult::CreateTaskResult(CreateTaskResult::new(Task::new(
+			"server-task",
+			TaskStatus::Working,
+			"2026-01-01T00:00:00Z",
+			"2026-01-01T00:00:00Z",
+		)))),
+		_ => None,
+	});
+	crate::session::context::with_session_id(sid.clone(), async {
+		crate::session::context::init_session_services("assistant", Default::default());
+		let call = tool_call("nested-id-with-no-parent-encoding");
+		crate::mcp::with_plugin_call_id(Some("outer-call".into()), call_tool(&server, &call, None))
+			.await
+			.unwrap();
+		let key = crate::session::shell_jobs::task_key(&call.tool_id);
+		assert!(crate::session::shell_jobs::complete_for_session(&sid, &key, "finished"));
+		let completed = crate::session::shell_jobs::take_completed_for_session(&sid);
+		assert_eq!(completed.len(), 1);
+		assert_eq!(completed[0].call_id.as_deref(), Some("outer-call"));
+	})
+	.await;
+	crate::session::context::cleanup_session(&sid);
+	responder.abort();
+	disconnect(&name);
+}

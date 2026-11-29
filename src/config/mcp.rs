@@ -494,33 +494,41 @@ impl RoleMcpConfig {
 	/// empty Vec would silently grant a restricted role full access to every
 	/// server it did not explicitly filter.
 	fn expand_patterns_for_server(&self, server_name: &str) -> Option<Vec<String>> {
-		let mut expanded_tools = Vec::new();
-
-		for pattern in &self.allowed_tools {
-			// Check for server group pattern (e.g., "filesystem:*" or "filesystem:text_*")
-			if let Some((server_prefix, tool_pattern)) = pattern.split_once(':') {
-				// Check if server matches
-				if server_prefix == server_name {
-					if tool_pattern == "*" {
-						// All tools from this server.
-						return None;
-					} else if tool_pattern.ends_with('*') {
-						// Prefix matching (e.g., "text_*") - we'll need to get actual tools and filter
-						// For now, store the pattern and let the existing filtering handle it
-						expanded_tools.push(tool_pattern.to_string());
-					} else {
-						// Exact tool name within server namespace
-						expanded_tools.push(tool_pattern.to_string());
-					}
-				}
-			} else {
-				// Exact tool name match (backward compatibility) - include for all servers
-				expanded_tools.push(pattern.clone());
-			}
-		}
-
-		Some(expanded_tools)
+		restrict_tool_patterns_for_server(&self.allowed_tools, server_name, None)
 	}
+}
+
+/// Apply a namespaced allowlist to a server's bare patterns. `None` grants all;
+/// `Some(empty)` grants nothing and must never become a server's empty filter.
+pub(crate) fn restrict_tool_patterns_for_server(
+	allowed_tools: &[String],
+	server_name: &str,
+	tools: Option<Vec<String>>,
+) -> Option<Vec<String>> {
+	if allowed_tools.is_empty() {
+		return tools;
+	}
+	let patterns = patterns_for_server(allowed_tools, server_name);
+	if patterns.iter().any(|pattern| pattern == "*") {
+		return tools;
+	}
+	Some(match tools {
+		None => patterns,
+		Some(tools) if tools.is_empty() => tools,
+		Some(tools) => intersect_tool_patterns(&patterns, &tools),
+	})
+}
+
+/// Bare patterns belonging to this server; unqualified patterns apply to every server.
+pub(crate) fn patterns_for_server(allowed_tools: &[String], server_name: &str) -> Vec<String> {
+	allowed_tools
+		.iter()
+		.filter_map(|pattern| match pattern.split_once(':') {
+			Some((server, pattern)) if server == server_name => Some(pattern.to_string()),
+			Some(_) => None,
+			None => Some(pattern.clone()),
+		})
+		.collect()
 }
 
 /// Tool patterns allowed by both `role` and `server` filters. Each is an OR-list

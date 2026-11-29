@@ -653,3 +653,16 @@ model = "ollama:dup"
 	);
 	assert_eq!(merged.roles.len(), roles, "a same-named role is not duplicated");
 }
+
+#[test]
+fn tap_manifest_merge_preserves_the_original_global_cap() {
+	let mut base: Config =
+		toml::from_str(&crate::config::template_with_assistant_role::template_with_assistant_role()).unwrap();
+	base.build_role_map();
+	for global in [vec![], vec!["core:*".into(), "octofs:shell".into()]] {
+		base.mcp.allowed_tools = global.clone();
+		let effective = base.get_merged_config_for_role("assistant");
+		let merged = merge_agent_toml(&effective, "").unwrap();
+		assert_eq!(merged.global_allowed_tools(), global);
+	}
+}

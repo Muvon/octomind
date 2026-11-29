@@ -64,6 +64,7 @@ fn cgroup_memory_limit_reads_bytes_and_unlimited() {
 }
 
 #[tokio::test]
+#[serial_test::serial]
 async fn resumed_session_with_compressions_gets_hint_appended() {
 	let config = template_config();
 	let mut session = ChatSession::for_tests(vec![system_message("base prompt")]);
@@ -95,6 +96,7 @@ async fn resumed_session_with_compressions_gets_hint_appended() {
 /// since dropped (and whose output it no longer strips); loading the session
 /// must replace it with the prompt the current config defines.
 #[tokio::test]
+#[serial_test::serial]
 async fn resumed_session_gets_its_stale_system_prompt_rebuilt() {
 	let config = template_config();
 	let stale = "old role prompt\n\nWrap facts in <evidence locator=\"src:loc\">…</evidence>.";
@@ -135,6 +137,7 @@ async fn delegated_run_section_only_when_process_is_delegated() {
 /// Clients re-bind a live session ahead of every turn; only the first setup
 /// after a load rebuilds, so the cached prefix is not rewritten each turn.
 #[tokio::test]
+#[serial_test::serial]
 async fn rebinding_a_live_session_keeps_its_system_prompt() {
 	let config = template_config();
 	let mut session = ChatSession::for_tests(vec![system_message("stale")]);
@@ -251,6 +254,7 @@ async fn fresh_session_interactive_adds_welcome_and_instructions() {
 }
 
 #[tokio::test]
+#[serial_test::serial]
 async fn plugins_compose_the_status_instruction_from_registered_fields() {
 	let mut config = template_config();
 	config

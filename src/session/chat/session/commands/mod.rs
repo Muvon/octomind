@@ -525,7 +525,7 @@ pub async fn process_command(
 		ROLE_COMMAND => role::handle_role(session, config, params).await,
 		PROMPT_COMMAND => prompt::handle_prompt(session, config, &current_role, params).await,
 		PLAN_COMMAND => plan::handle_plan(session).await,
-		SKILL_COMMAND => skill::handle_skill(session, params).await,
+		SKILL_COMMAND => skill::handle_skill(session, config, params).await,
 		SCHEDULE_COMMAND => schedule::handle_schedule(input, params).await,
 		WORKFLOW_COMMAND => workflow::handle_workflow(input, params).await,
 		STATUS_COMMAND => {

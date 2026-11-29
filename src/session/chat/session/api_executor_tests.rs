@@ -1118,3 +1118,139 @@ async fn nothing_is_sent_for_a_session_without_a_plugin() {
 	crate::plugins::end_session("o5-elsewhere");
 	std::env::remove_var("OLLAMA_API_URL");
 }
+
+#[tokio::test]
+#[serial_test::serial]
+async fn two_jobs_from_one_code_call_keep_the_launch_id_at_turn_end() {
+	use crate::config::McpServerConfig;
+	use crate::session::chat::response::tool_execution::{execute_tools_parallel, shape_background_deliveries};
+	use crate::session::chat::tool_processor::ToolProcessor;
+	use crate::session::{context, inbox, shell_jobs};
+
+	const SERVER: &str = "background_link_stub";
+	const OUTER_CALL: &str = "opaque:outer:call";
+	const RESOURCES: [&str; 2] = ["work://job-1", "work://job-2"];
+	const SERVER_TIMEOUT_SECONDS: u64 = 5;
+	const PEER: &str = r#"
+import json, sys
+jobs = 0
+for line in sys.stdin:
+    req = json.loads(line)
+    if 'id' not in req:
+        continue
+    method = req['method']
+    if method == 'server/discover':
+        reply = {'error': {'code': -32601, 'message': 'legacy peer'}}
+    elif method == 'initialize':
+        reply = {'result': {'protocolVersion': '2025-03-26', 'capabilities': {'resources': {'subscribe': True}}, 'serverInfo': {'name': 'background', 'version': '1'}}}
+    elif method == 'tools/list':
+        reply = {'result': {'tools': [{'name': 'launch', 'description': 'Launch work', 'inputSchema': {'type': 'object', 'properties': {}}}]}}
+    elif method == 'tools/call':
+        jobs += 1
+        reply = {'result': {'content': [{'type': 'resource_link', 'uri': 'work://job-' + str(jobs), 'name': 'work'}]}}
+    elif method == 'resources/subscribe':
+        reply = {'result': {}}
+    else:
+        reply = {'error': {'code': -32601, 'message': 'unsupported'}}
+    print(json.dumps(dict(jsonrpc='2.0', id=req['id'], **reply)), flush=True)
+"#;
+	let dir = tempfile::tempdir().unwrap();
+	let script = dir.path().join("peer.py");
+	std::fs::write(&script, PEER).unwrap();
+	let mut config = fake_provider_config();
+	config.mcp.code_mode = true;
+	config.mcp.servers = vec![
+		McpServerConfig::builtin("core", SERVER_TIMEOUT_SECONDS, vec![]),
+		McpServerConfig::stdin(
+			SERVER,
+			"python3",
+			vec![script.to_string_lossy().into_owned()],
+			SERVER_TIMEOUT_SECONDS,
+			vec![],
+		),
+	];
+	let stub = StubPlugin::new(&[event::TOOL_BEFORE, event::TOOL_AFTER, event::TURN_END]);
+	let mut session = plugin_session("nested-code-background-link");
+	let sid = session.session.info.name.clone();
+	config.plugins.push(crate::plugins::test_support::stub_config(&stub));
+	context::set_session_workdir(&sid, dir.path().to_path_buf());
+	crate::mcp::tool_map::isolate_session_tool_map(&sid);
+	connect_stub(&sid, "assistant", dir.path(), &stub).await;
+
+	context::with_session_id(sid.clone(), async {
+		context::init_session_services("assistant", Default::default());
+		context::set_session_config(&sid, &config);
+		crate::mcp::client::get_or_connect(&config.mcp.servers[1])
+			.await
+			.unwrap();
+		crate::mcp::tool_map::initialize_tool_map(&config).await.unwrap();
+		let call = crate::mcp::McpToolCall {
+			tool_name: "code".into(),
+			tool_id: OUTER_CALL.into(),
+			parameters: serde_json::json!({
+				"script": "await background_link_stub.launch({}); await background_link_stub.launch({});"
+			}),
+		};
+		let mut processor = ToolProcessor::new();
+		let (_cancel, cancelled) = tokio::sync::watch::channel(false);
+		let (results, _, _) = execute_tools_parallel(
+			vec![call],
+			"launch work",
+			&mut session,
+			&config,
+			&mut processor,
+			cancelled,
+			OutputMode::NonInteractive,
+		)
+		.await
+		.unwrap();
+		assert!(!results[0].is_error(), "{}", results[0].extract_content());
+		assert_eq!(stub.sent(event::TOOL_BEFORE)[0]["calls"][0]["id"], OUTER_CALL);
+		for (resource, output) in RESOURCES.into_iter().zip(["first finished", "second finished"]) {
+			let claim = shell_jobs::claim_delivery_for_session(&sid, SERVER, resource).unwrap();
+			assert!(shell_jobs::deliver_for_session(
+				&sid,
+				resource,
+				output,
+				claim,
+				"<background_job>"
+			));
+		}
+		// A delivery without a tool launch remains visible in both events.
+		shell_jobs::register_for_session(&sid, SERVER, "unlinked", "unlinked work");
+		let claim = shell_jobs::claim_delivery_for_session(&sid, SERVER, "unlinked").unwrap();
+		assert!(shell_jobs::deliver_for_session(
+			&sid,
+			"unlinked",
+			"also finished",
+			claim,
+			"<background_job>"
+		));
+		let mut batch = inbox::drain_inbox_batch();
+		assert_eq!(batch.len(), 3);
+		shape_background_deliveries(&mut batch, &session, &config)
+			.await
+			.unwrap();
+		let after = stub.sent(event::TOOL_AFTER);
+		let background = &after.last().unwrap()["background"];
+		assert_eq!(background[0]["call_id"], RESOURCES[0]);
+		assert_eq!(background[0]["output"], "first finished");
+		assert_eq!(background[1]["call_id"], RESOURCES[1]);
+		assert_eq!(background[1]["output"], "second finished");
+		assert_eq!(background[2]["call_id"], "unlinked");
+		assert_eq!(background[2]["output"], "also finished");
+		end_turn_with_plugins(&mut session, &config).await.unwrap();
+		let end = stub.sent(event::TURN_END);
+		assert_eq!(end[0]["background"].as_array().unwrap().len(), 3);
+		assert_eq!(end[0]["background"][0]["call_id"], OUTER_CALL);
+		assert_eq!(end[0]["background"][0]["output"], "first finished");
+		assert_eq!(end[0]["background"][1]["call_id"], OUTER_CALL);
+		assert_eq!(end[0]["background"][1]["output"], "second finished");
+		assert_eq!(end[0]["background"][2]["call_id"], "");
+		assert_eq!(end[0]["background"][2]["output"], "also finished");
+	})
+	.await;
+	crate::mcp::client::disconnect(SERVER);
+	crate::plugins::end_session(&sid);
+	context::cleanup_session(&sid);
+}

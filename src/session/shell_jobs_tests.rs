@@ -90,21 +90,23 @@ fn watch_complete_pending_and_labels_roundtrip() {
 	clear_for_session(sid);
 }
 
-#[test]
-fn completion_retains_sequence_label_and_body_until_taken() {
+#[tokio::test]
+async fn completion_retains_call_id_label_and_body_until_taken() {
 	let sid = "shell-jobs-completed-ledger-session";
 	let uri = "octofs://jobs/completed-ledger";
 	let label = "cargo test";
 	let body = "status: exited with code 0\n\ntest result: ok";
 	clear_for_session(sid);
-	register_for_session(sid, "octofs", uri, label);
-	attach_sequence_for_session(sid, uri, 26);
+	crate::mcp::with_plugin_call_id(Some("launch-26".into()), async {
+		register_for_session(sid, "octofs", uri, label);
+	})
+	.await;
 
 	assert!(complete_for_session(sid, uri, body));
 	assert!(!has_pending_for_session(sid));
 	let completed = take_completed_for_session(sid);
 	assert_eq!(completed.len(), 1);
-	assert_eq!(completed[0].sequence, Some(26));
+	assert_eq!(completed[0].call_id.as_deref(), Some("launch-26"));
 	assert_eq!(completed[0].label, label);
 	assert_eq!(completed[0].body, body);
 	assert!(take_completed_for_session(sid).is_empty());
@@ -112,17 +114,14 @@ fn completion_retains_sequence_label_and_body_until_taken() {
 }
 
 #[test]
-fn sequence_attaches_after_a_fast_completion() {
-	let sid = "shell-jobs-fast-completion-session";
-	let uri = "octofs://jobs/fast-completion";
-	clear_for_session(sid);
-	register_for_session(sid, "octofs", uri, "cargo check");
-	assert!(complete_for_session(sid, uri, "status: exited with code 0"));
-
-	attach_sequence_for_session(sid, uri, 9);
+fn a_completion_without_a_launching_call_is_still_banked() {
+	let sid = "shell-jobs-unlinked-completion";
+	register_for_session(sid, "server", "resource", "work");
+	assert!(complete_for_session(sid, "resource", "finished"));
 	let completed = take_completed_for_session(sid);
 	assert_eq!(completed.len(), 1);
-	assert_eq!(completed[0].sequence, Some(9));
+	assert_eq!(completed[0].call_id, None);
+	assert_eq!(completed[0].body, "finished");
 	clear_for_session(sid);
 }
 
@@ -138,13 +137,16 @@ fn clear_drops_banked_completions() {
 	assert!(take_completed_for_session(sid).is_empty());
 }
 
-#[test]
-fn a_task_is_pending_under_its_call_key_and_banks_its_sequence() {
+#[tokio::test]
+async fn a_task_is_pending_under_its_call_key_and_banks_its_call_id() {
 	let sid = "shell-jobs-task-session";
 	let key = task_key("toolu_1");
 	assert_eq!(key, "mcp-task:toolu_1");
 	clear_for_session(sid);
-	let (_stop, _) = register_task_for_session(sid, "octofs", &key, "shell: cargo test");
+	let (_stop, _) = crate::mcp::with_plugin_call_id(Some("launch-4".into()), async {
+		register_task_for_session(sid, "octofs", &key, "shell: cargo test")
+	})
+	.await;
 	register_for_session(sid, "octofs", "octofs://jobs/resource", "cargo check");
 
 	let pending = pending_resources_for_session(sid);
@@ -153,11 +155,10 @@ fn a_task_is_pending_under_its_call_key_and_banks_its_sequence() {
 	assert!(pending[0].task, "a task has no resource to read");
 	assert!(!pending[1].task, "a resource link stays a resource");
 
-	attach_sequence_for_session(sid, &key, 4);
 	assert!(complete_for_session(sid, &key, "built"));
 	let completed = take_completed_for_session(sid);
 	assert_eq!(completed.len(), 1);
-	assert_eq!(completed[0].sequence, Some(4));
+	assert_eq!(completed[0].call_id.as_deref(), Some("launch-4"));
 	assert_eq!(completed[0].label, "shell: cargo test");
 	assert_eq!(completed[0].body, "built");
 	clear_for_session(sid);
@@ -325,10 +326,7 @@ async fn losing_track_of_a_job_drops_only_that_job() {
 		assert!(has_pending_for_session(other), "other sessions are untouched");
 		let banked = take_completed_for_session(sid);
 		assert_eq!(banked.len(), 2, "banked completions stay; the lost job joins them");
-		assert_eq!(
-			(banked[1].label.as_str(), banked[1].uri.as_str()),
-			("shell: cargo build", lost)
-		);
+		assert_eq!(banked[1].label, "shell: cargo build");
 		assert!(
 			banked[1].body.contains("lost track") && banked[1].body.contains("outcome is unknown"),
 			"{}",

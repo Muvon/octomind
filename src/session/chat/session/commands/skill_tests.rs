@@ -41,6 +41,10 @@ fn test_glob_match() {
 
 const SKILL_NAME: &str = "cov-roundtrip-skill";
 
+fn test_config() -> crate::config::Config {
+	toml::from_str(include_str!("../../../../../config-templates/default.toml")).expect("parse default config template")
+}
+
 /// Temp workdir containing `.agents/skills/<SKILL_NAME>/SKILL.md` so skill
 /// discovery has at least one deterministic, machine-independent entry.
 fn skill_workdir(tag: &str) -> std::path::PathBuf {
@@ -91,7 +95,9 @@ fn skill_data(result: CommandResult) -> serde_json::Value {
 #[tokio::test]
 async fn page_zero_is_rejected() {
 	let mut session = ChatSession::for_tests(Vec::new());
-	let result = handle_skill(&mut session, &["0"]).await.expect("dispatch");
+	let result = handle_skill(&mut session, &test_config(), &["0"])
+		.await
+		.expect("dispatch");
 	let CommandResult::HandledWithOutput(output) = result else {
 		panic!("expected typed output");
 	};
@@ -105,7 +111,7 @@ async fn page_zero_is_rejected() {
 async fn unknown_skill_name_is_reported() {
 	let mut session = ChatSession::for_tests(Vec::new());
 	let data = skill_data(
-		handle_skill(&mut session, &["cov-definitely-missing-skill"])
+		handle_skill(&mut session, &test_config(), &["cov-definitely-missing-skill"])
 			.await
 			.expect("dispatch"),
 	);
@@ -120,7 +126,7 @@ async fn unknown_skill_name_is_reported() {
 async fn glob_filter_without_matches_lists_empty() {
 	let mut session = ChatSession::for_tests(Vec::new());
 	let data = skill_data(
-		handle_skill(&mut session, &["*zzz-cov-no-match*"])
+		handle_skill(&mut session, &test_config(), &["*zzz-cov-no-match*"])
 			.await
 			.expect("dispatch"),
 	);
@@ -143,7 +149,11 @@ async fn use_forget_and_page_range_roundtrip() {
 
 		// List (filtered — the machine's global skills must not crowd
 		// the fixture off the page): our skill is present and inactive.
-		let data = skill_data(handle_skill(&mut session, &["*cov-roundtrip*"]).await.expect("list"));
+		let data = skill_data(
+			handle_skill(&mut session, &test_config(), &["*cov-roundtrip*"])
+				.await
+				.expect("list"),
+		);
 		assert_eq!(data["subcommand"], "list");
 		let entry = data["skills"]
 			.as_array()
@@ -154,7 +164,11 @@ async fn use_forget_and_page_range_roundtrip() {
 		assert_eq!(entry["active"], false);
 
 		// Use: injects the skill content as a system-managed user message.
-		let data = skill_data(handle_skill(&mut session, &[SKILL_NAME]).await.expect("use"));
+		let data = skill_data(
+			handle_skill(&mut session, &test_config(), &[SKILL_NAME])
+				.await
+				.expect("use"),
+		);
 		assert_eq!(data["subcommand"], "use");
 		assert_eq!(data["name"], SKILL_NAME);
 		assert!(
@@ -163,7 +177,11 @@ async fn use_forget_and_page_range_roundtrip() {
 		);
 
 		// List again (same filter): the skill is now marked active.
-		let data = skill_data(handle_skill(&mut session, &["*cov-roundtrip*"]).await.expect("list"));
+		let data = skill_data(
+			handle_skill(&mut session, &test_config(), &["*cov-roundtrip*"])
+				.await
+				.expect("list"),
+		);
 		let entry = data["skills"]
 			.as_array()
 			.expect("skills array")
@@ -173,12 +191,18 @@ async fn use_forget_and_page_range_roundtrip() {
 		assert_eq!(entry["active"], true);
 
 		// Forget: toggles the active skill off.
-		let data = skill_data(handle_skill(&mut session, &[SKILL_NAME]).await.expect("forget"));
+		let data = skill_data(
+			handle_skill(&mut session, &test_config(), &[SKILL_NAME])
+				.await
+				.expect("forget"),
+		);
 		assert_eq!(data["subcommand"], "forget");
 		assert_eq!(data["name"], SKILL_NAME);
 
 		// Out-of-range page: at least one skill exists, so page 9999 errors.
-		let result = handle_skill(&mut session, &["9999"]).await.expect("page");
+		let result = handle_skill(&mut session, &test_config(), &["9999"])
+			.await
+			.expect("page");
 		let CommandResult::HandledWithOutput(output) = result else {
 			panic!("expected typed output");
 		};
@@ -205,14 +229,22 @@ async fn filtered_list_pages_past_first_page() {
 		let mut session = ChatSession::for_tests(Vec::new());
 
 		// No page argument: the filtered list defaults to page 1.
-		let data = skill_data(handle_skill(&mut session, &["*cov-page-*"]).await.expect("page 1"));
+		let data = skill_data(
+			handle_skill(&mut session, &test_config(), &["*cov-page-*"])
+				.await
+				.expect("page 1"),
+		);
 		assert_eq!(data["subcommand"], "list");
 		assert_eq!(data["page"], 1);
 		assert_eq!(data["total"].as_u64(), Some(PAGE_SKILL_COUNT as u64));
 		assert_eq!(data["pattern"], "*cov-page-*");
 
 		// A page argument pages the filtered list instead of resetting to page 1.
-		let data = skill_data(handle_skill(&mut session, &["*cov-page-*", "2"]).await.expect("page 2"));
+		let data = skill_data(
+			handle_skill(&mut session, &test_config(), &["*cov-page-*", "2"])
+				.await
+				.expect("page 2"),
+		);
 		assert_eq!(data["subcommand"], "list");
 		assert_eq!(data["page"], 2);
 		assert_eq!(data["total"].as_u64(), Some(PAGE_SKILL_COUNT as u64));
@@ -222,7 +254,7 @@ async fn filtered_list_pages_past_first_page() {
 		assert_eq!(skills[0]["name"], "cov-page-16");
 
 		// Page 0 is rejected for filtered lists too.
-		let result = handle_skill(&mut session, &["*cov-page-*", "0"])
+		let result = handle_skill(&mut session, &test_config(), &["*cov-page-*", "0"])
 			.await
 			.expect("page zero");
 		let CommandResult::HandledWithOutput(output) = result else {

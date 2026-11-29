@@ -30,10 +30,9 @@
 //! resource link's name) so pending jobs can be described deterministically,
 //! e.g. when re-injected into a compaction summary.
 //!
-//! An entry also carries the launching call's evidence-ledger sequence. Its
-//! completion is banked per session until the verify-gate folds it into that
-//! ledger line, following the same drain-at-next-owner pattern as
-//! `session::external_spend`.
+//! Each job retains the plugin-visible call id from its launch context. Its
+//! completion is banked until turn end so plugins can attach it to the
+//! launching call independently of the replaceable inbox deliveries.
 //!
 //! A tool call that a server answers with an MCP task (SEP-2663) is tracked the
 //! same way under `task_key(tool_id)`: there is no resource to read, the client
@@ -60,7 +59,7 @@ use std::time::SystemTime;
 struct WatchedResource {
 	server_name: String,
 	label: String,
-	sequence: Option<u64>,
+	call_id: Option<String>,
 	delivering: bool,
 	/// Identity of this registration: what a delivery's claim names when it
 	/// delivers, so a result for a registration replaced under the same key is refused.
@@ -87,10 +86,9 @@ struct WatchedResource {
 
 #[derive(Debug, Clone)]
 pub(crate) struct CompletedJob {
-	pub sequence: Option<u64>,
+	pub call_id: Option<String>,
 	pub label: String,
 	pub body: String,
-	uri: String,
 }
 
 /// Point-in-time metadata for one MCP resource-backed background job.
@@ -114,7 +112,7 @@ pub(crate) struct PendingResource {
 // session id -> resources advertised but not yet delivered into the inbox.
 static WATCHED: RwLock<Option<HashMap<String, HashMap<String, WatchedResource>>>> = RwLock::new(None);
 
-// session id -> completions waiting for the evidence ledger's next owner.
+// session id -> completions waiting for turn end.
 static COMPLETED: RwLock<Option<HashMap<String, Vec<CompletedJob>>>> = RwLock::new(None);
 
 // Source of each registration's identity.
@@ -227,8 +225,7 @@ pub fn register_for_session(session_id: &str, server_name: &str, uri: &str, labe
 }
 
 /// Registry key of the MCP task a tool call became. Keyed by the call, which is
-/// unique per session, so the launching round can attach its ledger sequence
-/// without knowing the server's task id.
+/// unique per session, without depending on the server's task id.
 pub fn task_key(tool_id: &str) -> String {
 	format!("mcp-task:{tool_id}")
 }
@@ -277,7 +274,7 @@ fn register(
 			WatchedResource {
 				server_name: server_name.to_string(),
 				label: label.to_string(),
-				sequence: None,
+				call_id: crate::mcp::plugin_call_id(),
 				delivering: false,
 				registration: claim.registration,
 				server,
@@ -324,34 +321,6 @@ pub fn stop_task_for_session(session_id: &str, key: &str) -> bool {
 	};
 	stop.send_replace(true);
 	true
-}
-
-pub fn attach_sequence_for_session(session_id: &str, uri: &str, sequence: u64) {
-	let mut watched = WATCHED.write().unwrap();
-	if let Some(resource) = watched
-		.as_mut()
-		.and_then(|registry| registry.get_mut(session_id))
-		.and_then(|jobs| jobs.get_mut(uri))
-	{
-		resource.sequence = Some(sequence);
-		return;
-	}
-	if let Some(job) = COMPLETED
-		.write()
-		.unwrap()
-		.as_mut()
-		.and_then(|registry| registry.get_mut(session_id))
-		.and_then(|jobs| jobs.iter_mut().find(|job| job.uri == uri && job.sequence.is_none()))
-	{
-		job.sequence = Some(sequence);
-	}
-}
-
-pub fn attach_sequence(uri: &str, sequence: u64) {
-	let Some(session_id) = crate::session::context::current_session_id() else {
-		return;
-	};
-	attach_sequence_for_session(&session_id, uri, sequence);
 }
 
 pub fn is_watched_for_session(session_id: &str, uri: &str) -> bool {
@@ -536,10 +505,9 @@ fn finalize_for_session(
 		.entry(session_id.to_string())
 		.or_default()
 		.push(CompletedJob {
-			sequence: watched.sequence,
+			call_id: watched.call_id,
 			label: watched.label,
 			body: body.to_string(),
-			uri: uri.to_string(),
 		});
 	drop(guard);
 	let _ = WATCH_EVENTS.send(WatchEvent::Completed {

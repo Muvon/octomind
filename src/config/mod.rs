@@ -412,6 +412,9 @@ pub struct Config {
 	// Global MCP configuration (fallback for roles)
 	#[serde(skip_serializing_if = "McpConfig::is_default_for_serialization")]
 	pub mcp: McpConfig,
+	/// Preserve the session's outer limit when `mcp` becomes the effective role config.
+	#[serde(skip)]
+	pub(crate) global_allowed_tools: Option<Vec<String>>,
 
 	// Global command configurations (fallback for roles)
 	pub commands: Option<Vec<crate::session::layers::LayerConfig>>,
@@ -645,8 +648,36 @@ impl Config {
 		role_mcp_config: &RoleMcpConfig,
 		role_name: Option<&str>,
 	) -> Vec<McpServerConfig> {
-		// Use the updated RoleMcpConfig method that has runtime injection
-		role_mcp_config.get_enabled_servers(&self.mcp.servers, role_name)
+		let mut servers = role_mcp_config.get_enabled_servers(&self.mcp.servers, role_name);
+		servers.retain_mut(|server| {
+			match self.global_tool_filter(
+				server.name(),
+				(!server.tools().is_empty()).then(|| server.tools().to_vec()),
+			) {
+				Some(tools) if tools.is_empty() => false,
+				Some(tools) => {
+					*server.tools_mut() = tools;
+					true
+				}
+				None => true,
+			}
+		});
+		servers
+	}
+
+	pub(crate) fn global_allowed_tools(&self) -> &[String] {
+		self.global_allowed_tools.as_deref().unwrap_or(&self.mcp.allowed_tools)
+	}
+
+	pub(crate) fn global_tool_filter(&self, server: &str, tools: Option<Vec<String>>) -> Option<Vec<String>> {
+		mcp::restrict_tool_patterns_for_server(self.global_allowed_tools(), server, tools)
+	}
+
+	pub(crate) fn is_tool_globally_allowed(&self, server: &str, tool: &str) -> bool {
+		match self.global_tool_filter(server, None) {
+			None => true,
+			Some(patterns) => !patterns.is_empty() && crate::mcp::is_tool_allowed_by_patterns(tool, &patterns),
+		}
 	}
 
 	/// Get the global log level (system-wide setting)

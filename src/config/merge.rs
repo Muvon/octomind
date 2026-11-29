@@ -72,6 +72,7 @@ impl Config {
 		let (_role_config, role_mcp_config, commands, system_prompt) = self.get_role_config(mode);
 
 		let mut merged = self.clone();
+		merged.global_allowed_tools = Some(self.global_allowed_tools().to_vec());
 
 		// CRITICAL FIX: Create a legacy McpConfig for backward compatibility with existing code
 		// Use the new runtime injection method to ensure core servers are ALWAYS available
@@ -133,6 +134,23 @@ impl Config {
 			}
 		}
 
+		if !self.global_allowed_tools().is_empty() {
+			patched_server_refs = enabled_servers.iter().map(|server| server.name().to_string()).collect();
+			patched_allowed_tools = enabled_servers
+				.iter()
+				.flat_map(|server| {
+					let patterns = if server.tools().is_empty() {
+						vec!["*".to_string()]
+					} else {
+						server.tools().to_vec()
+					};
+					patterns
+						.into_iter()
+						.map(move |tool| format!("{}:{}", server.name(), tool))
+				})
+				.collect();
+		}
+
 		merged.mcp = McpConfig {
 			servers: enabled_servers,
 			allowed_tools: patched_allowed_tools.clone(),
@@ -166,6 +184,13 @@ impl Config {
 		if merged.authored_grants.is_some() {
 			return merged;
 		}
+		let tools: Vec<&str> = TOOLS
+			.into_iter()
+			.filter(|tool| self.is_tool_globally_allowed(SERVER, tool))
+			.collect();
+		if tools.is_empty() {
+			return merged;
+		}
 		// Builtins need no external configuration — if the registry lacks the
 		// orchestration entry (e.g. a minimal user config), synthesize it so
 		// interactive sessions always get schedule/monitor.
@@ -181,23 +206,23 @@ impl Config {
 			// Empty means every tool on this server is already exposed. For a
 			// concrete role filter, union in the two interactive session tools.
 			if !server.tools().is_empty() {
-				let tools = server.tools_mut();
-				for tool in TOOLS {
-					if !tools.iter().any(|existing| existing == tool) {
-						tools.push(tool.to_string());
+				let granted = server.tools_mut();
+				for &tool in &tools {
+					if !granted.iter().any(|existing| existing == tool) {
+						granted.push(tool.to_string());
 					}
 				}
 			}
 		} else {
 			let mut server = registry_server;
-			*server.tools_mut() = TOOLS.into_iter().map(str::to_string).collect();
+			*server.tools_mut() = tools.iter().map(|tool| tool.to_string()).collect();
 			merged.mcp.servers.push(server);
 		}
 
 		// Keep the compatibility fields aligned so re-merging this effective
 		// config (for example during `/role`) retains the interactive overlay.
 		if !merged.mcp.allowed_tools.is_empty() {
-			for tool in TOOLS {
+			for &tool in &tools {
 				let grant = format!("{SERVER}:{tool}");
 				if !merged.mcp.allowed_tools.contains(&grant) {
 					merged.mcp.allowed_tools.push(grant);
@@ -209,7 +234,7 @@ impl Config {
 				role_entry.mcp.server_refs.push(SERVER.to_string());
 			}
 			if !role_entry.mcp.allowed_tools.is_empty() {
-				for tool in TOOLS {
+				for &tool in &tools {
 					let grant = format!("{SERVER}:{tool}");
 					if !role_entry.mcp.allowed_tools.contains(&grant) {
 						role_entry.mcp.allowed_tools.push(grant);

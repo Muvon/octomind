@@ -25,6 +25,7 @@
 //! - `forget` — remove a skill from context (triggers forced compression)
 
 use crate::agent::taps::TapSkillDir;
+use crate::config::Config;
 use crate::mcp::{McpFunction, McpToolCall, McpToolResult};
 use serde_json::{json, Value};
 use std::cell::RefCell;
@@ -975,7 +976,7 @@ Workflow: list to explore and use to load a skill. Forget a local skill when it 
 // Tool handler
 // ---------------------------------------------------------------------------
 
-pub async fn execute_skill_tool(call: &McpToolCall) -> Result<McpToolResult, String> {
+pub async fn execute_skill_tool(call: &McpToolCall, config: &Config) -> Result<McpToolResult, String> {
 	let action = match call.parameters.get("action") {
 		Some(Value::String(a)) if !a.trim().is_empty() => a.clone(),
 		Some(_) => {
@@ -996,8 +997,8 @@ pub async fn execute_skill_tool(call: &McpToolCall) -> Result<McpToolResult, Str
 
 	match action.as_str() {
 		"list" => execute_list(call).await,
-		"use" => execute_use(call, false).await,
-		"use_silent" => execute_use(call, true).await,
+		"use" => execute_use(call, false, config).await,
+		"use_silent" => execute_use(call, true, config).await,
 		"forget" => execute_forget(call),
 		other => Ok(McpToolResult::error(
 			call.tool_name.clone(),
@@ -1133,6 +1134,7 @@ async fn enable_skill_server(
 	server_config: crate::config::McpServerConfig,
 	origin: &str,
 	session_id: &crate::session::context::SessionId,
+	config: &Config,
 	config_server_names: &std::collections::HashSet<String>,
 	servers_loaded_by_this_skill: &mut Vec<String>,
 ) -> Option<String> {
@@ -1161,7 +1163,7 @@ async fn enable_skill_server(
 	if let Err(e) = crate::mcp::runtime::dynamic::register_server(server_config.clone()) {
 		crate::log_debug!("skill: {} server '{}' register: {}", origin, server_name, e);
 	}
-	match crate::mcp::runtime::dynamic::enable_server(&server_name, None).await {
+	match crate::mcp::runtime::dynamic::enable_server(&server_name, None, config).await {
 		Ok(_) => {
 			crate::session::context::increment_capability_refcount(session_id, &server_name);
 			servers_loaded_by_this_skill.push(server_name.clone());
@@ -1174,7 +1176,7 @@ async fn enable_skill_server(
 	}
 }
 
-async fn execute_use(call: &McpToolCall, silent: bool) -> Result<McpToolResult, String> {
+async fn execute_use(call: &McpToolCall, silent: bool, config: &Config) -> Result<McpToolResult, String> {
 	let name = match call.parameters.get("name") {
 		Some(Value::String(n)) if !n.trim().is_empty() => n.clone(),
 		Some(_) => {
@@ -1247,18 +1249,15 @@ async fn execute_use(call: &McpToolCall, silent: bool) -> Result<McpToolResult, 
 	// Uses refcounting so shared capabilities are only offloaded when the last skill forgets.
 	let mut cap_messages = Vec::new();
 	let mut servers_loaded_by_this_skill = Vec::new();
-	let session_config =
-		crate::session::context::current_session_id().and_then(|sid| crate::session::context::get_session_config(&sid));
 	// Collect config-level server names to avoid touching domain-owned servers
-	let config_server_names: std::collections::HashSet<String> = session_config
-		.as_ref()
-		.map(|cfg| cfg.mcp.servers.iter().map(|s| s.name().to_string()).collect())
-		.unwrap_or_default();
+	let config_server_names: std::collections::HashSet<String> = config
+		.mcp
+		.servers
+		.iter()
+		.map(|server| server.name().to_string())
+		.collect();
 	if !meta.capabilities.is_empty() {
-		let overrides = session_config
-			.as_ref()
-			.map(|cfg| cfg.capabilities.clone())
-			.unwrap_or_default();
+		let overrides = config.capabilities.clone();
 
 		for cap_name in &meta.capabilities {
 			match crate::agent::registry::parse_capability_toml(cap_name, &overrides) {
@@ -1287,6 +1286,7 @@ async fn execute_use(call: &McpToolCall, silent: bool) -> Result<McpToolResult, 
 							server_config,
 							&format!("capability '{}'", cap_name),
 							&session_id,
+							config,
 							&config_server_names,
 							&mut servers_loaded_by_this_skill,
 						)
@@ -1320,6 +1320,7 @@ async fn execute_use(call: &McpToolCall, silent: bool) -> Result<McpToolResult, 
 				server_config,
 				&format!("plugin '{}'", plugin.name),
 				&session_id,
+				config,
 				&config_server_names,
 				&mut servers_loaded_by_this_skill,
 			)

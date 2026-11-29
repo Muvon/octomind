@@ -279,7 +279,7 @@ async fn execute_tap_capability_inline(
 	let capabilities_before = crate::mcp::runtime::capability::list_active_names();
 
 	let workdir = crate::mcp::workdir::get_thread_working_directory();
-	crate::mcp::runtime::skill_auto::run_activation(&prompt, &workdir, chat_session).await;
+	crate::mcp::runtime::skill_auto::run_activation(&prompt, &workdir, chat_session, config).await;
 	let mut activated_capabilities =
 		crate::mcp::runtime::capability::auto_activate_capabilities_for_intent(&prompt, config).await;
 
@@ -633,7 +633,13 @@ async fn execute_tools_with_context(
 				call_with_id.tool_id = tool_id_for_task;
 				let execution = crate::mcp::execute_tool_call(&call_with_id, &config_clone, cancel_token_for_task);
 				crate::session::delegation_context::DISPATCH
-					.scope(delegation, payload::with_round_snapshot(snapshot, execution))
+					.scope(
+						delegation,
+						payload::with_round_snapshot(
+							snapshot,
+							crate::mcp::with_plugin_call_id(Some(call_with_id.tool_id.clone()), execution),
+						),
+					)
 					.await
 			});
 			if let Some(workdir) = workdir_override {
@@ -1259,7 +1265,7 @@ async fn plugin_background_round(chat_session: &ChatSession, results: &mut [McpT
 	if !crate::plugins::subscribed(session_id, event::TOOL_AFTER) {
 		return;
 	}
-	// No launching call is linked to a job yet, so each delivery goes under its own id.
+	// Each delivery goes under its own id because replacements address one output.
 	let background: Vec<BackgroundOutput> = results
 		.iter()
 		.map(|result| BackgroundOutput {

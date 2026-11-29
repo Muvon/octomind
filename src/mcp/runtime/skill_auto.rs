@@ -82,7 +82,7 @@ pub fn clear_pool_for_session(session_id: &str) {
 /// populated the registry yet.
 ///
 /// Skills from OCTOMIND_SKILLS are always marked active (even if already present).
-pub async fn load_env_skills(session: &mut crate::session::chat::session::ChatSession) {
+pub async fn load_env_skills(session: &mut crate::session::chat::session::ChatSession, config: &crate::config::Config) {
 	let env_val = match std::env::var("OCTOMIND_SKILLS") {
 		Ok(v) if !v.trim().is_empty() => v,
 		_ => return,
@@ -135,7 +135,7 @@ pub async fn load_env_skills(session: &mut crate::session::chat::session::ChatSe
 			parameters: serde_json::json!({"action": "use_silent", "name": name}),
 		};
 
-		match super::skill::execute_skill_tool(&call).await {
+		match super::skill::execute_skill_tool(&call, config).await {
 			Ok(_) => {
 				if let Some(content) = super::skill::take_silent_skill_content() {
 					// Don't silently mark the skill active if its instructions never
@@ -489,8 +489,9 @@ pub async fn run_activation(
 	content: &str,
 	workdir: &std::path::Path,
 	session: &mut crate::session::chat::session::ChatSession,
+	config: &crate::config::Config,
 ) {
-	let skills_config = get_skills_config();
+	let skills_config = &config.skills;
 
 	if !skills_config.auto_activation {
 		return;
@@ -628,7 +629,7 @@ pub async fn run_activation(
 			continue;
 		}
 		crate::log_debug!("skill_auto: activated '{}' via [{}]", name, trigger);
-		auto_activate_skill(name, trigger, session).await;
+		auto_activate_skill(name, trigger, session, config).await;
 	}
 
 	// The judgement runs only when the rules abstained: no deterministic group
@@ -648,7 +649,7 @@ pub async fn run_activation(
 				top2
 			);
 			if !evolution.as_ref().is_some_and(observed_only) {
-				auto_activate_skill(&name, &trigger, session).await;
+				auto_activate_skill(&name, &trigger, session, config).await;
 			}
 		} else {
 			crate::log_debug!(
@@ -664,7 +665,7 @@ pub async fn run_activation(
 	}
 
 	if !rules_decided {
-		run_judgement_choice(&session_id, content, &entries, &active_skills, session).await;
+		run_judgement_choice(&session_id, content, &entries, &active_skills, session, config).await;
 	}
 }
 
@@ -677,6 +678,7 @@ async fn run_judgement_choice(
 	entries: &[PoolEntry],
 	active_skills: &[String],
 	session: &mut crate::session::chat::session::ChatSession,
+	config: &crate::config::Config,
 ) {
 	let inactive: Vec<&PoolEntry> = entries
 		.iter()
@@ -718,7 +720,7 @@ async fn run_judgement_choice(
 		judgement::SKILL_TRIGGER,
 		probability
 	);
-	auto_activate_skill(&entry.name, judgement::SKILL_TRIGGER, session).await;
+	auto_activate_skill(&entry.name, judgement::SKILL_TRIGGER, session, config).await;
 	pick.applied(session_id);
 }
 
@@ -794,7 +796,12 @@ async fn compute_semantic_scores(
 }
 
 /// Auto-activate a skill: register + load capabilities + inject content into session.
-async fn auto_activate_skill(name: &str, trigger: &str, session: &mut crate::session::chat::session::ChatSession) {
+async fn auto_activate_skill(
+	name: &str,
+	trigger: &str,
+	session: &mut crate::session::chat::session::ChatSession,
+	config: &crate::config::Config,
+) {
 	let call = crate::mcp::McpToolCall {
 		tool_name: "skill".to_string(),
 		tool_id: format!("auto_{}", name),
@@ -804,7 +811,7 @@ async fn auto_activate_skill(name: &str, trigger: &str, session: &mut crate::ses
 		}),
 	};
 
-	match super::skill::execute_skill_tool(&call).await {
+	match super::skill::execute_skill_tool(&call, config).await {
 		Ok(_) => {
 			if let Some(content) = super::skill::take_silent_skill_content() {
 				let _ = session.add_system_managed_user_message(&content);

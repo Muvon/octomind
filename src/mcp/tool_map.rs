@@ -495,6 +495,7 @@ fn calculate_config_hash(config: &Config) -> u64 {
 		server.tools().hash(&mut hasher);
 	}
 	config.mcp.code_mode.hash(&mut hasher);
+	config.global_allowed_tools().hash(&mut hasher);
 
 	hasher.finish()
 }

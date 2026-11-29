@@ -296,7 +296,7 @@ pub async fn run_interactive_session(args: &super::params::GenericSessionArgs, c
 		let source = session_start_source(&chat_session);
 		crate::plugins::lifecycle::session_started(&mut chat_session, &config_for_role, source).await?;
 
-		crate::mcp::runtime::skill_auto::load_env_skills(&mut chat_session).await;
+		crate::mcp::runtime::skill_auto::load_env_skills(&mut chat_session, &config_for_role).await;
 
 		// Drive the same boot spinner used for static MCP init so env-loaded
 		// capabilities (which may start their own MCP servers) show progress
@@ -1032,7 +1032,11 @@ pub async fn run_interactive_session(args: &super::params::GenericSessionArgs, c
 											source,
 										)
 										.await?;
-										crate::mcp::runtime::skill_auto::load_env_skills(&mut new_session).await;
+										crate::mcp::runtime::skill_auto::load_env_skills(
+											&mut new_session,
+											&current_config,
+										)
+										.await;
 										crate::mcp::runtime::capability::load_env_capabilities(&current_config, None)
 											.await;
 										Ok::<_, anyhow::Error>((new_session, guards))
@@ -1112,7 +1116,13 @@ pub async fn run_interactive_session(args: &super::params::GenericSessionArgs, c
 						.as_ref()
 						.is_some_and(|source| source.is_system_managed())
 					{
-						crate::mcp::runtime::skill_auto::run_activation(&input, &current_dir, &mut chat_session).await;
+						crate::mcp::runtime::skill_auto::run_activation(
+							&input,
+							&current_dir,
+							&mut chat_session,
+							&current_config,
+						)
+						.await;
 					}
 
 					// Check for cancellation before starting layered processing
@@ -1544,7 +1554,7 @@ pub async fn run_interactive_session_with_input(
 		let source = session_start_source(&chat_session);
 		crate::plugins::lifecycle::session_started(&mut chat_session, &config_for_role, source).await?;
 
-		crate::mcp::runtime::skill_auto::load_env_skills(&mut chat_session).await;
+		crate::mcp::runtime::skill_auto::load_env_skills(&mut chat_session, &config_for_role).await;
 		// Non-interactive paths have no spinner — env-capability progress events
 		// would have nothing to drive, so pass None.
 		crate::mcp::runtime::capability::load_env_capabilities(&config_for_role, None).await;
@@ -1679,7 +1689,8 @@ pub async fn run_interactive_session_with_input(
 			}
 
 			// Run skill activation on user input
-			crate::mcp::runtime::skill_auto::run_activation(&input, &current_dir, &mut chat_session).await;
+			crate::mcp::runtime::skill_auto::run_activation(&input, &current_dir, &mut chat_session, &current_config)
+				.await;
 
 			// Pipe pre-processing if a matching [[pipe]] is configured.
 			let processed_input = run_pipe_if_enabled(&input, &role, first_message_processed).await?;

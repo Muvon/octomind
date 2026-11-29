@@ -70,11 +70,10 @@ async fn end_turn_with_plugins(chat_session: &mut ChatSession, config: &Config) 
 		requests: info.total_api_calls.saturating_sub(info.api_calls_at_turn_start) as u64,
 		stopped: (max_identical_rounds > 0 && chat_session.repeat_guard.identical_rounds() >= max_identical_rounds)
 			.then(|| LOOP_STOP.to_string()),
-		// A finished job is not linked to the call that started it here, so no call id is known.
 		background: crate::session::shell_jobs::take_completed_for_session(&session_id)
 			.into_iter()
 			.map(|job| BackgroundOutput {
-				call_id: String::new(),
+				call_id: job.call_id.unwrap_or_default(),
 				label: job.label,
 				output: job.body,
 			})

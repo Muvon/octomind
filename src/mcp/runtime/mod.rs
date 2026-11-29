@@ -53,7 +53,7 @@ pub async fn execute_runtime_tool(call: &McpToolCall, config: &Config) -> Result
 		// `execute_skill_tool` returns `Result<_, String>` for historical
 		// reasons — convert to anyhow at the boundary so all runtime tools
 		// share a uniform error type.
-		"skill" => crate::mcp::runtime::execute_skill_tool(call)
+		"skill" => crate::mcp::runtime::execute_skill_tool(call, config)
 			.await
 			.map_err(|e| anyhow::anyhow!("{}", e)),
 		"capability" => crate::mcp::runtime::execute_capability_command(call, config).await,

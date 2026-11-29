@@ -25,6 +25,15 @@ use serial_test::serial;
 const SKILL_NAME: &str = "skilltest-widgets";
 const INSTRUCTIONS_MARKER: &str = "SKILLTEST-INSTRUCTIONS-MARKER";
 
+fn skill_config() -> crate::config::Config {
+	toml::from_str(include_str!("../../../config-templates/default.toml")).unwrap()
+}
+
+async fn execute_skill_tool(call: &McpToolCall) -> Result<McpToolResult, String> {
+	let config = skill_config();
+	super::execute_skill_tool(call, &config).await
+}
+
 fn skill_call(params: serde_json::Value) -> McpToolCall {
 	McpToolCall {
 		tool_name: "skill".to_string(),
@@ -180,7 +189,7 @@ async fn test_load_env_skills_injects_and_is_idempotent() {
 		let mut session = crate::session::chat::session::ChatSession::for_tests(Vec::new());
 
 		std::env::set_var("OCTOMIND_SKILLS", format!("{SKILL_NAME}, ,__skilltest_env_nope"));
-		crate::mcp::runtime::skill_auto::load_env_skills(&mut session).await;
+		crate::mcp::runtime::skill_auto::load_env_skills(&mut session, &skill_config()).await;
 
 		let injected = session
 			.session
@@ -191,7 +200,7 @@ async fn test_load_env_skills_injects_and_is_idempotent() {
 		assert_eq!(injected, 1, "skill instructions must be injected once");
 
 		// Second load: the active-skill guard suppresses re-injection
-		crate::mcp::runtime::skill_auto::load_env_skills(&mut session).await;
+		crate::mcp::runtime::skill_auto::load_env_skills(&mut session, &skill_config()).await;
 		std::env::remove_var("OCTOMIND_SKILLS");
 		let injected = session
 			.session
@@ -532,8 +541,6 @@ async fn test_skill_use_loads_capability_with_config_level_server() {
 		.mcp
 		.servers
 		.push(crate::config::McpServerConfig::builtin("skilltest-cap-srv", 30, vec![]));
-	crate::session::context::set_session_config(&sid, &config);
-
 	crate::session::context::with_session_id(sid.clone(), async {
 		let tmp = tempfile::tempdir().expect("tempdir");
 		let skill_dir = tmp.path().join(".agents/skills").join("skilltest-capload");
@@ -545,9 +552,10 @@ async fn test_skill_use_loads_capability_with_config_level_server() {
 		.expect("write SKILL.md");
 		crate::session::context::set_session_workdir(&sid.to_string(), tmp.path().to_path_buf());
 
-		let result = execute_skill_tool(&skill_call(
-			serde_json::json!({"action": "use", "name": "skilltest-capload"}),
-		))
+		let result = super::execute_skill_tool(
+			&skill_call(serde_json::json!({"action": "use", "name": "skilltest-capload"})),
+			&config,
+		)
 		.await
 		.expect("dispatch");
 		assert!(!is_err(&result), "use failed: {}", text_of(&result));

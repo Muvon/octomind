@@ -397,7 +397,8 @@ allowed_tools = []
 # ═══════════════════════════════════════════════════════════════════════════════
 
 [mcp]
-# Global tool restrictions (empty = no restrictions)
+# Outer limit for every role and runtime-activated server (empty = unrestricted); servers with no allowed tool never start.
+# Builtin synthetic tools (code, search_tools, context, project-local tools) are not affected.
 allowed_tools = []
 
 # Code mode: tools of external MCP servers (stdio/http) are not sent to the

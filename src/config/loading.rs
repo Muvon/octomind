@@ -683,6 +683,7 @@ pub fn merge_agent_toml(base: &Config, agent_toml: &str) -> Result<Config> {
 	// is set by the CLI for the live process, so carry it over from the base —
 	// otherwise a /role tap switch resets the session to "plain" output.
 	merged.runtime_output_mode = base.runtime_output_mode.clone();
+	merged.global_allowed_tools = base.global_allowed_tools.clone();
 	Ok(merged)
 }
 

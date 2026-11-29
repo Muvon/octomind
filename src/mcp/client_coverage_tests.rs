@@ -3589,6 +3589,8 @@ async fn remote_skill_loads_verified_files_only_after_approval() {
 	let (sender, mut frames) = tokio::sync::mpsc::unbounded_channel();
 	context::set_notification_sender_for_session(&id, sender);
 	elicitation::set_answerer(&id, Some(Answerer::Client));
+	let effective_config: crate::config::Config =
+		toml::from_str(include_str!("../../config-templates/default.toml")).expect("parse default config template");
 	let call = |parameters| McpToolCall {
 		tool_name: "skill".into(),
 		tool_id: "skill-call".into(),
@@ -3598,7 +3600,7 @@ async fn remote_skill_loads_verified_files_only_after_approval() {
 	let reference = format!("{name}:{URI}");
 
 	context::with_session_id(id.clone(), async {
-		let listed = execute(&call(json!({"action": "list", "pattern": &name})))
+		let listed = execute(&call(json!({"action": "list", "pattern": &name})), &effective_config)
 			.await
 			.unwrap();
 		assert!(listed.extract_content().contains(&reference));
@@ -3620,11 +3622,11 @@ async fn remote_skill_loads_verified_files_only_after_approval() {
 			));
 		};
 
-		let (denied, ()) = tokio::join!(execute(&load), answer(false, &mut frames));
+		let (denied, ()) = tokio::join!(execute(&load, &effective_config), answer(false, &mut frames));
 		assert!(denied.unwrap().is_error());
 		assert_eq!(reads.load(Ordering::SeqCst), 0);
 
-		let (loaded, ()) = tokio::join!(execute(&load), answer(true, &mut frames));
+		let (loaded, ()) = tokio::join!(execute(&load, &effective_config), answer(true, &mut frames));
 		let loaded = loaded.unwrap();
 		assert!(!loaded.is_error());
 		let content = loaded.extract_content();
@@ -3635,13 +3637,13 @@ async fn remote_skill_loads_verified_files_only_after_approval() {
 
 		let supporting =
 			call(json!({"action": "use", "name": &reference, "resource": REFERENCE, "manifest": manifest}));
-		assert!(execute(&supporting)
+		assert!(execute(&supporting, &effective_config)
 			.await
 			.unwrap()
 			.extract_content()
 			.contains(CHECKLIST));
 		corrupted.store(true, Ordering::SeqCst);
-		let failure = execute(&supporting).await.unwrap();
+		let failure = execute(&supporting, &effective_config).await.unwrap();
 		assert!(failure.is_error());
 		assert!(failure.extract_content().contains("verification failed"));
 	})

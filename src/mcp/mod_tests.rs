@@ -1267,3 +1267,30 @@ async fn a_session_with_no_recorded_mode_is_offered_and_runs_only_read_only_tool
 	.await;
 	clear_function_cache();
 }
+
+#[tokio::test]
+#[serial]
+async fn global_allowlist_excludes_servers_before_startup_and_registration() {
+	let server = McpServerConfig::stdin("excluded-global-server", "must-not-be-spawned", vec![], 30, vec![]);
+	let mut config = with_role_map(config_with_servers(vec![server.clone()]));
+	config.role_map.get_mut("assistant").unwrap().mcp.server_refs = vec![server.name().into()];
+	config.role_map.get_mut("assistant").unwrap().mcp.allowed_tools.clear();
+	config.mcp.allowed_tools = vec!["core:*".into()];
+	let merged = config.get_merged_config_for_role("assistant");
+	assert!(merged.mcp.servers.is_empty());
+	let starts = std::sync::Mutex::new(Vec::new());
+	initialize_servers_for_role_with_callback(
+		&merged,
+		Some(&|event| {
+			if let McpInitProgress::Starting { servers } = event {
+				starts.lock().unwrap().extend(servers);
+			}
+		}),
+	)
+	.await
+	.unwrap();
+	assert!(starts.lock().unwrap().is_empty());
+	assert!(!server::is_server_already_running_with_config(&server));
+	assert!(build_tool_server_map(&merged).await.is_empty());
+	health_monitor::stop_health_monitor();
+}

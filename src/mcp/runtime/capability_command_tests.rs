@@ -1596,3 +1596,35 @@ async fn evaluate_pick_keeps_the_cosine_decision_when_the_plugin_gives_no_usable
 	assert_eq!(stub.sent("judge").len(), 2);
 	crate::plugins::end_session(sid);
 }
+
+#[tokio::test]
+#[serial]
+async fn excluded_capability_returns_the_global_allowlist_error_to_the_model() {
+	let sb = CapSandbox::new("global-cap");
+	install_fixture_caps(&sb);
+	reset_registry();
+	let sid = "captest-global-session".to_string();
+	crate::session::context::with_session_id(sid.clone(), async {
+		crate::session::context::init_session_services("assistant", Default::default());
+		let mut config = test_config();
+		config.mcp.allowed_tools = vec!["core:*".into()];
+		config.mcp.servers.push(crate::config::McpServerConfig::builtin(
+			"captest-static-srv",
+			30,
+			vec![],
+		));
+		for name in ["captest-static", "captest-dynamic"] {
+			let result = execute_capability_command(
+				&cap_call(serde_json::json!({"action": "enable", "name": name})),
+				&config,
+			)
+			.await
+			.unwrap();
+			assert!(result.is_error());
+			assert!(result.extract_content().contains("global mcp.allowed_tools allowlist"));
+			assert!(!is_active(name));
+		}
+	})
+	.await;
+	crate::session::context::cleanup_session(&sid);
+}

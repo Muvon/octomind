@@ -236,3 +236,61 @@ async fn test_disable_server_tools_config_fallback_and_not_found() {
 
 	clear_all();
 }
+
+#[tokio::test]
+async fn global_allowlist_rejects_dynamic_enable_before_connecting() {
+	let sid = "dynamic-global-cap".to_string();
+	crate::session::context::with_session_id(sid.clone(), async {
+		crate::session::context::init_session_services("assistant", Default::default());
+		let mut config: crate::config::Config =
+			toml::from_str(include_str!("../../../config-templates/default.toml")).unwrap();
+		config.mcp.allowed_tools = vec!["core:*".into()];
+		let name = "excluded-dynamic-global-cap";
+		register_server(crate::config::McpServerConfig::stdin(
+			name,
+			"must-not-be-spawned",
+			vec![],
+			30,
+			vec![],
+		))
+		.unwrap();
+		let error = enable_server(name, None, &config).await.unwrap_err();
+		assert!(error.to_string().contains("global mcp.allowed_tools allowlist"));
+		let (_, enabled) = crate::session::context::get_dynamic_server_for_session(&sid, name).unwrap();
+		assert!(!enabled);
+		assert!(get_functions(name).is_none());
+	})
+	.await;
+	crate::session::context::cleanup_session(&sid);
+}
+
+#[tokio::test]
+#[serial]
+async fn mcp_enable_cannot_widen_an_unregistered_static_server() {
+	let sid = "dynamic-enable-static-server".to_string();
+	crate::mcp::tool_map::isolate_session_tool_map(&sid);
+	crate::session::context::with_session_id(sid.clone(), async {
+		crate::session::context::init_session_services("assistant", Default::default());
+		let mut config: crate::config::Config =
+			toml::from_str(include_str!("../../../config-templates/default.toml")).unwrap();
+		config.mcp.servers = vec![McpServerConfig::builtin("orchestration", 30, vec!["monitor".into()])];
+		for global in [vec![], vec!["orchestration:*".into()]] {
+			config.mcp.allowed_tools = global;
+			crate::mcp::tool_map::initialize_tool_map(&config).await.unwrap();
+			let call = crate::mcp::McpToolCall {
+				tool_name: "mcp".into(),
+				tool_id: "enable-static".into(),
+				parameters: json!({"action": "enable", "name": "orchestration", "tools": ["tap"]}),
+			};
+			let result = execute_mcp_command(&call, &config).await.unwrap();
+			assert!(result.is_error());
+			assert!(result
+				.extract_content()
+				.contains("Server 'orchestration' not registered. Use 'add' first."));
+			assert!(crate::mcp::tool_map::get_server_for_tool("tap").is_none());
+			assert!(crate::mcp::tool_map::get_server_for_tool("monitor").is_some());
+		}
+	})
+	.await;
+	crate::session::context::cleanup_session(&sid);
+}

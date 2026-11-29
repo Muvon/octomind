@@ -98,6 +98,10 @@ fn write_file(path: &Path, content: &str) {
 	std::fs::write(path, content).expect("write file");
 }
 
+fn test_config() -> crate::config::Config {
+	toml::from_str(include_str!("../../../config-templates/default.toml")).expect("parse default config template")
+}
+
 /// SKILL.md fixture: frontmatter with name, description, domains and
 /// optional AND-group rules (`rules:` list of `- check(args)` lines).
 fn skill_md(name: &str, domains: &str, rules: &[&str]) -> String {
@@ -138,6 +142,27 @@ fn content_rule(pattern: &str) -> Vec<Vec<ActivateCheck>> {
 	vec![vec![ActivateCheck::Content(pattern.to_string())]]
 }
 
+const ENV_SKILL_MCP_SERVER: &str = r#"
+import json, sys
+
+for line in sys.stdin:
+    request = json.loads(line)
+    method = request.get("method")
+    request_id = request.get("id")
+    if method == "server/discover":
+        result = {"resultType": "complete", "supportedVersions": ["2026-07-28"], "capabilities": {}, "ttlMs": 0, "cacheScope": "private"}
+    elif method == "initialize":
+        result = {"protocolVersion": "2025-03-26", "capabilities": {}, "serverInfo": {"name": "env-skill-test", "version": "1.0"}}
+    elif method == "tools/list":
+        result = {"tools": [{"name": "env_skill_echo", "description": "env skill test", "inputSchema": {"type": "object"}}]}
+    elif method == "ping":
+        result = {}
+    else:
+        continue
+    sys.stdout.write(json.dumps({"jsonrpc": "2.0", "id": request_id, "result": result}) + "\n")
+    sys.stdout.flush()
+"#;
+
 // ---------------------------------------------------------------------------
 // OCTOMIND_SKILLS env loading
 // ---------------------------------------------------------------------------
@@ -150,11 +175,11 @@ async fn load_env_skills_noop_when_env_unset_or_blank() {
 	let _skills = SkillsEnvGuard::remove();
 	let mut session = ChatSession::for_tests(Vec::new());
 
-	load_env_skills(&mut session).await;
+	load_env_skills(&mut session, &test_config()).await;
 	assert!(session.session.messages.is_empty());
 
 	std::env::set_var("OCTOMIND_SKILLS", "  ,  ");
-	load_env_skills(&mut session).await;
+	load_env_skills(&mut session, &test_config()).await;
 	assert!(session.session.messages.is_empty(), "blank entries are filtered");
 }
 
@@ -169,7 +194,7 @@ async fn load_env_skills_missing_skill_is_not_injected_or_activated() {
 	let sid = "__skillauto_env_missing".to_string();
 	let mut session = ChatSession::for_tests(Vec::new());
 	with_session_id(sid.clone(), async {
-		load_env_skills(&mut session).await;
+		load_env_skills(&mut session, &test_config()).await;
 	})
 	.await;
 
@@ -189,7 +214,7 @@ async fn load_env_skills_injects_tap_skill_and_marks_active() {
 	let sid = "__skillauto_env_inject".to_string();
 	let mut session = ChatSession::for_tests(Vec::new());
 	with_session_id(sid.clone(), async {
-		load_env_skills(&mut session).await;
+		load_env_skills(&mut session, &test_config()).await;
 	})
 	.await;
 
@@ -206,6 +231,48 @@ async fn load_env_skills_injects_tap_skill_and_marks_active() {
 
 #[tokio::test]
 #[serial]
+async fn load_env_skill_enables_required_server_without_stored_session_config() {
+	let _env = crate::session::chat::test_support::ENV_LOCK.lock().await;
+	let _guard = DataDirGuard::new();
+	let _skills = SkillsEnvGuard::set("env-server-skill");
+	let tap = default_tap_dir();
+	write_file(
+		&tap.join("skills/env-server-skill/SKILL.md"),
+		"---\nname: env-server-skill\ndescription: Env server fixture\ncapabilities: env-server-cap\n---\n\n# env server body\n",
+	);
+	let server_script = tap.join("env-skill-server.py");
+	write_file(&server_script, ENV_SKILL_MCP_SERVER);
+	let capability_dir = tap.join("capabilities/env-server-cap");
+	write_file(&capability_dir.join("config.toml"), "triggers = [\"env server\"]\n");
+	write_file(
+		&capability_dir.join("default.toml"),
+		&format!(
+			"[[mcp.servers]]\nname = \"env-skill-server\"\ntype = \"stdio\"\ncommand = \"python3\"\nargs = [\"{}\"]\ntimeout_seconds = 10\ntools = []\n",
+			server_script.to_string_lossy().replace('\\', "/")
+		),
+	);
+
+	let sid = "__skillauto_env_server".to_string();
+	let config = test_config();
+	let mut session = ChatSession::for_tests(Vec::new());
+	with_session_id(sid.clone(), async {
+		crate::session::context::init_session_services("developer", Default::default());
+		assert!(crate::session::context::get_session_config(&sid).is_none());
+
+		load_env_skills(&mut session, &config).await;
+
+		let (_, enabled) = crate::session::context::get_dynamic_server_for_session(&sid, "env-skill-server")
+			.expect("required server registered");
+		assert!(enabled, "required server must be enabled");
+	})
+	.await;
+
+	crate::mcp::process::cleanup_server_process("env-skill-server").expect("cleanup server process");
+	cleanup_session(&sid);
+}
+
+#[tokio::test]
+#[serial]
 async fn load_env_skills_skips_already_active_skill() {
 	let _env = crate::session::chat::test_support::ENV_LOCK.lock().await;
 	let _guard = DataDirGuard::new();
@@ -216,7 +283,7 @@ async fn load_env_skills_skips_already_active_skill() {
 	add_active_skill(&sid, "env-skill");
 	let mut session = ChatSession::for_tests(Vec::new());
 	with_session_id(sid.clone(), async {
-		load_env_skills(&mut session).await;
+		load_env_skills(&mut session, &test_config()).await;
 	})
 	.await;
 
@@ -241,7 +308,7 @@ async fn load_env_skills_resume_path_marks_existing_message_active() {
 	};
 	let mut session = ChatSession::for_tests(vec![restored]);
 	with_session_id(sid.clone(), async {
-		load_env_skills(&mut session).await;
+		load_env_skills(&mut session, &test_config()).await;
 	})
 	.await;
 
@@ -265,7 +332,6 @@ async fn run_activation_disabled_in_config_activates_nothing() {
 	let mut config: crate::config::Config =
 		toml::from_str(include_str!("../../../config-templates/default.toml")).expect("parse default config template");
 	config.skills.auto_activation = false;
-	set_session_config(&sid, &config);
 
 	set_pool(vec![PoolEntry {
 		name: "never".to_string(),
@@ -276,7 +342,13 @@ async fn run_activation_disabled_in_config_activates_nothing() {
 
 	let mut session = ChatSession::for_tests(Vec::new());
 	with_session_id(sid.clone(), async {
-		run_activation("please help with rust development", Path::new("/tmp"), &mut session).await;
+		run_activation(
+			"please help with rust development",
+			Path::new("/tmp"),
+			&mut session,
+			&config,
+		)
+		.await;
 	})
 	.await;
 
@@ -310,6 +382,7 @@ async fn run_activation_skips_system_managed_content() {
 			"<skill name=\"x\">\nuse rust now please\n</skill>",
 			Path::new("/tmp"),
 			&mut session,
+			&test_config(),
 		)
 		.await;
 	})
@@ -339,7 +412,7 @@ async fn run_activation_rejects_low_intent_input() {
 
 	let mut session = ChatSession::for_tests(Vec::new());
 	with_session_id(sid.clone(), async {
-		run_activation("try", Path::new("/tmp"), &mut session).await;
+		run_activation("try", Path::new("/tmp"), &mut session, &test_config()).await;
 	})
 	.await;
 
@@ -361,7 +434,13 @@ async fn run_activation_without_pool_is_noop() {
 
 	let mut session = ChatSession::for_tests(Vec::new());
 	with_session_id(sid.clone(), async {
-		run_activation("please help with rust development", Path::new("/tmp"), &mut session).await;
+		run_activation(
+			"please help with rust development",
+			Path::new("/tmp"),
+			&mut session,
+			&test_config(),
+		)
+		.await;
 	})
 	.await;
 
@@ -391,7 +470,13 @@ async fn run_activation_deterministic_match_injects_skill() {
 
 	let mut session = ChatSession::for_tests(Vec::new());
 	with_session_id(sid.clone(), async {
-		run_activation("please help with rust development", Path::new("/tmp"), &mut session).await;
+		run_activation(
+			"please help with rust development",
+			Path::new("/tmp"),
+			&mut session,
+			&test_config(),
+		)
+		.await;
 	})
 	.await;
 
@@ -421,7 +506,13 @@ async fn run_activation_no_matching_rule_is_silent() {
 
 	let mut session = ChatSession::for_tests(Vec::new());
 	with_session_id(sid.clone(), async {
-		run_activation("please help with rust development", Path::new("/tmp"), &mut session).await;
+		run_activation(
+			"please help with rust development",
+			Path::new("/tmp"),
+			&mut session,
+			&test_config(),
+		)
+		.await;
 	})
 	.await;
 
@@ -449,7 +540,13 @@ async fn run_activation_skips_already_active_skills() {
 
 	let mut session = ChatSession::for_tests(Vec::new());
 	with_session_id(sid.clone(), async {
-		run_activation("please help with rust development", Path::new("/tmp"), &mut session).await;
+		run_activation(
+			"please help with rust development",
+			Path::new("/tmp"),
+			&mut session,
+			&test_config(),
+		)
+		.await;
 	})
 	.await;
 
@@ -484,7 +581,13 @@ async fn run_activation_multiple_deterministic_matches_all_activate() {
 
 	let mut session = ChatSession::for_tests(Vec::new());
 	with_session_id(sid.clone(), async {
-		run_activation("please help with rust development", Path::new("/tmp"), &mut session).await;
+		run_activation(
+			"please help with rust development",
+			Path::new("/tmp"),
+			&mut session,
+			&test_config(),
+		)
+		.await;
 	})
 	.await;
 
@@ -530,7 +633,7 @@ async fn activate_with_judging_plugin(
 	set_pool(entries);
 	let mut session = ChatSession::for_tests(Vec::new());
 	with_session_id(sid.to_string(), async {
-		run_activation(content, Path::new("/tmp"), &mut session).await;
+		run_activation(content, Path::new("/tmp"), &mut session, &test_config()).await;
 	})
 	.await;
 	stub
@@ -648,7 +751,13 @@ async fn without_a_plugin_that_judges_the_rules_abstaining_activates_nothing() {
 	set_pool(vec![rule_less_entry("fits")]);
 	let mut session = ChatSession::for_tests(Vec::new());
 	with_session_id(sid.clone(), async {
-		run_activation("please write the release notes", Path::new("/tmp"), &mut session).await;
+		run_activation(
+			"please write the release notes",
+			Path::new("/tmp"),
+			&mut session,
+			&test_config(),
+		)
+		.await;
 	})
 	.await;
 
@@ -833,7 +942,13 @@ async fn run_activation_with_empty_pool_entries_returns_early() {
 
 	let mut session = ChatSession::for_tests(Vec::new());
 	with_session_id(sid.clone(), async {
-		run_activation("please help with rust development", Path::new("/tmp"), &mut session).await;
+		run_activation(
+			"please help with rust development",
+			Path::new("/tmp"),
+			&mut session,
+			&test_config(),
+		)
+		.await;
 	})
 	.await;
 
@@ -858,7 +973,7 @@ async fn load_env_skills_injection_failure_leaves_history_untouched() {
 	session.session.session_file = Some(PathBuf::from("/nonexistent-octomind-test-dir/session.json"));
 
 	with_session_id(sid.clone(), async {
-		load_env_skills(&mut session).await;
+		load_env_skills(&mut session, &test_config()).await;
 	})
 	.await;
 

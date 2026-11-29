@@ -97,7 +97,17 @@ pub fn register_server(server: McpServerConfig) -> Result<()> {
 ///
 /// Session-aware: uses session-scoped registry when in a session context,
 /// falls back to global singleton for CLI mode.
-pub async fn enable_server(name: &str, filter_tools: Option<Vec<String>>) -> Result<Vec<McpFunction>> {
+pub async fn enable_server(
+	name: &str,
+	filter_tools: Option<Vec<String>>,
+	config: &crate::config::Config,
+) -> Result<Vec<McpFunction>> {
+	let filter_tools = config.global_tool_filter(name, filter_tools.filter(|tools| !tools.is_empty()));
+	anyhow::ensure!(
+		!filter_tools.as_ref().is_some_and(Vec::is_empty),
+		"Server '{}' is excluded by the global mcp.allowed_tools allowlist",
+		name
+	);
 	// Check if we're in a session context
 	let session_id = crate::session::context::current_session_id();
 
@@ -690,7 +700,7 @@ pub async fn execute_mcp_command(
 	match action {
 		"list" => handle_list(call, config).await,
 		"add" => handle_add(call).await,
-		"enable" => handle_enable(call).await,
+		"enable" => handle_enable(call, config).await,
 		"disable" => handle_disable(call, config).await,
 		"remove" => handle_remove(call).await,
 		"persist" => handle_persist(call, config).await,
@@ -896,7 +906,7 @@ async fn handle_add(call: &crate::mcp::McpToolCall) -> Result<McpToolResult> {
 	}
 }
 
-async fn handle_enable(call: &crate::mcp::McpToolCall) -> Result<McpToolResult> {
+async fn handle_enable(call: &crate::mcp::McpToolCall, config: &crate::config::Config) -> Result<McpToolResult> {
 	let params = &call.parameters;
 
 	let name = match params.get("name").and_then(|v| v.as_str()) {
@@ -915,7 +925,7 @@ async fn handle_enable(call: &crate::mcp::McpToolCall) -> Result<McpToolResult> 
 		.and_then(|v| v.as_array())
 		.map(|arr| arr.iter().filter_map(|v| v.as_str().map(String::from)).collect());
 
-	match enable_server(&name, filter_tools).await {
+	match enable_server(&name, filter_tools, config).await {
 		Ok(functions) => {
 			let func_names: Vec<&str> = functions.iter().map(|f| f.name.as_str()).collect();
 			Ok(McpToolResult::success(

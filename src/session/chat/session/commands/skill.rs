@@ -22,12 +22,13 @@
 
 use super::super::core::ChatSession;
 use super::{CommandOutput, CommandResult};
+use crate::config::Config;
 use anyhow::Result;
 use serde_json::json;
 
 const SKILLS_PER_PAGE: usize = 15;
 
-pub async fn handle_skill(session: &mut ChatSession, params: &[&str]) -> Result<CommandResult> {
+pub async fn handle_skill(session: &mut ChatSession, config: &Config, params: &[&str]) -> Result<CommandResult> {
 	if params.is_empty() {
 		return handle_list(None, 1);
 	}
@@ -71,9 +72,9 @@ pub async fn handle_skill(session: &mut ChatSession, params: &[&str]) -> Result<
 		.unwrap_or(false);
 
 	if is_active {
-		handle_forget(arg).await
+		handle_forget(arg, config).await
 	} else {
-		handle_use(session, arg).await
+		handle_use(session, arg, config).await
 	}
 }
 
@@ -204,14 +205,14 @@ fn glob_match(pattern: &str, text: &str) -> bool {
 	true
 }
 
-async fn handle_use(session: &mut ChatSession, name: &str) -> Result<CommandResult> {
+async fn handle_use(session: &mut ChatSession, name: &str, config: &Config) -> Result<CommandResult> {
 	let call = crate::mcp::McpToolCall {
 		tool_name: "skill".to_string(),
 		tool_id: format!("cmd_skill_{}", name),
 		parameters: json!({"action": "use_silent", "name": name}),
 	};
 
-	match crate::mcp::runtime::skill::execute_skill_tool(&call).await {
+	match crate::mcp::runtime::skill::execute_skill_tool(&call, config).await {
 		Ok(_) => {
 			if let Some(content) = crate::mcp::runtime::skill::take_silent_skill_content() {
 				// Injection failure means the skill's instructions never reached the
@@ -245,14 +246,14 @@ async fn handle_use(session: &mut ChatSession, name: &str) -> Result<CommandResu
 	})))
 }
 
-async fn handle_forget(name: &str) -> Result<CommandResult> {
+async fn handle_forget(name: &str, config: &Config) -> Result<CommandResult> {
 	let call = crate::mcp::McpToolCall {
 		tool_name: "skill".to_string(),
 		tool_id: format!("cmd_skill_{}", name),
 		parameters: json!({"action": "forget", "name": name}),
 	};
 
-	if let Err(e) = crate::mcp::runtime::skill::execute_skill_tool(&call).await {
+	if let Err(e) = crate::mcp::runtime::skill::execute_skill_tool(&call, config).await {
 		let data = json!({"subcommand": "error", "message": format!("Error: {}", e)});
 		return Ok(CommandResult::HandledWithOutput(Box::new(CommandOutput::Skill {
 			data,

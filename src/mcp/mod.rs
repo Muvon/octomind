@@ -64,6 +64,22 @@ pub mod process;
 pub mod runtime;
 pub mod server;
 pub mod shared_utils;
+tokio::task_local! {
+	/// The call reported to plugins, retained across nested tool execution.
+	static PLUGIN_CALL_ID: Option<String>;
+}
+
+pub(crate) fn with_plugin_call_id<F: std::future::Future>(
+	call_id: Option<String>,
+	future: F,
+) -> impl std::future::Future<Output = F::Output> {
+	PLUGIN_CALL_ID.scope(call_id, future)
+}
+
+pub(crate) fn plugin_call_id() -> Option<String> {
+	PLUGIN_CALL_ID.try_with(Clone::clone).ok().flatten()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct McpToolCall {
 	pub tool_name: String,

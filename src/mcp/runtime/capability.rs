@@ -603,7 +603,7 @@ async fn handle_enable(call: &McpToolCall, config: &Config) -> Result<McpToolRes
 			}
 		}
 
-		match crate::mcp::runtime::dynamic::enable_server(&server_name, filter_for_this).await {
+		match crate::mcp::runtime::dynamic::enable_server(&server_name, filter_for_this, config).await {
 			Ok(functions) => {
 				let bare_names: Vec<String> = functions.iter().map(|f| f.name.clone()).collect();
 				activated_tools.extend(bare_names.iter().cloned());
@@ -618,6 +618,14 @@ async fn handle_enable(call: &McpToolCall, config: &Config) -> Result<McpToolRes
 				));
 			}
 		}
+	}
+
+	if activated_tools.is_empty() && !config.global_allowed_tools().is_empty() {
+		return Ok(McpToolResult::error(
+			call.tool_name.clone(),
+			call.tool_id.clone(),
+			format!("Capability '{name}' activated no tools under the global mcp.allowed_tools allowlist"),
+		));
 	}
 
 	// Publish overlay entries so the next config merge picks up this
@@ -1252,27 +1260,8 @@ fn apply_capability_answer<'a>(
 /// expose all). Returns `Some(...)` only when at least one pattern
 /// genuinely scopes this server.
 fn filter_for_server(allowed_tools: &[String], server_name: &str) -> Option<Vec<String>> {
-	if allowed_tools.is_empty() {
-		return None;
-	}
-	let prefix = format!("{server_name}:");
-	let kept: Vec<String> = allowed_tools
-		.iter()
-		.filter_map(|p| {
-			if let Some(rest) = p.strip_prefix(&prefix) {
-				Some(rest.to_string())
-			} else if p.contains(':') {
-				None
-			} else {
-				Some(p.clone())
-			}
-		})
-		.collect();
-	if kept.is_empty() {
-		None
-	} else {
-		Some(kept)
-	}
+	let patterns = crate::config::mcp::patterns_for_server(allowed_tools, server_name);
+	(!patterns.is_empty()).then_some(patterns)
 }
 
 /// Concrete tool names a capability grants on a server the role's static
@@ -1286,6 +1275,7 @@ async fn static_server_grant(
 	filter: Option<Vec<String>>,
 	config: &Config,
 ) -> Vec<String> {
+	let filter = config.global_tool_filter(server.name(), filter);
 	let (globs, mut names): (Vec<String>, Vec<String>) = filter
 		.unwrap_or_else(|| vec!["*".to_string()])
 		.into_iter()
@@ -1386,7 +1376,7 @@ async fn activate_capability_inline(name: &str, config: &Config) -> Result<Vec<S
 		if !crate::mcp::runtime::dynamic::is_dynamic(&server_name) {
 			crate::mcp::runtime::dynamic::register_server(server.clone())?;
 		}
-		let functions = crate::mcp::runtime::dynamic::enable_server(&server_name, filter).await?;
+		let functions = crate::mcp::runtime::dynamic::enable_server(&server_name, filter, config).await?;
 		let bare_names: Vec<String> = functions.iter().map(|f| f.name.clone()).collect();
 		activated_server_tools.push((server_name.clone(), bare_names));
 		activated_servers.push(server_name);

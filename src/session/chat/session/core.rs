@@ -1222,7 +1222,7 @@ impl ChatSession {
 		// system prompt is rebuilt so the prompt reflects the resulting tool
 		// surface. Both calls are idempotent; the underlying registries guard
 		// against double activation.
-		crate::mcp::runtime::skill_auto::load_env_skills(self).await;
+		crate::mcp::runtime::skill_auto::load_env_skills(self, &config_for_role).await;
 		crate::mcp::runtime::capability::load_env_capabilities(&config_for_role, None).await;
 
 		// Create new system prompt for the role (AFTER MCP servers are initialized)

@@ -368,6 +368,7 @@ struct Session {
 	workdir: Option<PathBuf>,
 	/// Id of the `code` call; each call a script makes gets an id under it.
 	call_id: String,
+	plugin_call_id: Option<String>,
 	/// Calls the script started. Calls made at once are admitted at once, so
 	/// each takes its number before it waits for anything.
 	started: AtomicUsize,
@@ -495,7 +496,11 @@ impl Host for SessionHost {
 			// that started the script are restated here rather than assumed.
 			let session_id = session.session_id.clone();
 			let workdir = session.workdir.clone();
-			let work = crate::session::context::with_session_id(session_id, session.dispatch(server, tool, arguments));
+			let plugin_call_id = session.plugin_call_id.clone();
+			let work = crate::session::context::with_session_id(
+				session_id,
+				crate::mcp::with_plugin_call_id(plugin_call_id, session.dispatch(server, tool, arguments)),
+			);
 			match workdir {
 				Some(workdir) => crate::mcp::workdir::with_working_directory(workdir, work).await,
 				None => work.await,
@@ -553,6 +558,7 @@ pub async fn execute(
 		session_id,
 		workdir: crate::mcp::workdir::working_directory_override(),
 		call_id: call.tool_id.clone(),
+		plugin_call_id: crate::mcp::plugin_call_id(),
 		started: AtomicUsize::new(0),
 		ran: Mutex::new(Vec::new()),
 		made: Mutex::new(Vec::new()),

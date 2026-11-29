@@ -3398,9 +3398,9 @@ dependencies = [
 
 [[package]]
 name = "octolib"
-version = "0.58.0"
+version = "0.58.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "293def51afd4dedbcdd274bb58a80eb89a30ad4a61b1c7d15e5c089b8905a55e"
+checksum = "7ddf50a028f056959cc719d51e7de578c8da43cecd28632aa8bbb9494f1500e6"
 dependencies = [
  "anyhow",
  "arc-swap",
@@ -6539,9 +6539,9 @@ dependencies = [
 
 [[package]]
 name = "zune-core"
-version = "0.5.3"
+version = "0.5.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d56377fd46368984a170bc5aac5567e52ca5da874caa60bea39fcbca78fb658b"
+checksum = "c1a65ee146f41cb456b005bc898af3ab1495ded4ee61ac3637103f40ccacac18"
 
 [[package]]
 name = "zune-jpeg"

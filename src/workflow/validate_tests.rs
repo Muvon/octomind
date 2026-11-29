@@ -892,6 +892,33 @@ fn dynamic_parallel_min_success_zero_is_rejected() {
 }
 
 #[test]
+fn dynamic_parallel_template_count_is_rejected() {
+	for count in [1, 3] {
+		let wf = parse(&format!(
+			r#"
+			name = "wf"
+			[[steps]]
+			name = "plan"
+			role = "developer"
+			prompt = "{{{{input}}}}"
+			[[steps]]
+			name = "fan"
+			parallel = true
+			source = "plan"
+			match = "(.+)"
+			  [[steps.run]]
+			  name = "worker"
+			  role = "developer"
+			  prompt = "{{{{fan}}}}"
+			  count = {count}
+			"#
+		));
+		let err = validate(&wf).expect_err("count on a dynamic template must fail");
+		assert!(err.to_string().contains("must not set count"), "got: {err}");
+	}
+}
+
+#[test]
 fn static_parallel_source_requires_match() {
 	let wf = parse(
 		r#"

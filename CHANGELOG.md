@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.76.0] - 2026-11-29
+
+Session resources use stable scoped identifiers; OAuth refresh, restored sessions, model-revision embedding paths, MCP allowlists, and agent guidance are corrected.
+
+### ✨ New Features & Enhancements
+
+- **identifiers**: use stable scoped identifiers for session resources `7f2f361a`
+
+### 🐛 Bug Fixes & Stability
+
+- fix OAuth refresh and restored session handling `3664a524`
+- **embeddings**: key endpoint paths by model revision `4fcc3c72`
+- **mcp**: enforce global MCP tool allowlists `3bdcb4bb`
+- **agents**: tighten agent guidance for failures and user input `76b7bc45`
+
+### 🔄 Other Changes
+
+1 maintenance, dependency, and tooling update not listed individually.
+
 ## [0.75.1] - 2026-11-29
 
 Unattended runs can now receive guidance without approval; plans proceed, and delegated guidance uses no-reply prompts.

@@ -402,3 +402,41 @@ async fn restore_replays_the_latest_snapshot_into_a_new_session() {
 
 	crate::session::context::cleanup_session(&writer);
 }
+
+#[tokio::test]
+async fn test_edit_idle_entry_summary_does_not_claim_a_time_or_zero_interval() {
+	crate::session::context::with_session_id("sched-test-edit-idle-summary".to_string(), async {
+		let added = execute_schedule_tool(&call(serde_json::json!({
+			"command": "add",
+			"message": "poll status",
+			"every": "idle"
+		})))
+		.await
+		.expect("add repeating idle");
+		assert!(!added.is_error(), "add failed: {}", added.extract_content());
+		let id = extract_id(&added.extract_content());
+
+		let edited = execute_schedule_tool(&call(serde_json::json!({
+			"command": "edit",
+			"id": id,
+			"description": "status poll"
+		})))
+		.await
+		.expect("edit");
+		assert!(!edited.is_error(), "edit failed: {}", edited.extract_content());
+		let content = edited.extract_content();
+		assert!(content.contains("fires when idle"), "summary: {content}");
+		assert!(content.contains("repeats every idle"), "summary: {content}");
+		assert!(!content.contains("0s"), "summary: {content}");
+		assert!(!content.contains("fires at"), "summary: {content}");
+
+		let removed = execute_schedule_tool(&call(serde_json::json!({
+			"command": "remove",
+			"id": id
+		})))
+		.await
+		.expect("remove");
+		assert!(!removed.is_error());
+	})
+	.await;
+}

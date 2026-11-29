@@ -788,17 +788,22 @@ fn handle_edit(call: &McpToolCall) -> Result<McpToolResult> {
 		let guard = store.lock().unwrap();
 		let entry = guard.entries().iter().find(|e| e.id == id);
 		let summary = entry
-			.map(|e| {
-				let repeat = match e.interval_secs {
-					Some(secs) => format!(", repeats every {}", format_interval(secs)),
-					None => String::new(),
-				};
-				format!(
-					" → fires at {} ({}){}",
-					e.trigger_at.format("%Y-%m-%d %H:%M:%S"),
-					e.countdown(),
-					repeat,
-				)
+			.map(|e| match (e.trigger_mode, e.interval_secs) {
+				// Idle entries have no trigger time; their interval is a 0s sentinel.
+				(TriggerMode::Idle, Some(_)) => " → fires when idle, repeats every idle".to_string(),
+				(TriggerMode::Idle, None) => " → fires when idle".to_string(),
+				(TriggerMode::Time, interval) => {
+					let repeat = match interval {
+						Some(secs) => format!(", repeats every {}", format_interval(secs)),
+						None => String::new(),
+					};
+					format!(
+						" → fires at {} ({}){}",
+						e.trigger_at.format("%Y-%m-%d %H:%M:%S"),
+						e.countdown(),
+						repeat,
+					)
+				}
 			})
 			.unwrap_or_default();
 

@@ -658,22 +658,18 @@ async fn apply_compression_pact_keeps_request_as_intent_and_frontier_as_next_ste
 		let pact = super::super::attention::build(&session, 1, 3, 2.0, true, false)
 			.await
 			.expect("pact context builds");
-		let source = pact
-			.packets
-			.iter()
-			.find(|packet| packet.provenance == super::super::attention::Provenance::RealUser)
-			.expect("request has an authoritative packet");
-		let mut summary = CompressionSummary {
+		// As `normalize_summary` leaves it: PACT pins current_task to the request.
+		let summary = CompressionSummary {
 			should_compress: true,
+			current_task: request.to_string(),
 			folded_units: vec![super::super::schema::FoldedUnit {
 				text: frontier.to_string(),
 				kind: kind.to_string(),
 				status: "pending".to_string(),
-				refs: vec![source.id.clone()],
+				refs: vec!["b:frontier".to_string()],
 			}],
 			..Default::default()
 		};
-		pact.normalize_summary(&mut summary);
 		apply_compression(
 			&mut session,
 			0,

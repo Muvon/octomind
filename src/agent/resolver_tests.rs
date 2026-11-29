@@ -654,7 +654,13 @@ async fn a_flat_manifest_file_fails_resolution_naming_the_tap_the_file_and_its_n
 	let guard = ResolverDataDir::new();
 	// The built-in tap must exist, or the resolver would try to clone it.
 	install_default_tap_manifest(guard.path(), "ztest", MANIFEST_HEADER);
-	let agents = guard.path().join("taps/muvon/octomind-tap/agents");
+	// Joined one part at a time so the expected path uses Windows separators, as the error message does.
+	let agents = guard
+		.path()
+		.join("taps")
+		.join("muvon")
+		.join("octomind-tap")
+		.join("agents");
 	std::fs::write(agents.join("old.toml"), format!("{MANIFEST_HEADER}{MANIFEST_BODY}")).expect("write flat manifest");
 
 	let err = resolve_config_and_role(Some("old"), &base_config(), None)

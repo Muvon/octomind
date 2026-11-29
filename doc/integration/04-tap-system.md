@@ -526,6 +526,15 @@ before automating ACP/tap subprocesses; do not expect their stdin to be availabl
 
 Inside a running session, the model can hand a task to another agent using the `tap` tool from the `orchestration` builtin server.
 The runtime matches the prompt to an agent. The model can also name one with `role`, an agent name. An agent can start copies of itself this way (`role` set to its own name, or no `role` when it reaches no other agent), and `readonly: true` starts a read-only copy.
+
+The started agent knows it reports to another agent, because octomind adds a `<delegated_run>` section to its system
+prompt. Nobody can answer it mid-run, so it does not ask: it takes the most reasonable reading of the brief, finishes,
+and states its assumptions. A step reserved for the user's explicit yes (delete, deploy, send, publish, pay) stays
+undone unless the brief names that exact step, and the final message reports it. The final message leads with the
+outcome. A brief therefore carries the task, the evidence and the acceptance checks, and needs no "do not ask" or
+"return the complete result" lines. Piped and JSONL runs, workflow steps included, get the same rules in an
+`<autonomy>` section.
+
 These are JSON argument objects for separate MCP calls:
 
 ```json

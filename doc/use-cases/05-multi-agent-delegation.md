@@ -1,6 +1,9 @@
 # Delegate work to tap roles
 
-Grant the coordinator the orchestration server and the `orchestration:tap` tool. To start an installed role, call `tap`:
+Grant the coordinator the orchestration server and the `orchestration:tap` tool, so it can run installed roles in the
+background and read their replies.
+
+To start an installed role, call `tap`:
 
 ```json
 {"action": "run", "prompt": "Audit src/auth/ for security bugs. Do not edit files. Return file:line evidence and concrete failure scenarios."}

@@ -116,7 +116,7 @@ pub async fn create_system_prompt(project_dir: &Path, config: &crate::config::Co
 
 /// Rules for every run nobody can answer mid-run: a question or a plan waiting
 /// for approval would end it with the work undone.
-const NO_REPLY_RULES: &str = "Do not stop to ask for confirmation, approval or clarification: take the most reasonable reading, finish the task, and state your assumptions in the final message. A step reserved for the user's explicit yes (irreversible or outward: delete, deploy, send, publish, pay) stays undone unless the request names that exact step: skip it and report it. A plan awaiting approval is not such a step: proceed with it. When the task cannot go on without something no reasonable reading supplies, state exactly what is missing and stop.";
+const NO_REPLY_RULES: &str = "Do not stop to ask or wait for confirmation, approval, clarification or guidance, even where your other rules say to: take the most reasonable reading, finish the task, and state your assumptions in the final message. A step reserved for the user's explicit yes (irreversible or outward: delete, deploy, send, publish, pay) stays undone unless the request names that exact step: skip it and report it. A plan awaiting approval is not such a step: proceed with it. When the task cannot go on without something no reasonable reading supplies, state exactly what is missing and stop.";
 
 /// A delegated child's whole reply lands in the caller's context as a tool
 /// result, so it reports to an agent, not to a person.

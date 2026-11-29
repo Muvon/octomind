@@ -1,7 +1,7 @@
 # Give your team a reusable release-review agent
 
-Package a release-review agent as a tap that your whole team can install and use consistently across
-projects.
+Package a release-review agent as a tap your whole team installs, so every release review runs one checklist, rollout
+and rollback details included.
 
 ## The problem
 

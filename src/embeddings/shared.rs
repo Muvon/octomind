@@ -74,8 +74,10 @@ struct Response {
 	error: Option<String>,
 }
 
+/// One endpoint per model revision: a process only shares weights it would load
+/// itself, so an older build left running never blocks a newer one.
 fn endpoint_path() -> Result<PathBuf> {
-	Ok(crate::directories::get_run_dir()?.join("embed.json"))
+	Ok(crate::directories::get_run_dir()?.join(format!("embed-{}.json", super::MODEL_REVISION)))
 }
 
 /// One short-lived connection per request makes a dead owner observable.

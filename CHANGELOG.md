@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.75.1] - 2026-11-29
+
+Unattended runs can now receive guidance without approval; plans proceed, and delegated guidance uses no-reply prompts.
+
+### ✨ New Features & Enhancements
+
+- **session**: guide unattended runs without approval `52a9bbb0`
+
+### 🔧 Improvements & Optimizations
+
+- **agent**: use native separators in resolver test `826592db`
+
+### 🐛 Bug Fixes & Stability
+
+- **prompt**: route delegated guidance through no-reply prompts `79bad5e7`
+- **session**: allow plans to proceed in unattended runs `6b526bab`
+
 ## [0.75.0] - 2026-11-28
 
 Agent delegation now uses authored tap roles, MCP scripts run without a separate input parameter, and agent/skill resolution and background-job handling are fixed.

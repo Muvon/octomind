@@ -120,7 +120,9 @@ async fn output_surface_guidance_follows_runtime_output_mode() {
 	}
 }
 
+/// Serial: the delegated flag is process-global and would swap `<autonomy>` for `<delegated_run>`.
 #[tokio::test]
+#[serial_test::serial]
 async fn autonomy_block_only_in_unattended_runs() {
 	let dir = tempfile::tempdir().expect("tempdir");
 	let cases = [

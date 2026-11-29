@@ -25,8 +25,7 @@ use anyhow::Result;
 
 /// The system prompt for `role` as the current build and config define it.
 /// Every path that writes the system message goes through here, so a new
-/// session, a resumed one and a `/role` switch get the same text. A process started by another
-/// agent also gets the delegated-run section.
+/// session, a resumed one and a `/role` switch get the same text.
 pub async fn build_system_prompt(current_dir: &std::path::Path, config_for_role: &Config, role: &str) -> String {
 	let mut system_prompt = create_system_prompt(current_dir, config_for_role, role).await;
 	// The status line stays octomind's own; plugins only add fields to it.
@@ -36,10 +35,6 @@ pub async fn build_system_prompt(current_dir: &std::path::Path, config_for_role:
 			.unwrap_or_default();
 		system_prompt.push_str("\n\n");
 		system_prompt.push_str(&crate::session::self_report::status_instruction(&fields));
-	}
-	if crate::agent::inputs::is_delegated() {
-		system_prompt.push_str("\n\n");
-		system_prompt.push_str(crate::acp::driver::DELEGATED_RUN_INSTRUCTION);
 	}
 	push_mcp_server_instructions(&mut system_prompt, config_for_role);
 	system_prompt.push_str("\n\n");

@@ -1293,7 +1293,7 @@ async fn plugin_background_round(chat_session: &ChatSession, results: &mut [McpT
 /// Error body for a tool that hit the consecutive-failure threshold. The
 /// wording steers the model away from retry loops — keep it stable.
 fn loop_error_message(tool_name: &str, max_errors: usize, last_error: &str) -> String {
-	format!("LOOP DETECTED: Tool '{tool_name}' failed {max_errors} consecutive times. Last error: {last_error}. Please try a completely different approach or ask the user for guidance.")
+	format!("LOOP DETECTED: Tool '{tool_name}' failed {max_errors} consecutive times. Last error: {last_error}. Try a completely different approach; if none is left, report the blocker.")
 }
 
 /// Error body for a regular failure, carrying the attempt counter so the

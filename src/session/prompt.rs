@@ -95,11 +95,8 @@ pub async fn create_system_prompt(project_dir: &Path, config: &crate::config::Co
 	);
 	prompt.push_str(&output_surface_guidance(config));
 	prompt.push_str("\n</output-rules>");
-	if matches!(
-		config.output_mode(),
-		crate::session::output::OutputMode::NonInteractive | crate::session::output::OutputMode::Jsonl
-	) {
-		prompt.push_str(UNATTENDED_RUN);
+	if let Some(section) = no_reply_section(config) {
+		prompt.push_str(&section);
 	}
 
 	let commit_attribution = config.commit_attribution.trim();
@@ -117,11 +114,28 @@ pub async fn create_system_prompt(project_dir: &Path, config: &crate::config::Co
 	prompt
 }
 
-/// Nobody reads a piped or JSONL run before it ends, so a question or a plan
-/// waiting for approval ends the run with the work undone.
-const UNATTENDED_RUN: &str = "\n<autonomy>\n\
-	No one can reply before this run ends. Do not stop to ask for confirmation, approval or clarification: take the most reasonable reading, finish the task, and state your assumptions in the final message. A step reserved for the user's explicit yes (irreversible or outward: delete, deploy, send, publish, pay) stays undone: skip it and report it. A plan awaiting approval is not such a step: proceed with it.\n\
-	</autonomy>";
+/// Rules for every run nobody can answer mid-run: a question or a plan waiting
+/// for approval would end it with the work undone.
+const NO_REPLY_RULES: &str = "Do not stop to ask for confirmation, approval or clarification: take the most reasonable reading, finish the task, and state your assumptions in the final message. A step reserved for the user's explicit yes (irreversible or outward: delete, deploy, send, publish, pay) stays undone unless the request names that exact step: skip it and report it. A plan awaiting approval is not such a step: proceed with it. When the task cannot go on without something no reasonable reading supplies, state exactly what is missing and stop.";
+
+/// A delegated child's whole reply lands in the caller's context as a tool
+/// result, so it reports to an agent, not to a person.
+const DELEGATED_READER: &str = "You were started by another agent, not by a person, and your reply is consumed by that agent as a tool result; the caller cannot answer mid-run. No greeting.";
+const DELEGATED_REPORT: &str = "Lead with the outcome, then the evidence as `path:line` references and exact commands, then what you did not do. Omit narration of your process and anything the caller can open by path. Report failures as failures, never as partial success.";
+
+/// Who reads a run that no person can answer: the agent that delegated it, or
+/// nobody until a piped or JSONL run ends. Interactive runs get neither, so the
+/// role's own rules about asking apply there.
+fn no_reply_section(config: &crate::config::Config) -> Option<String> {
+	use crate::session::output::OutputMode;
+	if crate::agent::inputs::is_delegated() {
+		return Some(format!(
+			"\n<delegated_run>\n{DELEGATED_READER} {NO_REPLY_RULES} {DELEGATED_REPORT}\n</delegated_run>"
+		));
+	}
+	matches!(config.output_mode(), OutputMode::NonInteractive | OutputMode::Jsonl)
+		.then(|| format!("\n<autonomy>\nNo one can reply before this run ends. {NO_REPLY_RULES}\n</autonomy>"))
+}
 
 /// Tells the model where its reply lands so it can pick a shape the reader can
 /// consume there: rendered markdown invites tables and diagrams, a pipe wants

@@ -45,6 +45,7 @@ mod fixtures;
 
 use crate::config::Config;
 use crate::mcp::{McpFunction, McpToolCall, McpToolResult, ScriptCall};
+use crate::websocket::{ServerMessage, ToolResultPayload, ToolUsePayload};
 use catalog::Catalog;
 use engine::{CallFuture, Host, Run};
 use parking_lot::Mutex;
@@ -395,7 +396,28 @@ impl Session {
 			parameters: arguments,
 			tool_id: format!("{}:{}", self.call_id, number),
 		};
+		// A client that renders tool calls (the web panel, an ACP editor, a JSONL
+		// reader) gets each call a script makes as the `tool_use`/`tool_result` pair
+		// a direct call gets, live: its id names the `code` call it belongs to.
+		let frame = |message: ServerMessage| {
+			crate::mcp::process::send_notification_message_for(message, Some(&self.session_id));
+		};
+		frame(ServerMessage::ToolUse(ToolUsePayload {
+			tool: call.tool_name.clone(),
+			tool_id: call.tool_id.clone(),
+			server: server.clone(),
+			params: call.parameters.clone(),
+			session_id: self.session_id.clone(),
+		}));
 		let record = |output: &str, error: bool, denied: bool| {
+			frame(ServerMessage::ToolResult(ToolResultPayload {
+				tool: call.tool_name.clone(),
+				tool_id: call.tool_id.clone(),
+				server: server.clone(),
+				content: output.to_string(),
+				success: !error,
+				session_id: self.session_id.clone(),
+			}));
 			let made = ScriptCall {
 				id: call.tool_id.clone(),
 				server: server.clone(),

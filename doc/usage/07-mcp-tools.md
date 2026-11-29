@@ -625,6 +625,10 @@ printed it, because the model never saw the rest. With it:
 - the `tool.after` plugin event lists each call under its `code` call in `script_calls`. A plugin can replace only the
   `code` call's output: the script, not the model, read each call's result.
 
+WebSocket, JSONL and ACP clients get each call as it happens: a `tool_use` frame when the script starts it and a
+`tool_result` frame with the full output when it ends, like a direct call. Its `tool_id` is `<code call id>:<n>`, `n`
+counting the calls in the order the script started them, so a client can show it under its `code` call.
+
 A server is told which calls a script makes: octomind sends `script: true` in the session context of such a call
 (`experimental.session` in the client capabilities). The result of that call goes to the script, and the model sees only
 what the script prints. `octofs` uses this: a file a script views is not counted as seen by the model, so the model's

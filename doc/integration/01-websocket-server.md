@@ -413,6 +413,10 @@ client reloads its state from its own store. `resumed` is present only when the 
 A successful AI turn arrives as a **stream** of frames: zero or more `thinking`, `tool_use`, `tool_result`, and
 `assistant` frames, terminated by a final `cost` frame that marks the end of the turn.
 
+A `code` call (code mode, see [MCP tools](../usage/07-mcp-tools.md#calling-external-tools-from-scripts-code-tool)) is
+followed by a `tool_use` and a `tool_result` frame for each tool call its script makes, sent as each call starts and
+ends. Their `tool_id` is `<code tool_id>:<n>`, `n` counting the calls in the order the script started them.
+
 **Assistant response:**
 
 ```json

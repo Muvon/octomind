@@ -21,6 +21,7 @@ use crate::config::{Config, McpServerConfig};
 use crate::mcp::{
 	execute_tool_call, get_available_functions, get_model_functions, tool_map, McpToolCall, McpToolResult,
 };
+use crate::websocket::ServerMessage;
 use serde_json::json;
 use serial_test::serial;
 use std::collections::HashMap;
@@ -433,6 +434,51 @@ async fn a_failing_tool_call_stops_the_script_and_lists_what_ran() {
 		.iter()
 		.all(|made| made.server == SERVER && !made.denied));
 	assert_eq!(result.script_calls[0].arguments, serde_json::json!({"name": "ada"}));
+	stop();
+}
+
+#[serial]
+#[tokio::test]
+async fn each_call_a_script_makes_reaches_the_client_as_a_tool_use_and_a_tool_result() {
+	let stub = Stub::new();
+	let config = stub.config();
+	start(&config).await;
+
+	let session = format!("code-e2e-{}", uuid::Uuid::new_v4());
+	let (frames_tx, mut frames) = tokio::sync::mpsc::unbounded_channel::<ServerMessage>();
+	crate::mcp::process::set_notification_sender(Some(session.clone()), frames_tx);
+	let script = format!("print(await {SERVER}.greet({{name: 'ada'}}));\nawait {SERVER}.explode({{}});");
+	let result = crate::session::context::with_session_id(session.clone(), async {
+		crate::session::context::init_session_services("assistant", Default::default());
+		call_code(&config, &script).await
+	})
+	.await;
+	crate::session::context::cleanup_session(&session);
+	assert!(result.is_error(), "{}", result.extract_content());
+
+	let mut seen = Vec::new();
+	while let Ok(frame) = frames.try_recv() {
+		match frame {
+			ServerMessage::ToolUse(call) => seen.push(format!(
+				"use {} {}.{} {} {}",
+				call.tool_id, call.server, call.tool, call.params, call.session_id
+			)),
+			ServerMessage::ToolResult(done) => seen.push(format!(
+				"result {} {}.{} {} {}",
+				done.tool_id, done.server, done.tool, done.success, done.content
+			)),
+			_ => {}
+		}
+	}
+	assert_eq!(
+		seen,
+		vec![
+			format!("use id-code:1 {SERVER}.greet {{\"name\":\"ada\"}} {session}"),
+			format!("result id-code:1 {SERVER}.greet true hello ada"),
+			format!("use id-code:2 {SERVER}.explode {{}} {session}"),
+			format!("result id-code:2 {SERVER}.explode false stub refused: boom"),
+		]
+	);
 	stop();
 }
 

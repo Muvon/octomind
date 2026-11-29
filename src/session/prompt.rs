@@ -95,6 +95,12 @@ pub async fn create_system_prompt(project_dir: &Path, config: &crate::config::Co
 	);
 	prompt.push_str(&output_surface_guidance(config));
 	prompt.push_str("\n</output-rules>");
+	if matches!(
+		config.output_mode(),
+		crate::session::output::OutputMode::NonInteractive | crate::session::output::OutputMode::Jsonl
+	) {
+		prompt.push_str(UNATTENDED_RUN);
+	}
 
 	let commit_attribution = config.commit_attribution.trim();
 	if !commit_attribution.is_empty() {
@@ -110,6 +116,12 @@ pub async fn create_system_prompt(project_dir: &Path, config: &crate::config::Co
 
 	prompt
 }
+
+/// Nobody reads a piped or JSONL run before it ends, so a question or a plan
+/// waiting for approval ends the run with the work undone.
+const UNATTENDED_RUN: &str = "\n<autonomy>\n\
+	No one can reply before this run ends. Do not stop to ask for confirmation, approval or clarification: take the most reasonable reading, finish the task, and state your assumptions in the final message. A step that needs the user's explicit yes stays undone: skip it and report it.\n\
+	</autonomy>";
 
 /// Tells the model where its reply lands so it can pick a shape the reader can
 /// consume there: rendered markdown invites tables and diagrams, a pipe wants

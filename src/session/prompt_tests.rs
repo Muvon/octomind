@@ -121,6 +121,24 @@ async fn output_surface_guidance_follows_runtime_output_mode() {
 }
 
 #[tokio::test]
+async fn autonomy_block_only_in_unattended_runs() {
+	let dir = tempfile::tempdir().expect("tempdir");
+	let cases = [
+		(Some("interactive"), false),
+		(Some("websocket"), false),
+		(Some("plain"), true),
+		(Some("jsonl"), true),
+		(None, true),
+	];
+	for (mode, unattended) in cases {
+		let mut config = template_config();
+		config.runtime_output_mode = mode.map(str::to_string);
+		let prompt = create_system_prompt(dir.path(), &config, "task_refiner").await;
+		assert_eq!(prompt.contains("<autonomy>"), unattended, "{mode:?}");
+	}
+}
+
+#[tokio::test]
 async fn scheduling_guidance_matches_enabled_tools_and_focuses_on_tap() {
 	let dir = tempfile::tempdir().expect("tempdir");
 	for tools in [vec![], vec!["tap"], vec!["schedule"], vec!["schedule", "tap"]] {

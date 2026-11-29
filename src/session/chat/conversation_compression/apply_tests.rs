@@ -196,6 +196,41 @@ fn pact_continuation_falls_back_to_pending_open_loop_over_completed_request() {
 }
 
 #[test]
+fn continuation_with_frontier_and_request_explains_remaining_work() {
+	let wrapper = build_continuation_content(
+		Some("The first translation is drafted."),
+		Some("Translate the brief and review both translations."),
+		Some("Review the French translation."),
+		false,
+	);
+	assert!(wrapper.contains(
+		"<previous_assistant_response> and <request> preserve the exact turn boundary. <request> is the user's request this work serves: the summary records what is already done for it, so do not redo that, and finish what it still needs. <task> is where the work stood when the summary was written: resume there."
+	));
+	assert!(!wrapper.contains("may already have been acted on"));
+}
+
+#[test]
+fn continuation_with_frontier_without_request_explains_resume_point() {
+	let wrapper = build_continuation_content(None, None, Some("Review the French translation."), false);
+	assert!(
+		wrapper.contains("never guess. <task> is where the work stood when the summary was written: resume there.\n\n")
+	);
+	assert!(!wrapper.contains("may already have been acted on"));
+}
+
+#[test]
+fn continuation_without_distinct_frontier_explains_request_completion() {
+	let request = "Translate the brief and review both translations.";
+	for (request, action) in [(Some(request), None), (Some(request), Some(request)), (None, None)] {
+		let wrapper = build_continuation_content(None, request, action, false);
+		assert!(wrapper.contains(
+			"<previous_assistant_response> preserves the exact turn boundary. <task> is the user's request this work serves: the summary records what is already done for it, so do not redo that, and finish what it still needs."
+		));
+		assert!(!wrapper.contains("may already have been acted on"));
+	}
+}
+
+#[test]
 fn fallback_wrapper_carries_no_extractable_intent() {
 	// Without a real user ask the wrapper holds only the placeholder, which
 	// must not propagate as if it were the active task.
@@ -600,6 +635,72 @@ async fn apply_compression_pact_live_renders_pact_entry_and_skips_legacy_folds()
 	// Legacy narrative fields are wire-compat only in PACT mode — never folded.
 	assert!(session.critical_knowledge.is_empty());
 	assert!(session.analysis_findings.is_empty());
+}
+
+#[tokio::test]
+#[serial_test::serial]
+async fn apply_compression_pact_keeps_request_as_intent_and_frontier_as_next_step() {
+	let _data = crate::session::chat::test_support::DataDirGuard::new();
+	let mut config = default_config();
+	config.compression.attention.enabled = true;
+	let request = "Translate the brief into French and German, review both translations, and deliver both.";
+	let frontier = "Review the French translation.";
+	for kind in ["next_action", "open_loop"] {
+		let mut session = ChatSession::for_tests(vec![
+			plain_message("system", "system prompt"),
+			plain_message("user", request),
+			plain_message("assistant", "The French translation is drafted."),
+			plain_message("assistant", frontier),
+		]);
+		session.session.info.name = format!("apply-pact-intent-{kind}-unit");
+		session.session.info.anchor.intent = "Previous request".to_string();
+		session.session.info.anchor.next_steps = vec!["Previous next step".to_string()];
+		let pact = super::super::attention::build(&session, 1, 3, 2.0, true, false)
+			.await
+			.expect("pact context builds");
+		let source = pact
+			.packets
+			.iter()
+			.find(|packet| packet.provenance == super::super::attention::Provenance::RealUser)
+			.expect("request has an authoritative packet");
+		let mut summary = CompressionSummary {
+			should_compress: true,
+			folded_units: vec![super::super::schema::FoldedUnit {
+				text: frontier.to_string(),
+				kind: kind.to_string(),
+				status: "pending".to_string(),
+				refs: vec![source.id.clone()],
+			}],
+			..Default::default()
+		};
+		pact.normalize_summary(&mut summary);
+		apply_compression(
+			&mut session,
+			0,
+			3,
+			4,
+			&summary,
+			800,
+			900,
+			Vec::new(),
+			Some(plain_message("user", request)),
+			None,
+			Vec::new(),
+			Vec::new(),
+			&config,
+			Some(&pact),
+			None,
+			false,
+			false,
+		)
+		.await
+		.expect("apply pact compression");
+		let anchor = &session.session.info.anchor;
+		assert_eq!(anchor.intent, request);
+		assert_eq!(anchor.next_steps, vec![frontier.to_string()]);
+		assert_eq!(anchor.intent_task_sig, crate::session::anchor::task_sig(request));
+		assert_eq!(anchor.compactions_folded, 1);
+	}
 }
 
 #[tokio::test]

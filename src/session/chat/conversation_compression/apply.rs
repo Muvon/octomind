@@ -170,6 +170,15 @@ fn build_continuation_content(
 		.filter(|request| *request != task_body)
 		.map(|request| format!("<request>{request}</request>\n"))
 		.unwrap_or_default();
+	let continuation_note = match (action, request) {
+		(Some(action), Some(request)) if action != request => {
+			"<previous_assistant_response> and <request> preserve the exact turn boundary. <request> is the user's request this work serves: the summary records what is already done for it, so do not redo that, and finish what it still needs. <task> is where the work stood when the summary was written: resume there."
+		}
+		(Some(_), None) => "<task> is where the work stood when the summary was written: resume there.",
+		_ => {
+			"<previous_assistant_response> preserves the exact turn boundary. <task> is the user's request this work serves: the summary records what is already done for it, so do not redo that, and finish what it still needs."
+		}
+	};
 	let plan_note = if plan_active {
 		"An execution plan is already active (shown in the summary above) — continue its current task; never call plan(start) or plan(reset) to re-create it.\n\n"
 	} else {
@@ -220,7 +229,7 @@ fn build_continuation_content(
 	};
 	format!(
 		"<continuation>\n\
-		The conversation summary above is the concise record of prior work on this task, and its archive points to the lossless transcript. Resume from where the previous turn left off; do not restart or re-discover what is already established. If an exact detail required for the next action is absent, prefer the `recall` tool on the cited block; otherwise read the archive before acting; never guess. The <previous_assistant_response> and <request> blocks preserve the exact turn boundary and may already have been acted on; <task> is the validated frontier to resume now.\n\n\
+		The conversation summary above is the concise record of prior work on this task, and its archive points to the lossless transcript. Resume from where the previous turn left off; do not restart or re-discover what is already established. If an exact detail required for the next action is absent, prefer the `recall` tool on the cited block; otherwise read the archive before acting; never guess. {continuation_note}\n\n\
 		{}{}{}{}{}<task>\n{}\n</task>\n\
 		</continuation>",
 		plan_note,
@@ -333,11 +342,6 @@ pub(super) async fn apply_compression(
 		.map(|message| message.content.clone())
 		.filter(|request| !request.trim().is_empty());
 	let continuation_action = select_continuation_action(summary, pact.is_some());
-	let continuation_goal = continuation_action
-		.as_deref()
-		.or(continuation_request.as_deref())
-		.unwrap_or_default()
-		.to_string();
 
 	// PACT commit checks run before ANY live session mutation. Governance is
 	// recomputed from the still-live transcript as of the fold point, then the
@@ -405,25 +409,6 @@ pub(super) async fn apply_compression(
 	} else {
 		None
 	};
-
-	// Re-point the session anchor at the goal we just resolved. `recite_note`
-	// injects `anchor.intent` mid-turn as "Goal (the current request governs
-	// where it differs)", so leaving it on an
-	// older task makes the supervisor itself steer the model back to work the
-	// user has moved on from — the same stale-task failure compaction just
-	// fixed, arriving through a different door.
-	// Sign it with the request it was resolved from, so recitation stops once the
-	// user asks for something else — the goal only outlives the turn, not the ask.
-	if !continuation_goal.trim().is_empty() {
-		session.session.info.anchor.extend(
-			crate::session::anchor::AnchorUpdate {
-				intent: Some(continuation_goal.clone()),
-				intent_task_sig: fold_task_sig,
-				..Default::default()
-			},
-			crate::utils::time::now_secs(),
-		);
-	}
 
 	let pact_live = pact.is_some() && config.compression.attention.enabled;
 	// Legacy knowledge fields have no source IDs. Once PACT is live, committing
@@ -756,15 +741,11 @@ pub(super) async fn apply_compression(
 			.duration_since(std::time::UNIX_EPOCH)
 			.unwrap_or_default()
 			.as_secs();
-		// The anchor intent is DURABLE — it survives every later compaction and
-		// feeds the resolver's session context — so it must not latch onto an
-		// elliptical turn ("continue", "yes, do it", "should work now"). PACT's
-		// attributed next_action is the already-advanced frontier; legacy mode
-		// retains its generated current_task fallback.
+		// Reciting one pending step as the goal makes it read as the whole
+		// remaining job. Keep the task as the goal and the frontier only as a
+		// next step; PACT pins current_task to the request.
 		let intent_seed = {
-			let current = continuation_action
-				.as_deref()
-				.unwrap_or_else(|| summary.current_task.trim());
+			let current = summary.current_task.trim();
 			let resolved = if current.is_empty() {
 				resolve_task_intent(&last_user_message, &summary.original_request, &session.session.messages)
 			} else {
@@ -787,6 +768,7 @@ pub(super) async fn apply_compression(
 			crate::session::anchor::AnchorUpdate {
 				intent: intent_seed,
 				intent_task_sig: fold_task_sig,
+				next_steps: continuation_action.into_iter().collect(),
 				changes_made: vec![format!(
 					"Conversation compaction: {} messages folded, {} tokens saved",
 					messages_removed, provisional_tokens_saved

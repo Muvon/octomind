@@ -1150,9 +1150,11 @@ async fn grant_on_role_server(
 /// Register + enable one dynamically-loaded server on behalf of a skill, with
 /// capability refcounting so forget offloads it when the last skill releases
 /// it. Returns the server name when the server is available (config-level
-/// servers count as available but are not skill-owned).
+/// servers count as available but are not skill-owned). `tool_filter` holds the
+/// bare tool names the origin allows on this server; `None` exposes them all.
 async fn enable_skill_server(
 	server_config: crate::config::McpServerConfig,
+	tool_filter: Option<Vec<String>>,
 	origin: &str,
 	session_id: &crate::session::context::SessionId,
 	config: &Config,
@@ -1184,7 +1186,7 @@ async fn enable_skill_server(
 	if let Err(e) = crate::mcp::runtime::dynamic::register_server(server_config.clone()) {
 		crate::log_debug!("skill: {} server '{}' register: {}", origin, server_name, e);
 	}
-	match crate::mcp::runtime::dynamic::enable_server(&server_name, None, config).await {
+	match crate::mcp::runtime::dynamic::enable_server(&server_name, tool_filter, config).await {
 		Ok(_) => {
 			crate::session::context::increment_capability_refcount(session_id, &server_name);
 			servers_loaded_by_this_skill.push(server_name.clone());
@@ -1320,8 +1322,11 @@ async fn execute_use(call: &McpToolCall, silent: bool, config: &Config) -> Resul
 								granted_on_role_servers.insert(role_server.name().to_string(), tools);
 							}
 						}
+						let tool_filter =
+							super::capability::filter_for_server(&resolved.allowed_tools, server_config.name());
 						if let Some(loaded) = enable_skill_server(
 							server_config,
+							tool_filter,
 							&format!("capability '{}'", cap_name),
 							&session_id,
 							config,
@@ -1376,6 +1381,7 @@ async fn execute_use(call: &McpToolCall, silent: bool, config: &Config) -> Resul
 		for server_config in crate::mcp::runtime::plugin::load_mcp_servers(&plugin) {
 			if let Some(loaded) = enable_skill_server(
 				server_config,
+				None,
 				&format!("plugin '{}'", plugin.name),
 				&session_id,
 				config,

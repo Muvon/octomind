@@ -1315,3 +1315,69 @@ async fn test_session_cleanup_drops_skill_tool_grants() {
 	crate::session::context::cleanup_session(&sid);
 	assert!(crate::config::runtime_overlay::extras_for_server("orchestration").is_empty());
 }
+
+/// A capability fixture that starts the stub stdio server (one tool: `echo`)
+/// under `server_name` and allows only `allowed_tool` on it.
+fn stub_server_capability(server_name: &str, allowed_tool: &str) -> String {
+	let script = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/mcp_stub_server.py");
+	let python = if cfg!(windows) { "python" } else { "python3" };
+	format!(
+		"[[mcp.servers]]\nname = \"{server_name}\"\ntype = \"stdio\"\ncommand = \"{python}\"\nargs = ['{script}']\ntimeout_seconds = 30\ntools = []\n\n[roles.mcp]\nallowed_tools = [\"{server_name}:{allowed_tool}\"]\n"
+	)
+}
+
+#[tokio::test]
+#[serial]
+async fn test_skill_use_applies_capability_tool_filter_to_new_server() {
+	let _data = DataDirGuard::new();
+	let sid = "__skilltest_capfilter".to_string();
+	write_tap_capability(
+		"skilltest-stub-open",
+		&stub_server_capability("skilltest-stub-open-srv", "echo"),
+	);
+	write_tap_capability(
+		"skilltest-stub-closed",
+		&stub_server_capability("skilltest-stub-closed-srv", "not_echo"),
+	);
+
+	let workdir = tempfile::tempdir().expect("workdir");
+	write_project_skill(
+		workdir.path(),
+		"skilltest-filter-skill",
+		"description: Tool filter fixture\ncapabilities: skilltest-stub-open skilltest-stub-closed\n",
+	);
+
+	crate::session::context::with_session_id(sid.clone(), async {
+		crate::session::context::set_session_workdir(&sid.to_string(), workdir.path().to_path_buf());
+
+		let result = execute_skill_tool(&skill_call(
+			serde_json::json!({"action": "use", "name": "skilltest-filter-skill"}),
+		))
+		.await
+		.expect("dispatch");
+		assert!(!is_err(&result), "use failed: {}", text_of(&result));
+
+		let tools_of = |server: &str| -> Vec<String> {
+			crate::mcp::runtime::dynamic::get_functions(server)
+				.unwrap_or_else(|| panic!("server '{server}' must be enabled: {}", text_of(&result)))
+				.into_iter()
+				.map(|f| f.name)
+				.collect()
+		};
+		assert_eq!(tools_of("skilltest-stub-open-srv"), vec!["echo".to_string()]);
+		assert!(
+			tools_of("skilltest-stub-closed-srv").is_empty(),
+			"a tool the capability does not allow must not be exposed"
+		);
+
+		let result = execute_skill_tool(&skill_call(
+			serde_json::json!({"action": "forget", "name": "skilltest-filter-skill"}),
+		))
+		.await
+		.expect("dispatch");
+		assert!(!is_err(&result), "forget failed: {}", text_of(&result));
+	})
+	.await;
+
+	crate::session::context::cleanup_session(&sid);
+}

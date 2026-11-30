@@ -66,6 +66,10 @@ pub const SEARCH_TOOL_NAME: &str = "search_tools";
 /// can tell "ran, no output" from a lost result.
 const NO_OUTPUT: &str = "(the script finished without printing or returning anything)";
 
+/// `_meta` key of a text block that holds hints for the model, not tool output
+/// (octofs marks its hints so).
+const HINT_META_KEY: &str = "io.muvon/hint";
+
 /// How the TypeScript compiler words a name that is not declared (TS2304,
 /// and TS2552 when it has a suggestion), and a value it could not type
 /// (TS7006 and its relatives).
@@ -381,6 +385,8 @@ struct Session {
 	round_snapshot: Option<Arc<crate::plugins::payload::RoundSnapshot>>,
 	/// Images returned by the tools, passed on with the script's result.
 	images: Mutex<Vec<ContentBlock>>,
+	/// Hint blocks returned by the tools, each passed on once with the script's result.
+	hints: Mutex<Vec<ContentBlock>>,
 }
 
 impl Session {
@@ -447,7 +453,20 @@ impl Session {
 		crate::log_debug!("code: script calls {} ({})", call.tool_name, call.tool_id);
 		let execution = crate::mcp::execute_tool_call(&call, &self.config, self.cancellation.clone());
 		match as_script_call(execution).await {
-			Ok((result, _)) => {
+			Ok((mut result, _)) => {
+				// Hints are for the model: in the text the script gets they would break
+				// output it parses (`JSON.parse`), so they go with the script's result.
+				let (hints, output) = std::mem::take(&mut result.result.content)
+					.into_iter()
+					.partition::<Vec<_>, _>(is_hint);
+				result.result.content = output;
+				let mut kept = self.hints.lock();
+				for hint in hints {
+					if !kept.contains(&hint) {
+						kept.push(hint);
+					}
+				}
+				drop(kept);
 				self.images.lock().extend(
 					result
 						.result
@@ -503,6 +522,14 @@ impl Session {
 			.collect::<Vec<_>>()
 			.join(", ")
 	}
+}
+
+/// Whether `block` holds hints for the model rather than tool output.
+fn is_hint(block: &ContentBlock) -> bool {
+	block
+		.as_text()
+		.and_then(|text| text.meta.as_ref())
+		.is_some_and(|meta| meta.0.get(HINT_META_KEY) == Some(&Value::Bool(true)))
 }
 
 /// [`Host`] over a shared [`Session`]: a script's calls outlive the borrow of
@@ -586,6 +613,7 @@ pub async fn execute(
 		made: Mutex::new(Vec::new()),
 		round_snapshot: crate::plugins::payload::round_snapshot(),
 		images: Mutex::new(Vec::new()),
+		hints: Mutex::new(Vec::new()),
 	});
 	let Run { output, error } = engine::run(checked, Arc::new(catalog), Arc::new(SessionHost(session.clone()))).await;
 
@@ -612,6 +640,7 @@ pub async fn execute(
 		None => output,
 	};
 	let mut content = vec![ContentBlock::text(text)];
+	content.append(&mut session.hints.lock());
 	content.append(&mut session.images.lock());
 	let mut made = std::mem::take(&mut *session.made.lock());
 	made.sort_by_key(|(number, _)| *number);

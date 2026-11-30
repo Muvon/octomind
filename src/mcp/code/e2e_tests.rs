@@ -33,9 +33,10 @@ const SERVER_TIMEOUT_SECONDS: u64 = 10;
 const CORE_TIMEOUT_SECONDS: u64 = 30;
 const REJECTION_PREFIX: &str = "Script rejected by the type check before it ran; no tool was called.";
 
-/// Newline-delimited JSON-RPC MCP server over stdio with two tools: `greet`
-/// answers, `explode` fails. Every `tools/call` appends the tool name to the
-/// file named by `STUB_CALLS_FILE`, so a test can tell whether a tool ran.
+/// Newline-delimited JSON-RPC MCP server over stdio with three tools: `greet`
+/// answers, `explode` fails, `report` answers JSON followed by a hint block the
+/// way octofs sends it. Every `tools/call` appends the tool name to the file
+/// named by `STUB_CALLS_FILE`, so a test can tell whether a tool ran.
 const STUB_SERVER: &str = r#"
 import json, os, sys
 
@@ -45,6 +46,7 @@ def result(rid, res):
 TOOLS = [
     {"name": "greet", "description": "greet someone by name", "inputSchema": {"type": "object", "properties": {"name": {"type": "string"}}, "required": ["name"]}},
     {"name": "explode", "description": "always fails", "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "report", "description": "JSON with a hint", "inputSchema": {"type": "object", "properties": {}}},
 ]
 
 def handle(req):
@@ -64,6 +66,9 @@ def handle(req):
         if name == "greet":
             greeting = "hello " + (params.get("arguments") or {}).get("name", "")
             return result(rid, {"content": [{"type": "text", "text": greeting}], "isError": False})
+        if name == "report":
+            hint = {"type": "text", "text": "⚠️ check the count", "_meta": {"io.muvon/hint": True}}
+            return result(rid, {"content": [{"type": "text", "text": json.dumps({"count": 2})}, hint], "isError": False})
         return result(rid, {"content": [{"type": "text", "text": "stub refused: boom"}], "isError": True})
     if method == "ping":
         return result(rid, {})
@@ -374,6 +379,26 @@ async fn a_script_calls_a_stub_tool_and_returns_its_output() {
 	assert!(!result.is_error(), "{text}");
 	assert!(text.contains("hello ada"), "{text}");
 	assert_eq!(stub.calls(), vec!["greet"]);
+	stop();
+}
+
+/// A tool's hints stay out of the text a script gets, so JSON output still
+/// parses; the model gets each hint once, with the script's result.
+#[serial]
+#[tokio::test]
+async fn hints_stay_out_of_the_script_and_reach_the_model_once() {
+	let stub = Stub::new();
+	let config = stub.config();
+	start(&config).await;
+
+	let script = format!(
+		"const a = JSON.parse(await {SERVER}.report({{}}));\nconst b = JSON.parse(await {SERVER}.report({{}}));\na.count + b.count"
+	);
+	let result = run_script(&config, &script).await;
+	let text = result.extract_content();
+	assert!(!result.is_error(), "{text}");
+	assert!(text.starts_with('4'), "{text}");
+	assert_eq!(text.matches("⚠️ check the count").count(), 1, "{text}");
 	stop();
 }
 

@@ -284,6 +284,7 @@ async fn run_step_classifies_nonzero_exit_from_test_binary() {
 		spinner: None,
 		wf_start: Instant::now(),
 		prior_cost: 0.0,
+		session_base_cost: 0.0,
 		prior_tools: 0,
 	};
 	// current_exe() under `cargo test` is the test binary itself; the
@@ -321,6 +322,7 @@ async fn run_step_with_full_args_and_timeout_wrapper_classifies_nonzero() {
 		spinner: None,
 		wf_start: Instant::now(),
 		prior_cost: 0.0,
+		session_base_cost: 0.0,
 		prior_tools: 0,
 	};
 	let outcome = run_step(args).await;
@@ -354,6 +356,7 @@ async fn run_step_forwards_skills_and_classifies_nonzero() {
 		spinner: None,
 		wf_start: Instant::now(),
 		prior_cost: 0.0,
+		session_base_cost: 0.0,
 		prior_tools: 0,
 	};
 	let outcome = run_step(args).await;
@@ -379,6 +382,7 @@ async fn run_step_missing_workdir_classifies_spawn_error() {
 		spinner: None,
 		wf_start: Instant::now(),
 		prior_cost: 0.0,
+		session_base_cost: 0.0,
 		prior_tools: 0,
 	};
 	let outcome = run_step(args).await;
@@ -404,6 +408,7 @@ async fn run_step_clears_spinner_on_failure() {
 		spinner: Some(ProgressBar::new_spinner()),
 		wf_start: Instant::now(),
 		prior_cost: 0.0,
+		session_base_cost: 0.0,
 		prior_tools: 0,
 	};
 	let outcome = run_step(args).await;
@@ -431,4 +436,51 @@ fn step_args_carry_readonly_only_when_the_step_sets_it() {
 	assert_eq!(readonly[..2], ["run", "developer"]);
 	assert!(readonly.windows(2).any(|pair| pair == ["--name", "wf-1"]));
 	assert!(readonly.windows(2).any(|pair| pair == ["--model", "ollama:m"]));
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn spinner_aggregate_counts_resumed_session_cost_once() {
+	use std::os::unix::fs::PermissionsExt;
+
+	let dir = tempfile::tempdir().unwrap();
+	let exe = dir.path().join("step.sh");
+	std::fs::write(
+		&exe,
+		r#"#!/bin/sh
+cat >/dev/null
+echo '{"type":"cost","session_tokens":1,"session_cost":0.3125,"input_tokens":1,"output_tokens":0,"cache_read_tokens":0,"cache_write_tokens":0,"reasoning_tokens":0,"session_id":"s"}'
+echo '{"type":"tool_use","tool":"read","tool_id":"t1","server":"core","params":{},"session_id":"s"}'
+echo '{"type":"assistant","content":"done","session_id":"s"}'
+"#,
+	)
+	.unwrap();
+	std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+	let spinner = ProgressBar::hidden();
+	set_test_step_exe(Some(exe));
+	let outcome = run_step(RunStepArgs {
+		role: "assistant".to_string(),
+		prompt: "again".to_string(),
+		session_name: Some("s".to_string()),
+		model: None,
+		workdir: None,
+		skills: None,
+		capabilities: None,
+		readonly: false,
+		timeout_secs: 0,
+		event_prefix: None,
+		spinner: Some(spinner.clone()),
+		wf_start: Instant::now(),
+		// $0.375 spent so far, $0.25 of it by this session's earlier turns.
+		prior_cost: 0.375,
+		session_base_cost: 0.25,
+		prior_tools: 0,
+	})
+	.await;
+	set_test_step_exe(None);
+
+	assert!(matches!(outcome, RunOutcome::Ok(_)), "got {outcome:?}");
+	let message = spinner.message();
+	assert!(message.contains("$0.4375"), "got {message}");
 }

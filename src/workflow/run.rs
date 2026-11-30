@@ -361,6 +361,10 @@ impl Executor {
 				spinner,
 				wf_start: self.started,
 				prior_cost: self.totals.cost,
+				session_base_cost: match s.session {
+					SessionMode::Continue => self.cost_baseline.get(&s.name).map_or(0.0, |b| b.cost),
+					_ => 0.0,
+				},
 				prior_tools: self.totals.tools,
 			};
 			let outcome = run_step(args).await;
@@ -528,6 +532,7 @@ impl Executor {
 						spinner: None,
 						wf_start: Instant::now(),
 						prior_cost: 0.0,
+						session_base_cost: 0.0,
 						prior_tools: 0,
 					};
 					match run_step(args).await {

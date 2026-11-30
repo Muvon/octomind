@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.76.5] - 2026-11-30
+
+### 🔄 Other Changes
+
+1 maintenance, dependency, and tooling update not listed individually.
+
 ## [0.76.4] - 2026-11-30
 
 MCP output schemas are now keyed by server and tool.

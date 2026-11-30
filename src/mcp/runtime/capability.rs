@@ -236,6 +236,8 @@ fn evict_lru_if_full(config: &Config) {
 
 		let server_count = entries.len();
 		for (srv, tools, kill) in &entries {
+			// A tool another owner still grants on this server stays routable.
+			let tools = &crate::config::runtime_overlay::ungranted(srv, tools);
 			if let Err(e) = crate::mcp::runtime::dynamic::disable_server_tools(srv, tools, *kill, Some(config)) {
 				crate::log_debug!(
 					"capability LRU evict: failed to disable tools for server '{}' (kill={}, {} tools): {}",
@@ -741,7 +743,9 @@ async fn handle_disable(call: &McpToolCall, config: &Config) -> Result<McpToolRe
 		// overlay, so they need to leave the map when it's disabled.
 		// `kill=false` selects the strip-only path inside
 		// `disable_server_tools`; static servers reach this branch via the
-		// `static_owned` rule above.
+		// `static_owned` rule above. A tool another owner still grants on this
+		// server (a second capability, or a skill) stays routable.
+		let tools = &crate::config::runtime_overlay::ungranted(srv, tools);
 		if let Err(e) = crate::mcp::runtime::dynamic::disable_server_tools(srv, tools, *kill, Some(config)) {
 			// Re-insert the cap so the user can retry. Fail closed — partial
 			// disable is worse than reporting the error. Partially stripped
@@ -1259,7 +1263,7 @@ fn apply_capability_answer<'a>(
 /// or all patterns are scoped to other servers (also "no filter for me",
 /// expose all). Returns `Some(...)` only when at least one pattern
 /// genuinely scopes this server.
-fn filter_for_server(allowed_tools: &[String], server_name: &str) -> Option<Vec<String>> {
+pub(super) fn filter_for_server(allowed_tools: &[String], server_name: &str) -> Option<Vec<String>> {
 	let patterns = crate::config::mcp::patterns_for_server(allowed_tools, server_name);
 	(!patterns.is_empty()).then_some(patterns)
 }
@@ -1270,7 +1274,7 @@ fn filter_for_server(allowed_tools: &[String], server_name: &str) -> Option<Vec<
 /// tool list — registering the pattern itself maps a tool literally named `*`
 /// while the static filter keeps hiding the grant. No filter means the
 /// capability grants every tool on the server.
-async fn static_server_grant(
+pub(super) async fn static_server_grant(
 	server: &crate::config::McpServerConfig,
 	filter: Option<Vec<String>>,
 	config: &Config,

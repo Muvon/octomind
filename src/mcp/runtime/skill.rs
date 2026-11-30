@@ -1126,6 +1126,27 @@ async fn execute_list(call: &McpToolCall) -> Result<McpToolResult, String> {
 	))
 }
 
+/// Make the tools a capability grants on a server the role already runs
+/// routable, and return their names. The role's own filter may hide them: a
+/// role with `filesystem-read` runs `octofs` without `shell`, and a skill that
+/// names the `shell` capability must still get the tool. An authored role has
+/// a fixed set of tools and gets nothing.
+async fn grant_on_role_server(
+	role_server: &crate::config::McpServerConfig,
+	allowed_tools: &[String],
+	config: &Config,
+) -> Vec<String> {
+	if config.authored_grants.is_some() {
+		return Vec::new();
+	}
+	let filter = super::capability::filter_for_server(allowed_tools, role_server.name());
+	let tools = super::capability::static_server_grant(role_server, filter, config).await;
+	if !tools.is_empty() {
+		crate::mcp::tool_map::register_dynamic_server_tools(role_server.name(), role_server, &tools);
+	}
+	tools
+}
+
 /// Register + enable one dynamically-loaded server on behalf of a skill, with
 /// capability refcounting so forget offloads it when the last skill releases
 /// it. Returns the server name when the server is available (config-level
@@ -1280,8 +1301,25 @@ async fn execute_use(call: &McpToolCall, silent: bool, config: &Config) -> Resul
 						));
 						continue;
 					}
+					// A capability can bring a command instead of a server: run its
+					// install scripts, as `capability enable` does. On failure the
+					// skill still activates, without this capability.
+					if let Err(e) = crate::agent::deps::run_dep_entries(&resolved.deps, &resolved.tap_root, None).await
+					{
+						crate::log_debug!("skill: capability '{}' install failed: {:#}", cap_name, e);
+						cap_messages.push(format!("⚠️ Capability '{}' install failed: {:#}", cap_name, e));
+						continue;
+					}
 					let mut loaded_servers = Vec::new();
+					let mut granted_on_role_servers = std::collections::HashMap::new();
 					for server_config in resolved.mcp_servers {
+						if let Some(role_server) = config.mcp.servers.iter().find(|s| s.name() == server_config.name())
+						{
+							let tools = grant_on_role_server(role_server, &resolved.allowed_tools, config).await;
+							if !tools.is_empty() {
+								granted_on_role_servers.insert(role_server.name().to_string(), tools);
+							}
+						}
 						if let Some(loaded) = enable_skill_server(
 							server_config,
 							&format!("capability '{}'", cap_name),
@@ -1295,11 +1333,31 @@ async fn execute_use(call: &McpToolCall, silent: bool, config: &Config) -> Resul
 							loaded_servers.push(loaded);
 						}
 					}
+					if !granted_on_role_servers.is_empty() {
+						let granted_servers: Vec<String> = granted_on_role_servers.keys().cloned().collect();
+						crate::config::runtime_overlay::set_skill_extras(
+							&session_id,
+							&name,
+							&resolved.name,
+							granted_on_role_servers,
+						);
+						// Only after the overlay is published: a tool list fetched
+						// under the old grant must go.
+						for server_name in &granted_servers {
+							crate::mcp::server::clear_function_cache_for_server(server_name);
+						}
+					}
 					if !loaded_servers.is_empty() {
 						cap_messages.push(format!(
 							"Loaded capability '{}' (servers: {})",
 							cap_name,
 							loaded_servers.join(", ")
+						));
+					} else if !resolved.deps.is_empty() {
+						cap_messages.push(format!(
+							"Loaded capability '{}' (installed: {})",
+							cap_name,
+							resolved.deps.join(", ")
 						));
 					}
 				}
@@ -1450,6 +1508,15 @@ fn execute_forget(call: &McpToolCall) -> Result<McpToolResult, String> {
 	}
 
 	crate::session::context::remove_active_skill(&session_id, &name);
+
+	// Tools this skill's capabilities added to servers the role runs: strip the
+	// ones no other owner (an active capability, another skill) still grants.
+	for (server_name, tools) in crate::config::runtime_overlay::take_skill_extras(&session_id, &name) {
+		let tools = crate::config::runtime_overlay::ungranted(&server_name, &tools);
+		if let Err(e) = crate::mcp::runtime::dynamic::disable_server_tools(&server_name, &tools, false, None) {
+			crate::log_debug!("skill: strip granted tools on '{}': {}", server_name, e);
+		}
+	}
 
 	// Offload capability servers this skill loaded (refcount-aware)
 	let servers = crate::session::context::take_skill_capability_servers(&session_id, &name);

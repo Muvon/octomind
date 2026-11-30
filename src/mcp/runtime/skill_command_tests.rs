@@ -1064,3 +1064,254 @@ async fn test_skill_forget_offload_failure_still_reports() {
 
 	crate::session::context::cleanup_session(&sid);
 }
+
+// ---------------------------------------------------------------------------
+// A skill's `capabilities:` must bring everything the capability brings: its
+// install scripts, and its tools on a server the role already runs.
+// ---------------------------------------------------------------------------
+
+/// Write a tap dep script fixture: `deps/<entry>.sh`.
+fn write_tap_dep(entry: &str, body: &str) {
+	let path = crate::directories::get_octomind_data_dir()
+		.expect("data dir")
+		.join("taps")
+		.join("muvon")
+		.join("octomind-tap")
+		.join("deps")
+		.join(format!("{entry}.sh"));
+	std::fs::create_dir_all(path.parent().expect("dep parent")).expect("deps dir");
+	std::fs::write(path, body).expect("write dep script");
+}
+
+/// A role that runs `orchestration` with only `schedule` and `monitor`.
+fn restricted_orchestration_config() -> crate::config::Config {
+	let mut config = skill_config();
+	config.mcp.servers.retain(|s| s.name() != "orchestration");
+	config.mcp.servers.push(crate::config::McpServerConfig::builtin(
+		"orchestration",
+		30,
+		vec!["schedule".to_string(), "monitor".to_string()],
+	));
+	config
+}
+
+const GRANT_TAP_ON_ORCHESTRATION: &str = "[[mcp.servers]]\nname = \"orchestration\"\ntype = \"builtin\"\ntimeout_seconds = 30\ntools = []\n\n[roles.mcp]\nallowed_tools = [\"orchestration:tap\"]\n";
+
+#[tokio::test]
+#[serial]
+async fn test_skill_use_installs_capability_deps() {
+	let _data = DataDirGuard::new();
+	let sid = "__skilltest_capdeps".to_string();
+	let marker_dir = tempfile::tempdir().expect("marker dir");
+	let marker = marker_dir.path().join("installed");
+
+	write_tap_capability("skilltest-depcap", "[deps]\nrequire = [\"skilltest/probe\"]\n");
+	write_tap_dep("skilltest/probe", &format!("touch '{}'\n", marker.display()));
+
+	let workdir = tempfile::tempdir().expect("workdir");
+	write_project_skill(
+		workdir.path(),
+		"skilltest-depcap-skill",
+		"description: Deps-only capability fixture\ncapabilities: skilltest-depcap\n",
+	);
+
+	crate::session::context::with_session_id(sid.clone(), async {
+		crate::session::context::set_session_workdir(&sid.to_string(), workdir.path().to_path_buf());
+
+		let result = execute_skill_tool(&skill_call(
+			serde_json::json!({"action": "use", "name": "skilltest-depcap-skill"}),
+		))
+		.await
+		.expect("dispatch");
+		assert!(!is_err(&result), "use failed: {}", text_of(&result));
+		assert!(marker.exists(), "the capability's dep script must run");
+		assert!(
+			text_of(&result).contains("Loaded capability 'skilltest-depcap' (installed: skilltest/probe)"),
+			"got: {}",
+			text_of(&result)
+		);
+	})
+	.await;
+
+	crate::session::context::cleanup_session(&sid);
+}
+
+#[tokio::test]
+#[serial]
+async fn test_skill_use_capability_install_failure_fails_open() {
+	let _data = DataDirGuard::new();
+	let sid = "__skilltest_capdepsfail".to_string();
+
+	write_tap_capability("skilltest-baddep", "[deps]\nrequire = [\"skilltest/broken\"]\n");
+	write_tap_dep("skilltest/broken", "echo 'installer exploded' >&2\nexit 3\n");
+
+	let workdir = tempfile::tempdir().expect("workdir");
+	write_project_skill(
+		workdir.path(),
+		"skilltest-baddep-skill",
+		"description: Failing install fixture\ncapabilities: skilltest-baddep\n",
+	);
+
+	crate::session::context::with_session_id(sid.clone(), async {
+		crate::session::context::set_session_workdir(&sid.to_string(), workdir.path().to_path_buf());
+
+		let result = execute_skill_tool(&skill_call(
+			serde_json::json!({"action": "use", "name": "skilltest-baddep-skill"}),
+		))
+		.await
+		.expect("dispatch");
+		let text = text_of(&result);
+		assert!(!is_err(&result), "use must fail open: {text}");
+		assert!(
+			text.contains("⚠️ Capability 'skilltest-baddep' install failed"),
+			"got: {text}"
+		);
+		assert!(text.contains("installer exploded"), "got: {text}");
+		assert!(crate::session::context::has_active_skill(
+			&sid,
+			"skilltest-baddep-skill"
+		));
+	})
+	.await;
+
+	crate::session::context::cleanup_session(&sid);
+}
+
+#[tokio::test]
+#[serial]
+async fn test_skill_use_grants_capability_tools_on_role_server() {
+	let _data = DataDirGuard::new();
+	let sid = "__skilltest_capgrant".to_string();
+	write_tap_capability("skilltest-grantcap", GRANT_TAP_ON_ORCHESTRATION);
+
+	let workdir = tempfile::tempdir().expect("workdir");
+	write_project_skill(
+		workdir.path(),
+		"skilltest-grant-skill",
+		"description: Role-server grant fixture\ncapabilities: skilltest-grantcap\n",
+	);
+	let config = restricted_orchestration_config();
+
+	crate::session::context::with_session_id(sid.clone(), async {
+		crate::session::context::set_session_workdir(&sid.to_string(), workdir.path().to_path_buf());
+		crate::mcp::tool_map::initialize_tool_map(&config)
+			.await
+			.expect("init tool map");
+		assert!(crate::mcp::tool_map::get_server_for_tool("tap").is_none());
+
+		let result = super::execute_skill_tool(
+			&skill_call(serde_json::json!({"action": "use", "name": "skilltest-grant-skill"})),
+			&config,
+		)
+		.await
+		.expect("dispatch");
+		assert!(!is_err(&result), "use failed: {}", text_of(&result));
+		assert!(
+			crate::mcp::tool_map::get_server_for_tool("tap").is_some(),
+			"the capability's tool must be routable on the role's server"
+		);
+		assert_eq!(
+			crate::config::runtime_overlay::extras_for_server("orchestration"),
+			vec!["tap".to_string()]
+		);
+		// The role's own server is not re-registered as a skill-owned one.
+		assert!(crate::session::context::get_dynamic_server_for_session(&sid, "orchestration").is_none());
+
+		let result = super::execute_skill_tool(
+			&skill_call(serde_json::json!({"action": "forget", "name": "skilltest-grant-skill"})),
+			&config,
+		)
+		.await
+		.expect("dispatch");
+		assert!(!is_err(&result), "forget failed: {}", text_of(&result));
+		assert!(crate::mcp::tool_map::get_server_for_tool("tap").is_none());
+		assert!(crate::mcp::tool_map::get_server_for_tool("schedule").is_some());
+		assert!(crate::config::runtime_overlay::extras_for_server("orchestration").is_empty());
+	})
+	.await;
+
+	crate::session::context::cleanup_session(&sid);
+}
+
+#[tokio::test]
+#[serial]
+async fn test_skill_forget_keeps_tool_an_active_capability_grants() {
+	let _data = DataDirGuard::new();
+	let sid = "__skilltest_capgrantshared".to_string();
+	write_tap_capability("skilltest-grantcap", GRANT_TAP_ON_ORCHESTRATION);
+
+	let workdir = tempfile::tempdir().expect("workdir");
+	write_project_skill(
+		workdir.path(),
+		"skilltest-grant-skill",
+		"description: Role-server grant fixture\ncapabilities: skilltest-grantcap\n",
+	);
+	let config = restricted_orchestration_config();
+
+	crate::session::context::with_session_id(sid.clone(), async {
+		crate::session::context::set_session_workdir(&sid.to_string(), workdir.path().to_path_buf());
+		crate::mcp::tool_map::initialize_tool_map(&config)
+			.await
+			.expect("init tool map");
+
+		for action in ["use", "forget"] {
+			if action == "forget" {
+				// The capability is now also active by itself and grants the same tool.
+				crate::config::runtime_overlay::set_capability_extras(
+					"skilltest-grantcap",
+					std::collections::HashMap::from([("orchestration".to_string(), vec!["tap".to_string()])]),
+				);
+			}
+			let result = super::execute_skill_tool(
+				&skill_call(serde_json::json!({"action": action, "name": "skilltest-grant-skill"})),
+				&config,
+			)
+			.await
+			.expect("dispatch");
+			assert!(!is_err(&result), "{action} failed: {}", text_of(&result));
+		}
+
+		assert!(
+			crate::mcp::tool_map::get_server_for_tool("tap").is_some(),
+			"forget must not strip a tool the active capability still grants"
+		);
+		crate::config::runtime_overlay::clear_capability_extras("skilltest-grantcap");
+	})
+	.await;
+
+	crate::session::context::cleanup_session(&sid);
+}
+
+#[tokio::test]
+#[serial]
+async fn test_session_cleanup_drops_skill_tool_grants() {
+	let _data = DataDirGuard::new();
+	let sid = "__skilltest_capgrantcleanup".to_string();
+	write_tap_capability("skilltest-grantcap", GRANT_TAP_ON_ORCHESTRATION);
+
+	let workdir = tempfile::tempdir().expect("workdir");
+	write_project_skill(
+		workdir.path(),
+		"skilltest-grant-skill",
+		"description: Role-server grant fixture\ncapabilities: skilltest-grantcap\n",
+	);
+	let config = restricted_orchestration_config();
+
+	crate::session::context::with_session_id(sid.clone(), async {
+		crate::session::context::set_session_workdir(&sid.to_string(), workdir.path().to_path_buf());
+		crate::mcp::tool_map::initialize_tool_map(&config)
+			.await
+			.expect("init tool map");
+		let result = super::execute_skill_tool(
+			&skill_call(serde_json::json!({"action": "use", "name": "skilltest-grant-skill"})),
+			&config,
+		)
+		.await
+		.expect("dispatch");
+		assert!(!is_err(&result), "use failed: {}", text_of(&result));
+	})
+	.await;
+
+	crate::session::context::cleanup_session(&sid);
+	assert!(crate::config::runtime_overlay::extras_for_server("orchestration").is_empty());
+}

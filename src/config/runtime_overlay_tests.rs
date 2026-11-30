@@ -103,3 +103,71 @@ fn duplicates_within_one_server_are_deduped() {
 	assert!(got.contains(&"y".to_string()));
 	assert!(got.contains(&"z".to_string()));
 }
+
+#[test]
+fn skill_grant_survives_capability_clear() {
+	let _guard = TEST_LOCK.lock().unwrap();
+	fresh_registry();
+	let grant = || HashMap::from([("octofs".to_string(), vec!["shell".to_string()])]);
+	set_capability_extras("shell", grant());
+	set_skill_extras("s1", "html-graphics", "shell", grant());
+
+	clear_capability_extras("shell");
+
+	assert_eq!(extras_for_server("octofs"), vec!["shell".to_string()]);
+	// The grant is still reported under its capability name, not under the skill.
+	assert_eq!(snapshot().get("shell"), Some(&grant()));
+}
+
+#[test]
+fn take_skill_extras_returns_and_removes_only_that_skill() {
+	let _guard = TEST_LOCK.lock().unwrap();
+	fresh_registry();
+	set_skill_extras(
+		"s1",
+		"skill-a",
+		"shell",
+		HashMap::from([("octofs".to_string(), vec!["shell".to_string()])]),
+	);
+	set_skill_extras(
+		"s1",
+		"skill-b",
+		"filesystem-write",
+		HashMap::from([("octofs".to_string(), vec!["text_edit".to_string()])]),
+	);
+
+	let taken = take_skill_extras("s1", "skill-a");
+
+	assert_eq!(taken.get("octofs"), Some(&vec!["shell".to_string()]));
+	assert_eq!(extras_for_server("octofs"), vec!["text_edit".to_string()]);
+	assert!(take_skill_extras("s1", "skill-a").is_empty());
+}
+
+#[test]
+fn ungranted_keeps_tools_another_owner_still_grants() {
+	let _guard = TEST_LOCK.lock().unwrap();
+	fresh_registry();
+	set_skill_extras(
+		"s1",
+		"skill-a",
+		"shell",
+		HashMap::from([("octofs".to_string(), vec!["shell".to_string()])]),
+	);
+
+	let tools = vec!["shell".to_string(), "view".to_string()];
+	assert_eq!(ungranted("octofs", &tools), vec!["view".to_string()]);
+	assert_eq!(ungranted("other", &tools), tools);
+}
+
+#[test]
+fn clear_session_skill_extras_leaves_other_sessions() {
+	let _guard = TEST_LOCK.lock().unwrap();
+	fresh_registry();
+	let grant = |tool: &str| HashMap::from([("octofs".to_string(), vec![tool.to_string()])]);
+	set_skill_extras("s1", "skill-a", "shell", grant("shell"));
+	set_skill_extras("s2", "skill-a", "shell", grant("view"));
+
+	clear_session_skill_extras("s1");
+
+	assert_eq!(extras_for_server("octofs"), vec!["view".to_string()]);
+}

@@ -1628,3 +1628,58 @@ async fn excluded_capability_returns_the_global_allowlist_error_to_the_model() {
 	.await;
 	crate::session::context::cleanup_session(&sid);
 }
+
+/// Disabling a capability must not strip a tool that an active skill still
+/// grants on the same role server.
+#[tokio::test]
+#[serial]
+async fn test_capability_disable_keeps_tool_a_skill_still_grants() {
+	let sb = CapSandbox::new("static-skill-shared");
+	sb.cap(
+		"captest-static-shared",
+		"triggers = [\"use the static shared cap\"]\n",
+		"[[mcp.servers]]\nname = \"orchestration\"\ntype = \"builtin\"\ntimeout_seconds = 30\ntools = []\n\n[roles.mcp]\nallowed_tools = [\"orchestration:tap\"]\n",
+	);
+	crate::mcp::runtime::dynamic::clear_all();
+	reset_registry();
+	let mut config = test_config();
+	config.mcp.servers.retain(|s| s.name() != "orchestration");
+	config.mcp.servers.push(crate::config::McpServerConfig::builtin(
+		"orchestration",
+		30,
+		vec!["schedule".to_string(), "monitor".to_string()],
+	));
+	crate::mcp::tool_map::initialize_tool_map(&config)
+		.await
+		.expect("init tool map");
+
+	let result = execute_capability_command(
+		&cap_call(serde_json::json!({"action": "enable", "name": "captest-static-shared"})),
+		&config,
+	)
+	.await
+	.expect("dispatch");
+	assert!(!is_err(&result), "enable failed: {}", text_of(&result));
+	crate::config::runtime_overlay::set_skill_extras(
+		"captest-session",
+		"captest-skill",
+		"captest-static-shared",
+		std::collections::HashMap::from([("orchestration".to_string(), vec!["tap".to_string()])]),
+	);
+
+	let result = execute_capability_command(
+		&cap_call(serde_json::json!({"action": "disable", "name": "captest-static-shared"})),
+		&config,
+	)
+	.await
+	.expect("dispatch");
+	assert!(!is_err(&result), "disable failed: {}", text_of(&result));
+	assert!(
+		crate::mcp::tool_map::get_server_for_tool("tap").is_some(),
+		"the skill still grants tap"
+	);
+
+	crate::config::runtime_overlay::clear_session_skill_extras("captest-session");
+	crate::mcp::tool_map::unregister_dynamic_server_tools("orchestration", &["tap".to_string()]);
+	crate::mcp::runtime::dynamic::clear_all();
+}

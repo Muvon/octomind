@@ -293,7 +293,7 @@ impl Catalog {
 			ident,
 			description: description.to_string(),
 			schema,
-			output: crate::mcp::tool_shape::tool_output_schema(tool),
+			output: crate::mcp::tool_shape::tool_output_schema(&server.name, tool),
 		});
 	}
 

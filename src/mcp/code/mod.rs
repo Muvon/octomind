@@ -465,7 +465,7 @@ impl Session {
 				}
 				// The script was told this tool resolves to its output schema's
 				// shape, which only its structured content has.
-				if crate::mcp::tool_shape::tool_output_schema(&call.tool_name).is_none() {
+				if crate::mcp::tool_shape::tool_output_schema(&server, &call.tool_name).is_none() {
 					return Ok(Value::String(text));
 				}
 				result.result.structured_content.clone().ok_or_else(|| {

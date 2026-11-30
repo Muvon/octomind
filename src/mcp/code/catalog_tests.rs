@@ -61,6 +61,7 @@ fn second_tool_with_the_same_script_name_is_numbered() {
 #[test]
 fn a_declared_output_schema_types_the_result() {
 	crate::mcp::tool_shape::register_tool_output_schema(
+		"s",
 		"catalog-test-stats",
 		Some(json!({"type": "object", "properties": {"lines": {"type": "integer"}}, "required": ["lines"]})),
 	);
@@ -78,6 +79,29 @@ fn a_declared_output_schema_types_the_result() {
 		.help("s.catalog_test_stats")
 		.ends_with("Resolves to: {lines: number}"));
 	assert!(!catalog.help("s.catalog_test_text").contains("Resolves to"));
+}
+
+#[test]
+fn same_named_tools_keep_their_own_output_schemas() {
+	let input = json!({"type": "object"});
+	let schema = json!({"type": "object", "properties": {"title": {"type": "string"}}});
+	let plain = json!({"name": "catalog-fetch", "inputSchema": input});
+	let mut typed = plain.clone();
+	typed["outputSchema"] = schema.clone();
+
+	for inventories in [
+		[("text", &plain), ("typed", &typed)],
+		[("typed", &typed), ("text", &plain)],
+	] {
+		for (server, tool) in inventories {
+			crate::mcp::server::tools_to_functions(server, &[serde_json::from_value(tool.clone()).unwrap()]);
+		}
+		let mut catalog = Catalog::default();
+		for (server, expected) in [("text", None), ("typed", Some(&schema))] {
+			catalog.add(server, "catalog-fetch", "", input.clone());
+			assert_eq!(catalog.server(server).unwrap().tools[0].output.as_ref(), expected);
+		}
+	}
 }
 
 #[test]

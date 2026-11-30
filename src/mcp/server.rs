@@ -94,6 +94,7 @@ pub fn tools_to_functions(server: &str, tools: &[rmcp::model::Tool]) -> Vec<McpF
 				crate::mcp::tool_shape::declared_command_params(&parameters),
 			);
 			crate::mcp::tool_shape::register_tool_output_schema(
+				server,
 				&name,
 				tool.output_schema
 					.as_ref()

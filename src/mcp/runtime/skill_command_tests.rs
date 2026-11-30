@@ -1381,3 +1381,64 @@ async fn test_skill_use_applies_capability_tool_filter_to_new_server() {
 
 	crate::session::context::cleanup_session(&sid);
 }
+
+#[tokio::test]
+#[serial]
+async fn test_skill_use_capabilities_sharing_a_server_add_up_their_tools() {
+	let _data = DataDirGuard::new();
+	let sid = "__skilltest_capshared".to_string();
+	let server = "skilltest-stub-shared-srv";
+	write_tap_capability("skilltest-shared-none", &stub_server_capability(server, "not_echo"));
+	write_tap_capability("skilltest-shared-echo", &stub_server_capability(server, "echo"));
+
+	let workdir = tempfile::tempdir().expect("workdir");
+	write_project_skill(
+		workdir.path(),
+		"skilltest-shared-both",
+		"description: Shared server fixture\ncapabilities: skilltest-shared-none skilltest-shared-echo\n",
+	);
+	write_project_skill(
+		workdir.path(),
+		"skilltest-shared-narrow",
+		"description: Shared server fixture\ncapabilities: skilltest-shared-none\n",
+	);
+
+	crate::session::context::with_session_id(sid.clone(), async {
+		crate::session::context::set_session_workdir(&sid.to_string(), workdir.path().to_path_buf());
+		let exposed = || -> Vec<String> {
+			crate::mcp::runtime::dynamic::get_functions(server)
+				.expect("server enabled")
+				.into_iter()
+				.map(|f| f.name)
+				.collect()
+		};
+
+		// The second capability widens the server the first one started.
+		let result = execute_skill_tool(&skill_call(
+			serde_json::json!({"action": "use", "name": "skilltest-shared-both"}),
+		))
+		.await
+		.expect("dispatch");
+		assert!(!is_err(&result), "use failed: {}", text_of(&result));
+		assert_eq!(exposed(), vec!["echo".to_string()]);
+
+		// A later skill with a narrower allow-list takes nothing away.
+		let result = execute_skill_tool(&skill_call(
+			serde_json::json!({"action": "use", "name": "skilltest-shared-narrow"}),
+		))
+		.await
+		.expect("dispatch");
+		assert!(!is_err(&result), "use failed: {}", text_of(&result));
+		assert_eq!(exposed(), vec!["echo".to_string()]);
+
+		for skill in ["skilltest-shared-both", "skilltest-shared-narrow"] {
+			let result = execute_skill_tool(&skill_call(serde_json::json!({"action": "forget", "name": skill})))
+				.await
+				.expect("dispatch");
+			assert!(!is_err(&result), "forget failed: {}", text_of(&result));
+		}
+	})
+	.await;
+
+	crate::session::context::cleanup_session(&sid);
+}

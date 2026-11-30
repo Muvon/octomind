@@ -1173,10 +1173,21 @@ async fn enable_skill_server(
 		return Some(server_name);
 	}
 
-	// Already in dynamic registry and enabled — just bump refcount
+	// Already in dynamic registry and enabled — bump refcount. Two capabilities
+	// can share one server with different allow-lists (`voice` and `music` on
+	// one audio server), so the server keeps the tools it has and gains the
+	// ones this origin allows.
 	if let Some((_cfg, true)) = crate::session::context::current_session_id()
 		.and_then(|sid| crate::session::context::get_dynamic_server_for_session(&sid, &server_name))
 	{
+		let widened = tool_filter.map(|mut allowed| {
+			let exposed = crate::mcp::runtime::dynamic::get_functions(&server_name).unwrap_or_default();
+			allowed.extend(exposed.into_iter().map(|function| function.name));
+			allowed
+		});
+		if let Err(e) = crate::mcp::runtime::dynamic::enable_server(&server_name, widened, config).await {
+			crate::log_debug!("skill: {} server '{}' widen tools: {}", origin, server_name, e);
+		}
 		crate::session::context::increment_capability_refcount(session_id, &server_name);
 		servers_loaded_by_this_skill.push(server_name.clone());
 		return Some(server_name);

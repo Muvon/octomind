@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.76.6] - 2026-11-30
+
+Skills now apply capability grants, and skill server tool filters account for grants while supporting shared servers.
+
+### ✨ New Features & Enhancements
+
+- **runtime**: apply capability grants from skills `d8d29330`
+
+### 🐛 Bug Fixes & Stability
+
+- **skill**: widen shared skill server tool filters `0b0356a1`
+- **skill**: filter skill servers by capability tool grants `b148b46e`
+
 ## [0.76.5] - 2026-11-30
 
 ### 🔄 Other Changes

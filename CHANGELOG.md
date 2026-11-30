@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.76.4] - 2026-11-30
+
+MCP output schemas are now keyed by server and tool.
+
+### 🚨 Breaking Changes
+
+- **mcp**: key output schemas by server and tool `44ceceb1`
+
+### 🔧 Improvements & Optimizations
+
+- **dependencies**: update octolib to 0.58.3 `1f4b4564`
+
 ## [0.76.3] - 2026-11-30
 
 Cleanup now terminates descendant processes.

@@ -35,7 +35,8 @@ pub use flow::{
 pub use token_store::{clear_token, get_valid_token, load_token, save_token, TokenMetadata, TokenResult};
 
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::sync::LazyLock;
 use std::sync::Arc;
 use tokio::sync::Mutex;
 use url::Url;
@@ -204,8 +205,22 @@ fn sign_in_channel(server_name: &str) -> Result<SignInChannel, anyhow::Error> {
 	match crate::mcp::elicitation::answerer(&session_id) {
 		Some(crate::mcp::elicitation::Answerer::Terminal) => Ok(SignInChannel::Terminal),
 		Some(crate::mcp::elicitation::Answerer::Client) => Ok(SignInChannel::Client { session_id }),
-		None => Err(nobody()),
+		None => Err(report_sign_in_unavailable(nobody(), server_name)),
 	}
+}
+
+/// Servers whose missing sign-in this process already reported.
+static SIGN_IN_REPORTED: LazyLock<std::sync::Mutex<HashSet<String>>> = LazyLock::new(Default::default);
+
+/// A session nobody answers (a piped or JSONL run, a client without
+/// elicitation) goes on without the server's tools, and nothing else says why:
+/// report it once per server. Sessionless calls stay quiet, because startup and
+/// health checks retry and an interactive session signs in when it connects.
+fn report_sign_in_unavailable(error: anyhow::Error, server_name: &str) -> anyhow::Error {
+	if SIGN_IN_REPORTED.lock().unwrap().insert(server_name.to_string()) {
+		crate::log_error!("{}", error);
+	}
+	error
 }
 
 /// True when `error` (or its cause chain) is a [`SignInUnavailable`].

@@ -347,6 +347,25 @@ async fn start_oauth_flow_non_interactive_scope_fails_fast_despite_answerer() {
 	assert!(err.to_string().contains("needs an OAuth sign-in"), "{err}");
 }
 
+#[tokio::test]
+async fn sign_in_unavailable_is_reported_for_a_session_nobody_answers_only() {
+	// A piped run's session has no answerer: the user must learn why the server's
+	// tools are missing. Sessionless startup and health checks stay quiet.
+	let unanswered = unique_server("srv-unanswered");
+	let sessionless = unique_server("srv-sessionless");
+	crate::session::context::with_session_id(
+		unique_server("oauth-report"),
+		start_oauth_flow(&valid_config(), &unanswered),
+	)
+	.await
+	.unwrap_err();
+	start_oauth_flow(&valid_config(), &sessionless).await.unwrap_err();
+
+	let reported = SIGN_IN_REPORTED.lock().unwrap();
+	assert!(reported.contains(&unanswered));
+	assert!(!reported.contains(&sessionless));
+}
+
 // ------------------------------------------------------------------
 // is_authenticated — stored token state
 // ------------------------------------------------------------------

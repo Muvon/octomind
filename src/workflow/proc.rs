@@ -109,6 +109,10 @@ pub struct RunStepArgs {
 	pub spinner: Option<ProgressBar>,
 	pub wf_start: Instant,
 	pub prior_cost: f64,
+	/// Cost the named session had already reported before this turn (0 for a
+	/// fresh session). `Cost` frames are cumulative, and this share is already
+	/// part of `prior_cost`.
+	pub session_base_cost: f64,
 	pub prior_tools: u64,
 }
 
@@ -164,6 +168,7 @@ pub async fn run_step(args: RunStepArgs) -> RunOutcome {
 		spinner,
 		wf_start,
 		prior_cost,
+		session_base_cost,
 		prior_tools,
 	} = args;
 
@@ -251,7 +256,7 @@ pub async fn run_step(args: RunStepArgs) -> RunOutcome {
 					if let Some(line) = render_event_oneline(&msg) {
 						let agg = fmt_aggregate(
 							wf_start.elapsed(),
-							prior_cost + stats.cost,
+							prior_cost + (stats.cost - session_base_cost).max(0.0),
 							prior_tools + stats.tool_count,
 						);
 						sp.set_message(format!("{line}   {agg}"));

@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.76.7] - 2026-11-30
+
+MCP tool hints are preserved in model output, unanswered OAuth sign-ins are reported once, renewed tokens survive concurrent refreshes, and tap routing rules clarified.
+
+### 🐛 Bug Fixes & Stability
+
+- **mcp-code**: preserve MCP tool hints for model output `0d0f4007`
+- **oauth**: report unanswered OAuth sign-ins once `393cc0f4`
+- **oauth**: preserve tokens renewed by concurrent refreshes `5faea940`
+
+### 📚 Documentation & Examples
+
+- **tap**: clarify tap agent routing rules `0a6ab7ad`
+
 ## [0.76.6] - 2026-11-30
 
 Skills now apply capability grants, and skill server tool filters account for grants while supporting shared servers.

@@ -310,11 +310,17 @@ Activation then:
 
 1. Resolves the named capabilities and selected provider files from taps.
 2. Skips capabilities with missing required environment variables while still activating the skill body.
-3. Enables backing servers and records the servers loaded by the skill for later release.
+3. Runs the install scripts of a capability that brings a command instead of a server, as `capability enable` does.
+   If they fail, the skill activates without that capability and the result says so.
+4. Enables backing servers with only the tools each capability allows, and records the servers loaded by the skill for
+   later release. A server two capabilities share keeps the tools it exposes and adds the ones the next one allows.
+5. On a server the role already runs, makes the tools the capability grants available while the skill is active, even
+   when the role's own tool list hides them. A role whose manifest grants exact `server:tool` pairs gets nothing added.
 
-Forgetting a skill decrements those server references. A shared server is disabled/removed when the last tracked
-reference is released. This is separate from the capability tool’s four-entry LRU and does not run its domain gate or
-dependency-only activation path. Plugin skills can also load the plugin’s `mcp.json` servers.
+Forgetting a skill decrements those server references and removes the tools it granted on role servers, except those
+another active capability or skill still grants. A shared server is disabled/removed when the last tracked reference is
+released. This is separate from the capability tool’s four-entry LRU and does not run its domain gate. Plugin skills can
+also load the plugin’s `mcp.json` servers.
 
 For installed `memory`/`codesearch` capabilities with these provider files, override the provider in config:
 ```toml

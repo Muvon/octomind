@@ -429,6 +429,57 @@ async fn rejected_refresh_deletes_token_and_is_not_retried() {
 
 #[serial]
 #[tokio::test]
+async fn rejected_refresh_keeps_token_another_process_renewed() {
+	use tokio::io::{AsyncReadExt, AsyncWriteExt};
+	let server = unique_server("oauth-refresh-raced");
+	store_refreshable_token(&server, now_secs() + 60).await;
+	let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+		.await
+		.expect("bind token stub");
+	let token_url = format!("http://{}/oauth/token", listener.local_addr().expect("addr"));
+	let renewed_elsewhere = server.clone();
+	tokio::spawn(async move {
+		let (mut sock, _) = listener.accept().await.expect("accept");
+		let mut buf = vec![0u8; 8192];
+		let _ = sock.read(&mut buf).await;
+		// Another octomind process spent the single-use refresh token first and
+		// stored its replacement while this request was in flight.
+		save_token(
+			&renewed_elsewhere,
+			&TokenMetadata {
+				server_name: renewed_elsewhere.clone(),
+				access_token: "renewed-elsewhere".to_string(),
+				refresh_token: Some("rotated-refresh-token".to_string()),
+				expires_at: now_secs() + 3600,
+				scopes: vec!["mcp:read".to_string()],
+			},
+		)
+		.await
+		.expect("save replacement");
+		let body = r#"{"error":"invalid_grant"}"#;
+		let response = format!(
+			"HTTP/1.1 400 Bad Request\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+			body.len()
+		);
+		let _ = sock.write_all(response.as_bytes()).await;
+	});
+	let mut config = valid_config();
+	config.token_url = token_url;
+
+	let token = get_access_token_non_interactive(&config, &server).await.unwrap();
+
+	assert_eq!(token.as_deref(), Some("renewed-elsewhere"));
+	let stored = token_store::load_token(&server)
+		.await
+		.unwrap()
+		.expect("the replacement must survive the rejected refresh");
+	assert_eq!(stored.refresh_token.as_deref(), Some("rotated-refresh-token"));
+
+	clear_token(&server, false, None, None, None).await.unwrap();
+}
+
+#[serial]
+#[tokio::test]
 async fn server_error_on_refresh_keeps_token() {
 	let server = unique_server("oauth-refresh-5xx");
 	store_refreshable_token(&server, now_secs() + 60).await;

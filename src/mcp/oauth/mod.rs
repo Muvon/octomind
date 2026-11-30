@@ -314,10 +314,10 @@ async fn server_lock(server_name: &str) -> Arc<Mutex<()>> {
 /// Renew the stored access token with its refresh token (RFC 6749 §6).
 /// `Ok(None)` when no refresh token is stored or the authorization server
 /// rejects it; the rejection is logged because it is why the user is asked to
-/// sign in again. A rejected token is deleted so it is never sent again; a
-/// transient failure (network, 5xx) keeps it. `invalid_client` means the server
-/// forgot our registered client, so the registration goes too and the next
-/// sign-in registers once.
+/// sign in again. A rejected token is deleted so it is never sent again, unless
+/// another process replaced it meanwhile; a transient failure (network, 5xx)
+/// keeps it. `invalid_client` means the server forgot our registered client, so
+/// the registration goes too and the next sign-in registers once.
 async fn refresh_stored_token(config: &OAuthConfig, server_name: &str) -> Result<Option<String>, anyhow::Error> {
 	let stored = load_token(server_name)
 		.await
@@ -332,6 +332,14 @@ async fn refresh_stored_token(config: &OAuthConfig, server_name: &str) -> Result
 	let response = match refresh_access_token(config, &refresh_token).await {
 		Ok(response) => response,
 		Err(RefreshError::Rejected { status, error, body }) => {
+			// A single-use refresh token may have been spent by another octomind
+			// process while this request was in flight. The store then holds its
+			// replacement: use it, and delete only a token that was actually sent.
+			if let Ok(Some(current)) = load_token(server_name).await {
+				if current.refresh_token.as_deref() != Some(refresh_token.as_str()) {
+					return Ok(Some(current.access_token));
+				}
+			}
 			crate::log_error!(
 				"OAuth token refresh for '{}' rejected ({}), sign-in required: {}",
 				server_name,

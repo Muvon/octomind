@@ -225,9 +225,6 @@ async fn handle_request(
 	cmd.stdin(std::process::Stdio::piped())
 		.stdout(std::process::Stdio::piped())
 		.stderr(std::process::Stdio::piped())
-		// Kill the script if the wait future is dropped (timeout) — otherwise a
-		// timed-out webhook script keeps running indefinitely.
-		.kill_on_drop(true)
 		.env("HOOK_NAME", hook_name)
 		.env("HOOK_METHOD", &method)
 		.env("HOOK_PATH", &path)
@@ -239,7 +236,7 @@ async fn handle_request(
 		cmd.env(key, val);
 	}
 
-	let mut child = match cmd.spawn() {
+	let (_tree, mut child) = match crate::process_tree::ProcessTree::spawn(&mut cmd) {
 		Ok(c) => c,
 		Err(e) => {
 			log_error!("Webhook '{}': failed to spawn script: {}", hook_name, e);

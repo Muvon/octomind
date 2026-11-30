@@ -136,48 +136,57 @@ async fn acp_kills_child_that_survives_stdout_eof() {
 	);
 }
 
-// --- wait_for_response low-level branches -----------------------------------
-
+// These fixtures use a Unix shell as the ACP peer.
+#[cfg(unix)]
 #[tokio::test]
-async fn wait_for_response_cancelled_before_read_is_cancellation() {
-	use tokio::io::{AsyncWriteExt, BufReader};
-
-	let (mut writer, reader) = tokio::io::duplex(64);
-	// Leave the stream open but never write: only the pre-set cancellation
-	// can terminate the wait.
-	let (_keep_tx, mut cancel_rx) = watch::channel(false);
-	_keep_tx.send(true).expect("pre-set cancellation");
-	let mut lines = BufReader::new(reader).lines();
-
-	let err = wait_for_response(&mut lines, 1, &mut cancel_rx, std::time::Duration::from_secs(5))
+async fn cancellation_interrupts_a_blocked_prompt_write() {
+	let (cancel_tx, cancel_rx) = watch::channel(false);
+	let task = "x".repeat(4 * 1024 * 1024);
+	let peer = concat!(
+		"read -r init; echo '{\"id\":1,\"result\":{}}'\n",
+		"read -r new; echo '{\"id\":2,\"result\":{\"sessionId\":\"s\"}}'\n",
+		"dd bs=1 count=1 of=ready 2>/dev/null; exec sleep 60"
+	);
+	let dir = tempfile::tempdir().unwrap();
+	let args = ["-c", peer];
+	let run = run_acp_command("sh", &args, &task, dir.path(), cancel_rx, None, false);
+	tokio::pin!(run);
+	// Don't cancel during the handshake on a loaded runner. The peer reads
+	// one prompt byte, then stops consuming the pipe.
+	let ready = dir.path().join("ready");
+	tokio::select! {
+		result = &mut run => panic!("peer did not wait for the prompt: {result:?}"),
+		result = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+			while std::fs::metadata(&ready).map(|file| file.len()).ok() != Some(1) {
+				tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+			}
+		}) => result.expect("peer never received the prompt"),
+	}
+	cancel_tx.send(true).unwrap();
+	let err = tokio::time::timeout(std::time::Duration::from_secs(3), run)
 		.await
-		.expect_err("pre-set cancellation must fail the wait");
-	assert!(crate::session::cancellation::is_cancelled(&err), "got: {err:#}");
-	let _ = writer.shutdown().await;
+		.unwrap()
+		.unwrap_err();
+	assert!(crate::session::cancellation::is_cancelled(&err));
 }
 
+#[cfg(unix)]
 #[tokio::test]
-async fn wait_for_response_ignores_spurious_false_notifications() {
-	use tokio::io::{AsyncWriteExt, BufReader};
-
-	let (mut writer, reader) = tokio::io::duplex(64);
-	let (cancel_tx, mut cancel_rx) = watch::channel(false);
-	let mut lines = BufReader::new(reader).lines();
-
-	// A `false` notification must not abort the wait…
-	cancel_tx.send(false).expect("spurious notification");
-	// …give the wait a moment to observe it, then answer normally.
-	tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-	writer
-		.write_all(b"{\"jsonrpc\":\"2.0\",\"id\":7,\"result\":{\"ok\":true}}\n")
-		.await
-		.expect("write response");
-
-	let response = wait_for_response(&mut lines, 7, &mut cancel_rx, std::time::Duration::from_secs(5))
-		.await
-		.expect("a false notification must not cancel the wait");
-	assert_eq!(response.pointer("/result/ok").and_then(|v| v.as_bool()), Some(true));
-	let _ = writer.shutdown().await;
+async fn spurious_false_notification_does_not_cancel_the_exchange() {
+	let (cancel_tx, cancel_rx) = watch::channel(false);
+	cancel_tx.send(false).unwrap();
+	let err = run_acp_command(
+		"sh",
+		&["-c", "exit 0"],
+		"task",
+		&std::env::temp_dir(),
+		cancel_rx,
+		None,
+		false,
+	)
+	.await
+	.unwrap_err();
+	assert!(err.to_string().contains("Subprocess closed before response"));
 }
 
 // --- record_tap_live ignore branches ----------------------------------------

@@ -496,9 +496,7 @@ async fn malformed_open_handshake_stream_times_out() {
 		.await
 		.expect("write malformed response");
 	let mut lines = BufReader::new(reader).lines();
-	let (_cancel_tx, mut cancel_rx) = watch::channel(false);
-
-	let error = wait_for_response(&mut lines, 1, &mut cancel_rx, Duration::from_millis(25))
+	let error = wait_for_response(&mut lines, 1, Duration::from_millis(25))
 		.await
 		.expect_err("an open stream without a valid response must be bounded");
 	assert!(

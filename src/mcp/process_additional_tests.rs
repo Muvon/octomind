@@ -21,6 +21,8 @@
 
 use super::*;
 use serial_test::serial;
+#[cfg(unix)]
+use std::time::Duration;
 
 fn seed_restart_info(name: &str, f: impl FnOnce(&mut ServerRestartInfo)) {
 	let mut guard = SERVER_RESTART_INFO.write().unwrap();
@@ -261,30 +263,27 @@ async fn test_pending_notifications_keep_only_the_newest() {
 }
 
 #[cfg(unix)]
+fn register_sleep(name: &str) -> std::process::Child {
+	let tree = crate::process_tree::ProcessTree::new().unwrap();
+	let mut cmd = std::process::Command::new("sleep");
+	tree.attach(&mut cmd);
+	let child = cmd.arg("5").spawn().expect("spawn sleep");
+	register_pgid(name, child.id(), tree);
+	child
+}
+
+#[cfg(unix)]
+#[serial]
 #[test]
 fn test_register_pgid_overwrites_latest_pid() {
 	let name = "proc-add-pgid";
-	let mut first = std::process::Command::new("sleep")
-		.arg("5")
-		.spawn()
-		.expect("spawn first sleep");
-	register_pgid(name, first.id());
+	let mut first = register_sleep(name);
+	let mut second = register_sleep(name);
+	assert!(!first.wait().unwrap().success(), "replacing a tree must stop it");
 	assert_eq!(is_stdio_process_alive(name), Some(true));
-
-	let mut second = std::process::Command::new("sleep")
-		.arg("5")
-		.spawn()
-		.expect("spawn second sleep");
-	register_pgid(name, second.id());
-	// Killing the FIRST child must not flip liveness — the registry tracks
-	// the most recently registered pid.
-	first.kill().expect("kill first");
-	first.wait().expect("reap first");
-	assert_eq!(is_stdio_process_alive(name), Some(true));
-
-	second.kill().expect("kill second");
-	second.wait().expect("reap second");
-	assert_eq!(is_stdio_process_alive(name), Some(false));
+	kill_process_group(name);
+	assert!(!second.wait().unwrap().success());
+	assert_eq!(is_stdio_process_alive(name), None);
 }
 
 #[cfg(unix)]
@@ -578,8 +577,8 @@ async fn test_start_server_process_rejects_builtin_configs() {
 fn test_is_server_running_dead_pgid_reports_dead() {
 	const NAME: &str = "proc-add-dead-pgid";
 	// A pid beyond the OS allocation range can never resolve: the liveness
-	// probe deterministically reports Some(false) without spawning anything.
-	register_pgid(NAME, 4_000_000);
+	// probe deterministically reports Some(false) for the workload PID.
+	register_pgid(NAME, 4_000_000, crate::process_tree::ProcessTree::new().unwrap());
 	assert_eq!(is_stdio_process_alive(NAME), Some(false));
 	assert!(!is_server_running(NAME));
 	assert_eq!(get_server_health(NAME), ServerHealth::Dead);
@@ -597,19 +596,13 @@ fn test_is_server_running_dead_pgid_reports_dead() {
 #[tokio::test]
 async fn test_stop_all_servers_clears_every_registry() {
 	const NAME: &str = "proc-add-stop-all";
-	let child = std::process::Command::new("sleep")
-		.arg("30")
-		.spawn()
-		.expect("spawn sleep");
+	let child = register_sleep(NAME);
 	let process_arc = Arc::new(Mutex::new(ServerProcess::Http(child)));
 	SERVER_PROCESSES
 		.write()
 		.unwrap()
 		.insert(NAME.to_string(), process_arc.clone());
 
-	// An unallocatable pid keeps the PGID sweep a verified no-op (kill fails
-	// with ESRCH), so the test can never signal a real process group.
-	register_pgid(NAME, 4_000_000);
 	stderr_buffer_for(NAME).lock().unwrap().push("line".to_string());
 	let mutex_before = get_server_restart_mutex(NAME);
 
@@ -787,28 +780,23 @@ async fn test_ensure_server_running_treats_locked_http_process_as_alive() {
 #[tokio::test]
 async fn test_stop_all_servers_locked_process_falls_back_to_pgid() {
 	const NAME: &str = "proc-add-stop-locked";
-	let child = std::process::Command::new("sleep")
-		.arg("30")
-		.spawn()
-		.expect("spawn sleep");
+	let child = register_sleep(NAME);
 	let process_arc = Arc::new(Mutex::new(ServerProcess::Http(child)));
 	SERVER_PROCESSES
 		.write()
 		.unwrap()
 		.insert(NAME.to_string(), process_arc.clone());
-	// Unallocatable pid keeps the PGID backstop a verified no-op.
-	register_pgid(NAME, 4_000_000);
 
 	let guard = process_arc.lock().unwrap();
 	stop_all_servers().expect("stop-all must succeed even with a locked process");
 	drop(guard);
 
 	assert!(!SERVER_PROCESSES.read().unwrap().contains_key(NAME));
-	// Reap the child the held lock protected from stop_all's kill.
+	// The locked process was stopped through its group instead.
 	{
 		let mut guard = process_arc.lock().unwrap();
-		let _ = guard.kill();
-		let _ = guard.try_wait();
+		let ServerProcess::Http(child) = &mut *guard;
+		assert!(!child.wait().unwrap().success());
 	}
 }
 
@@ -817,16 +805,12 @@ async fn test_stop_all_servers_locked_process_falls_back_to_pgid() {
 #[test]
 fn test_cleanup_server_process_locked_process_uses_pgid_path() {
 	const NAME: &str = "proc-add-cleanup-locked";
-	let child = std::process::Command::new("sleep")
-		.arg("30")
-		.spawn()
-		.expect("spawn sleep");
+	let child = register_sleep(NAME);
 	let process_arc = Arc::new(Mutex::new(ServerProcess::Http(child)));
 	SERVER_PROCESSES
 		.write()
 		.unwrap()
 		.insert(NAME.to_string(), process_arc.clone());
-	register_pgid(NAME, 4_000_000);
 
 	let guard = process_arc.lock().unwrap();
 	cleanup_server_process(NAME).expect("cleanup must succeed via the PGID path");
@@ -835,8 +819,8 @@ fn test_cleanup_server_process_locked_process_uses_pgid_path() {
 	assert!(!SERVER_PROCESSES.read().unwrap().contains_key(NAME));
 	{
 		let mut guard = process_arc.lock().unwrap();
-		let _ = guard.kill();
-		let _ = guard.try_wait();
+		let ServerProcess::Http(child) = &mut *guard;
+		assert!(!child.wait().unwrap().success());
 	}
 }
 

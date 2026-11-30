@@ -42,7 +42,7 @@ lazy_static::lazy_static! {
 
 /// A server's Job Object plus a handle to the server process itself. Both are
 /// closed on drop; closing the job handle kills whatever is still inside it.
-struct ServerJob {
+pub(crate) struct ServerJob {
 	job: HANDLE,
 	process: HANDLE,
 }
@@ -58,7 +58,7 @@ impl ServerJob {
 	// window is the few microseconds between CreateProcess and this call,
 	// far shorter than any interpreter or shim (npx, uvx, python) takes to
 	// start its first child.
-	fn assign(pid: u32) -> std::io::Result<Self> {
+	pub(crate) fn assign(pid: u32) -> std::io::Result<Self> {
 		// SAFETY: plain Win32 calls; every handle is checked before use and
 		// owned by the returned value (or closed by its Drop on error).
 		unsafe {

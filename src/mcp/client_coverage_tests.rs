@@ -633,7 +633,7 @@ async fn get_or_connect_replaces_stale_stdio_process() {
 		std::thread::sleep(std::time::Duration::from_millis(20));
 	}
 	assert!(reaped, "short-lived child must exit before the test continues");
-	super::super::process::register_pgid(&name, dead_pid);
+	super::super::process::register_pgid(&name, dead_pid, crate::process_tree::ProcessTree::new().unwrap());
 
 	let service = tokio::time::timeout(WAIT, get_or_connect(&server))
 		.await

@@ -24,10 +24,10 @@ use anyhow::Result;
 use std::collections::HashMap;
 use std::process::Child;
 use std::sync::{Arc, Mutex, RwLock};
-use std::time::{Duration, SystemTime};
+use std::time::SystemTime;
 
 #[cfg(windows)]
-mod windows;
+pub(crate) mod windows;
 #[cfg(windows)]
 use windows::kill_process_group;
 #[cfg(windows)]
@@ -99,8 +99,8 @@ lazy_static::lazy_static! {
 // Unix-only: used to send signals to -pgid.
 #[cfg(unix)]
 lazy_static::lazy_static! {
-	static ref SERVER_PGIDS: Arc<RwLock<HashMap<String, libc::pid_t>>> =
-		Arc::new(RwLock::new(HashMap::new()));
+	static ref SERVER_PGIDS: RwLock<HashMap<String, (libc::pid_t, crate::process_tree::ProcessTree)>> =
+		RwLock::new(HashMap::new());
 }
 
 // Global notification sender — set by the session when WebSocket or JSONL output is active.
@@ -328,11 +328,11 @@ fn stderr_lines_for(server_name: &str) -> Vec<String> {
 		.unwrap_or_default()
 }
 
-/// Record the process group id of a spawned server (Unix signal fallback).
+/// Keep the owned group for cleanup and the workload PID for liveness probes.
 #[cfg(unix)]
-pub(crate) fn register_pgid(server_name: &str, pid: u32) {
+pub(crate) fn register_pgid(server_name: &str, pid: u32, tree: crate::process_tree::ProcessTree) {
 	let mut pgids = SERVER_PGIDS.write().unwrap();
-	pgids.insert(server_name.to_string(), pid as libc::pid_t);
+	pgids.insert(server_name.to_string(), (pid as libc::pid_t, tree));
 }
 
 /// Check whether the OS process for a stdio server is still alive.
@@ -340,30 +340,17 @@ pub(crate) fn register_pgid(server_name: &str, pid: u32) {
 #[cfg(unix)]
 pub(crate) fn is_stdio_process_alive(server_name: &str) -> Option<bool> {
 	let pgids = SERVER_PGIDS.read().unwrap();
-	pgids.get(server_name).map(|&pid| unsafe { libc::kill(pid, 0) == 0 })
+	pgids
+		.get(server_name)
+		.map(|(pid, _)| unsafe { libc::kill(*pid, 0) == 0 })
 }
 
-/// Kill a server's process group: SIGTERM first for graceful cleanup, then SIGKILL.
+/// Dropping the pinned group also stops helpers left behind by the transport.
 #[cfg(unix)]
 fn kill_process_group(server_name: &str) {
-	let pgid = {
-		let pgids = SERVER_PGIDS.read().unwrap();
-		pgids.get(server_name).copied()
-	};
-	if let Some(pgid) = pgid {
-		// SAFETY: libc::kill is always safe to call with valid arguments.
-		unsafe {
-			libc::kill(-pgid, libc::SIGTERM);
-		}
-		std::thread::sleep(Duration::from_millis(200));
-		unsafe {
-			libc::kill(-pgid, libc::SIGKILL);
-		}
-		crate::log_debug!(
-			"Sent SIGTERM+SIGKILL to process group {} for server '{}'",
-			pgid,
-			server_name
-		);
+	let group = SERVER_PGIDS.write().unwrap().remove(server_name);
+	if let Some((_, tree)) = group {
+		tree.terminate_gracefully();
 	}
 }
 
@@ -719,15 +706,10 @@ pub fn stop_all_servers() -> Result<()> {
 	// HTTP processes).
 	#[cfg(unix)]
 	{
-		let names: Vec<String> = {
-			let pgids = SERVER_PGIDS.read().unwrap();
-			pgids.keys().cloned().collect()
-		};
-		for name in names {
-			kill_process_group(&name);
+		let groups = std::mem::take(&mut *SERVER_PGIDS.write().unwrap());
+		for (_, tree) in groups.into_values() {
+			tree.terminate_gracefully();
 		}
-		let mut pgids = SERVER_PGIDS.write().unwrap();
-		pgids.clear();
 	}
 	#[cfg(windows)]
 	windows::kill_all_process_groups();
@@ -794,11 +776,6 @@ pub fn cleanup_server_process(server_name: &str) -> Result<()> {
 	// Signal the process group so stray children die too (stdio servers that
 	// spawned their own subprocesses, busy HTTP processes).
 	kill_process_group(server_name);
-	#[cfg(unix)]
-	{
-		let mut pgids = SERVER_PGIDS.write().unwrap();
-		pgids.remove(server_name);
-	}
 
 	if !had_client && !had_process {
 		return Err(anyhow::anyhow!("Server '{}' not found in registry", server_name));

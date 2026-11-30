@@ -50,14 +50,13 @@ pub fn list_tap_workflows() -> Result<Vec<Value>> {
 
 pub async fn run_tap_workflow(name: &str, input: &str) -> Result<RunOutcome> {
 	let exe = std::env::current_exe().context("cannot locate the octomind binary")?;
-	let mut child = tokio::process::Command::new(exe)
-		.args(["workflow", name, "--format", "jsonl"])
+	let mut cmd = tokio::process::Command::new(exe);
+	cmd.args(["workflow", name, "--format", "jsonl"])
 		.stdin(Stdio::piped())
 		.stdout(Stdio::piped())
-		.stderr(Stdio::piped())
-		.kill_on_drop(true)
-		.spawn()
-		.context("failed to spawn `octomind workflow`")?;
+		.stderr(Stdio::piped());
+	let (_tree, mut child) =
+		crate::process_tree::ProcessTree::spawn(&mut cmd).context("failed to spawn `octomind workflow`")?;
 	if let Some(mut stdin) = child.stdin.take() {
 		stdin
 			.write_all(input.as_bytes())

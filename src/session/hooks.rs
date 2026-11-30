@@ -181,10 +181,8 @@ async fn run_one_hook(
 	cmd.stdin(std::process::Stdio::piped());
 	cmd.stdout(std::process::Stdio::piped());
 	cmd.stderr(std::process::Stdio::piped());
-	// Reap the child if we drop it on timeout; tokio does not kill on drop.
-	cmd.kill_on_drop(true);
 
-	let mut child = match spawn_script(&mut cmd).await {
+	let (_tree, mut child) = match spawn_script(&mut cmd).await {
 		Ok(c) => c,
 		Err(e) => {
 			eprintln!("guardrail hook: spawn `{}` failed: {}", script_display, e);
@@ -395,10 +393,8 @@ async fn run_one_validator(
 	cmd.stdin(std::process::Stdio::piped());
 	cmd.stdout(std::process::Stdio::piped());
 	cmd.stderr(std::process::Stdio::piped());
-	// Reap the child if we drop it on timeout; tokio does not kill on drop.
-	cmd.kill_on_drop(true);
 
-	let mut child = match spawn_script(&mut cmd).await {
+	let (_tree, mut child) = match spawn_script(&mut cmd).await {
 		Ok(c) => c,
 		Err(e) => {
 			eprintln!("validator `{}`: spawn failed: {}", name, e);

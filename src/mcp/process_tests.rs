@@ -81,13 +81,14 @@ fn test_stdio_liveness_tracks_real_process() {
 		.arg("5")
 		.spawn()
 		.expect("spawn sleep");
-	register_pgid(name, child.id());
+	register_pgid(name, child.id(), crate::process_tree::ProcessTree::new().unwrap());
 	assert_eq!(is_stdio_process_alive(name), Some(true));
 
 	child.kill().expect("kill child");
 	child.wait().expect("reap child");
 	// Reaped pid → kill(pid, 0) fails → reported dead
 	assert_eq!(is_stdio_process_alive(name), Some(false));
+	kill_process_group(name);
 }
 
 #[test]

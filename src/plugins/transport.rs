@@ -176,11 +176,16 @@ pub struct LineTransport {
 	open: Arc<AtomicBool>,
 	reader: tokio::task::JoinHandle<()>,
 	/// Held so a child started for this connection dies with it (`kill_on_drop`).
-	_child: Option<tokio::process::Child>,
+	_child: Option<(crate::process_tree::ProcessTree, tokio::process::Child)>,
 }
 
 impl LineTransport {
-	pub fn new<R, W>(name: &str, reader: R, writer: W, child: Option<tokio::process::Child>) -> Self
+	pub(crate) fn new<R, W>(
+		name: &str,
+		reader: R,
+		writer: W,
+		child: Option<(crate::process_tree::ProcessTree, tokio::process::Child)>,
+	) -> Self
 	where
 		R: AsyncRead + Send + Unpin + 'static,
 		W: AsyncWrite + Send + Unpin + 'static,
@@ -407,9 +412,6 @@ pub(super) fn resolved_command(config: &PluginConfig) -> Result<tokio::process::
 	let program = install::find_installed(&command, &config.name)?.unwrap_or_else(|| command.into());
 	let mut process = tokio::process::Command::new(program);
 	process.args(config.args.iter().map(|arg| resolve_env_placeholders(arg)));
-	// A process group of its own, so Ctrl+C at the terminal does not reach the plugin.
-	#[cfg(unix)]
-	process.process_group(0);
 	#[cfg(windows)]
 	process.creation_flags(CREATE_NEW_PROCESS_GROUP);
 	Ok(process)
@@ -420,20 +422,12 @@ fn spawn_stdio(config: &PluginConfig) -> Result<LineTransport> {
 	process
 		.stdin(std::process::Stdio::piped())
 		.stdout(std::process::Stdio::piped())
-		.stderr(std::process::Stdio::piped())
-		.kill_on_drop(true);
-	let mut child = process
-		.spawn()
+		.stderr(std::process::Stdio::piped());
+	let (tree, mut child) = crate::process_tree::ProcessTree::spawn(&mut process)
 		.with_context(|| format!("Failed to start plugin '{}'", config.name))?;
 	let stdin = child.stdin.take().context("plugin stdin was not piped")?;
 	let stdout = child.stdout.take().context("plugin stdout was not piped")?;
 	let stderr = child.stderr.take().context("plugin stderr was not piped")?;
-
-	#[cfg(unix)]
-	if let Some(pid) = child.id() {
-		// The MCP shutdown sweep kills every registered process group.
-		crate::mcp::process::register_pgid(&format!("plugin:{}", config.name), pid);
-	}
 
 	let name = config.name.clone();
 	tokio::spawn(async move {
@@ -442,7 +436,7 @@ fn spawn_stdio(config: &PluginConfig) -> Result<LineTransport> {
 			crate::log_debug!("Plugin '{}' stderr: {}", name, line.trim());
 		}
 	});
-	Ok(LineTransport::new(&config.name, stdout, stdin, Some(child)))
+	Ok(LineTransport::new(&config.name, stdout, stdin, Some((tree, child))))
 }
 
 // ---------------------------------------------------------------------------

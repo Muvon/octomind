@@ -97,6 +97,12 @@ mod local_inference;
 pub mod logging;
 pub mod mcp;
 pub mod plugins;
+#[cfg_attr(unix, path = "process_tree/unix.rs")]
+#[cfg_attr(windows, path = "process_tree/windows.rs")]
+pub(crate) mod process_tree;
+#[cfg(test)]
+#[path = "process_tree/process_tree_tests.rs"]
+mod process_tree_tests;
 pub mod proctitle;
 pub mod providers;
 pub mod sandbox;

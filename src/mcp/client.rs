@@ -845,7 +845,9 @@ async fn connect_stdio_once(server: &McpServerConfig, legacy: bool) -> Result<Ar
 	}
 	// Isolate from the parent process group so terminal Ctrl+C doesn't kill servers.
 	#[cfg(unix)]
-	cmd.process_group(0);
+	let tree = crate::process_tree::ProcessTree::new()?;
+	#[cfg(unix)]
+	tree.attach(cmd.as_std_mut());
 	#[cfg(windows)]
 	cmd.creation_flags(0x00000200); // CREATE_NEW_PROCESS_GROUP
 	super::process::run_as_workload(cmd.as_std_mut());
@@ -856,7 +858,12 @@ async fn connect_stdio_once(server: &McpServerConfig, legacy: bool) -> Result<Ar
 		.map_err(|e| anyhow!("Failed to start MCP server '{}': {}", server_name, e))?;
 
 	if let Some(pid) = transport.id() {
-		super::process::register_pgid(&server_name, pid);
+		super::process::register_pgid(
+			&server_name,
+			pid,
+			#[cfg(unix)]
+			tree,
+		);
 	}
 
 	// Drain stderr into the per-server diagnostic buffer (last 50 lines).

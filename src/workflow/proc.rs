@@ -203,9 +203,8 @@ pub async fn run_step(args: RunStepArgs) -> RunOutcome {
 			cmd.env("OCTOMIND_CAPABILITIES", capabilities.join(","));
 		}
 	}
-	cmd.kill_on_drop(true);
 
-	let mut child = match cmd.spawn() {
+	let (tree, mut child) = match crate::process_tree::ProcessTree::spawn(&mut cmd) {
 		Ok(c) => c,
 		Err(e) => {
 			return RunOutcome::SpawnError {
@@ -277,6 +276,8 @@ pub async fn run_step(args: RunStepArgs) -> RunOutcome {
 				if let Some(sp) = &spinner {
 					sp.finish_and_clear();
 				}
+				drop(tree);
+				let _ = child.wait().await;
 				stderr_task.abort();
 				return RunOutcome::Timeout(started.elapsed());
 			}
@@ -286,6 +287,7 @@ pub async fn run_step(args: RunStepArgs) -> RunOutcome {
 	// By the time `collect` resolves, the child has exited (or `wait`
 	// failed), so its stderr pipe has already hit EOF — this returns
 	// promptly rather than blocking on more output.
+	drop(tree);
 	let stderr_text = stderr_task.await.unwrap_or_default();
 
 	if let Some(sp) = &spinner {
@@ -595,7 +597,7 @@ pub async fn send_done(session_name: &str, workdir: Option<&Path>) -> Result<()>
 	if let Some(dir) = workdir {
 		cmd.current_dir(dir);
 	}
-	let mut child = cmd.spawn().context("spawn /done failed")?;
+	let (_tree, mut child) = crate::process_tree::ProcessTree::spawn(&mut cmd).context("spawn /done failed")?;
 
 	if let Some(mut stdin) = child.stdin.take() {
 		stdin.write_all(b"/done\n").await.ok();

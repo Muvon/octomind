@@ -189,15 +189,12 @@ pub async fn execute(call: &McpToolCall) -> Result<McpToolResult> {
 	cmd.stdin(std::process::Stdio::piped());
 	cmd.stdout(std::process::Stdio::piped());
 	cmd.stderr(std::process::Stdio::piped());
-	// Kill the child if this future is dropped (e.g. the timeout below elapses) —
-	// otherwise a runaway tool process is orphaned and keeps running.
-	cmd.kill_on_drop(true);
 	crate::mcp::process::run_as_workload(cmd.as_std_mut());
 
-	let mut child = {
+	let (_tree, mut child) = {
 		let mut attempt = 0;
 		loop {
-			match cmd.spawn() {
+			match crate::process_tree::ProcessTree::spawn(&mut cmd) {
 				Ok(child) => break child,
 				Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy && attempt < SPAWN_BUSY_RETRIES => {
 					attempt += 1;

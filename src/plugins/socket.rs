@@ -68,6 +68,7 @@ fn wrap(config: &PluginConfig, stream: UnixStream) -> LineTransport {
 
 fn start_detached(config: &PluginConfig) -> Result<()> {
 	let mut process = resolved_command(config)?;
+	process.process_group(0);
 	process
 		.stdin(std::process::Stdio::null())
 		.stdout(std::process::Stdio::null())

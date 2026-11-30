@@ -439,14 +439,9 @@ async fn start_monitor(session_id: SessionId, spec: MonitorSpec, flush_interval:
 		.env("OCTOMIND_WORKDIR", &spec.workdir)
 		.stdin(std::process::Stdio::null())
 		.stdout(std::process::Stdio::piped())
-		.stderr(std::process::Stdio::piped())
-		.kill_on_drop(true);
-	#[cfg(unix)]
-	std::os::unix::process::CommandExt::process_group(command.as_std_mut(), 0);
+		.stderr(std::process::Stdio::piped());
 	crate::mcp::process::run_as_workload(command.as_std_mut());
-	let mut child = command.spawn()?;
-	#[cfg(unix)]
-	let pgid = child.id().expect("newly spawned monitor has a pid") as libc::pid_t;
+	let (tree, mut child) = crate::process_tree::ProcessTree::spawn(&mut command)?;
 	let stdout = child
 		.stdout
 		.take()
@@ -469,10 +464,8 @@ async fn start_monitor(session_id: SessionId, spec: MonitorSpec, flush_interval:
 		cancel_tx,
 	};
 	if let Err(error) = register_monitor(&session_id, job) {
-		#[cfg(unix)]
-		if let Err(cleanup_error) = terminate_monitor_group(&mut child, pgid).await {
-			crate::log_error!("Monitor [{}] cleanup failed: {}", id, cleanup_error);
-		}
+		drop(tree);
+		child.wait().await?;
 		return Err(error);
 	}
 
@@ -486,8 +479,7 @@ async fn start_monitor(session_id: SessionId, spec: MonitorSpec, flush_interval:
 			flush_interval,
 			spec.timeout_ms.map(Duration::from_millis),
 			child,
-			#[cfg(unix)]
-			pgid,
+			tree,
 			stdout,
 			stderr,
 			cancel_rx,
@@ -506,7 +498,7 @@ async fn run_monitor(
 	flush_interval: Duration,
 	max_runtime: Option<Duration>,
 	mut child: tokio::process::Child,
-	#[cfg(unix)] pgid: libc::pid_t,
+	tree: crate::process_tree::ProcessTree,
 	mut stdout: ChildStdout,
 	mut stderr: ChildStderr,
 	mut cancel_rx: watch::Receiver<bool>,
@@ -532,11 +524,6 @@ async fn run_monitor(
 			biased;
 			changed = cancel_rx.changed() => {
 				if changed.is_err() || *cancel_rx.borrow() {
-					#[cfg(not(unix))]
-					{
-						let _ = child.kill().await;
-						let _ = child.wait().await;
-					}
 					break MonitorOutcome::Stopped;
 				}
 			}
@@ -544,11 +531,6 @@ async fn run_monitor(
 				flush_batch(&session_id, &id, &description, &mut output, max_batch_bytes, None);
 			}
 			_ = &mut deadline => {
-				#[cfg(not(unix))]
-				{
-					let _ = child.kill().await;
-					let _ = child.wait().await;
-				}
 				break MonitorOutcome::TimedOut;
 			}
 			status = child.wait() => {
@@ -562,11 +544,6 @@ async fn run_monitor(
 					Ok(0) => stdout_closed = true,
 					Ok(count) => output.push(&stdout_chunk[..count]),
 					Err(error) => {
-						#[cfg(not(unix))]
-						{
-							let _ = child.kill().await;
-							let _ = child.wait().await;
-						}
 						break MonitorOutcome::Failed(format!("failed reading stdout: {error}"));
 					}
 				}
@@ -584,9 +561,9 @@ async fn run_monitor(
 		}
 	};
 
-	#[cfg(unix)]
-	let outcome = match terminate_monitor_group(&mut child, pgid).await {
-		Ok(()) => outcome,
+	drop(tree);
+	let outcome = match child.wait().await {
+		Ok(_) => outcome,
 		Err(error) => MonitorOutcome::Failed(format!("failed cleaning up command process group: {error}")),
 	};
 
@@ -620,20 +597,6 @@ async fn run_monitor(
 		);
 	}
 	remove_monitor(&session_id, &id);
-}
-
-#[cfg(unix)]
-async fn terminate_monitor_group(child: &mut tokio::process::Child, pgid: libc::pid_t) -> std::io::Result<()> {
-	// SAFETY: the PID captured at spawn identifies the child's own process group,
-	// which can outlive the shell that led it.
-	if unsafe { libc::killpg(pgid, libc::SIGKILL) } == -1 {
-		let error = std::io::Error::last_os_error();
-		if error.raw_os_error() != Some(libc::ESRCH) {
-			return Err(error);
-		}
-	}
-	child.wait().await?;
-	Ok(())
 }
 
 async fn drain_reader<R: AsyncRead + Unpin>(reader: &mut R, buffer: &mut BoundedBuffer) {

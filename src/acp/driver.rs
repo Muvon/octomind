@@ -95,17 +95,10 @@ pub async fn run_acp_command(
 		.current_dir(workdir)
 		.stdin(std::process::Stdio::piped())
 		.stdout(std::process::Stdio::piped())
-		.stderr(std::process::Stdio::null())
-		// Every error path below must own the subprocess lifetime. Without this,
-		// a handshake error/cancellation drops `Child` but leaves octomind running.
-		.kill_on_drop(true);
-	// Give the ACP child its own process group so Unix cancellation and timeout
-	// also terminate helper processes spawned by wrapper scripts.
-	#[cfg(unix)]
-	command.process_group(0);
-	#[cfg(windows)]
-	command.creation_flags(0x0000_0200); // CREATE_NEW_PROCESS_GROUP
-	let mut child = command.spawn()?;
+		.stderr(std::process::Stdio::null());
+	let (tree, mut child) = crate::process_tree::ProcessTree::spawn(&mut command)?;
+	let mut tree = Some(tree);
+	let exchange = async {
 
 	let mut stdin = Some(child.stdin.take().ok_or_else(|| anyhow::anyhow!("No stdin"))?);
 	let stdout = child.stdout.take().ok_or_else(|| anyhow::anyhow!("No stdout"))?;
@@ -123,10 +116,7 @@ pub async fn run_acp_command(
 		}),
 	)
 	.await?;
-	if let Err(error) = wait_for_response(&mut lines, 1, &mut cancel_rx, ACP_HANDSHAKE_TIMEOUT).await {
-		terminate_acp_child(&mut child).await;
-		return Err(error);
-	}
+	wait_for_response(&mut lines, 1, ACP_HANDSHAKE_TIMEOUT).await?;
 
 	let mut new_session_params = acp_new_session_params(workdir);
 	if let Some(parent) = &plugin_parent {
@@ -147,21 +137,9 @@ pub async fn run_acp_command(
 	)
 	.await?;
 
-	let session_resp = match wait_for_response(&mut lines, 2, &mut cancel_rx, ACP_HANDSHAKE_TIMEOUT).await {
-		Ok(response) => response,
-		Err(error) => {
-			terminate_acp_child(&mut child).await;
-			return Err(error);
-		}
-	};
-	let Some(session_id) = session_resp
-		.get("result")
-		.and_then(|r| r.get("sessionId"))
-		.and_then(|s| s.as_str())
-	else {
-		terminate_acp_child(&mut child).await;
-		return Err(anyhow::anyhow!("No sessionId in session/new response"));
-	};
+	let session_resp = wait_for_response(&mut lines, 2, ACP_HANDSHAKE_TIMEOUT).await?;
+	let session_id = session_resp.pointer("/result/sessionId").and_then(Value::as_str)
+		.ok_or_else(|| anyhow::anyhow!("No sessionId in session/new response"))?;
 	let session_id = session_id.to_string();
 	child_session_id = Some(session_id.clone());
 
@@ -214,12 +192,6 @@ pub async fn run_acp_command(
 		.unwrap_or(0.0);
 
 	loop {
-		// Check for cancellation before each line read
-		if *cancel_rx.borrow() {
-			// Kill the child process on cancellation
-			terminate_acp_child(&mut child).await;
-			return Err(anyhow::Error::new(crate::session::cancellation::Cancelled));
-		}
 		if let Some(prompt) = next_prompt.take() {
 			prompt_id += 1;
 			write_acp_request(
@@ -241,12 +213,11 @@ pub async fn run_acp_command(
 			}
 		}
 
-		// Use tokio::select to handle both cancellation and line reading
+		// A follow-up prompt and a child update may arrive in either order.
 		let line = tokio::select! {
 			prompt = async { tap_input.as_mut().expect("tap input is enabled").prompts.recv().await },
 				if tap_input.is_some() && !prompt_in_flight && stdin.is_some() => {
 				let Some(prompt) = prompt else {
-					terminate_acp_child(&mut child).await;
 					return Err(anyhow::Error::new(crate::session::cancellation::Cancelled));
 				};
 				next_prompt = Some(prompt);
@@ -258,13 +229,6 @@ pub async fn run_acp_command(
 					None => break,
 				}
 			}
-			_ = cancel_rx.changed() => {
-				// Cancellation received - kill child and return
-				terminate_acp_child(&mut child).await;
-				return Err(anyhow::Error::new(
-					crate::session::cancellation::Cancelled,
-				));
-			}
 			_ = async {
 				match shutdown_deadline.as_mut() {
 					Some(deadline) => deadline.as_mut().await,
@@ -273,7 +237,7 @@ pub async fn run_acp_command(
 			} => {
 				// A child that declared no finite work should close promptly after
 				// stdin EOF. Preserve the existing wedged-child safety guard.
-				terminate_acp_child(&mut child).await;
+				drop(tree.take());
 				break;
 			}
 		};
@@ -363,11 +327,8 @@ pub async fn run_acp_command(
 	// Ensure stdin is closed on pre-response EOF/error too. A clean post-response
 	// stdout EOF now means the child reached session idle.
 	drop(stdin.take());
-	if tokio::time::timeout(std::time::Duration::from_secs(5), child.wait())
-		.await
-		.is_err()
-	{
-		terminate_acp_child(&mut child).await;
+	if let Ok(status) = tokio::time::timeout(std::time::Duration::from_secs(5), child.wait()).await {
+		status?;
 	}
 
 	if prompt_in_flight {
@@ -401,6 +362,17 @@ pub async fn run_acp_command(
 	}
 
 	Ok(output.trim().to_string())
+	};
+	// Cancellation covers writes as well as reads: a wedged child need not
+	// consume a pipe-sized prompt before its owner can stop the run.
+	let response = tokio::select! {
+		biased;
+		_ = cancel_rx.wait_for(|stop| *stop) => Err(anyhow::Error::new(crate::session::cancellation::Cancelled)),
+		result = exchange => result,
+	};
+	drop(tree);
+	child.wait().await?;
+	response
 	}
 	.await;
 	if let Some(parent) = &plugin_parent {
@@ -612,35 +584,14 @@ fn acp_prompt_params(session_id: &str, task: &str) -> Value {
 }
 
 /// Read lines until we find a JSON-RPC response with the given id, return it.
-async fn wait_for_response<R>(
-	lines: &mut tokio::io::Lines<R>,
-	id: u64,
-	cancel_rx: &mut watch::Receiver<bool>,
-	timeout: std::time::Duration,
-) -> Result<Value>
+async fn wait_for_response<R>(lines: &mut tokio::io::Lines<R>, id: u64, timeout: std::time::Duration) -> Result<Value>
 where
 	R: tokio::io::AsyncBufRead + Unpin,
 {
 	let response = tokio::time::timeout(timeout, async {
 		loop {
-			if *cancel_rx.borrow() {
-				return Err(anyhow::Error::new(crate::session::cancellation::Cancelled));
-			}
-			let line = tokio::select! {
-				line = lines.next_line() => match line? {
-					Some(line) => line,
-					None => return Err(anyhow::anyhow!("Subprocess closed before response id={id}")),
-				},
-				changed = cancel_rx.changed() => {
-					// A dropped sender has the same terminal meaning as an explicit
-					// cancellation: nobody can resume ownership of this request.
-					if changed.is_err() || *cancel_rx.borrow() {
-						return Err(anyhow::Error::new(
-							crate::session::cancellation::Cancelled,
-						));
-					}
-					continue;
-				}
+			let Some(line) = lines.next_line().await? else {
+				return Err(anyhow::anyhow!("Subprocess closed before response id={id}"));
 			};
 			if line.trim().is_empty() {
 				continue;
@@ -674,24 +625,6 @@ where
 			timeout.as_secs_f64()
 		)
 	})?
-}
-
-/// Terminate the ACP process group on Unix, or the direct child elsewhere,
-/// and reap the direct child before returning.
-async fn terminate_acp_child(child: &mut tokio::process::Child) {
-	#[cfg(unix)]
-	if let Some(pid) = child.id() {
-		// The command is spawned with process_group(0), so its pid is also the
-		// process-group id. Negative pid targets the complete group.
-		unsafe {
-			libc::kill(-(pid as i32), libc::SIGKILL);
-		}
-		let _ = child.wait().await;
-		return;
-	}
-
-	let _ = child.kill().await;
-	let _ = child.wait().await;
 }
 
 /// Lifecycle tests for `run_acp_command` — drive it against a fake ACP server

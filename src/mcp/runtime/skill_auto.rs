@@ -991,16 +991,13 @@ async fn run_validate_script(
 	#[cfg(not(windows))]
 	let mut command = tokio::process::Command::new(script_path);
 	crate::mcp::process::run_as_workload(command.as_std_mut());
-	let mut child = command
+	command
 		.arg("assistant")
 		.current_dir(workdir)
 		.stdin(Stdio::piped())
 		.stdout(Stdio::piped())
-		.stderr(Stdio::piped())
-		// Kill the validator if this future is dropped (timeout below) — otherwise
-		// each timed-out validation leaks one orphaned script process.
-		.kill_on_drop(true)
-		.spawn()
+		.stderr(Stdio::piped());
+	let (_tree, mut child) = crate::process_tree::ProcessTree::spawn(&mut command)
 		.map_err(|e| anyhow::anyhow!("Failed to spawn {}: {}", script_path.display(), e))?;
 
 	// Write content to stdin

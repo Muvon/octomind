@@ -261,10 +261,12 @@ fn materialize(source: &Path, content: &[u8]) -> Result<PathBuf> {
 }
 
 /// Spawn a rule script, retrying the transient ETXTBSY of a fresh copy.
-pub async fn spawn_script(cmd: &mut tokio::process::Command) -> std::io::Result<tokio::process::Child> {
+pub(crate) async fn spawn_script(
+	cmd: &mut tokio::process::Command,
+) -> std::io::Result<(crate::process_tree::ProcessTree, tokio::process::Child)> {
 	let mut attempt = 0;
 	loop {
-		match cmd.spawn() {
+		match crate::process_tree::ProcessTree::spawn(cmd) {
 			Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy && attempt < SPAWN_BUSY_RETRIES => {
 				attempt += 1;
 				tokio::time::sleep(SPAWN_BUSY_BACKOFF * attempt).await;

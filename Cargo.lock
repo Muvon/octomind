@@ -401,9 +401,9 @@ dependencies = [
 
 [[package]]
 name = "brotli-decompressor"
-version = "6.4.0"
+version = "6.4.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "664148598c930650998ef56df301329ffe7b4cdb02d49b2a3fca3bcaf2185bcb"
+checksum = "50986a054f56ca3e15382f3c09abee2bf494c00311b238daae118a06bc1c15f1"
 dependencies = [
  "alloc-no-stdlib",
  "alloc-stdlib",
@@ -3398,9 +3398,9 @@ dependencies = [
 
 [[package]]
 name = "octolib"
-version = "0.58.1"
+version = "0.58.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7ddf50a028f056959cc719d51e7de578c8da43cecd28632aa8bbb9494f1500e6"
+checksum = "a839ba5d704969e51ca471ab664f0fd4093c838591c1c84055ab8911302e94a5"
 dependencies = [
  "anyhow",
  "arc-swap",

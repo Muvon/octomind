@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.76.3] - 2026-11-30
+
+Cleanup now terminates descendant processes.
+
+### 🔧 Improvements & Optimizations
+
+- **conversation-compression**: model normalized PACT summary in test `045e84a9`
+
+### 🐛 Bug Fixes & Stability
+
+- **process-tree**: terminate descendant processes during cleanup `4e97a24d`
+
+### 🔄 Other Changes
+
+2 maintenance, dependency, and tooling updates not listed individually.
+
 ## [0.76.2] - 2026-11-29
 
 Request intent is preserved during compression, and agent workflow documentation has been revised.

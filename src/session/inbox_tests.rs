@@ -83,6 +83,66 @@ async fn test_inbox_message_display_metadata() {
 	display_injected_input(&schedule_msg("report\n\n## Heading\n\n- item"), &config);
 }
 
+#[test]
+fn job_display_keeps_output_and_status_without_the_envelope() {
+	let body = "# Result\n\n```xml\n</background_job>\n```";
+	for (source, open, label) in [
+		(
+			InboxSource::BackgroundJob { id: "j".into() },
+			"<background_job task=\"j\">",
+			"job j",
+		),
+		(
+			InboxSource::BackgroundJob { id: "j".into() },
+			"<background_job task=\"j\" is_error=\"true\">",
+			"job j · failed",
+		),
+		(
+			InboxSource::BackgroundJobStatus { id: "j".into() },
+			"<background_job resource=\"j\" state=\"status_check\" elapsed_secs=\"42\">",
+			"job j · pending (42s)",
+		),
+	] {
+		let msg = InboxMessage {
+			source,
+			content: crate::session::shell_jobs::delivery_message(open, body),
+		};
+		assert_eq!(injection_display(&msg), (label.into(), body));
+	}
+}
+
+#[test]
+fn only_runtime_owned_complete_envelopes_are_unwrapped() {
+	let body = "## Findings\n\n<example>keep this</example>";
+	for (source, open, close) in [
+		(
+			InboxSource::Skill { name: "docs".into() },
+			"<skill name=\"docs\" description=\"Report\">",
+			"</skill>",
+		),
+		(
+			InboxSource::SkillValidator { name: "docs".into() },
+			"<validation skill=\"docs\">",
+			"</validation>",
+		),
+		(
+			InboxSource::GuardValidator { name: "docs".into() },
+			"<validation validator=\"docs\">",
+			"</validation>",
+		),
+	] {
+		let mut msg = InboxMessage {
+			source,
+			content: format!("{open}\n{body}"),
+		};
+		assert_eq!(injection_display(&msg).1, msg.content);
+		msg.content.push_str(&format!("\n{close}"));
+		assert_eq!(injection_display(&msg).1, body);
+		msg.source = InboxSource::Inject;
+		assert_eq!(injection_display(&msg).1, msg.content);
+	}
+}
+
 #[tokio::test]
 async fn test_mid_turn_pop_takes_results_and_leaves_user_injections() {
 	// The tool loop delivers results a running turn may be waiting on, but a

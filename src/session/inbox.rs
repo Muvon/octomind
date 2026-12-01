@@ -148,18 +148,45 @@ pub fn batch_starts_user_turn(batch: &[InboxMessage]) -> bool {
 	batch.first().is_some_and(|head| !head.source.is_system_managed())
 }
 
-/// Render an injected inbox message to stdout so the user sees what the AI
-/// is about to respond to. Mirrors the format of a user-typed prompt line
-/// (source-tagged) with the message content below if multi-line.
+/// Project runtime-owned envelopes for the terminal only. The model and
+/// structured clients still receive the original message.
+fn injection_display(msg: &InboxMessage) -> (String, &str) {
+	let mut label = msg.source.display_label();
+	let content = msg.content.as_str();
+	let (prefix, close) = match &msg.source {
+		InboxSource::BackgroundJob { .. } | InboxSource::BackgroundJobStatus { .. } => {
+			if let Some((open, body)) = crate::session::shell_jobs::split_delivery(content) {
+				if open.contains(crate::session::shell_jobs::DELIVERY_ERROR_ATTR) {
+					label.push_str(" · failed");
+				} else if let Some((_, seconds)) =
+					open.strip_suffix("\">").and_then(|s| s.rsplit_once(" elapsed_secs=\""))
+				{
+					label.push_str(&format!(" · pending ({seconds}s)"));
+				}
+				return (label, body);
+			}
+			return (label, content);
+		}
+		InboxSource::Skill { .. } => ("<skill name=\"", "\n</skill>"),
+		InboxSource::SkillValidator { .. } | InboxSource::GuardValidator { .. } => ("<validation ", "\n</validation>"),
+		_ => return (label, content),
+	};
+	let body = content
+		.strip_prefix(prefix)
+		.and_then(|s| s.split_once("\">\n"))
+		.and_then(|(_, rest)| rest.strip_suffix(close))
+		.unwrap_or(content);
+	(label, body)
+}
+
+/// Render the source separately so the first content line participates in Markdown layout.
 pub fn display_injected_input(msg: &InboxMessage, config: &crate::config::Config) {
 	use crate::session::chat::markdown::{is_markdown_content, MarkdownRenderer};
 	use colored::Colorize;
 
 	let icon = msg.source.display_icon();
-	let label = msg.source.display_label();
-	let (first_line, body) = msg.content.split_once('\n').unwrap_or((&msg.content, ""));
-
-	println!("{} {} {}", icon, format!("[{label}]").bright_black(), first_line);
+	let (label, body) = injection_display(msg);
+	println!("{} {}", icon, format!("[{label}]").bold());
 	// An agent's report is markdown: render it the way an assistant reply is.
 	if config.enable_markdown_rendering && is_markdown_content(body) {
 		let theme = config.markdown_theme.parse().unwrap_or_default();
@@ -169,7 +196,7 @@ pub fn display_injected_input(msg: &InboxMessage, config: &crate::config::Config
 		}
 	}
 	for line in body.lines() {
-		println!("   {}", line);
+		println!("{}", line);
 	}
 }
 

@@ -178,7 +178,13 @@ fn validate_condition(context: &str, condition: &Condition) -> Result<()> {
 	if condition.contains.is_none() && condition.matches.is_none() {
 		bail!("{context} condition must set 'contains' or 'matches'");
 	}
+	if condition.contains.as_deref().is_some_and(str::is_empty) {
+		bail!("{context} condition.contains must not be empty; an empty pattern matches every output");
+	}
 	if let Some(pattern) = &condition.matches {
+		if pattern.is_empty() {
+			bail!("{context} condition.matches must not be empty; an empty pattern matches every output");
+		}
 		Regex::new(pattern).map_err(|e| anyhow::anyhow!("{context} condition.matches invalid regex: {e}"))?;
 	}
 	Ok(())

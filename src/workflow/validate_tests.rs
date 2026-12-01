@@ -845,6 +845,25 @@ fn condition_requires_contains_or_matches() {
 	);
 }
 
+#[test]
+fn condition_rejects_empty_contains_or_matches() {
+	for condition in [
+		Condition {
+			output: None,
+			contains: Some(String::new()),
+			matches: None,
+		},
+		Condition {
+			output: None,
+			contains: None,
+			matches: Some(String::new()),
+		},
+	] {
+		let err = validate_condition("edge 'a -> b'", &condition).expect_err("empty pattern must fail");
+		assert!(err.to_string().contains("must not be empty"), "got: {err}");
+	}
+}
+
 // ── reserved and empty step names ───────────────────────────────────────────
 
 #[test]

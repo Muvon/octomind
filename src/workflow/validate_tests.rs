@@ -193,6 +193,37 @@ fn dynamic_parallel_validates() {
 }
 
 #[test]
+fn dynamic_parallel_template_with_count_fails() {
+	let wf = parse(
+		r#"
+			name = "wf"
+			[[steps]]
+			name = "plan"
+			role = "researcher:general"
+			prompt = "List tasks in <task>..</task>:\n{{input}}"
+			[[steps]]
+			name = "research"
+			parallel = true
+			source = "plan"
+			match = "(?s)<task>(.*?)</task>"
+			  [[steps.run]]
+			  name = "researcher"
+			  role = "researcher:general"
+			  count = 3
+			  prompt = "Research:\n{{research}}"
+			[[steps]]
+			name = "summary"
+			role = "developer"
+			prompt = "Summarize:\n{{researcher}}"
+			"#,
+	);
+	let err = validate(&wf).expect_err("count on a dynamic parallel template must be rejected");
+	let msg = err.to_string();
+	assert!(msg.contains("dynamic parallel 'research'"), "got: {msg}");
+	assert!(msg.contains("must not set count"), "got: {msg}");
+}
+
+#[test]
 fn dynamic_parallel_requires_single_template() {
 	let wf = parse(
 		r#"

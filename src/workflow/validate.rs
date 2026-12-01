@@ -264,7 +264,12 @@ fn structural_check(step: &Step) -> Result<()> {
 				}
 				let template = &run[0];
 				validate_fields(template)?;
-				validate_expansion(template)?;
+				if template.count.is_some() {
+					bail!(
+						"dynamic parallel '{}': the template must not set count (one branch runs per match)",
+						name
+					);
+				}
 				if let Some(m) = min_success {
 					if *m == 0 {
 						bail!("dynamic parallel '{}': min_success must be >= 1", name);

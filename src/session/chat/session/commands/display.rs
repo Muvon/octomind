@@ -2905,10 +2905,13 @@ pub fn display_plugin(output: &CommandOutput) {
 	};
 	// Only Besydr answers `/learning` with this payload shape; another plugin's
 	// answer keeps its own text, and so does an answer with no data to lay out.
-	if command == LEARNING_COMMAND
-		&& plugin == crate::config::plugins::DEFAULT_PLUGIN_NAME
-		&& display_learning(command, data)
-	{
+	let laid_out = plugin == crate::config::plugins::DEFAULT_PLUGIN_NAME
+		&& match command.as_str() {
+			LEARNING_COMMAND => display_learning(command, data),
+			BOARD_COMMAND => display_board(command, data),
+			_ => false,
+		};
+	if laid_out {
 		return;
 	}
 	block_open(command, Some(plugin));
@@ -2921,6 +2924,187 @@ pub fn display_plugin(output: &CommandOutput) {
 
 /// The plugin command whose answers `display_learning` lays out.
 const LEARNING_COMMAND: &str = "/learning";
+
+/// The plugin command whose answers `display_board` lays out.
+const BOARD_COMMAND: &str = "/board";
+
+/// Who wrote or took a board entry, as `role/client`; empty for none.
+fn board_author(author: Option<&serde_json::Value>) -> String {
+	let Some(author) = author.filter(|value| value.is_object()) else {
+		return String::new();
+	};
+	let field = |key| author.get(key).and_then(|v| v.as_str()).unwrap_or("");
+	match (field("role"), field("client")) {
+		(role, "") => role.to_string(),
+		("", client) => client.to_string(),
+		(role, client) => format!("{role}/{client}"),
+	}
+}
+
+/// A board status in its colour: open yellow, taken cyan, done green.
+fn board_status(status: &str) -> String {
+	match status {
+		"open" => status.yellow().to_string(),
+		"taken" => status.bright_cyan().to_string(),
+		"done" => status.bright_green().to_string(),
+		_ => status.dimmed().to_string(),
+	}
+}
+
+/// `1 entry`, `2 entries`: worded as Besydr's own text for the same answer.
+fn board_count(count: u64, one: &str, many: &str) -> String {
+	format!("{count} {}", if count == 1 { one } else { many })
+}
+
+/// `/board` as Besydr answers it, laid out like `/learning`. `false` (printing
+/// nothing) for a subcommand not known here.
+fn display_board(command: &str, data: &serde_json::Value) -> bool {
+	let subcommand = data.get("subcommand").and_then(|v| v.as_str()).unwrap_or("");
+	let project = data.get("project").and_then(|v| v.as_str()).unwrap_or("?");
+	let board = data.get("board").and_then(|v| v.as_str()).unwrap_or("?");
+	let entries = data
+		.get("entries")
+		.and_then(|v| v.as_array())
+		.cloned()
+		.unwrap_or_default();
+	match subcommand {
+		"boards" => {
+			let boards = data
+				.get("boards")
+				.and_then(|v| v.as_array())
+				.cloned()
+				.unwrap_or_default();
+			block_open(command, Some(project));
+			if boards.is_empty() {
+				block_line(&"No boards on this project.".yellow().to_string());
+			}
+			for summary in &boards {
+				let name = summary.get("name").and_then(|v| v.as_str()).unwrap_or("?");
+				block_section(name);
+				if let Some(reason) = summary.get("unreadable").and_then(|v| v.as_str()) {
+					block_row_text(&format!("unreadable: {reason}").yellow().to_string());
+					continue;
+				}
+				let number = |key| summary.get(key).and_then(|v| v.as_u64()).unwrap_or(0);
+				block_row_text(&format!(
+					"{} · {} · {} · {} · {} taken · {} done",
+					board_count(number("entries"), "entry", "entries"),
+					board_count(number("open_tasks"), "open task", "open tasks"),
+					board_count(number("open_questions"), "open question", "open questions"),
+					board_count(number("open_notes"), "open note", "open notes"),
+					number("taken"),
+					number("done")
+				));
+				if let Some(updated) = summary.get("updated").and_then(|v| v.as_str()) {
+					let date: String = updated.chars().take(10).collect();
+					let by = board_author(summary.get("updated_by"));
+					let last = if by.is_empty() {
+						format!("last change: {date}")
+					} else {
+						format!("last change: {date} by {by}")
+					};
+					block_row_text(&last.dimmed().to_string());
+				}
+			}
+			block_line(&"/board <board> · /board <board> <id>".dimmed().to_string());
+			block_close_ok(command, Some(&format!("{} board(s)", boards.len())));
+			println!();
+		}
+		"entries" => {
+			let total = data.get("total").and_then(|v| v.as_u64()).unwrap_or(0);
+			let removed = data.get("removed").and_then(|v| v.as_u64()).unwrap_or(0);
+			let page = data.get("page").and_then(|v| v.as_u64()).unwrap_or(1);
+			let total_pages = data.get("total_pages").and_then(|v| v.as_u64()).unwrap_or(0);
+			block_open(command, Some(&format!("{project}/{board}")));
+			for entry in &entries {
+				let id = entry.get("id").and_then(|v| v.as_u64()).unwrap_or(0);
+				let text = |key| entry.get(key).and_then(|v| v.as_str()).unwrap_or("");
+				let mut head = format!(
+					"#{id} {} {} {}",
+					text("kind"),
+					board_status(text("status")),
+					text("title")
+				);
+				let taken = board_author(entry.get("taken_by"));
+				if !taken.is_empty() {
+					head.push_str(&format!(" {}", format!("(taken by {taken})").dimmed()));
+				}
+				block_section(&head);
+				let preview = text("preview");
+				if !preview.is_empty() {
+					block_row_text(&preview.replace('\n', " ").dimmed().to_string());
+				}
+			}
+			if total_pages > 1 {
+				let mut nav = Vec::new();
+				if page > 1 {
+					nav.push(format!("/board {board} page {}", page - 1));
+				}
+				if page < total_pages {
+					nav.push(format!("/board {board} page {}", page + 1));
+				}
+				block_line(
+					&format!("Page {}/{}  {}", page, total_pages, nav.join("  "))
+						.dimmed()
+						.to_string(),
+				);
+			}
+			block_line(
+				&format!("/board {board} <id> shows entries in full")
+					.dimmed()
+					.to_string(),
+			);
+			let mut summary = board_count(total, "entry", "entries");
+			if removed > 0 {
+				summary.push_str(&format!(" · {removed} removed"));
+			}
+			block_close_ok(command, Some(&summary));
+			println!();
+		}
+		"show" => {
+			block_open(command, Some(&format!("{project}/{board}")));
+			for entry in &entries {
+				let id = entry.get("id").and_then(|v| v.as_u64()).unwrap_or(0);
+				let text = |key| entry.get(key).and_then(|v| v.as_str()).unwrap_or("");
+				block_section(&format!(
+					"#{id} {} {} {}",
+					text("kind"),
+					board_status(text("status")),
+					text("title")
+				));
+				for line in text("content").lines() {
+					block_row_text(&line.bright_white().to_string());
+				}
+				let mut meta = vec![format!("posted by {}", board_author(entry.get("posted_by")))];
+				let taken = board_author(entry.get("taken_by"));
+				if !taken.is_empty() {
+					meta.push(format!("taken by {taken}"));
+				}
+				let updated: String = text("updated").chars().take(10).collect();
+				if !updated.is_empty() {
+					meta.push(format!("updated {updated}"));
+				}
+				block_row_text(&meta.join(" | ").dimmed().to_string());
+			}
+			block_close_ok(command, Some(&format!("{} shown", entries.len())));
+			println!();
+		}
+		"missing" => {
+			block_open(command, Some(&format!("{project}/{board}")));
+			block_line(&"No such board, or nothing on it.".yellow().to_string());
+			block_close_ok(command, Some("empty"));
+			println!();
+		}
+		"error" => {
+			let message = data.get("message").and_then(|v| v.as_str()).unwrap_or("unknown error");
+			block_open(command, None);
+			block_close_err(command, message);
+			println!();
+		}
+		_ => return false,
+	}
+	true
+}
 
 /// `/learning` as Besydr answers it, laid out and coloured as the built-in
 /// command was. `false` (printing nothing) for a subcommand not known here.

@@ -29,6 +29,8 @@ const CHILD: &str = "session::chat::session::commands::display::plugin_tests::re
 /// be framed a second time.
 const BESYDR_TEXT: &str = "╭ /learning · developer/project\n│ #1 [high] (learning)\n╰ ✓ /learning · 2 lesson(s)";
 
+const BOARD_TEXT: &str = "╭ /board · proj\n╰ ✓ /board";
+
 fn list_data() -> Value {
 	json!({
 		"subcommand": "list",
@@ -92,6 +94,54 @@ fn case_output(case: &str) -> CommandOutput {
 			"╭ /learning",
 			json!({"subcommand": "clear", "deleted": 3, "errors": []}),
 		),
+		"board-boards" => plugin_output(
+			"besydr",
+			"/board",
+			BOARD_TEXT,
+			json!({"subcommand": "boards", "project": "proj", "boards": [
+				{"name": "api", "entries": 11, "open_tasks": 2, "open_questions": 1, "open_notes": 1, "taken": 3, "done": 4,
+					"updated": "2026-11-30T10:00:00Z", "updated_by": {"role": "developer", "client": "claude-code"}},
+				{"name": "broken", "unreadable": "bad json"}]}),
+		),
+		"board-entries" => plugin_output(
+			"besydr",
+			"/board",
+			BOARD_TEXT,
+			json!({"subcommand": "entries", "project": "proj", "board": "api", "page": 1, "total_pages": 2,
+				"total": 60, "removed": 3, "entries": [
+				{"id": 7, "kind": "task", "status": "taken", "title": "Add retry", "preview": "Wrap the call",
+					"taken_by": {"role": "developer", "client": "codex"}}]}),
+		),
+		"board-show" => plugin_output(
+			"besydr",
+			"/board",
+			BOARD_TEXT,
+			json!({"subcommand": "show", "project": "proj", "board": "api", "entries": [
+				{"id": 7, "kind": "task", "status": "done", "title": "Add retry", "content": "Wrap the call\nin retry",
+					"posted_by": {"role": "developer", "client": "claude-code"}, "taken_by": null,
+					"updated": "2026-11-30T10:00:00Z"}]}),
+		),
+		"board-missing" => plugin_output(
+			"besydr",
+			"/board",
+			BOARD_TEXT,
+			json!({"subcommand": "missing", "project": "proj", "board": "nope"}),
+		),
+		"board-error" => plugin_output(
+			"besydr",
+			"/board",
+			BOARD_TEXT,
+			json!({"subcommand": "error", "message": "page 9 not found: `api` has 2 page(s)"}),
+		),
+		"board-nothing-removed" => plugin_output(
+			"besydr",
+			"/board",
+			BOARD_TEXT,
+			json!({"subcommand": "entries", "project": "proj", "board": "api", "page": 1, "total_pages": 1,
+				"total": 1, "removed": 0, "entries": [
+				{"id": 1, "kind": "note", "status": "open", "title": "One", "preview": ""}]}),
+		),
+		"board-unknown" => plugin_output("besydr", "/board", BOARD_TEXT, json!({"subcommand": "future"})),
 		"other-command" => plugin_output("besydr", "/forecast", "╭ /forecast", Value::Null),
 		// A different plugin answering `/learning list` with a payload that happens
 		// to hold the same keys: its own text must be shown, not our layout.
@@ -295,6 +345,91 @@ fn another_plugins_learning_list_keeps_its_own_text() {
 	assert!(!frame.contains("developer/project"), "Besydr layout leaked: {frame}");
 	assert!(!frame.contains("hot: "), "Besydr storage summary leaked: {frame}");
 	assert!(!frame.contains("[high]"), "Besydr lesson row leaked: {frame}");
+}
+
+#[test]
+fn board_boards_lists_counts_and_flags_unreadable() {
+	let frame = render("board-boards", true);
+	assert_one_frame(&frame);
+	let plain = visible(&frame);
+	assert!(plain.contains("╭ /board · proj"), "{plain}");
+	assert!(
+		plain.contains("11 entries · 2 open tasks · 1 open question · 1 open note · 3 taken · 4 done"),
+		"{plain}"
+	);
+	assert!(
+		plain.contains("last change: 2026-11-30 by developer/claude-code"),
+		"{plain}"
+	);
+	assert!(plain.contains("unreadable: bad json"), "{plain}");
+	assert!(frame.contains("\x1b[33munreadable: bad json\x1b[0m"), "{frame:?}");
+	assert!(plain.contains("/board <board> · /board <board> <id>"), "{plain}");
+	assert!(plain.contains("╰ ✓ /board · 2 board(s)"), "{plain}");
+}
+
+#[test]
+fn board_entries_show_status_taker_preview_and_page_nav() {
+	let frame = render("board-entries", true);
+	assert_one_frame(&frame);
+	let plain = visible(&frame);
+	assert!(plain.contains("╭ /board · proj/api"), "{plain}");
+	assert!(
+		plain.contains("#7 task taken Add retry (taken by developer/codex)"),
+		"{plain}"
+	);
+	assert!(frame.contains("\x1b[96mtaken\x1b[0m"), "{frame:?}");
+	assert!(plain.contains("│   Wrap the call"), "{plain}");
+	assert!(plain.contains("Page 1/2  /board api page 2"), "{plain}");
+	assert!(plain.contains("/board api <id> shows entries in full"), "{plain}");
+	assert!(plain.contains("╰ ✓ /board · 60 entries · 3 removed"), "{plain}");
+}
+
+#[test]
+fn board_entries_name_no_removed_count_when_nothing_was_removed() {
+	let plain = visible(&render("board-nothing-removed", false));
+	assert!(!plain.contains("removed"), "{plain}");
+	assert!(plain.contains("╰ ✓ /board · 1 entry"), "{plain}");
+}
+
+#[test]
+fn board_show_prints_full_entries() {
+	let frame = render("board-show", false);
+	assert_one_frame(&frame);
+	assert!(frame.contains("│ #7 task done Add retry"), "{frame}");
+	assert!(frame.contains("│   Wrap the call"), "{frame}");
+	assert!(frame.contains("│   in retry"), "{frame}");
+	assert!(
+		frame.contains("posted by developer/claude-code | updated 2026-11-30"),
+		"{frame}"
+	);
+}
+
+#[test]
+fn board_missing_is_a_one_line_answer() {
+	let frame = render("board-missing", false);
+	assert_one_frame(&frame);
+	assert!(frame.contains("No such board, or nothing on it."), "{frame}");
+}
+
+/// A mistake in the line, a page or an id that is not there: Besydr's reason,
+/// closed as an error like `/learning`'s.
+#[test]
+fn board_error_closes_red_with_the_reason() {
+	let frame = render("board-error", true);
+	assert_one_frame(&frame);
+	let plain = visible(&frame);
+	assert!(
+		plain.contains("╰ ✗ /board · page 9 not found: `api` has 2 page(s)"),
+		"{plain}"
+	);
+}
+
+#[test]
+fn unknown_board_subcommand_keeps_the_plugin_frame() {
+	let plain = visible(&render("board-unknown", true));
+	assert_eq!(plain.matches('╭').count(), 2, "{plain}");
+	assert!(plain.contains("╭ /board · besydr"), "{plain}");
+	assert!(plain.contains("│ ╭ /board · proj"), "{plain}");
 }
 
 #[test]

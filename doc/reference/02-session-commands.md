@@ -608,6 +608,9 @@ rules and skills it generated (`/learning evolution`). Octomind no longer has a 
 subcommands and their effects are documented by Besydr: [Learning](https://besydr.com/docs/learning). Without a
 connected plugin, the command does not exist.
 
+Besydr also registers `/board`, which shows the shared boards of the project: `/board` lists the boards,
+`/board <board>` lists its entries (`page <n>` for later pages) and `/board <board> <id>` prints entries in full.
+
 ## Common questions
 
 - **Why is there no `/learning`?** The command is provided by the Besydr plugin, so it exists only while Besydr is

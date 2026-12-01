@@ -864,6 +864,28 @@ fn condition_rejects_empty_contains_or_matches() {
 	}
 }
 
+#[test]
+fn condition_accepts_non_empty_contains_and_matches() {
+	validate_condition(
+		"edge 'a -> b'",
+		&Condition {
+			output: None,
+			contains: Some("PASS".into()),
+			matches: None,
+		},
+	)
+	.expect("non-empty contains validates");
+	validate_condition(
+		"edge 'a -> b'",
+		&Condition {
+			output: None,
+			contains: None,
+			matches: Some("PA+SS".into()),
+		},
+	)
+	.expect("non-empty matches validates");
+}
+
 // ── reserved and empty step names ───────────────────────────────────────────
 
 #[test]

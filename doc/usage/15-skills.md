@@ -319,7 +319,7 @@ Activation then:
 
 Forgetting a skill decrements those server references and removes the tools it granted on role servers, except those
 another active capability or skill still grants. A shared server is disabled/removed when the last tracked reference is
-released. This is separate from the capability tool’s four-entry LRU and does not run its domain gate. Plugin skills can
+released. This is separate from the capability tool’s direct-mode LRU and does not run its domain gate. Plugin skills can
 also load the plugin’s `mcp.json` servers.
 
 For installed `memory`/`codesearch` capabilities with these provider files, override the provider in config:

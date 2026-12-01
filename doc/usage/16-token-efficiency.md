@@ -130,7 +130,7 @@ Pass one arguments object per call to the `capability` MCP tool. The enable/disa
 ```
 
 `enable` and `disable` are idempotent. The auto-activator and env preloading use this runtime registry. Skill-declared
-capabilities use a separate server-loading/refcount path; they are not governed by this four-capability LRU.
+capabilities use a separate server-loading/refcount path; they are not governed by the direct-mode LRU.
 
 **Domains.** Listing, discovery, and new named activation are scoped to the current session's *domain* — the name
 of the active role's tag without its `:<variant>` (for example `developer` for `developer:acme`). A capability with a non-empty `domains` list is only
@@ -152,11 +152,10 @@ For each `[[mcp.servers]]` block in the resolved capability's `<provider>.toml`:
   are stripped.
   - **Fully dynamic** (the cap brought the server in at runtime): register it with the dynamic registry and
   `dynamic::enable_server` connects it, fetches its tool list, applies the filter, and registers the resulting tools.
-3. The capability is recorded in the active set with its `(server, tools)` records and a fresh `last_used` timestamp.
+3. The capability is recorded in the active set with its `(server, tools)` records. Only direct mode records `last_used`.
 
 Capabilities with no `[[mcp.servers]]` block but a non-empty `[deps].require` list are toolchain capabilities (e.g.
-`programming-nodejs`): activation runs the dep installers and that *is* the activation. They are tracked by the LRU
-registry with an empty server list.
+`programming-nodejs`): activation runs the dep installers and that *is* the activation. They are tracked in the active registry with an empty server list.
 
 ## Deterministic Auto-Activation
 
@@ -269,9 +268,11 @@ of "a domain-restricted cap needs a known domain context."
 
 ## LRU Eviction
 
-The active set has a soft cap of `MAX_ACTIVE_CAPS` capabilities (currently 4). When activating one more would exceed it,
-the **least-recently-used** active capability is disabled first to make room. There is no idle timer or domain-shift
-eviction in this registry.
+With `mcp.code_mode = true` (the default), external tools stay in the script catalog until disabled or the session ends.
+A long tool index collapses to a server list with `search_tools`; activating another capability does not evict one.
+
+With `mcp.code_mode = false`, external tools are sent as direct definitions. The active set has a soft cap of four runtime
+capabilities: activating a fifth disables the **least recently used** one. There is no idle timer.
 
 ### Shared and static servers
 
@@ -300,7 +301,7 @@ retaining servers referenced by other bundles — even when they all point at th
 
 ### What "Recently Used" Means
 
-Tool dispatch after activation, not activation order:
+In direct mode, dispatch refreshes recency after activation:
 
 - Every execution whose outer dispatcher result is `Ok(McpToolResult)` checks whether the tool came from a
   dynamic-server-backed capability.
@@ -308,7 +309,7 @@ Tool dispatch after activation, not activation order:
 - A tool-level error is itself an `Ok(McpToolResult { is_error: true, ... })`, so it still refreshes recency. Only an
   outer routing/execution `Err` skips the touch.
 
-The touch is a scan of the process-global active registry. Shared-server use touches the first matching entry, not
+The touch is a scan of the session’s active registry. Shared-server use touches the first matching entry, not
 necessarily every capability on that server; static-only dispatch does not refresh this dynamic-server hook.
 
 ### Eviction sequence
@@ -345,18 +346,18 @@ the same eviction step. Disabling tools does not uninstall dependency packages.
 - **Force-loading at boot.** `OCTOMIND_CAPABILITIES=project-read octomind run developer` force-activates the
   listed capabilities at session start. Each comma-delimited item must be an installed capability name or a supported
   tap-qualified reference; there is no fuzzy, tool-name, or provider-name resolution. Activation still passes through
-  environment/domain checks and the LRU; failures are logged and skipped.
+  environment/domain checks and, in direct mode, the LRU; failures are logged and skipped.
 - **Master toggle.** `auto_capabilities = true` (the default in `default.toml`) controls the whole auto-activation path;
   set it `false` to disable that pre-request path.
 - **`MAX_ACTIVE_CAPS = 4`** is a compile-time constant in `src/mcp/runtime/capability.rs`. It bounds runtime-activated
-  capabilities; the exact number of exposed tools still depends on each live server schema.
+  capabilities in direct mode only; the exact number of exposed tools still depends on each live server schema.
 - **Re-activation on next match.** Evicted capabilities can be re-activated immediately if the next user message or
   `enable` call demands them. Eviction removes activation/tool state; trigger embeddings stay cached.
 
 ## Token-Cost Intuition
 
-Per turn, the prompt carries the JSON schema for every active tool. The exact token load depends on the live schemas, so
-inspect `/mcp full` rather than assuming a fixed per-tool size.
+In direct mode, each turn carries definitions for the active tools. In code mode, external tools contribute to the
+`code` index rather than adding a definition per tool.
 
 Compare the surface and usage during your session:
 
@@ -367,7 +368,7 @@ Compare the surface and usage during your session:
 ```
 
 These show available tools and measured usage; they do not predict a fixed token saving for a capability. The four-entry
-soft cap covers the process-global runtime capability registry, not all tools or isolated per-session bundles. Static
+soft cap covers a session’s runtime-activated capabilities in direct mode, not all tools. Static
 servers and skill-loaded servers can expose additional tools.
 
 ## Common questions
@@ -389,7 +390,7 @@ Read the project source files using the project-read capability.
 OCTOMIND_CAPABILITIES=project-read octomind run developer
 ```
 
-An env-loaded capability counts toward the runtime LRU. Agent-manifest capabilities become static role servers.
+An env-loaded capability counts toward the runtime LRU only in direct mode. Agent-manifest capabilities become static role servers.
 
 ## Where to Look (Code Map)
 

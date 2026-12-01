@@ -46,7 +46,7 @@ fn schema_has_required_action() {
 fn active_registry_marks_and_clears() {
 	let cap = "test.cap.alpha";
 	assert!(!is_active(cap));
-	mark_active(cap, vec![("test-server".to_string(), vec!["t1".to_string()])]);
+	mark_active(cap, vec![("test-server".to_string(), vec!["t1".to_string()])], false);
 	assert!(is_active(cap));
 	registry().write().unwrap().remove(cap);
 	assert!(!is_active(cap));
@@ -118,21 +118,21 @@ fn select_lru_picks_oldest_timestamp() {
 		"alpha".to_string(),
 		CapState {
 			server_tools: vec![("s1".to_string(), vec!["t1".to_string()])],
-			last_used: now - Duration::from_secs(100),
+			last_used: Some(now - Duration::from_secs(100)),
 		},
 	);
 	map.insert(
 		"beta".to_string(),
 		CapState {
 			server_tools: vec![("s2".to_string(), vec!["t2".to_string()])],
-			last_used: now - Duration::from_secs(50),
+			last_used: Some(now - Duration::from_secs(50)),
 		},
 	);
 	map.insert(
 		"gamma".to_string(),
 		CapState {
 			server_tools: vec![("s3".to_string(), vec!["t3".to_string()])],
-			last_used: now,
+			last_used: Some(now),
 		},
 	);
 	let evicted = select_lru_in(&mut map).expect("should evict the oldest");
@@ -155,7 +155,7 @@ fn select_lru_handles_single_entry() {
 		"only".to_string(),
 		CapState {
 			server_tools: vec![("s1".to_string(), vec!["t1".to_string()])],
-			last_used: Instant::now(),
+			last_used: Some(Instant::now()),
 		},
 	);
 	let evicted = select_lru_in(&mut map).expect("should evict the only entry");
@@ -176,7 +176,7 @@ fn server_refcount_zero_when_no_other_caps_reference_server() {
 		"alpha".to_string(),
 		CapState {
 			server_tools: vec![("octofs".to_string(), vec!["view".to_string()])],
-			last_used: Instant::now(),
+			last_used: Some(Instant::now()),
 		},
 	);
 	// excluding alpha → no caps left referencing octofs
@@ -194,14 +194,14 @@ fn server_refcount_counts_other_caps_sharing_same_server() {
 				"octocode".to_string(),
 				vec!["semantic_search".to_string(), "view_signatures".to_string()],
 			)],
-			last_used: now,
+			last_used: Some(now),
 		},
 	);
 	map.insert(
 		"codesearch-graph".to_string(),
 		CapState {
 			server_tools: vec![("octocode".to_string(), vec!["graphrag".to_string()])],
-			last_used: now,
+			last_used: Some(now),
 		},
 	);
 	// Excluding codesearch: still 1 active cap (codesearch-graph) refs octocode
@@ -219,7 +219,7 @@ fn server_refcount_ignores_the_excluded_cap_itself() {
 		"alpha".to_string(),
 		CapState {
 			server_tools: vec![("s1".to_string(), vec!["t1".to_string()])],
-			last_used: Instant::now(),
+			last_used: Some(Instant::now()),
 		},
 	);
 	// alpha references s1 but is excluded → count = 0
@@ -231,7 +231,7 @@ fn touch_capability_updates_timestamp_for_owning_cap() {
 	// Use unique cap name so we don't interfere with other tests.
 	let cap = "test.touch.alpha";
 	let server = "test.touch.server";
-	mark_active(cap, vec![(server.to_string(), vec!["tool1".to_string()])]);
+	mark_active(cap, vec![(server.to_string(), vec!["tool1".to_string()])], false);
 	let before = registry().read().unwrap().get(cap).unwrap().last_used;
 	std::thread::sleep(std::time::Duration::from_millis(2));
 	touch_capability_for_server(server);

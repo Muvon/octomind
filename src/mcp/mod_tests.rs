@@ -745,7 +745,7 @@ print("PORT={}".format(server.server_address[1]), flush=True)
 server.serve_forever()
 "#;
 
-async fn spawn_fake_http_server(tag: &str) -> (String, tokio::process::Child) {
+pub(super) async fn spawn_fake_http_server(tag: &str) -> (String, tokio::process::Child) {
 	let path = std::env::temp_dir().join(format!("octomind-test-mod-{tag}-{}.py", std::process::id()));
 	std::fs::write(&path, FAKE_HTTP_SERVER).expect("write fake server script");
 	let mut child = tokio::process::Command::new("python3")

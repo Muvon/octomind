@@ -285,7 +285,7 @@ fn seed_cap(name: &str, server: &str, tools: &[&str], age_secs: u64) {
 		name.to_string(),
 		CapState {
 			server_tools: vec![(server.to_string(), tools.iter().map(|t| t.to_string()).collect())],
-			last_used: std::time::Instant::now() - std::time::Duration::from_secs(age_secs),
+			last_used: Some(std::time::Instant::now() - std::time::Duration::from_secs(age_secs)),
 		},
 	);
 }
@@ -692,12 +692,96 @@ async fn test_capability_disable_failure_reinserts_cap_for_retry() {
 
 #[tokio::test]
 #[serial]
+async fn fifth_capability_preserves_script_tools_only_in_code_mode() {
+	let sb = CapSandbox::new("mode");
+	install_fixture_caps(&sb);
+	let (url, mut child) = crate::mcp::mod_tests::spawn_fake_http_server("cap-mode").await;
+	sb.cap(
+		"captest-echo",
+		"triggers = [\"echo text\"]",
+		&format!(
+			"[[mcp.servers]]\nname = \"probe\"\ntype = \"http\"\nurl = \"{url}\"\ntimeout_seconds = 10\ntools = []"
+		),
+	);
+	for name in ["captest-b", "captest-c", "captest-d"] {
+		sb.cap(
+			name,
+			"triggers = [\"install tools\"]",
+			"[deps]\nrequire = [\"captest/tool\"]",
+		);
+	}
+
+	for code_mode in [true, false] {
+		let mut config = test_config();
+		config.mcp.code_mode = code_mode;
+		config.mcp_response_tokens_threshold = 1;
+		config.mcp.servers = vec![crate::config::McpServerConfig::builtin("core", 30, vec![])];
+		let sid = format!("cap-mode-{}", uuid::Uuid::new_v4());
+		crate::session::context::with_session_id(sid.clone(), async {
+			crate::session::context::init_session_services("assistant", Default::default());
+			crate::mcp::tool_map::initialize_tool_map(&config).await.unwrap();
+			for name in ["captest-echo", "captest-b", "captest-c", "captest-d"] {
+				let enabled = handle_enable(&cap_call(serde_json::json!({"name": name})), &config)
+					.await
+					.unwrap();
+				assert!(!is_err(&enabled), "{}", text_of(&enabled));
+			}
+			let (tool, params) = if code_mode {
+				(
+					"code",
+					serde_json::json!({"script": "return await probe.echo({text: 'retained'})"}),
+				)
+			} else {
+				("echo", serde_json::json!({"text": "retained"}))
+			};
+			let mut call = cap_call(params);
+			call.tool_name = tool.into();
+			if !code_mode {
+				// A real dispatch protects the oldest capability, making B the LRU.
+				let (result, _) = crate::mcp::execute_tool_call(&call, &config, None).await.unwrap();
+				assert!(!is_err(&result), "{}", text_of(&result));
+			}
+			activate_capability_inline("captest-deps-ok", &config).await.unwrap();
+			assert_eq!(is_active("captest-b"), code_mode);
+			assert_eq!(active_count(), if code_mode { 5 } else { 4 });
+			if code_mode {
+				let model = crate::mcp::get_model_functions(&config).await;
+				assert!(model.iter().any(|f| f.name == "search_tools"));
+				assert!(!model.iter().any(|f| f.name == "echo"));
+			}
+			let (result, _) = crate::mcp::execute_tool_call(&call, &config, None).await.unwrap();
+			assert!(
+				!is_err(&result) && text_of(&result).contains("retained"),
+				"{}",
+				text_of(&result)
+			);
+			assert_eq!(
+				registry().read().unwrap()["captest-echo"].last_used.is_none(),
+				code_mode
+			);
+			let disabled = handle_disable(&cap_call(serde_json::json!({"name": "captest-echo"})), &config)
+				.await
+				.unwrap();
+			assert!(!is_err(&disabled), "{}", text_of(&disabled));
+			assert!(crate::mcp::tool_map::get_server_for_tool("echo").is_none());
+		})
+		.await;
+		crate::session::context::cleanup_session(&sid);
+		crate::mcp::client::disconnect("probe");
+		crate::mcp::server::clear_function_cache_for_server("probe");
+	}
+	child.kill().await.unwrap();
+}
+
+#[tokio::test]
+#[serial]
 async fn test_capability_lru_eviction_on_enable() {
 	let sb = CapSandbox::new("lru");
 	install_fixture_caps(&sb);
 	crate::mcp::runtime::dynamic::clear_all();
 	reset_registry();
 	let mut config = test_config();
+	config.mcp.code_mode = false;
 	config.mcp.servers.push(crate::config::McpServerConfig::builtin(
 		"captest-static-srv",
 		30,
@@ -738,6 +822,7 @@ async fn test_touch_capability_for_server_protects_from_eviction() {
 	crate::mcp::runtime::dynamic::clear_all();
 	reset_registry();
 	let mut config = test_config();
+	config.mcp.code_mode = false;
 	config.mcp.servers.push(crate::config::McpServerConfig::builtin(
 		"captest-static-srv",
 		30,
@@ -776,7 +861,7 @@ async fn test_capability_list_markers_and_triggers_preview() {
 	install_fixture_caps(&sb);
 	let config = test_config();
 	reset_registry();
-	mark_active("captest-static", vec![]);
+	mark_active("captest-static", vec![], config.mcp.code_mode);
 
 	let result = execute_capability_command(&cap_call(serde_json::json!({"action": "list"})), &config)
 		.await
@@ -880,7 +965,7 @@ async fn test_activate_capability_inline_mirrors_handle_enable() {
 	let config = test_config();
 
 	// Already active → idempotent empty result.
-	mark_active("captest-dynamic", vec![]);
+	mark_active("captest-dynamic", vec![], config.mcp.code_mode);
 	let activated = activate_capability_inline("captest-dynamic", &config).await;
 	assert_eq!(activated.unwrap(), Vec::<String>::new());
 
@@ -1244,6 +1329,7 @@ async fn test_lru_eviction_disable_failure_is_nonfatal() {
 	reset_registry();
 
 	let mut config = test_config();
+	config.mcp.code_mode = false;
 	// Debug level + a present config so the eviction-failure log arguments
 	// actually evaluate inside the session scope.
 	config.log_level = crate::config::LogLevel::Debug;

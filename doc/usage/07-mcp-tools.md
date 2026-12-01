@@ -533,7 +533,7 @@ owns it.
 **Auto-activation.** Capabilities also auto-activate before each API call when the user's message strongly matches a
 capability's hand-authored triggers (semantic match via local embedding, no LLM in the loop). Activation uses a
 similarity threshold of 0.68 with a 0.05 abstain-on-tie margin and considers the top 3 trigger scores; the active set is
-bounded by an LRU eviction policy (soft cap of 4). See [Token
+bounded by an LRU eviction policy (soft cap of 4) only when `mcp.code_mode = false`. See [Token
 Efficiency](16-token-efficiency.md#deterministic-auto-activation) for the full algorithm.
 
 **Boot-time forcing.** Use `OCTOMIND_CAPABILITIES` to force-enable a comma-separated list of capabilities at startup.

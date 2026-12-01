@@ -518,9 +518,27 @@ fn check_graph_step_refs(step: &Step, known: &HashSet<String>) -> Result<()> {
 			for sub in &l.run {
 				check_refs(&sub.name, &sub.prompt, known)?;
 			}
+			if let Some(o) = l.exit_when.as_ref().and_then(|cond| cond.output.as_ref()) {
+				if !known.contains(o) {
+					bail!(
+						"loop step '{}': exit_when.output references unknown step '{}'",
+						l.name,
+						o
+					);
+				}
+			}
 			Ok(())
 		}
 		Step::Conditional(c) => {
+			if let Some(o) = &c.condition.output {
+				if !known.contains(o) {
+					bail!(
+						"conditional step '{}': condition.output references unknown step '{}'",
+						c.name,
+						o
+					);
+				}
+			}
 			for sub in &c.run {
 				check_refs(&sub.name, &sub.prompt, known)?;
 			}

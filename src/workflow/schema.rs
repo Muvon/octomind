@@ -222,6 +222,24 @@ fn check_readonly_is_boolean(table: &toml::Table) -> Result<(), String> {
 	}
 }
 
+/// Read a step flag: a missing key is `false`, a boolean keeps its value, and
+/// any other type is an error naming the flag — a silent `false` would route
+/// the step down the wrong variant.
+fn take_bool_flag(table: &mut toml::Table, flag: &str) -> Result<bool, String> {
+	match table.remove(flag) {
+		None => Ok(false),
+		Some(value) => match value.as_bool() {
+			Some(b) => Ok(b),
+			None => Err(format!(
+				"step '{}': `{}` must be true or false, got {}",
+				table.get("name").and_then(toml::Value::as_str).unwrap_or("<unnamed>"),
+				flag,
+				value
+			)),
+		},
+	}
+}
+
 impl<'de> Deserialize<'de> for Step {
 	fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
 		let mut table = toml::Table::deserialize(d)?;
@@ -232,9 +250,9 @@ impl<'de> Deserialize<'de> for Step {
 			}
 		}
 
-		let parallel = table.remove("parallel").and_then(|v| v.as_bool()).unwrap_or(false);
-		let loop_ = table.remove("loop").and_then(|v| v.as_bool()).unwrap_or(false);
-		let conditional = table.remove("conditional").and_then(|v| v.as_bool()).unwrap_or(false);
+		let parallel = take_bool_flag(&mut table, "parallel").map_err(serde::de::Error::custom)?;
+		let loop_ = take_bool_flag(&mut table, "loop").map_err(serde::de::Error::custom)?;
+		let conditional = take_bool_flag(&mut table, "conditional").map_err(serde::de::Error::custom)?;
 
 		let flags = [parallel, loop_, conditional].iter().filter(|b| **b).count();
 		if flags > 0 && table.contains_key("readonly") {

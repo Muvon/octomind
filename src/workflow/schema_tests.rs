@@ -309,6 +309,26 @@ fn step_rejects_multiple_flags() {
 }
 
 #[test]
+fn a_non_boolean_step_flag_is_an_error_naming_the_flag() {
+	for (flag, value) in [("parallel", "\"true\""), ("loop", "1"), ("conditional", "\"yes\"")] {
+		let text = format!(
+			"name = \"bad\"\n{flag} = {value}\n\n[[run]]\nname = \"branch\"\nrole = \"developer\"\nprompt = \"p\"\n"
+		);
+		let err = toml::from_str::<Step>(&text).expect_err("non-boolean flag must be rejected");
+		assert!(err.to_string().contains(flag), "{flag}: {err}");
+	}
+}
+
+#[test]
+fn an_explicit_false_step_flag_stays_sequential() {
+	for flag in ["parallel", "loop", "conditional"] {
+		let text = format!("name = \"plain\"\nrole = \"developer\"\nprompt = \"p\"\n{flag} = false\n");
+		let step: Step = toml::from_str(&text).unwrap_or_else(|err| panic!("{flag}: {err}"));
+		assert!(matches!(step, Step::Sequential(_)), "{flag}");
+	}
+}
+
+#[test]
 fn edge_deserializes_with_and_without_condition() {
 	let def: WorkflowDef = toml::from_str(
 		r#"

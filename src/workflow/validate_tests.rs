@@ -1523,7 +1523,7 @@ fn graph_conditional_condition_output_known_step_validates() {
 	let wf = parse(
 		r#"
 		name = "g"
-		entry = "gate"
+		entry = "produce"
 		max_transitions = 3
 		[[steps]]
 		conditional = true
@@ -1532,7 +1532,7 @@ fn graph_conditional_condition_output_known_step_validates() {
 		on_no_match = ["nope"]
 		[steps.condition]
 		contains = "go"
-		output = "yes"
+		output = "produce"
 		[[steps.run]]
 		name = "yes"
 		role = "developer"
@@ -1541,12 +1541,19 @@ fn graph_conditional_condition_output_known_step_validates() {
 		name = "nope"
 		role = "developer"
 		prompt = "q"
+		[[steps]]
+		name = "produce"
+		role = "developer"
+		prompt = "r"
+		[[edges]]
+		from = "produce"
+		to = "gate"
 		[[edges]]
 		from = "gate"
 		to = "$end"
 		"#,
 	);
-	validate(&wf).expect("graph conditional condition.output naming a known step validates");
+	validate(&wf).expect("graph conditional condition.output naming a separate producer step validates");
 }
 
 #[test]

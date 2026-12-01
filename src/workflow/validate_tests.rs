@@ -1464,6 +1464,126 @@ fn graph_conditional_node_validates() {
 	validate(&wf).expect("conditional node in a graph validates");
 }
 
+#[test]
+fn graph_loop_exit_when_output_known_step_validates() {
+	let wf = parse(
+		r#"
+		name = "g"
+		entry = "spin"
+		max_transitions = 3
+		[[steps]]
+		loop = true
+		name = "spin"
+		[steps.exit_when]
+		contains = "done"
+		output = "iter"
+		[[steps.run]]
+		name = "iter"
+		role = "developer"
+		prompt = "p"
+		[[edges]]
+		from = "spin"
+		to = "$end"
+		"#,
+	);
+	validate(&wf).expect("graph loop exit_when.output naming its own sub-step validates");
+}
+
+#[test]
+fn graph_loop_exit_when_output_unknown_step_is_rejected() {
+	let wf = parse(
+		r#"
+		name = "g"
+		entry = "spin"
+		max_transitions = 3
+		[[steps]]
+		loop = true
+		name = "spin"
+		[steps.exit_when]
+		contains = "done"
+		output = "ghost"
+		[[steps.run]]
+		name = "iter"
+		role = "developer"
+		prompt = "p"
+		[[edges]]
+		from = "spin"
+		to = "$end"
+		"#,
+	);
+	let err = validate(&wf).expect_err("unknown exit_when.output must fail validation");
+	assert!(
+		err.to_string().contains("exit_when.output references unknown step"),
+		"unexpected error: {err}"
+	);
+}
+
+#[test]
+fn graph_conditional_condition_output_known_step_validates() {
+	let wf = parse(
+		r#"
+		name = "g"
+		entry = "gate"
+		max_transitions = 3
+		[[steps]]
+		conditional = true
+		name = "gate"
+		on_match = ["yes"]
+		on_no_match = ["nope"]
+		[steps.condition]
+		contains = "go"
+		output = "yes"
+		[[steps.run]]
+		name = "yes"
+		role = "developer"
+		prompt = "p"
+		[[steps.run]]
+		name = "nope"
+		role = "developer"
+		prompt = "q"
+		[[edges]]
+		from = "gate"
+		to = "$end"
+		"#,
+	);
+	validate(&wf).expect("graph conditional condition.output naming a known step validates");
+}
+
+#[test]
+fn graph_conditional_condition_output_unknown_step_is_rejected() {
+	let wf = parse(
+		r#"
+		name = "g"
+		entry = "gate"
+		max_transitions = 3
+		[[steps]]
+		conditional = true
+		name = "gate"
+		on_match = ["yes"]
+		on_no_match = ["nope"]
+		[steps.condition]
+		contains = "go"
+		output = "ghost"
+		[[steps.run]]
+		name = "yes"
+		role = "developer"
+		prompt = "p"
+		[[steps.run]]
+		name = "nope"
+		role = "developer"
+		prompt = "q"
+		[[edges]]
+		from = "gate"
+		to = "$end"
+		"#,
+	);
+	let err = validate(&wf).expect_err("unknown condition.output must fail validation");
+	assert!(
+		err.to_string().contains("condition.output references unknown step"),
+		"unexpected error: {err}"
+	);
+}
+
 // ── public tap roles ────────────────────────────────────────────────────────
 
 #[test]

@@ -237,7 +237,8 @@ An agent that declares the `orchestration` capability can also start copies of i
 | `workdir` | string | Working directory the role operates in. Optional — defaults to the parent session's current cwd. |
 | `name` | string | Lowercase slug naming the role for `create`; workflow name for `workflow`. |
 | `description`, `system` | strings | Required for `create`: a one-line description and the system prompt. |
-| `model`, `tools` | string, array of strings | Optional model and tool names for `create`. Omitted `tools` means no tools. Each name must be a tool the creator can call now; tools of the orchestration, runtime and local servers, and `code`, `search_tools`, `context`, cannot be granted. |
+| `model` | string | Optional. For `create`, sets the role’s default model; omit it to inherit the configured model. For `run`, overrides the model for a new or resumed child session without changing the role. Omit it on resume to keep the session’s saved model. |
+| `tools` | array of strings | Optional tool names for `create`. Omitted `tools` means no tools. Each name must be a tool the creator can call now; tools of the orchestration, runtime and local servers, and `code`, `search_tools`, `context`, cannot be granted. |
 | `input` | string | Input text for `workflow` (required with `name`). |
 
 | Action | Description |

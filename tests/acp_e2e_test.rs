@@ -721,7 +721,11 @@ async fn private_tap_runs_its_own_prompt_without_publishing_agent_tools() {
 		(Some("DEFINE_REVIEW"), text_message("Role created")),
 		(
 			Some("LAUNCH_REVIEW"),
-			tool_call_message("run", "tap", json!({"action":"run","role":TAG,"prompt":BRIEF})),
+			tool_call_message(
+				"run",
+				"tap",
+				json!({"action":"run","role":TAG,"prompt":BRIEF,"model":"ollama:review-model"}),
+			),
 		),
 		(Some(BRIEF), text_message("Notes reviewed")),
 		(Some("LAUNCH_REVIEW"), text_message("Launched")),
@@ -771,6 +775,8 @@ async fn private_tap_runs_its_own_prompt_without_publishing_agent_tools() {
 						.iter()
 						.any(|m| m["role"] == "system" && m.to_string().contains(SYSTEM))
 				}) {
+					assert_eq!(child["model"], "review-model");
+					assert_eq!(requests.first().unwrap()["model"], "fake-model");
 					assert!(child.to_string().contains(BRIEF));
 					assert!(!child.to_string().contains("WRONG_LOCAL_ROLE"));
 					assert!(child["tools"].as_array().is_none_or(Vec::is_empty));

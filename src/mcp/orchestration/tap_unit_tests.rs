@@ -146,7 +146,7 @@ fn schema_documents_every_parameter() {
 		.get("properties")
 		.and_then(|p| p.as_object())
 		.expect("properties object");
-	for key in ["prompt", "role", "session", "workdir"] {
+	for key in ["prompt", "role", "session", "workdir", "model"] {
 		let prop = props.get(key).unwrap_or_else(|| panic!("{key} missing"));
 		assert_eq!(prop.get("type").and_then(|t| t.as_str()), Some("string"), "{key} type");
 		assert!(
@@ -717,6 +717,21 @@ async fn cross_workspace_tap_does_not_open_the_parent_log() {
 fn the_schema_declares_readonly_as_a_boolean() {
 	let function = get_tap_function();
 	assert_eq!(function.parameters["properties"]["readonly"]["type"], "boolean");
+}
+
+#[tokio::test]
+async fn run_rejects_invalid_model_before_resolving_a_role_or_session() {
+	let config = unit_config();
+	for bad in [json!(1), json!(null), json!(" "), json!("missing-provider:override")] {
+		let call = tap_call(json!({"action":"run","session":"unknown","prompt":"continue","model":bad}));
+		let result = execute_tap_command(&call, &config).await.unwrap();
+		assert!(result.is_error());
+		assert!(
+			result.extract_content().contains("model"),
+			"{}",
+			result.extract_content()
+		);
+	}
 }
 
 #[tokio::test]

@@ -557,6 +557,8 @@ After a run has stopped or finished, resume it within the same parent session:
 {"action": "run", "session": "tap-my-agents-run3", "prompt": "Summarize your conclusions"}
 ```
 
+`model` optionally overrides the child model without changing the role. When omitted, a new run uses the configured model and a resumed run keeps its saved model.
+
 `workdir` defaults to the parent session's directory. Resume reuses the original role and workdir and rejects an
 already-running job. Jobs are tracked in the parent session, so `list` is a run list, not the installed role catalog.
 

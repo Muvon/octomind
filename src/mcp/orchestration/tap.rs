@@ -74,7 +74,7 @@ Actions:
 - `create`     — define a private specialist for this session. Required: `name` (lowercase slug), `description` (one line), `system` (its system prompt). Optional: `model`, `tools` (see `tools`). Returns the role tag; start it with `run`. Creating the same name again replaces it. Do not create a role for ordinary one-off delegation.
 - `persist`    — save a role created in this session to the personal tap, so later sessions can run and match it. Saving again overwrites the earlier save. Required: `role` (the tag create returned).
 - `unpersist`  — delete a role you saved with persist from the personal tap; only roles in your own namespace. Required: `role`.
-- `run`        — match an agent to `prompt` and launch it in the background, or resume one. Required: `prompt`. Optional: `role` (start that agent without matching), `readonly` (true: the run may only use tools that cannot change state, and cannot delegate; default false), `session` (resume that run with its original role, workdir and readonly; `readonly: true` is refused for a run started writable), `workdir` (defaults to current cwd).
+- `run`        — match an agent to `prompt` and launch it in the background, or resume one. Required: `prompt`. Optional: `role` (start that agent without matching), `model` (override the child model), `readonly` (true: the run may only use tools that cannot change state, and cannot delegate; default false), `session` (resume that run with its original role, workdir and readonly; `readonly: true` is refused for a run started writable), `workdir` (defaults to current cwd).
 - `list`       — show every run in this session: id, role, status (running|done|failed|cancelled), start time, workdir.
 - `stop`       — cancel a running agent. Required: `session` (the id).
 - `send`       — queue a user message for a running agent's next available turn. Required: `session` (the run id) and `prompt`. Keeps the current task running; does not start or resume a run. For a finished run, use `run` with `session` instead. Workflows do not accept prompts.
@@ -122,7 +122,7 @@ Actions:
 				},
 				"model": {
 					"type": "string",
-					"description": "Optional model override for create."
+					"description": "Optional for create and run. Omit to use the default; override only if the user or instructions explicitly name a model."
 				},
 				"tools": {
 					"type": "array",
@@ -463,6 +463,28 @@ async fn handle_run(call: &McpToolCall, config: &Config) -> Result<McpToolResult
 		.and_then(|v| v.as_str())
 		.map(|s| s.trim().to_string())
 		.filter(|s| !s.is_empty());
+	let model = match call.parameters.get("model") {
+		None => None,
+		Some(serde_json::Value::String(name)) => {
+			let mut profile = config.model_profile.clone();
+			profile.model = name.clone();
+			if let Err(error) = profile.validate("tap run model") {
+				return Ok(McpToolResult::error(
+					call.tool_name.clone(),
+					call.tool_id.clone(),
+					error.to_string(),
+				));
+			}
+			Some(name.clone())
+		}
+		Some(_) => {
+			return Ok(McpToolResult::error(
+				call.tool_name.clone(),
+				call.tool_id.clone(),
+				"model: string required".into(),
+			));
+		}
+	};
 	let readonly = match call.parameters.get("readonly") {
 		None => false,
 		Some(serde_json::Value::Bool(readonly)) => *readonly,
@@ -640,6 +662,9 @@ async fn handle_run(call: &McpToolCall, config: &Config) -> Result<McpToolResult
 		id.clone(),
 		"--bound-tap".into(),
 	];
+	if let Some(model) = model {
+		acp_args.extend(["--model".into(), model]);
+	}
 	if resume {
 		acp_args.extend(["--resume".into(), id.clone()]);
 	}

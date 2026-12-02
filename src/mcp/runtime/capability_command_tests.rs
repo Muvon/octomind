@@ -1545,6 +1545,44 @@ fn judged_cap(name: &str) -> ResolvedCapability {
 	}
 }
 
+#[tokio::test]
+#[serial]
+async fn only_a_fully_listed_external_capability_needs_no_runtime_grant() {
+	let (url, mut child) = crate::mcp::mod_tests::spawn_fake_http_server("cap-scriptable").await;
+	let server = crate::config::McpServerConfig::http("cap_scriptable", &url, 10, vec!["echo".into()]);
+	let mut config = test_config();
+	config.mcp.servers = vec![server.clone()];
+	let sid = format!("cap-scriptable-{}", uuid::Uuid::new_v4());
+	with_session_id(sid.clone(), async {
+		crate::session::context::init_session_services("assistant", Default::default());
+		crate::mcp::tool_map::initialize_tool_map(&config).await.unwrap();
+		let mut cap = judged_cap("test-cap");
+		assert!(!already_scriptable(&cap, &config).await);
+		cap.mcp_servers.push(server.clone());
+		cap.allowed_tools.push("cap_scriptable:echo".into());
+		assert!(already_scriptable(&cap, &config).await);
+		let mut call = cap_call(serde_json::json!({"script": "return await cap_scriptable.echo({text: 'ready'})"}));
+		call.tool_name = "code".into();
+		let (result, _) = crate::mcp::execute_tool_call(&call, &config, None).await.unwrap();
+		assert!(
+			!is_err(&result) && text_of(&result).contains("ready"),
+			"{}",
+			text_of(&result)
+		);
+		assert!(!is_active(&cap.name));
+		cap.allowed_tools = vec!["cap_scriptable:*".into()];
+		assert!(
+			!already_scriptable(&cap, &config).await,
+			"the role does not grant extra_tool"
+		);
+	})
+	.await;
+	crate::session::context::cleanup_session(&sid);
+	child.kill().await.unwrap();
+	crate::mcp::client::disconnect(server.name());
+	crate::mcp::server::clear_function_cache_for_server(server.name());
+}
+
 fn capability_choice(choice: &str, probabilities: &[(&str, f64)]) -> serde_json::Value {
 	let probabilities: std::collections::BTreeMap<&str, f64> = probabilities.iter().copied().collect();
 	serde_json::json!({"judgements": {"capability": {

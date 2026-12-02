@@ -1158,6 +1158,12 @@ pub async fn auto_activate_capabilities_for_intent(intent: &str, config: &Config
 	let top = evaluate_pick(&intent, top, &scored).await;
 
 	if let Some((score, cap)) = top {
+		// A tool already in the script catalog needs no second, runtime grant.
+		// Check the winner, not the candidates: a redundant match must not
+		// promote the runner-up and activate an unrelated capability.
+		if config.mcp.code_mode && already_scriptable(cap, config).await {
+			return Vec::new();
+		}
 		match activate_capability_inline(&cap.name, config).await {
 			Ok(servers) => {
 				crate::log_info!(
@@ -1175,6 +1181,34 @@ pub async fn auto_activate_capabilities_for_intent(intent: &str, config: &Config
 	}
 
 	Vec::new()
+}
+
+async fn already_scriptable(cap: &crate::agent::registry::ResolvedCapability, config: &Config) -> bool {
+	if cap.mcp_servers.is_empty() || config.mcp.servers.is_empty() {
+		return false;
+	}
+	let listed = crate::mcp::sourced_functions(config).await;
+	for provider in &cap.mcp_servers {
+		let Some(server) = config.mcp.servers.iter().find(|s| s.name() == provider.name()) else {
+			return false;
+		};
+		if server.connection_type() == crate::config::McpConnectionType::Builtin {
+			return false;
+		}
+		let tools = static_server_grant(server, filter_for_server(&cap.allowed_tools, server.name()), config).await;
+		if tools.is_empty() {
+			return false;
+		}
+		if !tools.iter().all(|name| {
+			listed
+				.iter()
+				.any(|(source, f)| source.as_deref() == Some(server.name()) && &f.name == name)
+				&& crate::mcp::tool_map::get_tool_server_name(name).as_deref() == Some(server.name())
+		}) {
+			return false;
+		}
+	}
+	true
 }
 
 /// A plugin's say over the cosine decision: a cosine winner the choice gives

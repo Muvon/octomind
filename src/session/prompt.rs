@@ -34,10 +34,19 @@ pub async fn create_system_prompt(project_dir: &Path, config: &crate::config::Co
 	prompt.push_str("\n\n<important>");
 
 	if has_tap_tool {
+		prompt.push_str("\n<delegation>\n");
+		if config_for_role.mcp.code_mode {
+			if functions.iter().any(|f| f.name == crate::mcp::code::TOOL_NAME) {
+				prompt.push_str("Use tools in the code catalog without enabling a capability. ");
+			}
+			if functions.iter().any(|f| f.name == "capability") {
+				prompt.push_str("Use capability discovery or activation only for missing functionality. ");
+			}
+		} else {
+			prompt.push_str("Missing a tool that fits your role → capability(action=\"discover\"|\"enable\", …) to activate it (no handoff). ");
+		}
 		prompt.push_str(
-			"\n<delegation>\n\
-		Missing a tool that fits your role → capability(action=\"discover\"|\"enable\", …) to activate it (no handoff). \
-		Task outside your role → tap(action=\"run\", prompt=\"…\") to hand off; the agent is matched from the prompt. \
+			"Task outside your role → tap(action=\"run\", prompt=\"…\") to hand off; the agent is matched from the prompt. \
 		A failed handoff → do not relaunch it unchanged: complete the task with the tools you have, or report the blocker.\n\
 		</delegation>",
 		);

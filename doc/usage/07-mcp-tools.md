@@ -535,7 +535,9 @@ owns it.
 capability's hand-authored triggers (semantic match via local embedding, no LLM in the loop). Activation uses a
 similarity threshold of 0.68 with a 0.05 abstain-on-tie margin and considers the top 3 trigger scores; the active set is
 bounded by an LRU eviction policy (soft cap of 4) only when `mcp.code_mode = false`. See [Token
-Efficiency](16-token-efficiency.md#deterministic-auto-activation) for the full algorithm.
+Efficiency](16-token-efficiency.md#deterministic-auto-activation) for the full algorithm. In code mode, when a matched
+capability's tools are already callable on the role's configured external servers, the runtime skips activation.
+Call those tools in a script; an inactive capability marker does not mean its tools are unavailable.
 
 **Boot-time forcing.** Use `OCTOMIND_CAPABILITIES` to force-enable a comma-separated list of capabilities at startup.
 Every comma-delimited value must be the exact installed capability directory/name; this path does not perform semantic

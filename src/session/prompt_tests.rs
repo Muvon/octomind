@@ -186,6 +186,14 @@ async fn scheduling_guidance_matches_enabled_tools_and_focuses_on_tap() {
 			assert!(prompt.contains("Include session to resume"));
 			assert!(prompt.contains("do not poll it"));
 		}
+		if tools.contains(&"tap") {
+			assert!(!prompt.contains("Use capability discovery"), "runtime is not granted");
+			config.mcp.code_mode = false;
+			let direct =
+				crate::session::context::with_session_id(id.clone(), create_system_prompt(dir.path(), &config, role))
+					.await;
+			assert!(direct.contains("capability(action=\"discover\"|\"enable\""));
+		}
 		crate::session::context::cleanup_session(&id);
 	}
 }

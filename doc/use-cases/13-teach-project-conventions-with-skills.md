@@ -231,7 +231,7 @@ Start the role again. Project `AGENTS.md` instructions load independently of ski
 octomind run conventions
 ```
 
-Before sending a task, toggle the exact skill on, then list it. Manual activation does not evaluate the rules, but tap skill ownership still applies.
+Before sending a task, toggle the exact skill on, then list it. Manual activation does not evaluate the rules. In the `conventions` session, use the bare name to activate the skill with its validator.
 Typing the same exact toggle again turns it off. Listing with `/skill` does not toggle anything.
 
 ```text

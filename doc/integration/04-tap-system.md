@@ -195,12 +195,12 @@ A variant is a complete manifest of its own, so each thing it repeats from the b
 Each tap skill lives at `agents/<namespace>/skills/<skill>/SKILL.md`. Its owner namespace comes from that path
 and includes the base agent and every variant. Octomind ignores the legacy top-level tap `skills/` directory
 and any `domains:` in tap skill frontmatter. Move each legacy skill under its owner namespace and remove that
-field; the separate capability `domains` gate is unchanged. To get work from another field, run that specialist
-or delegate to it instead of importing its skill.
+field; the separate capability `domains` gate is unchanged.
 
-List and load tap skills by bare name in sessions of their owner namespace. A skill can load when the user’s
-message matches its `rules:`, a workflow step lists it in `skills = [...]`, `OCTOMIND_SKILLS=a,b octomind run <name>`
-preloads it, or the operator runs `/skill <name>`. See [Skills](../usage/15-skills.md) for full documentation.
+Rules, workflow steps, `OCTOMIND_SKILLS`, and bare-name loads can activate tap skills only in their owner namespace.
+Manual lists include all installed tap namespaces. Use `/skill <namespace>/<name>` or the `skill` tool with the
+same reference to borrow instructions from another namespace without activating capabilities or validators.
+Run or delegate to the specialist for work that needs its tools. See [Skills](../usage/15-skills.md).
 
 Skills are **not tap-only**. They are resolved (first-wins, deduped by name) from, in order: taps, then
 `<workdir>/.agents/skills/`, then `~/.agents/skills/`. Agent Plugin skills are searched next, followed by skills
@@ -208,9 +208,9 @@ that a plugin such as Besydr generates. Later sources cannot shadow an authored 
 The tap ownership rule does not change these sources. [Skills over MCP](../usage/07-mcp-tools.md#skill--skill-management-from-taps)
 are a separate mechanism: the `skill` tool loads them from connected servers, not from tap directories.
 
-A skill may declare `capabilities: [...]` in its frontmatter. Activation loads their servers. Forgetting the skill
-releases its server references and offloads servers no remaining skill owns; old injected content is cleaned up at the
-next compression.
+A skill may declare `capabilities: [...]` in its frontmatter. Full activation loads their servers; a manual
+cross-namespace load does not. Forgetting a skill releases any server references it holds; old injected content is
+cleaned up at the next compression.
 
 ### Skill Structure
 

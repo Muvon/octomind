@@ -144,6 +144,28 @@ fn agent_manifests_list_each_namespace_as_its_base_and_its_variants() {
 	assert_eq!(tags, ["acme:reviewer", "dev", "dev:go", "dev:rust"]);
 }
 
+#[serial]
+#[test]
+fn skill_namespaces_list_each_owner_once_however_its_tags_sort() {
+	let _data = DataDirGuard::new();
+	let tap = Tap {
+		name: "alice/tools".to_string(),
+		local_path: None,
+	};
+	let root = tap.local_dir().expect("local dir");
+	// Tags sort as `a`, `a-b`, `a:variant`: the owner `a` is not grouped together.
+	for file in [
+		"agents/a/default.toml",
+		"agents/a-b/default.toml",
+		"agents/a/variant.toml",
+	] {
+		fs::create_dir_all(root.join(file).parent().unwrap()).unwrap();
+		fs::write(root.join(file), "").unwrap();
+	}
+
+	assert_eq!(tap.skill_namespaces().unwrap(), ["a", "a-b"]);
+}
+
 // Symlinks need elevated rights on Windows, so the alias rule is checked on unix only.
 #[cfg(unix)]
 #[serial]

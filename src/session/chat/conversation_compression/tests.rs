@@ -421,6 +421,38 @@ fn compression_preserves_the_active_namespace_body_not_a_newer_same_name() {
 }
 
 #[test]
+fn compression_preserves_an_explicitly_loaded_foreign_skill() {
+	use crate::session::context::{
+		cleanup_session, get_active_skills, register_active_skill, set_session_role, with_session_id_sync,
+	};
+
+	// `/skill lawyer/contract` in a writer session: active under the reference, owned by lawyer.
+	let sid = "compression-foreign-explicit".to_string();
+	let mut foreign = skill_msg("lawyer/contract");
+	foreign.content = "<skill name=\"lawyer/contract\" tap_namespace=\"lawyer\">\ncontract body\n</skill>".into();
+	let stale = Message {
+		role: "user".to_string(),
+		content: "<skill name=\"contract\" tap_namespace=\"lawyer\">\nold body\n</skill>".to_string(),
+		..Default::default()
+	};
+	let messages = [msg("system"), stale, foreign.clone()];
+
+	register_active_skill(&sid, "lawyer/contract", Some("lawyer"));
+	set_session_role(&sid, "writer");
+	let names = get_active_skills(&sid);
+	with_session_id_sync(sid.clone(), || {
+		let kept = collect_preserved_skills(&messages, 1, 2, &names);
+		assert_eq!(
+			kept.len(),
+			1,
+			"the explicit load survives, the bare foreign body does not"
+		);
+		assert_eq!(kept[0].content, foreign.content);
+	});
+	cleanup_session(&sid);
+}
+
+#[test]
 fn drops_forgotten_skill_from_preservation() {
 	// Skill is in range but not in active list → must be dropped.
 	let messages = vec![

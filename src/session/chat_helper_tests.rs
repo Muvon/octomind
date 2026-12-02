@@ -519,7 +519,10 @@ fn test_hint_extended() {
 	);
 	assert_eq!(completer.hint("/video"), Some(" <path_to_video>".to_string()));
 	assert_eq!(completer.hint("/workflow"), Some(" <name> [input...]".to_string()));
-	assert_eq!(completer.hint("/skill"), Some(" [<name>|<page>|*pattern*]".to_string()));
+	assert_eq!(
+		completer.hint("/skill"),
+		Some(" [<name>|<ns/name>|<page>|*pattern*]".to_string())
+	);
 	assert_eq!(completer.hint("/list"), Some(" [page]".to_string()));
 	assert_eq!(completer.hint("/rename"), Some(" [title]".to_string()));
 	assert_eq!(completer.hint("/new"), Some(" [title]".to_string()));

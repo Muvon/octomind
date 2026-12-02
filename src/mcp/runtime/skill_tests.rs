@@ -844,15 +844,20 @@ mod tests {
 						.map(|(_, _, body)| body.trim_end().lines().last().unwrap()),
 					expected
 				);
+				// Own and non-tap skills by bare name; every other namespace's by its reference.
 				let names: Vec<_> = find_all_skills_with_details()
 					.into_iter()
-					.map(|(meta, _)| meta.name)
-					.filter(|name| name.starts_with("skilltest-"))
+					.map(|entry| entry.reference)
+					.filter(|name| name.contains("skilltest-"))
 					.collect();
 				let expected_names = match expected {
-					Some("DOCTOR") => &["skilltest-dup", "skilltest-exclusive"][..],
-					Some(_) => &["skilltest-dup"][..],
-					None => &[][..],
+					Some("DOCTOR") => &["skilltest-dup", "skilltest-exclusive", "alpha/skilltest-dup"][..],
+					Some(_) => &["skilltest-dup", "doctor/skilltest-dup", "doctor/skilltest-exclusive"][..],
+					None => &[
+						"alpha/skilltest-dup",
+						"doctor/skilltest-dup",
+						"doctor/skilltest-exclusive",
+					][..],
 				};
 				assert_eq!(names, expected_names, "{role:?}");
 				assert_eq!(
@@ -1035,8 +1040,8 @@ mod tests {
 			let found = crate::mcp::runtime::skill::find_all_skills_with_details();
 			let hits: Vec<&std::path::PathBuf> = found
 				.iter()
-				.filter(|(meta, _)| meta.name == "skilltest-dup")
-				.map(|(_, path)| path)
+				.filter(|entry| entry.reference == "skilltest-dup")
+				.map(|entry| &entry.dir)
 				.collect();
 			assert_eq!(hits.len(), 1, "tap copy must win over the project copy");
 			assert!(hits[0].starts_with(&tap), "expected the tap copy, got {:?}", hits[0]);
@@ -1060,4 +1065,92 @@ fn skill_instruction_body_keeps_its_unnumbered_rendering() {
 		crate::mcp::runtime::skill::strip_frontmatter(source),
 		"# Rules\n  preserve indentation\n"
 	);
+}
+
+#[test]
+fn qualified_reference_is_two_validated_names_never_a_path() {
+	use crate::mcp::runtime::skill::qualified_skill_reference;
+
+	assert_eq!(qualified_skill_reference("writer/xnotes"), Some(("writer", "xnotes")));
+	assert_eq!(
+		qualified_skill_reference("writer/2024-review"),
+		Some(("writer", "2024-review"))
+	);
+	assert_eq!(qualified_skill_reference("xnotes"), None);
+	for bad in [
+		"../xnotes",
+		"writer/../xnotes",
+		"writer/",
+		"/xnotes",
+		"writer/xnotes/extra",
+		"Writer/xnotes",
+		"writer/Xnotes",
+		"writer/-x",
+		"writer/x-",
+		"writer/x y",
+		"writer/../",
+	] {
+		assert_eq!(qualified_skill_reference(bad), None, "{bad}");
+	}
+	let long = format!("writer/{}", "x".repeat(65));
+	assert_eq!(
+		qualified_skill_reference(&long),
+		None,
+		"a name is at most 64 characters"
+	);
+}
+
+// ---------------------------------------------------------------------------
+// Namespace change
+// ---------------------------------------------------------------------------
+
+/// `reinitialize_for_role` revokes and retires with the destination namespace. A skill
+/// browsed under another namespace's reference is active as `<namespace>/<name>`; once
+/// that namespace is the session's own, `list`, `use` and `forget` know it by its bare
+/// name only, so the qualified key and body go with the change instead of converting.
+#[tokio::test]
+async fn a_namespace_change_retires_a_reference_loaded_skill_even_into_its_owner() {
+	use crate::mcp::runtime::skill::{retire_tap_skill_bodies, revoke_tap_skills_except};
+	use crate::session::context::{cleanup_session, has_active_skill, register_active_skill, with_session_id};
+
+	let sid = "__skilltest_switch_into_owner".to_string();
+	with_session_id(sid.clone(), async {
+		register_active_skill(&sid, "y", Some("developer"));
+		register_active_skill(&sid, "reviewer/z", Some("reviewer"));
+		register_active_skill(&sid, "writer/x", Some("writer"));
+		// A bare skill the destination namespace owns is the regular case the helpers keep.
+		register_active_skill(&sid, "own-w", Some("writer"));
+	})
+	.await;
+
+	let body = |name: &str, owner: &str, text: &str| crate::session::Message {
+		role: "user".into(),
+		content: format!("<skill name=\"{name}\" tap_namespace=\"{owner}\">\n{text}\n</skill>"),
+		..Default::default()
+	};
+	let mut messages = [
+		body("writer/x", "writer", "WRITER-X"),
+		body("reviewer/z", "reviewer", "REVIEWER-Z"),
+		body("y", "developer", "DEV-Y"),
+		body("own-w", "writer", "OWN-W"),
+	];
+
+	with_session_id(sid.clone(), async {
+		revoke_tap_skills_except(&sid, Some("writer"));
+		assert!(
+			!has_active_skill(&sid, "writer/x"),
+			"the reference goes with the change"
+		);
+		assert!(!has_active_skill(&sid, "reviewer/z"));
+		assert!(!has_active_skill(&sid, "y"));
+		assert!(has_active_skill(&sid, "own-w"), "a bare skill of the destination stays");
+	})
+	.await;
+	retire_tap_skill_bodies(&mut messages, Some("writer"));
+	for retired in &messages[..3] {
+		assert!(retired.content.contains("no longer active"), "{}", retired.content);
+	}
+	assert!(messages[3].content.contains("OWN-W"), "{}", messages[3].content);
+
+	cleanup_session(&sid);
 }

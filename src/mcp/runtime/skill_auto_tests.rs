@@ -237,7 +237,7 @@ async fn env_and_workflow_preloads_skip_foreign_and_legacy_tap_skills() {
 	let _env = crate::session::chat::test_support::ENV_LOCK.lock().await;
 	let _guard = DataDirGuard::new();
 	// Workflow step skills are passed to the child through this same environment variable.
-	let _skills = SkillsEnvGuard::set("foreign-preload,legacy-preload,owned-preload");
+	let _skills = SkillsEnvGuard::set("foreign-preload,writer/foreign-preload,legacy-preload,owned-preload");
 	install_owned_skill("writer", "foreign-preload", &[]);
 	install_owned_skill("developer", "owned-preload", &[]);
 	write_file(
@@ -272,7 +272,7 @@ async fn env_and_workflow_preloads_skip_foreign_and_legacy_tap_skills() {
 			.content
 			.contains("# owned-preload body"));
 		assert!(has_active_skill(&sid, "owned-preload"));
-		for denied in ["foreign-preload", "legacy-preload"] {
+		for denied in ["foreign-preload", "writer/foreign-preload", "legacy-preload"] {
 			assert!(!has_active_skill(&sid, denied), "{denied}");
 			assert!(!get_env_skills(&sid).contains(&denied.to_string()), "{denied}");
 		}
@@ -1452,4 +1452,69 @@ async fn run_validators_runs_the_validate_script_of_an_owned_skill() {
 
 	cleanup_session(&sid);
 	get_retry_tracker().write().expect("retry lock").clear();
+}
+
+#[tokio::test]
+#[serial]
+async fn an_active_foreign_skill_never_suppresses_own_rule_activation() {
+	let _env = crate::session::chat::test_support::ENV_LOCK.lock().await;
+	let _guard = DataDirGuard::new();
+	install_owned_skill("developer", "xnotes", &["content(xnotes)"]);
+	install_owned_skill("writer", "xnotes", &["content(xnotes)"]);
+
+	let sid = "__skillauto_foreign_active".to_string();
+	set_session_role(&sid, "developer");
+	let mut session = ChatSession::for_tests(Vec::new());
+	with_session_id(sid.clone(), async {
+		// The pool stays owner-scoped: the own skill is in it, nothing qualified.
+		init_pool("developer");
+		let names = pool_names(&sid);
+		assert!(names.contains(&"xnotes".to_string()), "{names:?}");
+		assert!(!names.iter().any(|name| name.contains('/')), "{names:?}");
+		// The writer namesake, loaded explicitly by reference, is active when the own rule fires.
+		crate::session::context::register_active_skill(&sid, "writer/xnotes", Some("writer"));
+		run_activation("please xnotes now", Path::new("/tmp"), &mut session, &test_config()).await;
+	})
+	.await;
+
+	assert!(
+		session
+			.session
+			.messages
+			.iter()
+			.any(|m| m.content.contains("<skill name=\"xnotes\" tap_namespace=\"developer\"")),
+		"the own rule still activates the own skill: {:?}",
+		session.session.messages
+	);
+	assert!(has_active_skill(&sid, "xnotes"));
+	assert!(has_active_skill(&sid, "writer/xnotes"));
+	cleanup_session(&sid);
+	clear_pool();
+}
+
+#[cfg(unix)] // The fixture executes POSIX shell scripts.
+#[tokio::test]
+#[serial]
+async fn validators_run_for_the_own_skill_only_never_for_a_foreign_active() {
+	let _env = crate::session::chat::test_support::ENV_LOCK.lock().await;
+	let _guard = DataDirGuard::new();
+	let own = install_owned_skill("developer", "xnotes", &[]);
+	write_validate_script(&own, "#!/bin/sh\necho 'own validator' >&2\nexit 1\n");
+	let foreign = install_owned_skill("writer", "xnotes", &[]);
+	write_validate_script(&foreign, "#!/bin/sh\necho 'foreign validator' >&2\nexit 1\n");
+
+	let sid = "__skillauto_foreign_validator".to_string();
+	set_session_role(&sid, "developer");
+	with_session_id(sid.clone(), async {
+		crate::session::context::register_active_skill(&sid, "xnotes", Some("developer"));
+		crate::session::context::register_active_skill(&sid, "writer/xnotes", Some("writer"));
+		let failures = run_validators("assistant output", &std::env::temp_dir()).await;
+		assert_eq!(
+			failures,
+			vec![("xnotes".to_string(), "own validator\n".to_string())],
+			"the foreign skill's validator never runs and the own one still does"
+		);
+	})
+	.await;
+	cleanup_session(&sid);
 }

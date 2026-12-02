@@ -91,14 +91,14 @@ impl<'a> CommandCompleter<'a> {
 		vec!["list", "info", "full", "health", "dump", "validate"]
 	}
 
-	/// Get available skill names for /skill completion (toggle by name).
+	/// Get available skill names for /skill completion (toggle by reference).
 	fn get_skill_names(&self) -> Vec<String> {
 		// Reedline completion can run off the session task.
 		let namespace = crate::session::context::current_session_domain()
 			.unwrap_or_else(|| crate::agent::registry::namespace_of(self.role).to_string());
 		crate::mcp::runtime::skill::find_all_skills_for_namespace(Some(&namespace))
 			.iter()
-			.map(|(meta, _)| meta.name.clone())
+			.map(|entry| entry.reference.clone())
 			.collect()
 	}
 
@@ -837,7 +837,7 @@ impl<'a> CommandCompleter<'a> {
 
 		// Special hint for /skill command
 		if line == "/skill" {
-			return Some(" [<name>|<page>|*pattern*]".to_string());
+			return Some(" [<name>|<ns/name>|<page>|*pattern*]".to_string());
 		}
 
 		// Special hint for /list command

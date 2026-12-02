@@ -19,6 +19,8 @@
 //! `/skill *pattern*`    → filter skills by glob pattern
 //! `/skill *pattern* 2`  → page 2 of the filtered list
 //! `/skill <name>`       → toggle: enable if inactive, disable if active
+//! `/skill <namespace>/<name>` → toggle a skill another tap namespace owns, as listed:
+//!                      loaded as instructions only, none of its capabilities or scripts
 
 use super::super::core::ChatSession;
 use super::{CommandOutput, CommandResult};
@@ -56,25 +58,25 @@ pub async fn handle_skill(session: &mut ChatSession, config: &Config, params: &[
 		return handle_list(Some(arg), page);
 	}
 
-	// Otherwise → toggle skill by exact name
-	let all_skills = crate::mcp::runtime::skill::find_all_skills_with_details();
-	if !all_skills.iter().any(|(m, _)| m.name == arg) {
-		let data = json!({"subcommand": "error", "message": format!("Skill '{}' not found.", arg)});
+	// Otherwise → toggle the skill this reference names: a bare name, the session's
+	// own qualified alias, or another namespace's `<namespace>/<name>` as listed.
+	let Some(key) = crate::mcp::runtime::skill::manual_toggle_key(arg) else {
+		let data = json!({"subcommand": "error", "message": format!("Skill '{arg}' not found.")});
 		return Ok(CommandResult::HandledWithOutput(Box::new(CommandOutput::Skill {
 			data,
 		})));
-	}
+	};
 
 	let session_id = crate::session::context::current_session_id();
 	let is_active = session_id
 		.as_ref()
-		.map(|sid| crate::session::context::get_active_skills(sid).contains(&arg.to_string()))
+		.map(|sid| crate::session::context::get_active_skills(sid).contains(&key))
 		.unwrap_or(false);
 
 	if is_active {
-		handle_forget(arg, config).await
+		handle_forget(&key, config).await
 	} else {
-		handle_use(session, arg, config).await
+		handle_use(session, &key, config).await
 	}
 }
 
@@ -93,33 +95,39 @@ fn handle_list(pattern: Option<&str>, page: usize) -> Result<CommandResult> {
 
 	// Build skill entries with active flag
 	let mut entries: Vec<(serde_json::Value, bool)> = Vec::new();
-	for (meta, skill_dir) in &all_skills {
+	for entry in &all_skills {
 		// Apply glob filter if present
 		if let Some(pat) = pattern {
-			if !glob_match(pat, &meta.name) && !glob_match(pat, &meta.description) {
+			// A pattern may name the bare part of a reference: `/skill notes*` finds `writer/notes`.
+			if !glob_match(pat, &entry.reference)
+				&& !glob_match(pat, &entry.meta.name)
+				&& !glob_match(pat, &entry.meta.description)
+			{
 				continue;
 			}
 		}
 
-		let is_active = active_skills.contains(&meta.name);
-		let has_activate = crate::mcp::runtime::skill::has_activate_script(skill_dir);
-		let has_validate = crate::mcp::runtime::skill::has_validate_script(skill_dir);
+		// Another namespace's skill loads as instructions only: its scripts are not offered.
+		let namespace = entry.foreign_namespace();
+		let has_scripts = namespace.is_none();
 		let mut scripts = Vec::new();
-		if has_activate {
+		if has_scripts && crate::mcp::runtime::skill::has_activate_script(&entry.dir) {
 			scripts.push("activate");
 		}
-		if has_validate {
+		if has_scripts && crate::mcp::runtime::skill::has_validate_script(&entry.dir) {
 			scripts.push("validate");
 		}
 
+		let is_active = active_skills.contains(&entry.reference);
 		entries.push((
 			json!({
-				"name": meta.name,
-				"description": meta.description,
+				"name": entry.reference,
+				"description": entry.meta.description,
 				"active": is_active,
-				"capabilities": meta.capabilities,
-				"domains": meta.domains,
+				"capabilities": entry.meta.capabilities,
+				"domains": entry.meta.domains,
 				"scripts": scripts,
+				"namespace": namespace,
 			}),
 			is_active,
 		));
@@ -209,7 +217,7 @@ async fn handle_use(session: &mut ChatSession, name: &str, config: &Config) -> R
 	let call = crate::mcp::McpToolCall {
 		tool_name: "skill".to_string(),
 		tool_id: format!("cmd_skill_{}", name),
-		parameters: json!({"action": "use_silent", "name": name}),
+		parameters: json!({"action": "use_manual_silent", "name": name}),
 	};
 
 	match crate::mcp::runtime::skill::execute_skill_tool(&call, config).await {

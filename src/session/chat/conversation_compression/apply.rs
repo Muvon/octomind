@@ -970,8 +970,13 @@ pub(super) fn collect_preserved_skills(
 			.iter()
 			.find(|(skill, _)| skill == &name)
 			.map(|(_, ns)| ns.as_str());
+		// Another namespace's skill is active as its explicit `<namespace>/<name>` reference
+		// and survives the fold; a bare name under a foreign owner is cross-namespace
+		// state a role change has left behind.
+		let explicit =
+			crate::mcp::runtime::skill::qualified_skill_reference(&name).is_some_and(|(ns, _)| Some(ns) == owner);
 		if crate::mcp::runtime::skill::message_tap_namespace(&msg.content) != owner
-			|| owner.is_some_and(|owner| Some(owner) != namespace.as_deref())
+			|| owner.is_some_and(|owner| Some(owner) != namespace.as_deref() && !explicit)
 		{
 			continue;
 		}

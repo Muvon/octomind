@@ -31,7 +31,7 @@ Activate it manually, or send a fresh request such as `Review the current change
 ```
 
 Typing `/skill project-review` again toggles it off. This project skill’s `domains:` and `rules:` do not restrict
-manual activation. Tap skills, by contrast, are available only in their owner namespace.
+manual activation. Use a qualified `namespace/name` reference to load instructions from another agent’s tap skill.
 
 ## How Skills Work
 
@@ -44,7 +44,7 @@ skill’s instruction body is injected into the session context, giving the AI d
 
 ### Skill Locations
 
-Octomind discovers skills in this order, with **first-wins** deduplication by frontmatter `name`:
+For bare names, Octomind discovers skills in this order, with **first-wins** deduplication by frontmatter `name`:
 
 1. **Taps** (highest priority) — `<tap>/agents/<namespace>/skills/<name>/SKILL.md` for the current session namespace
 2. **Project universal dir** — `<workdir>/.agents/skills/<name>/SKILL.md`
@@ -56,10 +56,12 @@ The first time Octomind starts, it moves skills from `~/.config/agents/skills/` 
 
 A specialty of an agent is a skill, not a new agent; a variant is the exception (see [Skill or Variant](../integration/04-tap-system.md#skill-or-variant)).
 A namespace is a directory `agents/<namespace>/` of a tap. Its base agent has the tag `<namespace>` and its variants
-have `<namespace>:<variant>`; see [Tap System](../integration/04-tap-system.md#tap-layout). Tap skills are listed and
-loaded by bare name only within their owner namespace. The legacy top-level `<tap>/skills/` directory is not
-searched. Move legacy tap skills under their owner namespace and remove `domains:`. To use another field’s
-expertise, run or delegate to the specialist instead.
+have `<namespace>:<variant>`; see [Tap System](../integration/04-tap-system.md#tap-layout). Manual lists show tap
+skills across all installed agent namespaces. Use a bare name for a skill in the current namespace and
+`namespace/name` for one in another namespace. A cross-namespace load injects the instructions only: it does not
+activate the skill’s capabilities, expose bundled resources, or run its validator. Run or delegate to the owner
+if the task requires its tools. Cross-namespace loads are cleared on a namespace switch. The legacy top-level
+`<tap>/skills/` directory is not searched; move those skills under their owner namespace and remove `domains:`.
 
 A skill pack in either universal directory works without a tap. Plugin skills support listing and manual/env loading,
 but the automatic activation pool currently scans taps, universal directories, and generated bindings only.
@@ -236,8 +238,8 @@ domains: developer devops
   `domains: developer`. `domains: "*"` matches any namespace.
 - Omitting `domains:` keeps a project or global skill out of the automatic activation pool but does not
   prevent manual activation or explicit preloading.
-- Tap skills derive scope from `agents/<namespace>/skills/`, including for manual activation and explicit
-  preloading. A `domains:` field in a tap skill does not change that scope.
+- Tap skills derive automatic activation and preload scope from `agents/<namespace>/skills/`. A `domains:` field
+  in a tap skill does not change that scope. Qualified cross-namespace references are for manual loads only.
 
 ## Environment Variable: OCTOMIND_SKILLS
 
@@ -251,8 +253,8 @@ octomind run developer
 - Skills are loaded at startup and marked as env-loaded; successful `/done` compression omits their injected blocks,
   while automatic compression preserves active skill blocks
 - Declarative rules are not evaluated for env-loaded skills
-- Each name is validated against available skills across all locations, including taps and the universal
-  `<workdir>/.agents/skills` and `~/.agents/skills` directories
+- Use bare names. For tap skills, only the current namespace is eligible. Project, global, and other non-tap
+  sources keep their usual lookup precedence.
 - Unknown skill names are skipped with a warning
 - No alias, substring, glob, or semantic lookup is applied to `OCTOMIND_SKILLS`
 - Already-active skills are not re-injected
@@ -260,8 +262,8 @@ octomind run developer
 ## Validate Script
 
 An optional executable script named `validate` in the skill's own directory (`<tap>/agents/<namespace>/skills/<name>/validate` for a tap skill) checks the assistant response. Automatic validation
-currently searches tap directories only: a validator in a universal directory or plugin is not run by this path. Enable
-`[skills].auto_validation` to use it.
+currently searches tap directories only: a validator in a universal directory or plugin is not run by this path,
+and a manual cross-namespace load does not enroll a validator. Enable `[skills].auto_validation` to use it.
 
 **Protocol:**
 
@@ -352,6 +354,7 @@ List or toggle skills interactively during a session:
 | `/skill *review*` | Filter names/descriptions by a case-insensitive `*` pattern |
 | `/skill *review* 2` | Show page two of the filtered list |
 | `/skill project-review` | Toggle the exact skill name |
+| `/skill developer/spec-authoring` | Toggle that tap skill’s instructions from outside `developer` |
 
 ```text
 /skill
@@ -360,7 +363,7 @@ List or toggle skills interactively during a session:
 /skill project-review
 ```
 
-Tab completion suggests available skill names after `/skill `.
+Tab completion suggests bare names and qualified tap references after `/skill `.
 
 ### `skill` MCP tool
 

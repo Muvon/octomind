@@ -135,7 +135,7 @@ pub const BUILTIN_COMMANDS: [(&str, &str, &str, Reach); 30] = [
 	(
 		SKILL_COMMAND,
 		"[name]",
-		"List skills or toggle by name",
+		"List skills or toggle by name (namespace/name for another agent's skill, instructions only)",
 		Reach::Anywhere,
 	),
 	(

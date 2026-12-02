@@ -114,9 +114,9 @@ async fn test_skill_discovery_and_list() {
 
 		let found = find_all_skills_with_details();
 		assert!(
-			found.iter().any(|(meta, _)| meta.name == SKILL_NAME),
+			found.iter().any(|entry| entry.reference == SKILL_NAME),
 			"project skill not discovered: {:?}",
-			found.iter().map(|(m, _)| m.name.clone()).collect::<Vec<_>>()
+			found.iter().map(|entry| entry.reference.clone()).collect::<Vec<_>>()
 		);
 
 		let (meta, _, content) = find_skill_by_name_pub(SKILL_NAME).expect("skill resolvable by name");
@@ -170,14 +170,28 @@ async fn tap_skill_tool_list_use_and_resources_follow_namespace_ownership() {
 	#[cfg(unix)] // Unix filesystem symlink fixture.
 	std::os::unix::fs::symlink(legacy.join("SKILL.md"), owned.join("references/foreign-link.md")).unwrap();
 
-	for (role, allowed) in [("writer:draft", true), ("developer", false)] {
+	for (role, own) in [("writer:draft", true), ("developer", false)] {
 		let mut config = skill_config();
-		let completion = "/skill scoped-tap-";
-		let (_, suggestions) = CommandCompleter::new(&config, role).complete(completion, completion.len());
-		assert_eq!(suggestions.iter().any(|s| s.replacement == "scoped-tap-notes"), allowed);
-		assert!(!suggestions.iter().any(|s| s.replacement == "scoped-tap-legacy"));
+		// The session's own skill completes by bare name, another namespace's by its
+		// reference; a bare name never completes to another namespace's skill.
+		let listed = if own {
+			"scoped-tap-notes"
+		} else {
+			"writer/scoped-tap-notes"
+		};
+		let typed = if own {
+			"/skill scoped-tap-"
+		} else {
+			"/skill writer/scoped-tap-"
+		};
+		let (_, suggestions) = CommandCompleter::new(&config, role).complete(typed, typed.len());
+		assert_eq!(
+			suggestions.iter().map(|s| s.replacement.as_str()).collect::<Vec<_>>(),
+			[listed],
+			"{role}"
+		);
 
-		let sid = format!("__skilltest_scoped_{allowed}");
+		let sid = format!("__skilltest_scoped_{own}");
 		set_session_role(&sid, role);
 		with_session_id(sid.clone(), async {
 			let mut session = ChatSession::for_tests(Vec::new());
@@ -192,13 +206,18 @@ async fn tap_skill_tool_list_use_and_resources_follow_namespace_ownership() {
 			let CommandOutput::Skill { data } = *output else {
 				panic!("expected skill list")
 			};
-			assert_eq!(data["total"].as_u64(), Some(if allowed { 1 } else { 0 }));
+			assert_eq!(data["total"].as_u64(), Some(1), "{data}");
+			assert_eq!(data["skills"][0]["name"], listed);
+			assert_eq!(
+				data["skills"][0]["namespace"],
+				if own { serde_json::Value::Null } else { json!("writer") }
+			);
 
 			let list = execute_skill_tool(&skill_call(json!({"action": "list", "pattern": "scoped-tap-"})))
 				.await
 				.unwrap();
 			assert!(!list.is_error(), "{}", list.extract_content());
-			assert_eq!(list.extract_content().contains("scoped-tap-notes"), allowed);
+			assert!(list.extract_content().contains(listed), "{}", list.extract_content());
 			assert!(!list.extract_content().contains("scoped-tap-legacy"));
 
 			for action in ["use", "use_silent"] {
@@ -208,12 +227,38 @@ async fn tap_skill_tool_list_use_and_resources_follow_namespace_ownership() {
 				assert!(denied.is_error());
 			}
 
-			if !allowed {
-				let denied = execute_skill_tool(&skill_call(json!({"action": "use", "name": "scoped-tap-notes"})))
-					.await
-					.unwrap();
-				assert!(denied.is_error());
+			if !own {
+				assert!(
+					list.extract_content()
+						.contains("**writer/scoped-tap-notes** [writer · instructions only]"),
+					"{}",
+					list.extract_content()
+				);
+				// Another namespace's skill never loads by bare name: no implicit fallback.
+				for action in ["use", "use_silent", "use_manual_silent"] {
+					let denied = execute_skill_tool(&skill_call(json!({"action": action, "name": "scoped-tap-notes"})))
+						.await
+						.unwrap();
+					assert!(denied.is_error(), "{action}");
+				}
 				assert!(!has_active_skill(&sid, "scoped-tap-notes"));
+
+				// By its reference: instructions only, active under the reference with its owner.
+				let result = execute_skill_tool(&skill_call(
+					json!({"action": "use_manual_silent", "name": "writer/scoped-tap-notes"}),
+				))
+				.await
+				.unwrap();
+				assert!(!result.is_error(), "{}", result.extract_content());
+				assert!(has_active_skill(&sid, "writer/scoped-tap-notes"));
+				let content = take_silent_skill_content().expect("foreign skill was injected");
+				assert!(content.contains("<skill name=\"writer/scoped-tap-notes\" tap_namespace=\"writer\""));
+				assert!(content.contains("scoped-tap-notes body"));
+				assert!(
+					!content.contains("owned.md"),
+					"another namespace's skill brings no resource catalog"
+				);
+				assert!(!content.contains("foreign-link.md"));
 			} else {
 				let result =
 					execute_skill_tool(&skill_call(json!({"action": "use_silent", "name": "scoped-tap-notes"})))
@@ -802,7 +847,7 @@ async fn test_find_skills_across_universal_and_plugin_sources() {
 		crate::session::context::set_session_workdir(&sid.to_string(), workdir.path().to_path_buf());
 		let names: Vec<String> = find_all_skills_with_details()
 			.into_iter()
-			.map(|(meta, _)| meta.name)
+			.map(|entry| entry.reference)
 			.collect();
 		for expected in ["skilltest-uni", "skilltest-plug"] {
 			assert!(
@@ -1530,4 +1575,319 @@ async fn test_skill_use_capabilities_sharing_a_server_add_up_their_tools() {
 	.await;
 
 	crate::session::context::cleanup_session(&sid);
+}
+
+// ---------------------------------------------------------------------------
+// Another namespace's tap skill: listed by reference, loaded as instructions only
+// ---------------------------------------------------------------------------
+
+/// The default tap's on-disk directory inside the current data dir.
+/// `get_taps()` never clones — creating the directory is enough, no network.
+fn default_tap_dir() -> std::path::PathBuf {
+	crate::directories::get_octomind_data_dir()
+		.expect("data dir")
+		.join("taps")
+		.join("muvon")
+		.join("octomind-tap")
+}
+
+/// A tap skill owned by `owner` under `tap_root`: the agent manifest that makes
+/// `owner` a namespace plus `agents/<owner>/skills/<name>/SKILL.md`.
+fn install_tap_skill(
+	tap_root: &std::path::Path,
+	owner: &str,
+	name: &str,
+	frontmatter_extra: &str,
+	body: &str,
+) -> std::path::PathBuf {
+	let agent = tap_root.join("agents").join(owner);
+	std::fs::create_dir_all(&agent).expect("agent dir");
+	std::fs::write(agent.join("default.toml"), "# Title: T\n# Description: D\n").expect("manifest");
+	let skill_dir = agent.join("skills").join(name);
+	std::fs::create_dir_all(&skill_dir).expect("skill dir");
+	std::fs::write(
+		skill_dir.join("SKILL.md"),
+		format!("---\nname: {name}\ndescription: {name} skill\n{frontmatter_extra}---\n\n{body}\n"),
+	)
+	.expect("SKILL.md");
+	skill_dir
+}
+
+async fn skill_action(action: &str, name: &str) -> McpToolResult {
+	execute_skill_tool(&skill_call(serde_json::json!({"action": action, "name": name})))
+		.await
+		.expect("dispatch")
+}
+
+async fn skill_list(pattern: &str) -> String {
+	let result = execute_skill_tool(&skill_call(serde_json::json!({"action": "list", "pattern": pattern})))
+		.await
+		.expect("list dispatches");
+	assert!(!result.is_error(), "{}", result.extract_content());
+	result.extract_content()
+}
+
+/// Run `/skill <arg>` as the developer role and return the typed output's data.
+async fn command_skill(
+	session: &mut crate::session::chat::session::ChatSession,
+	config: &mut crate::config::Config,
+	arg: &str,
+) -> serde_json::Value {
+	use crate::session::chat::session::commands::{CommandOutput, CommandResult};
+	let (_sender, cancelled) = tokio::sync::watch::channel(false);
+	let result = session
+		.process_command(&format!("/skill {arg}"), config, "developer", cancelled)
+		.await
+		.expect("command");
+	let CommandResult::HandledWithOutput(output) = result else {
+		panic!("expected handled output")
+	};
+	let CommandOutput::Skill { data } = *output else {
+		panic!("expected skill output")
+	};
+	data
+}
+
+#[tokio::test]
+#[serial]
+async fn foreign_tap_skills_list_load_and_forget_by_reference_in_both_surfaces() {
+	use crate::session::chat::session::ChatSession;
+	use crate::session::chat_helper::CommandCompleter;
+	use crate::session::context::{
+		active_tap_skills, cleanup_session, has_active_skill, set_session_role, with_session_id,
+	};
+
+	let _env = crate::session::chat::test_support::ENV_LOCK.lock().await;
+	let _data = DataDirGuard::new();
+	let _home = HomeGuard::new();
+	let data_dir = crate::directories::get_octomind_data_dir().expect("data dir");
+	let tap = default_tap_dir();
+
+	// A capability the foreign skill declares: loading it would register its server.
+	write_tap_capability(
+		"skilltest-xcap",
+		"[[mcp.servers]]\nname = \"skilltest-xcap-srv\"\ntype = \"builtin\"\ntimeout_seconds = 30\ntools = []\n",
+	);
+	let writer_skill = install_tap_skill(
+		&tap,
+		"writer",
+		"skilltest-xnotes",
+		"capabilities: skilltest-xcap\n",
+		"WRITER-NOTES",
+	);
+	std::fs::create_dir_all(writer_skill.join("scripts")).expect("scripts dir");
+	std::fs::write(writer_skill.join("scripts").join("hello.sh"), "#!/bin/sh\necho hi\n").expect("script");
+	std::fs::write(writer_skill.join("validate"), "#!/bin/sh\nexit 1\n").expect("validate");
+	// A same-name skill in a second foreign namespace and in the session's own.
+	install_tap_skill(&tap, "reviewer", "skilltest-xnotes", "", "REVIEWER-NOTES");
+	install_tap_skill(&tap, "developer", "skilltest-xnotes", "", "DEV-NOTES");
+	// The same namespace and name in two taps: the user tap is listed first and wins.
+	let alt_tap = data_dir.join("taps").join("acme").join("octomind-alt");
+	install_tap_skill(&alt_tap, "writer", "skilltest-xfirst", "", "ACME-FIRST");
+	install_tap_skill(&tap, "writer", "skilltest-xfirst", "", "BUILTIN-FIRST");
+	std::fs::write(
+		data_dir.join("taps.toml"),
+		format!(
+			"[[taps]]\nname = \"acme/alt\"\nlocal_path = {}\n",
+			toml::Value::String(alt_tap.to_string_lossy().into_owned())
+		),
+	)
+	.expect("taps.toml");
+
+	let mut config = skill_config();
+	let sid = "__skilltest_foreign_refs".to_string();
+	set_session_role(&sid, "developer");
+	with_session_id(sid.clone(), async {
+		crate::session::inbox::init_inbox_for_session();
+		// Listing: the own namesake bare, every foreign skill under its own identity.
+		let entries = find_all_skills_with_details();
+		let entry = |reference: &str| {
+			entries
+				.iter()
+				.find(|entry| entry.reference == reference)
+				.unwrap_or_else(|| {
+					panic!(
+						"{reference} missing: {:?}",
+						entries.iter().map(|e| &e.reference).collect::<Vec<_>>()
+					)
+				})
+		};
+		assert_eq!(entry("skilltest-xnotes").foreign_namespace(), None);
+		assert_eq!(entry("writer/skilltest-xnotes").foreign_namespace(), Some("writer"));
+		assert_eq!(entry("reviewer/skilltest-xnotes").foreign_namespace(), Some("reviewer"));
+		assert_eq!(
+			entries
+				.iter()
+				.filter(|entry| entry.reference.ends_with("/skilltest-xfirst"))
+				.count(),
+			1,
+			"one identity per namespace and name"
+		);
+
+		// Bare lookup precedence is untouched: the own namesake wins, a reference is not a path.
+		assert!(find_skill_by_name_pub("skilltest-xnotes")
+			.expect("own namesake")
+			.2
+			.contains("DEV-NOTES"));
+		assert!(find_skill_by_name_pub("writer/skilltest-xnotes").is_none());
+
+		// skill(action=list): the reference, its namespace, instructions only.
+		let list = skill_list("skilltest-xnotes").await;
+		assert!(list.contains("**skilltest-xnotes**"), "{list}");
+		assert!(
+			list.contains("**writer/skilltest-xnotes** [writer · instructions only]"),
+			"{list}"
+		);
+		assert!(
+			list.contains("**reviewer/skilltest-xnotes** [reviewer · instructions only]"),
+			"{list}"
+		);
+
+		// use by reference (the model's path): instructions only, active under the
+		// reference with its real owner. No capability, server or script is touched.
+		let used = skill_action("use", "writer/skilltest-xnotes").await;
+		assert!(!used.is_error(), "{}", used.extract_content());
+		let used_text = text_of(&used);
+		assert!(
+			used_text.contains("Skill 'writer/skilltest-xnotes' is now active."),
+			"{used_text}"
+		);
+		assert!(used_text.contains("instructions only"), "{used_text}");
+		assert!(!used_text.contains("Loaded capability"), "{used_text}");
+		assert!(!used_text.contains("missing tools"), "{used_text}");
+		assert!(crate::session::context::get_dynamic_server_for_session(&sid, "skilltest-xcap-srv").is_none());
+		assert_eq!(
+			active_tap_skills(&sid),
+			vec![("writer/skilltest-xnotes".to_string(), "writer".to_string())]
+		);
+		let queued = crate::session::inbox::try_pop_inbox_message().expect("queued for injection");
+		assert!(queued
+			.content
+			.contains("<skill name=\"writer/skilltest-xnotes\" tap_namespace=\"writer\""));
+		assert!(queued.content.contains("WRITER-NOTES"));
+		assert!(
+			!queued.content.contains("hello.sh"),
+			"no resource catalog for another namespace's skill"
+		);
+		assert!(
+			crate::session::inbox::try_pop_inbox_message().is_none(),
+			"one injection"
+		);
+
+		// The reference is the identity: again is already-active, the bare name is the own skill.
+		assert!(text_of(&skill_action("use", "writer/skilltest-xnotes").await).contains("is already active"));
+		skill_action("use", "skilltest-xnotes").await;
+		let own_queued = crate::session::inbox::try_pop_inbox_message().expect("own skill queued");
+		assert!(own_queued.content.contains("DEV-NOTES"));
+		let list = skill_list("skilltest-xnotes").await;
+		assert!(list.contains("**skilltest-xnotes** ✓ [active]"), "{list}");
+		assert!(
+			list.contains("**writer/skilltest-xnotes** ✓ [active] [writer · instructions only]"),
+			"{list}"
+		);
+
+		// forget by reference leaves the namesake alone; it is never an alias of them.
+		let not_active = skill_action("forget", "reviewer/skilltest-xnotes").await;
+		assert!(not_active.is_error(), "{}", not_active.extract_content());
+		let forgot = skill_action("forget", "writer/skilltest-xnotes").await;
+		assert!(!forgot.is_error(), "{}", forgot.extract_content());
+		assert!(!has_active_skill(&sid, "writer/skilltest-xnotes"));
+		assert!(has_active_skill(&sid, "skilltest-xnotes"));
+
+		// First tap wins for the same namespace and name.
+		skill_action("use", "writer/skilltest-xfirst").await;
+		let first = crate::session::inbox::try_pop_inbox_message().expect("queued");
+		assert!(first.content.contains("ACME-FIRST"), "{}", first.content);
+		assert!(!first.content.contains("BUILTIN-FIRST"));
+		skill_action("forget", "writer/skilltest-xfirst").await;
+
+		// A reference is two validated names, never a path.
+		for bad in [
+			"../skilltest-xnotes",
+			"writer/../skilltest-xnotes",
+			"writer/",
+			"/skilltest-xnotes",
+			"writer/skilltest-xnotes/extra",
+			"Writer/skilltest-xnotes",
+			"writer/./skilltest-xnotes",
+		] {
+			for action in ["use", "use_manual_silent", "forget"] {
+				let denied = skill_action(action, bad).await;
+				assert!(denied.is_error(), "{action} {bad}: {}", denied.extract_content());
+			}
+		}
+
+		// Preloads keep the bare lookup: a reference is not found there.
+		let preload = skill_action("use_silent", "reviewer/skilltest-xnotes").await;
+		assert!(preload.is_error(), "{}", preload.extract_content());
+		assert!(!has_active_skill(&sid, "reviewer/skilltest-xnotes"));
+
+		// Completion offers the references next to the bare names.
+		let completion = "/skill writer/skilltest-x";
+		let (_, suggestions) = CommandCompleter::new(&config, "developer").complete(completion, completion.len());
+		for expected in ["writer/skilltest-xnotes", "writer/skilltest-xfirst"] {
+			assert!(suggestions.iter().any(|s| s.replacement == expected), "{suggestions:?}");
+		}
+		let completion = "/skill skilltest-xno";
+		let (_, suggestions) = CommandCompleter::new(&config, "developer").complete(completion, completion.len());
+		assert_eq!(
+			suggestions.iter().map(|s| s.replacement.as_str()).collect::<Vec<_>>(),
+			["skilltest-xnotes"]
+		);
+
+		// /skill toggles by reference, then forgets by it.
+		let mut session = ChatSession::for_tests(Vec::new());
+		let data = command_skill(&mut session, &mut config, "writer/skilltest-xnotes").await;
+		assert_eq!(data["subcommand"], "use", "{data}");
+		assert_eq!(data["name"], "writer/skilltest-xnotes");
+		let injected = &session.session.messages.last().expect("injected").content;
+		assert!(injected.contains("<skill name=\"writer/skilltest-xnotes\" tap_namespace=\"writer\""));
+		assert!(injected.contains("WRITER-NOTES"));
+		assert!(!injected.contains("hello.sh"));
+		let data = command_skill(&mut session, &mut config, "writer/skilltest-xnotes").await;
+		assert_eq!(data["subcommand"], "forget", "{data}");
+		assert!(!has_active_skill(&sid, "writer/skilltest-xnotes"));
+		assert!(has_active_skill(&sid, "skilltest-xnotes"));
+
+		// The own skill answers to its qualified alias and stays active under its bare name.
+		let data = command_skill(&mut session, &mut config, "developer/skilltest-xnotes").await;
+		assert_eq!(data["subcommand"], "forget", "{data}");
+		assert_eq!(data["name"], "skilltest-xnotes");
+		let data = command_skill(&mut session, &mut config, "developer/skilltest-xnotes").await;
+		assert_eq!(data["subcommand"], "use", "{data}");
+		assert_eq!(data["name"], "skilltest-xnotes");
+		assert!(has_active_skill(&sid, "skilltest-xnotes"));
+		assert!(!has_active_skill(&sid, "developer/skilltest-xnotes"));
+
+		let data = command_skill(&mut session, &mut config, "writer/no-such-skill").await;
+		assert_eq!(data["subcommand"], "error", "{data}");
+		assert!(data["message"].as_str().expect("message").contains("not found"));
+
+		// The /skill list shows every identity and the namespace it comes from; a
+		// foreign entry offers no scripts even when the skill directory has them.
+		let data = command_skill(&mut session, &mut config, "*skilltest-xnotes*").await;
+		assert_eq!(data["total"], 3, "{data}");
+		let listed: Vec<(String, serde_json::Value, serde_json::Value)> = data["skills"]
+			.as_array()
+			.expect("skills array")
+			.iter()
+			.map(|skill| {
+				(
+					skill["name"].as_str().expect("name").to_string(),
+					skill["namespace"].clone(),
+					skill["scripts"].clone(),
+				)
+			})
+			.collect();
+		assert_eq!(
+			listed,
+			vec![
+				("skilltest-xnotes".to_string(), serde_json::Value::Null, json!([])),
+				("reviewer/skilltest-xnotes".to_string(), json!("reviewer"), json!([])),
+				("writer/skilltest-xnotes".to_string(), json!("writer"), json!([])),
+			]
+		);
+	})
+	.await;
+	cleanup_session(&sid);
 }

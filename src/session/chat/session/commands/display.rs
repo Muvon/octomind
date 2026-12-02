@@ -2854,6 +2854,10 @@ fn display_skill_list(data: &serde_json::Value) {
 		if !scripts.is_empty() {
 			meta.push(format!("scripts: {}", scripts));
 		}
+		// Another namespace's skill is listed by its reference and loads as instructions only.
+		if let Some(namespace) = skill.get("namespace").and_then(|v| v.as_str()) {
+			meta.push(format!("from {namespace} · instructions only"));
+		}
 		if !meta.is_empty() {
 			block_row_text(&meta.join(" | ").dimmed().to_string());
 		}

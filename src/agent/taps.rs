@@ -286,6 +286,19 @@ impl Tap {
 		Ok(dirs)
 	}
 
+	/// The namespaces of this tap that can own skills (see skill_dirs), each once, in
+	/// name order. Manifests sort by tag, where `a`, `a-b` and `a:variant` do not group.
+	pub fn skill_namespaces(&self) -> Result<Vec<String>> {
+		let mut namespaces: Vec<String> = self
+			.agent_manifests()?
+			.iter()
+			.map(|(tag, _)| namespace_of(tag).to_string())
+			.collect();
+		namespaces.sort();
+		namespaces.dedup();
+		Ok(namespaces)
+	}
+
 	/// Returns the deps directory path for this tap.
 	pub fn deps_dir(&self) -> Result<PathBuf> {
 		Ok(self.local_dir()?.join("deps"))

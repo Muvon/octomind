@@ -20,8 +20,10 @@
 //! (https://agentskills.io/specification).
 //!
 //! Actions:
-//! - `list`   — discover available skills across all taps (filterable, paginated)
-//! - `use`    — inject a skill's content into the current session context
+//! - `list`   — the session's skills by bare name, every other tap namespace's as
+//!   `<namespace>/<name>` (filterable, paginated)
+//! - `use`    — inject a skill's content into the current session context; another
+//!   namespace's skill loads by its reference, instructions only.
 //! - `forget` — remove a skill from context (triggers forced compression)
 
 use crate::agent::taps::Tap;
@@ -596,8 +598,29 @@ fn missing_tools(allowed_tools: &[String]) -> Vec<String> {
 // Skill discovery across all taps
 // ---------------------------------------------------------------------------
 
-/// Scan for skills available to the current session. Tap skills are namespace-owned.
-pub fn find_all_skills_with_details() -> Vec<(SkillMeta, PathBuf)> {
+/// One skill of the manual union listed by /skill and skill(action=list).
+#[derive(Debug, Clone)]
+pub struct SkillEntry {
+	pub meta: SkillMeta,
+	pub dir: PathBuf,
+	/// The bare name for a skill of the session's namespace and for a non-tap skill;
+	/// `<namespace>/<name>` for a skill another namespace owns.
+	pub reference: String,
+}
+
+impl SkillEntry {
+	/// The namespace owning this skill when it is not the session's. Such a skill
+	/// is listed and loaded by its reference only, as instructions (see execute_use).
+	pub fn foreign_namespace(&self) -> Option<&str> {
+		if self.reference == self.meta.name {
+			return None;
+		}
+		Some(self.meta.domains[0].as_str())
+	}
+}
+
+/// Every skill the manual surfaces offer in the current session.
+pub fn find_all_skills_with_details() -> Vec<SkillEntry> {
 	find_all_skills_for_namespace(crate::session::context::current_session_domain().as_deref())
 }
 
@@ -701,7 +724,11 @@ pub(crate) fn universal_skill_dirs(workdir: &std::path::Path) -> Vec<PathBuf> {
 	dirs
 }
 
-pub(crate) fn find_all_skills_for_namespace(namespace: Option<&str>) -> Vec<(SkillMeta, PathBuf)> {
+/// Every skill a manual surface may list for a session in `namespace`: the skills
+/// of that namespace and the non-tap skills by bare name (a tap skill wins a name
+/// clash, as in lookup), then every other namespace's tap skills as
+/// `<namespace>/<name>`, the first tap that has that namespace and name winning.
+pub fn find_all_skills_for_namespace(namespace: Option<&str>) -> Vec<SkillEntry> {
 	let taps = match crate::agent::taps::get_taps() {
 		Ok(t) => t,
 		Err(e) => {
@@ -710,12 +737,48 @@ pub(crate) fn find_all_skills_for_namespace(namespace: Option<&str>) -> Vec<(Ski
 		}
 	};
 
+	let mut skills: Vec<SkillEntry> = owned_and_local_skills(&taps, namespace)
+		.into_iter()
+		.map(|(meta, dir)| SkillEntry {
+			reference: meta.name.clone(),
+			meta,
+			dir,
+		})
+		.collect();
+
+	// 4. Other namespaces' tap skills: explicit references, one identity per namespace.
+	let mut seen_references = std::collections::HashSet::new();
+	for tap in &taps {
+		for owner in tap.skill_namespaces().unwrap_or_default() {
+			if Some(owner.as_str()) == namespace {
+				continue;
+			}
+			for skill in skills_in_dirs(tap.skill_dirs(&owner).unwrap_or_default().into_iter(), &owner, None) {
+				let reference = format!("{owner}/{}", skill.meta.name);
+				// Only a reference that use accepts, so every listed entry is loadable.
+				if qualified_skill_reference(&reference).is_some() && seen_references.insert(reference.clone()) {
+					skills.push(SkillEntry {
+						reference,
+						meta: skill.meta,
+						dir: skill.dir,
+					});
+				}
+			}
+		}
+	}
+
+	skills
+}
+
+/// The skills of `namespace` and the non-tap skills, by bare name: the session's
+/// own tap skills first, then shared dirs, plugins and plugin-registered dirs.
+fn owned_and_local_skills(taps: &[Tap], namespace: Option<&str>) -> Vec<(SkillMeta, PathBuf)> {
 	let mut skills = Vec::new();
 	let mut seen_names = std::collections::HashSet::new();
 
 	// 1. Tap skills (highest priority)
 	if let Some(namespace) = namespace {
-		for skill in tap_skills(&taps, namespace, None) {
+		for skill in tap_skills(taps, namespace, None) {
 			if seen_names.insert(skill.meta.name.clone()) {
 				skills.push((skill.meta, skill.dir));
 			}
@@ -792,6 +855,39 @@ pub fn find_skill_by_name_pub(name: &str) -> Option<(SkillMeta, PathBuf, String)
 	find_skill_by_name(name).map(|skill| (skill.meta, skill.dir, skill.content))
 }
 
+/// A skill directory name per the AgentSkills specification: lowercase letters,
+/// digits and hyphens, no leading or trailing hyphen. The namespace of a reference
+/// is an agent name, which is what a tap may own skills under.
+fn is_valid_skill_name(name: &str) -> bool {
+	!name.is_empty()
+		&& name.len() <= 64
+		&& name
+			.chars()
+			.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+		&& !name.starts_with('-')
+		&& !name.ends_with('-')
+}
+
+/// Split a `<namespace>/<name>` reference to another namespace's tap skill. Both
+/// parts must be names a tap can own, so a reference never becomes a path.
+pub(crate) fn qualified_skill_reference(reference: &str) -> Option<(&str, &str)> {
+	let (namespace, name) = reference.split_once('/')?;
+	(crate::agent::registry::is_valid_agent_name(namespace) && is_valid_skill_name(name)).then_some((namespace, name))
+}
+
+/// The key an explicitly loaded skill is active under. A skill of another namespace
+/// is `<namespace>/<name>` — the reference `list` shows — so its body keeps its
+/// owner while the bare name stays the current namespace's own.
+pub(crate) fn active_key(reference: &str) -> &str {
+	match qualified_skill_reference(reference) {
+		Some((namespace, _)) if Some(namespace) != crate::session::context::current_session_domain().as_deref() => {
+			reference
+		}
+		Some((_, name)) => name,
+		None => reference,
+	}
+}
+
 pub(super) struct LocalSkill {
 	pub(super) meta: SkillMeta,
 	pub(super) dir: PathBuf,
@@ -806,29 +902,41 @@ pub(super) fn tap_skills<'a>(
 	namespace: &'a str,
 	name: Option<&'a str>,
 ) -> impl Iterator<Item = LocalSkill> + 'a {
-	taps.iter()
-		.flat_map(move |tap| tap.skill_dirs(namespace).unwrap_or_default())
-		.filter_map(move |dir| {
-			let dir_name = dir.file_name()?.to_str()?;
-			if name.is_some_and(|name| name != dir_name) {
-				return None;
-			}
-			let skill_md = dir.join("SKILL.md");
-			if !skill_md.symlink_metadata().is_ok_and(|meta| meta.is_file()) {
-				return None;
-			}
-			let content = fs::read_to_string(skill_md).ok()?;
-			let meta = parse_skill_meta_with_owner(&content, Some(namespace))?;
-			if meta.name != dir_name {
-				return None;
-			}
-			Some(LocalSkill {
-				meta,
-				dir,
-				content,
-				tap_owned: true,
-			})
+	skills_in_dirs(
+		taps.iter()
+			.flat_map(move |tap| tap.skill_dirs(namespace).unwrap_or_default()),
+		namespace,
+		name,
+	)
+}
+
+/// The parse half of tap_skills: skill directories already known to belong to `namespace`.
+fn skills_in_dirs<'a>(
+	dirs: impl Iterator<Item = PathBuf> + 'a,
+	namespace: &'a str,
+	name: Option<&'a str>,
+) -> impl Iterator<Item = LocalSkill> + 'a {
+	dirs.filter_map(move |dir| {
+		let dir_name = dir.file_name()?.to_str()?;
+		if name.is_some_and(|name| name != dir_name) {
+			return None;
+		}
+		let skill_md = dir.join("SKILL.md");
+		if !skill_md.symlink_metadata().is_ok_and(|meta| meta.is_file()) {
+			return None;
+		}
+		let content = fs::read_to_string(skill_md).ok()?;
+		let meta = parse_skill_meta_with_owner(&content, Some(namespace))?;
+		if meta.name != dir_name {
+			return None;
+		}
+		Some(LocalSkill {
+			meta,
+			dir,
+			content,
+			tap_owned: true,
 		})
+	})
 }
 
 pub(super) fn find_tap_skill(name: &str) -> Option<LocalSkill> {
@@ -951,7 +1059,10 @@ pub(crate) fn retire_tap_skill_bodies(messages: &mut [crate::session::Message], 
 			continue;
 		};
 		let retire = if let Some(owner) = message_tap_namespace(&message.content) {
-			Some(owner) != keep_namespace
+			// A skill browsed under another namespace's reference does not survive a namespace
+			// change, not even into its owner's: from there it is known by its bare name alone,
+			// so the qualified body would be unreachable and could be loaded a second time.
+			qualified_skill_reference(name).is_some() || Some(owner) != keep_namespace
 		} else if message
 			.content
 			.trim_start()
@@ -979,7 +1090,9 @@ pub(crate) fn retire_tap_skill_bodies(messages: &mut [crate::session::Message], 
 /// Retire grants and queued instructions before building the destination role's tool filter.
 pub(crate) fn revoke_tap_skills_except(session_id: &crate::session::context::SessionId, keep_namespace: Option<&str>) {
 	for (name, owner) in crate::session::context::active_tap_skills(session_id) {
-		if Some(owner.as_str()) != keep_namespace {
+		// The active key of a reference load is retired with any namespace change (see
+		// retire_tap_skill_bodies); its owner alone would keep it into its own namespace.
+		if qualified_skill_reference(&name).is_some() || Some(owner.as_str()) != keep_namespace {
 			release_skill(session_id, &name);
 			crate::session::context::remove_env_skill(session_id, &name);
 			crate::session::inbox::remove_skill_messages(session_id, &name);
@@ -999,11 +1112,11 @@ pub fn get_skill_function() -> McpFunction {
 		description: r#"Manage local, tap, and MCP skills. Skills are reusable instruction packs that inject domain knowledge into context.
 
 Actions:
-- list: discover available skills, including server-qualified MCP skill references. Supports optional pattern (substring filter on name/description), offset, and limit (default 20).
-- use: activate a local skill or load an MCP skill as tool output. For an MCP skill, use the server-qualified reference from list, or a direct skill:// URI when only one MCP skills server is connected.
-- forget: remove an activated local skill from context. The injected text is cleaned up at the next compression, not at once.
+- list: discover available skills: your own by name, other tap namespaces' as <namespace>/<name>, and server-qualified MCP skill references. Supports optional pattern (substring filter on name/description), offset, and limit (default 20).
+- use: activate a local skill or load an MCP skill as tool output. A skill of another tap namespace is loaded by its <namespace>/<name> reference from list, as instructions only: none of its capabilities, servers or scripts are enabled. For an MCP skill, use the server-qualified reference from list, or a direct skill:// URI when only one MCP skills server is connected.
+- forget: remove an activated local skill from context, by the name or <namespace>/<name> reference it was loaded under. The injected text is cleaned up at the next compression, not at once.
 
-Workflow: list to explore and use to load a skill. Tap skills are available only to their owning agent namespace and its variants; delegate work that needs another namespace to an agent in that namespace. Forget a local skill when it is no longer needed."#.to_string(),
+Workflow: list to explore and use to load a skill. Your own tap skills load by bare name; another namespace's skill needs its qualified reference, and work that needs that namespace's tools is still delegated to an agent in that namespace. Forget a local skill when it is no longer needed."#.to_string(),
 		parameters: json!({
 			"type": "object",
 			"properties": {
@@ -1014,7 +1127,7 @@ Workflow: list to explore and use to load a skill. Tap skills are available only
 				},
 				"name": {
 					"type": "string",
-					"description": "Local skill name or server-qualified MCP skill reference (required for use and local forget)"
+					"description": "Skill name, <namespace>/<name> reference of another tap namespace's skill, or server-qualified MCP skill reference (required for use and local forget)"
 				},
 				"resource": {
 					"type": "string",
@@ -1067,8 +1180,9 @@ pub async fn execute_skill_tool(call: &McpToolCall, config: &Config) -> Result<M
 
 	match action.as_str() {
 		"list" => execute_list(call).await,
-		"use" => execute_use(call, false, config).await,
-		"use_silent" => execute_use(call, true, config).await,
+		"use" => execute_use(call, UseRequest::Model, config).await,
+		"use_manual_silent" => execute_use(call, UseRequest::Command, config).await,
+		"use_silent" => execute_use(call, UseRequest::Preload, config).await,
 		"forget" => execute_forget(call),
 		other => Ok(McpToolResult::error(
 			call.tool_name.clone(),
@@ -1107,7 +1221,7 @@ async fn execute_list(call: &McpToolCall) -> Result<McpToolResult, String> {
 	};
 	let filtered: Vec<_> = local
 		.iter()
-		.map(|(meta, _)| (meta.name.clone(), meta.description.as_str(), Some(meta)))
+		.map(|entry| (entry.reference.clone(), entry.meta.description.as_str(), Some(entry)))
 		.chain(remote.iter().map(|(server, skill)| {
 			(
 				format!("{server}:{}", skill.uri),
@@ -1154,15 +1268,23 @@ async fn execute_list(call: &McpToolCall) -> Result<McpToolResult, String> {
 	)];
 	lines.push(String::new());
 
-	for (name, description, meta) in page {
+	for (name, description, entry) in page {
 		let active_marker = if active_skills.contains(name) {
 			" ✓ [active]"
 		} else {
 			""
 		};
-		let compat_marker = match meta {
-			Some(meta) => {
-				let unavailable = missing_tools(&meta.allowed_tools);
+		let compat_marker = match entry {
+			// Another namespace's skill loads as instructions only: no capability
+			// loading follows, so its tools and scripts are not announced.
+			Some(entry) if entry.foreign_namespace().is_some() => {
+				format!(
+					" [{} · instructions only]",
+					entry.foreign_namespace().unwrap_or_default()
+				)
+			}
+			Some(entry) => {
+				let unavailable = missing_tools(&entry.meta.allowed_tools);
 				if unavailable.is_empty() {
 					String::new()
 				} else {
@@ -1173,7 +1295,7 @@ async fn execute_list(call: &McpToolCall) -> Result<McpToolResult, String> {
 		};
 		lines.push(format!("**{name}**{active_marker}{compat_marker}"));
 		lines.push(format!("  {description}"));
-		if let Some(compat) = meta.and_then(|meta| meta.compatibility.as_ref()) {
+		if let Some(compat) = entry.and_then(|entry| entry.meta.compatibility.as_ref()) {
 			lines.push(format!("  Compatibility: {compat}"));
 		}
 		lines.push(String::new());
@@ -1271,7 +1393,66 @@ async fn enable_skill_server(
 	}
 }
 
-async fn execute_use(call: &McpToolCall, silent: bool, config: &Config) -> Result<McpToolResult, String> {
+/// Who asked for a skill. A preload (OCTOMIND_SKILLS, auto-activation) names its
+/// skills by bare name in the owning namespace only; a model or `/skill` call may
+/// also name another namespace's tap skill explicitly, as `<namespace>/<name>`.
+#[derive(Clone, Copy)]
+enum UseRequest {
+	Model,
+	Command,
+	Preload,
+}
+
+/// What a use reference names: the skill, the key it is active under (see active_key)
+/// and, for another namespace's skill, its owner. That skill loads as instructions only.
+struct UseTarget {
+	skill: LocalSkill,
+	key: String,
+	foreign_owner: Option<String>,
+}
+
+fn resolve_use(reference: &str, request: UseRequest) -> Option<UseTarget> {
+	// A preload keeps the bare lookup: it never reaches another namespace's skill.
+	let qualified = match request {
+		UseRequest::Preload => None,
+		_ => qualified_skill_reference(reference),
+	};
+	let skill = match qualified {
+		Some((namespace, name)) => {
+			let taps = match crate::agent::taps::get_taps() {
+				Ok(taps) => taps,
+				Err(e) => {
+					crate::log_debug!("skill: failed to get taps: {}", e);
+					return None;
+				}
+			};
+			let mut skills = tap_skills(&taps, namespace, Some(name));
+			skills.next()?
+		}
+		None => find_skill_by_name(reference)?,
+	};
+	let foreign_owner = match qualified {
+		Some((namespace, _)) if Some(namespace) != crate::session::context::current_session_domain().as_deref() => {
+			Some(namespace.to_string())
+		}
+		_ => None,
+	};
+	Some(UseTarget {
+		skill,
+		key: active_key(reference).to_string(),
+		foreign_owner,
+	})
+}
+
+/// The key the `/skill` toggle acts on for `reference`, when it names a loadable
+/// skill: a bare name, the session's own `<namespace>/<name>` alias, or another
+/// namespace's skill by its reference.
+pub(crate) fn manual_toggle_key(reference: &str) -> Option<String> {
+	resolve_use(reference, UseRequest::Command).map(|target| target.key)
+}
+
+async fn execute_use(call: &McpToolCall, request: UseRequest, config: &Config) -> Result<McpToolResult, String> {
+	let silent = !matches!(request, UseRequest::Model);
 	let name = match call.parameters.get("name") {
 		Some(Value::String(n)) if !n.trim().is_empty() => n.clone(),
 		Some(_) => {
@@ -1310,40 +1491,46 @@ async fn execute_use(call: &McpToolCall, silent: bool, config: &Config) -> Resul
 		}
 	}
 
-	// Resolve the skill in the current namespace and other available sources.
-	let LocalSkill {
-		meta,
-		dir: skill_dir,
-		content,
-		tap_owned,
-	} = match find_skill_by_name(&name) {
-		Some(s) => s,
-		None => {
-			return Ok(McpToolResult::error(
-				call.tool_name.clone(),
-				call.tool_id.clone(),
-				format!(
-					"Skill '{}' not found. Use skill(action=\"list\") to see available skills.",
-					name
-				),
-			))
-		}
+	let Some(UseTarget {
+		skill: LocalSkill {
+			meta,
+			dir: skill_dir,
+			content,
+			tap_owned,
+		},
+		key,
+		foreign_owner,
+	}) = resolve_use(&name, request)
+	else {
+		return Ok(McpToolResult::error(
+			call.tool_name.clone(),
+			call.tool_id.clone(),
+			format!(
+				"Skill '{}' not found. Use skill(action=\"list\") to see available skills.",
+				name
+			),
+		));
 	};
 
 	// Already active — inform but don't re-inject
-	if crate::session::context::has_active_skill(&session_id, &name) {
+	if crate::session::context::has_active_skill(&session_id, &key) {
 		return Ok(McpToolResult::success(
 			call.tool_name.clone(),
 			call.tool_id.clone(),
 			format!(
 				"Skill '{}' is already active in this session. Use forget to remove it first.",
-				name
+				key
 			),
 		));
 	}
 
-	// Tier 3: append resource catalog (scripts/, references/, assets/)
-	let resources = build_resource_catalog(&skill_dir, tap_owned);
+	// Tier 3: append resource catalog (scripts/, references/, assets/). Another
+	// namespace's skill brings instructions only: no scripts, capabilities or servers.
+	let resources = if foreign_owner.is_some() {
+		String::new()
+	} else {
+		build_resource_catalog(&skill_dir, tap_owned)
+	};
 
 	// Auto-load required capabilities — resolves to MCP servers and enables them.
 	// Uses refcounting so shared capabilities are only offloaded when the last skill forgets.
@@ -1356,7 +1543,7 @@ async fn execute_use(call: &McpToolCall, silent: bool, config: &Config) -> Resul
 		.iter()
 		.map(|server| server.name().to_string())
 		.collect();
-	if !meta.capabilities.is_empty() {
+	if !meta.capabilities.is_empty() && foreign_owner.is_none() {
 		let overrides = config.capabilities.clone();
 
 		for cap_name in &meta.capabilities {
@@ -1404,7 +1591,7 @@ async fn execute_use(call: &McpToolCall, silent: bool, config: &Config) -> Resul
 						if let Some(loaded) = enable_skill_server(
 							server_config,
 							tool_filter,
-							(&format!("capability '{}'", cap_name), &name),
+							(&format!("capability '{}'", cap_name), &key),
 							&session_id,
 							config,
 							&config_server_names,
@@ -1419,7 +1606,7 @@ async fn execute_use(call: &McpToolCall, silent: bool, config: &Config) -> Resul
 						let granted_servers: Vec<String> = granted_on_role_servers.keys().cloned().collect();
 						crate::config::runtime_overlay::set_skill_extras(
 							&session_id,
-							&name,
+							&key,
 							&resolved.name,
 							granted_on_role_servers,
 						);
@@ -1453,13 +1640,15 @@ async fn execute_use(call: &McpToolCall, silent: bool, config: &Config) -> Resul
 
 	// Agent Plugins: a skill shipped inside a plugin brings the plugin's
 	// mcp.json servers, refcounted like capability servers so forget offloads them.
-	if let Some(plugin) = crate::mcp::runtime::plugin::plugin_for_skill_dir(&skill_dir) {
+	if let Some(plugin) =
+		crate::mcp::runtime::plugin::plugin_for_skill_dir(&skill_dir).filter(|_| foreign_owner.is_none())
+	{
 		let mut loaded_servers = Vec::new();
 		for server_config in crate::mcp::runtime::plugin::load_mcp_servers(&plugin) {
 			if let Some(loaded) = enable_skill_server(
 				server_config,
 				None,
-				(&format!("plugin '{}'", plugin.name), &name),
+				(&format!("plugin '{}'", plugin.name), &key),
 				&session_id,
 				config,
 				&config_server_names,
@@ -1480,10 +1669,15 @@ async fn execute_use(call: &McpToolCall, silent: bool, config: &Config) -> Resul
 	}
 
 	// Record which servers this skill loaded for proper offloading on forget
-	crate::session::context::set_skill_capability_servers(&session_id, &name, servers_loaded_by_this_skill);
+	crate::session::context::set_skill_capability_servers(&session_id, &key, servers_loaded_by_this_skill);
 
-	// Tool compatibility: warn if required tools are still missing after capability loading
-	let unavailable = missing_tools(&meta.allowed_tools);
+	// Tool compatibility: warn if required tools are still missing after capability
+	// loading. Nothing is loaded for another namespace's skill, so nothing is promised.
+	let unavailable = if foreign_owner.is_some() {
+		Vec::new()
+	} else {
+		missing_tools(&meta.allowed_tools)
+	};
 	let tool_warning = if unavailable.is_empty() {
 		String::new()
 	} else {
@@ -1493,9 +1687,10 @@ async fn execute_use(call: &McpToolCall, silent: bool, config: &Config) -> Resul
 		)
 	};
 
-	// Register as active
+	// Register as active. A tap skill carries its real owner whatever key it is
+	// active under, so a role change still retires it as that namespace's.
 	let owner = tap_owned.then(|| meta.domains[0].as_str());
-	crate::session::context::register_active_skill(&session_id, &name, owner);
+	crate::session::context::register_active_skill(&session_id, &key, owner);
 
 	// Persist provenance in the envelope, since names can be reused by another namespace.
 	let body = strip_frontmatter(&content);
@@ -1504,7 +1699,7 @@ async fn execute_use(call: &McpToolCall, silent: bool, config: &Config) -> Resul
 		|| "source=\"local\"".to_string(),
 		|ns| format!("tap_namespace=\"{ns}\""),
 	);
-	let mut injection_content = format!("<skill name=\"{name}\" {source} description=\"{description}\">\n{body}");
+	let mut injection_content = format!("<skill name=\"{key}\" {source} description=\"{description}\">\n{body}");
 	if !resources.is_empty() {
 		injection_content.push_str(&resources);
 	}
@@ -1517,29 +1712,34 @@ async fn execute_use(call: &McpToolCall, silent: bool, config: &Config) -> Resul
 		LAST_SKILL_CONTENT.with(|cell| {
 			*cell.borrow_mut() = Some(injection_content);
 		});
-		crate::log_debug!("skill: silently activated '{}' in session {}", name, session_id);
+		crate::log_debug!("skill: silently activated '{}' in session {}", key, session_id);
 		// Note: silent callers (skill_auto::auto_activate_skill, load_env_skills,
 		// /skill command handler) emit their own structured event since they know
 		// the context (auto-activation vs explicit command vs env load).
 	} else {
 		// Normal mode (AI-initiated): push to inbox for the main loop to process.
 		crate::session::inbox::push_inbox_message(crate::session::inbox::InboxMessage {
-			source: crate::session::inbox::InboxSource::Skill { name: name.clone() },
+			source: crate::session::inbox::InboxSource::Skill { name: key.clone() },
 			content: injection_content,
 		});
-		crate::log_debug!("skill: queued '{}' for injection in session {}", name, session_id);
+		crate::log_debug!("skill: queued '{}' for injection in session {}", key, session_id);
 
 		// Emit structured lifecycle event for JSONL/WebSocket consumers
 		crate::mcp::process::send_notification_message(crate::websocket::ServerMessage::skill(
 			"use",
-			&name,
+			&key,
 			None,
 			session_id.clone(),
 		));
 	}
 
 	// Return short confirmation — the actual content is injected as a system message
-	let mut msg = format!("Skill '{}' is now active.", name);
+	let mut msg = format!("Skill '{}' is now active.", key);
+	if let Some(owner) = &foreign_owner {
+		msg.push_str(&format!(
+			"\nLoaded from namespace '{owner}' as instructions only: its capabilities, servers and scripts are not enabled."
+		));
+	}
 	for cap_msg in &cap_messages {
 		msg.push_str(&format!("\n{}", cap_msg));
 	}
@@ -1584,7 +1784,9 @@ fn execute_forget(call: &McpToolCall) -> Result<McpToolResult, String> {
 		}
 	};
 
-	if !crate::session::context::has_active_skill(&session_id, &name) {
+	// Active under the bare name, or under the reference another namespace's skill was loaded by.
+	let key = active_key(&name);
+	if !crate::session::context::has_active_skill(&session_id, key) {
 		return Ok(McpToolResult::error(
 			call.tool_name.clone(),
 			call.tool_id.clone(),
@@ -1595,14 +1797,14 @@ fn execute_forget(call: &McpToolCall) -> Result<McpToolResult, String> {
 		));
 	}
 
-	let offloaded = release_skill(&session_id, &name);
+	let offloaded = release_skill(&session_id, key);
 
-	crate::log_debug!("skill: forgot '{}' from session {}", name, session_id);
+	crate::log_debug!("skill: forgot '{}' from session {}", key, session_id);
 
 	// Emit structured lifecycle event for JSONL/WebSocket consumers
 	crate::mcp::process::send_notification_message(crate::websocket::ServerMessage::skill(
 		"forget",
-		&name,
+		key,
 		None,
 		session_id.clone(),
 	));
@@ -1610,12 +1812,12 @@ fn execute_forget(call: &McpToolCall) -> Result<McpToolResult, String> {
 	let msg = if offloaded.is_empty() {
 		format!(
 			"Skill '{}' removed from context. Injected content will be cleaned up at next compression.",
-			name
+			key
 		)
 	} else {
 		format!(
 			"Skill '{}' removed from context (offloaded servers: {}). Injected content will be cleaned up at next compression.",
-			name,
+			key,
 			offloaded.join(", ")
 		)
 	};

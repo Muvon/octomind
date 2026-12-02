@@ -445,26 +445,26 @@ For a local HTTP MCP server already listening at this endpoint, call `mcp` in se
 
 ### `skill` — Skill Management from Taps
 
-Manage local, tap, Agent Plugin, and MCP skills (reusable instruction packs). Only tap skills use the owner namespace directory as a hard gate; this does not change the capability `domains` gate or the rules for other skill sources.
+Manage local, tap, Agent Plugin, and MCP skills. The manual catalog includes tap skills from every installed agent namespace. Use the listed `namespace/name` for a skill from another namespace. That loads instructions only: no capabilities, bundled resources, or validators. Automatic activation and startup preloads remain owner-scoped.
 
 **Parameters:**
 
 | Parameter | Type / requirement | Meaning |
 |-----------|--------------------|---------|
 | `action` | string, required | `"list"`, `"use"`, `"forget"` |
-| `name` | string | Local skill name or server-qualified MCP skill reference (required for `use` and local `forget`) |
+| `name` | string | Bare skill name, cross-namespace tap reference (`namespace/name`), or server-qualified MCP skill reference (required for `use` and for forgetting a local or tap skill) |
 | `resource` | string | Supporting file URI for MCP skill `use` |
 | `manifest` | string | Manifest identifier from MCP skill `use`, required for supporting files |
 | `pattern` | string | Substring filter (for `list`) |
 | `offset` | integer | Pagination offset (default: 0) |
 | `limit` | integer | Max results (default: 20) |
 
-Call `skill` to list, activate, then forget an installed skill. Replace `code-review` with a name from `list`:
+Call `skill` to list, activate, then forget an installed skill. From outside `developer`, for example:
 
 ```jsonl
-{"action": "list", "limit": 20}
-{"action": "use", "name": "code-review"}
-{"action": "forget", "name": "code-review"}
+{"action": "list", "pattern": "spec-authoring"}
+{"action": "use", "name": "developer/spec-authoring"}
+{"action": "forget", "name": "developer/spec-authoring"}
 ```
 
 Activation injects instructions; forgetting removes the active entry and lets the next automatic compression clean up
@@ -477,9 +477,9 @@ the skill and returns its verified instructions as tool output. To read a suppor
 a session that can answer elicitation. Existing session tool permissions apply.
 
 **Skill resources:** Skills can include `scripts/`, `references/`, and `assets/` subdirectories. When activated, a
-resource catalog with absolute paths is provided.
+resource catalog with absolute paths is provided for local and owner-namespace activation.
 
-> **Internal note:** the dispatcher also accepts a `use_silent` action used for silent / auto-activation (env-loaded skills, `/skill` activation). It is not part of the JSON schema enum — the user/AI-facing actions are only `list`, `use`, and `forget`.
+> **Internal note:** `use_silent` handles owner-scoped preloads; `use_manual_silent` handles `/skill`. Neither is exposed in the tool schema.
 
 To force-load an installed skill at session startup, use its exact name:
 

@@ -541,13 +541,15 @@ revises, or finishes it; without a plugin, `/plan` reports that there is no plan
 
 ### `/skill [NAME|PAGE|PATTERN [PAGE]]`
 
-Manage skills available to the session. Tap skills are listed and toggled only in their owner namespace;
-project, global, and plugin skills keep their own discovery rules. See [Skills](../usage/15-skills.md).
+Manually browse skills across all installed tap agents. Toggle a tap skill from another namespace with its
+listed `namespace/name`; this loads instructions only. Automatic activation and startup preloads stay
+owner-scoped. See [Skills](../usage/15-skills.md).
 
 | Usage | Description |
 |-------|-------------|
 | `/skill` | List all skills (active first, then alphabetical), 15 per page |
-| `/skill <name>` | Toggle the skill: enable it if inactive (`use`), disable it if active (`forget`). Unknown names return `Skill not found`. |
+| `/skill <name>` | Toggle a skill by its listed name. Unknown names return `Skill not found`. |
+| `/skill <namespace>/<name>` | Toggle a tap skill from another namespace in instructions-only mode. |
 | `/skill <page>` | Show page N of the skill list |
 | `/skill *pattern*` | Filter skills by glob pattern |
 | `/skill *pattern* <page>` | Show page N of the filtered list |

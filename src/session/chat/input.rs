@@ -447,16 +447,18 @@ pub fn read_user_input(
 			.with_column_padding(2),
 	);
 
+	let completer = crate::session::chat::reedline_adapter::ReedlineAdapter::new(
+		config.clone(),
+		role_name.clone(),
+		buffer_empty.clone(),
+		hint_available.clone(),
+		line_state.clone(),
+		replies.clone(),
+	);
 	let line_editor = Reedline::create()
 		.with_history(history)
-		.with_completer(Box::new(crate::session::chat::reedline_adapter::ReedlineAdapter::new(
-			config.clone(),
-			role_name.clone(),
-			buffer_empty.clone(),
-			hint_available.clone(),
-			line_state.clone(),
-			replies.clone(),
-		)))
+		.with_status_line(Box::new(completer.shell_picker.clone()))
+		.with_completer(Box::new(completer))
 		.with_menu(ReedlineMenu::EngineCompleter(completion_menu))
 		.with_highlighter(Box::new(crate::session::chat::reedline_adapter::ReedlineAdapter::new(
 			config.clone(),

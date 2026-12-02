@@ -35,6 +35,7 @@ pub struct ReedlineAdapter {
 	buffer_empty: Arc<AtomicBool>,
 	hint_available: Arc<AtomicBool>,
 	line_state: Arc<Mutex<LineState>>,
+	pub(super) shell_picker: ShellPicker,
 	/// Assistant replies, newest first, listed by the `/reply` and `>` pickers.
 	replies: Arc<Vec<Reply>>,
 }
@@ -56,6 +57,7 @@ impl ReedlineAdapter {
 			hint_available,
 			line_state,
 			replies,
+			shell_picker: ShellPicker::default(),
 		}
 	}
 
@@ -177,48 +179,124 @@ fn picker_row(span: Span) -> Suggestion {
 	}
 }
 
-/// Complete plain words only: neither the draft nor filenames are evaluated as shell code.
-fn shell_suggestions(line: &str, pos: usize) -> Vec<Suggestion> {
-	let Some(prefix) = line.get(1..pos) else {
-		return Vec::new();
-	};
-	let word = prefix.rsplit(char::is_whitespace).next().unwrap_or_default();
-	let safe = |s: &str| s.bytes().all(|b| b.is_ascii_alphanumeric() || b"_./-+".contains(&b));
-	if word.is_empty() || !safe(word) || line[pos..].starts_with(|c: char| !c.is_whitespace()) {
-		return Vec::new();
+/// Examples for a fresh shell draft, not commands to run automatically.
+const SHELL_STARTERS: &[&str] = &["pwd", "git status", "ls"];
+
+#[derive(Clone, Default)]
+pub(super) struct ShellPicker {
+	// Shared by the live preview and Tab menu for this prompt only.
+	commands: Arc<std::sync::OnceLock<Vec<String>>>,
+}
+
+fn plain_word(s: &str) -> bool {
+	s.bytes().all(|b| b.is_ascii_alphanumeric() || b"_./-+".contains(&b))
+}
+
+impl ShellPicker {
+	fn command_names<'a>(&'a self, prefix: &'a str) -> impl Iterator<Item = &'a str> {
+		let names = self.commands.get_or_init(|| {
+			let output = std::process::Command::new("/bin/zsh")
+				.args(["-fc", r#"print -rNC1 -- ${(k)commands} ${(k)builtins}"#])
+				.current_dir(crate::mcp::get_thread_working_directory())
+				.output();
+			let mut names = Vec::new();
+			if let Ok(output) = output {
+				if output.status.success() {
+					names.extend(
+						String::from_utf8_lossy(&output.stdout)
+							.split('\0')
+							.filter(|name| !name.is_empty() && plain_word(name))
+							.map(str::to_owned),
+					);
+				}
+			}
+			names.sort_unstable();
+			names.dedup();
+			names
+		});
+		names[names.partition_point(|s| s.as_str() < prefix)..]
+			.iter()
+			.take_while(move |s| s.starts_with(prefix))
+			.map(String::as_str)
 	}
-	let script = if prefix.trim_start() == word && !word.contains('/') {
-		r#"for n in ${(ok)commands} ${(ok)builtins}; do [[ $n == "$1"* ]] && print -rN -- "$n"; done; true"#
-	} else {
-		r#"for n in "$1"*(N); do [[ -d $n ]] && n+=/; print -rN -- "$n"; done"#
-	};
-	let Ok(output) = std::process::Command::new("/bin/zsh")
-		.args(["-fc", script, "zsh", word])
-		.current_dir(crate::mcp::get_thread_working_directory())
-		.output()
-	else {
-		return Vec::new();
-	};
-	if !output.status.success() {
-		return Vec::new();
+
+	fn suggestions(&self, line: &str, pos: usize) -> Vec<Suggestion> {
+		let Some(prefix) = line.get(1..pos) else {
+			return Vec::new();
+		};
+		let word = prefix.rsplit(char::is_whitespace).next().unwrap_or_default();
+		if !plain_word(word) || line[pos..].starts_with(|c: char| !c.is_whitespace()) {
+			return Vec::new();
+		}
+		let names: Vec<String> = if prefix.trim().is_empty() {
+			SHELL_STARTERS.iter().map(|s| (*s).to_string()).collect()
+		} else if word.is_empty() {
+			return Vec::new();
+		} else if prefix.trim_start() == word && !word.contains('/') {
+			self.command_names(word).map(str::to_owned).collect()
+		} else {
+			let (dir, leaf) = word.split_at(word.rfind('/').map_or(0, |i| i + 1));
+			let Ok(entries) = std::fs::read_dir(crate::mcp::get_thread_working_directory().join(dir)) else {
+				return Vec::new();
+			};
+			let mut paths = Vec::new();
+			for entry in entries.flatten() {
+				let Ok(name) = entry.file_name().into_string() else {
+					continue;
+				};
+				if name.starts_with(leaf) && plain_word(&name) && (!name.starts_with('.') || leaf.starts_with('.')) {
+					let slash = if entry.path().is_dir() { "/" } else { "" };
+					paths.push(format!("{dir}{name}{slash}"));
+				}
+			}
+			paths.sort_unstable();
+			paths
+		};
+		names
+			.into_iter()
+			.map(|value| Suggestion {
+				append_whitespace: !value.ends_with('/'),
+				value,
+				span: Span::new(pos - word.len(), pos),
+				..Default::default()
+			})
+			.collect()
 	}
-	let text = String::from_utf8_lossy(&output.stdout);
-	let names: std::collections::BTreeSet<_> = text.split('\0').filter(|s| s.starts_with(word) && safe(s)).collect();
-	names
-		.into_iter()
-		.map(|name| Suggestion {
-			value: name.into(),
-			span: Span::new(pos - word.len(), pos),
-			append_whitespace: !name.ends_with('/'),
-			..Default::default()
-		})
-		.collect()
+}
+
+impl reedline::StatusLine for ShellPicker {
+	fn status(&mut self, line: &str, pos: usize, columns: u16, _: bool) -> String {
+		let Some(command) = super::input::shell_input(line) else {
+			return String::new();
+		};
+		let mut label = String::from("Shell · Tab: complete");
+		let word = command.trim_start();
+		if !word.is_empty() {
+			label.push_str(" · Enter: run");
+		}
+		// Preview only command names. Opening the Tab menu opts into filesystem completion.
+		if pos == line.len() && plain_word(word) && !word.contains('/') {
+			let choices: Vec<_> = if word.is_empty() {
+				SHELL_STARTERS.to_vec()
+			} else {
+				self.command_names(word).take(SHELL_STARTERS.len()).collect()
+			};
+			for name in choices {
+				if label.chars().count() + 3 + name.len() > usize::from(columns) {
+					break;
+				}
+				label.push_str(" · ");
+				label.push_str(name);
+			}
+		}
+		label
+	}
 }
 
 impl Completer for ReedlineAdapter {
 	fn complete(&mut self, line: &str, pos: usize) -> CompletionResult {
 		if super::input::shell_input(line).is_some() {
-			return CompletionResult::fresh(shell_suggestions(line, pos));
+			return CompletionResult::fresh(self.shell_picker.suggestions(line, pos));
 		}
 		if let Some(suggestions) = self.reply_suggestions(line, pos) {
 			return CompletionResult::fresh(suggestions);
@@ -253,6 +331,11 @@ impl Completer for ReedlineAdapter {
 }
 
 impl Highlighter for ReedlineAdapter {
+	fn should_expand_abbr(&self, line: &str, _: usize, _: reedline::AbbrExpandContext) -> bool {
+		// A shell draft goes to the selected tool verbatim, never through chat-history bang expansion.
+		super::input::shell_input(line).is_none()
+	}
+
 	fn highlight(&self, line: &str, cursor: usize) -> StyledText {
 		std::hint::black_box(cursor);
 		if let Some(command) = super::input::shell_input(line) {

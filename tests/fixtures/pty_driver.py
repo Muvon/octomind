@@ -8,7 +8,7 @@ appears in output produced AFTER the prompt was sent. Finally types /exit
 and waits for a clean child exit. The child must exit on its own — killing
 it would drop its LLVM coverage profile.
 
-Usage: pty_driver.py <expect1> <prompt1> [<expect2> <prompt2> ...] -- <command> [args...]
+Usage: pty_driver.py [--draft <keys> <expect>] <expect1> <prompt1> [<expect2> <prompt2> ...] -- <command> [args...]
 
 Prints the full transcript to stderr and PTY_OK to stdout on success.
 Exit codes: 0 success, 1 an expected text never appeared, 2 child died
@@ -25,6 +25,9 @@ import time
 def main():
     sep = sys.argv.index("--")
     flat = sys.argv[1:sep]
+    draft = None
+    if flat[:1] == ["--draft"]:
+        draft, flat = flat[1:3], flat[3:]
     command = sys.argv[sep + 1 :]
     pairs = list(zip(flat[0::2], flat[1::2]))
     assert pairs, "need at least one (expect, prompt) pair"
@@ -108,6 +111,13 @@ def main():
             if not wait_for_prompt(deadline - time.time()):
                 give_up(f"no prompt to type {prompt_text!r} into", 1)
             start = len(transcript)
+            if draft is not None:
+                keys, preview = draft
+                os.write(fd, keys.encode())
+                if not read_until(preview, start, deadline - time.time()):
+                    give_up(f"{preview!r} never appeared while editing {keys!r}", 1)
+                draft = None
+                start = len(transcript)
             os.write(fd, prompt_text.encode() + b"\r")
             if not read_until(expect_text, start, deadline - time.time()):
                 give_up(f"{expect_text!r} never appeared after {prompt_text!r}", 1)

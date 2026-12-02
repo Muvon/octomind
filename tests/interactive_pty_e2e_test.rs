@@ -227,6 +227,33 @@ async fn test_interactive_help_command() {
 	);
 }
 
+/// The suggestions are painted before Enter; without a granted tool, Enter cannot run a local shell.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cli_shell_live_preview_before_enter() {
+	let home = tempfile::tempdir().expect("temp home");
+	write_sandbox_config(home.path());
+	let output = tokio::process::Command::new("python3")
+		.arg(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/pty_driver.py"))
+		.args([
+			"--draft",
+			"!",
+			"Shell · Tab: complete · pwd",
+			"no shell tool is enabled",
+			"pwd",
+			"--",
+		])
+		.arg(env!("CARGO_BIN_EXE_octomind"))
+		.arg("run")
+		.env("HOME", home.path())
+		.env("OCTOMIND_DATA_DIR", home.path().join(".local/share/octomind"))
+		.env("DO_NOT_TRACK", "1")
+		.current_dir(home.path())
+		.output()
+		.await
+		.expect("run pty driver");
+	assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+}
+
 /// Multi-turn interactive dialogue: a model round, then /info and /model
 /// rendered inside the live loop — the paths a real terminal session hits
 /// between turns.

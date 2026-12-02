@@ -65,7 +65,7 @@ fn test_completer_bridges_suggestions() {
 #[test]
 fn cli_shell_completion_operates_on_plain_words_only() {
 	let (mut adapter, ..) = adapter();
-	for line in ["!", "!cat $(pwd)", "!cat `pwd`", "!cat *"] {
+	for line in ["!cat $(pwd)", "!cat `pwd`", "!cat *"] {
 		assert!(adapter.complete(line, line.len()).suggestions().is_empty());
 	}
 	let line = "!prin";
@@ -80,6 +80,31 @@ fn cli_shell_completion_operates_on_plain_words_only() {
 		assert_eq!(print.span, Span::new(1, line.len()));
 	} else {
 		assert!(result.suggestions().is_empty());
+	}
+}
+
+#[test]
+fn cli_shell_live_preview_and_tab_agree_without_changing_the_draft() {
+	use reedline::{AbbrExpandContext, StatusLine};
+	let (mut adapter, ..) = adapter();
+	let mut preview = adapter.shell_picker.clone();
+	preview.commands.set(vec!["git".into(), "git-shell".into()]).unwrap();
+	for (line, choices) in [("!", SHELL_STARTERS), ("!gi", &["git", "git-shell"][..])] {
+		let status = preview.status(line, line.len(), 80, false);
+		assert!(status.starts_with("Shell · Tab: complete"));
+		let result = adapter.complete(line, line.len());
+		let rows = result.suggestions();
+		assert_eq!(rows.len(), choices.len());
+		for (row, choice) in rows.iter().zip(choices) {
+			assert!(status.contains(choice));
+			assert_eq!(&row.value, choice);
+			assert_eq!(row.span, Span::new(1, line.len()));
+		}
+	}
+	assert!(preview.status("!gi", 3, 80, false).contains("Enter: run"));
+	assert!(!adapter.should_expand_abbr("!git", 0, AbbrExpandContext::BangExpansion));
+	for line in ["", "really!", "![image](path)", "!git\nnotes"] {
+		assert!(preview.status(line, line.len(), 80, false).is_empty());
 	}
 }
 

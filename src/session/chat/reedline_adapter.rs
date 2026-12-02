@@ -177,8 +177,49 @@ fn picker_row(span: Span) -> Suggestion {
 	}
 }
 
+/// Complete plain words only: neither the draft nor filenames are evaluated as shell code.
+fn shell_suggestions(line: &str, pos: usize) -> Vec<Suggestion> {
+	let Some(prefix) = line.get(1..pos) else {
+		return Vec::new();
+	};
+	let word = prefix.rsplit(char::is_whitespace).next().unwrap_or_default();
+	let safe = |s: &str| s.bytes().all(|b| b.is_ascii_alphanumeric() || b"_./-+".contains(&b));
+	if word.is_empty() || !safe(word) || line[pos..].starts_with(|c: char| !c.is_whitespace()) {
+		return Vec::new();
+	}
+	let script = if prefix.trim_start() == word && !word.contains('/') {
+		r#"for n in ${(ok)commands} ${(ok)builtins}; do [[ $n == "$1"* ]] && print -rN -- "$n"; done; true"#
+	} else {
+		r#"for n in "$1"*(N); do [[ -d $n ]] && n+=/; print -rN -- "$n"; done"#
+	};
+	let Ok(output) = std::process::Command::new("/bin/zsh")
+		.args(["-fc", script, "zsh", word])
+		.current_dir(crate::mcp::get_thread_working_directory())
+		.output()
+	else {
+		return Vec::new();
+	};
+	if !output.status.success() {
+		return Vec::new();
+	}
+	let text = String::from_utf8_lossy(&output.stdout);
+	let names: std::collections::BTreeSet<_> = text.split('\0').filter(|s| s.starts_with(word) && safe(s)).collect();
+	names
+		.into_iter()
+		.map(|name| Suggestion {
+			value: name.into(),
+			span: Span::new(pos - word.len(), pos),
+			append_whitespace: !name.ends_with('/'),
+			..Default::default()
+		})
+		.collect()
+}
+
 impl Completer for ReedlineAdapter {
 	fn complete(&mut self, line: &str, pos: usize) -> CompletionResult {
+		if super::input::shell_input(line).is_some() {
+			return CompletionResult::fresh(shell_suggestions(line, pos));
+		}
 		if let Some(suggestions) = self.reply_suggestions(line, pos) {
 			return CompletionResult::fresh(suggestions);
 		}
@@ -214,6 +255,12 @@ impl Completer for ReedlineAdapter {
 impl Highlighter for ReedlineAdapter {
 	fn highlight(&self, line: &str, cursor: usize) -> StyledText {
 		std::hint::black_box(cursor);
+		if let Some(command) = super::input::shell_input(line) {
+			let mut styled = StyledText::new();
+			styled.push((Style::new().bold().fg(Color::Green), "!".to_string()));
+			styled.push((Style::new().fg(Color::Green), command.to_string()));
+			return styled;
+		}
 		if !line.starts_with('/') {
 			// Quoted lines render dim so the user's own answer stands out.
 			let mut styled = StyledText::new();

@@ -339,6 +339,18 @@ impl EditMode for EmacsWithShortcutHelp {
 				return ReedlineEvent::ExecuteHostCommand("__show_shortcuts__".to_string());
 			}
 
+			// Chat pickers must not take over literal shell redirections or user@host.
+			if let KeyCode::Char(c @ ('@' | '>')) = code {
+				if (modifiers == KeyModifiers::NONE || modifiers == KeyModifiers::SHIFT)
+					&& self
+						.line_state
+						.lock()
+						.is_ok_and(|s| super::input::shell_input(&s.buffer).is_some())
+				{
+					return ReedlineEvent::Edit(vec![reedline::EditCommand::InsertChar(c)]);
+				}
+			}
+
 			// `>` typed at a line start opens the reply-line picker. Anywhere else
 			// it stays plain text: an empty menu would print "no records" under
 			// the prompt and swallow the arrow keys. Terminals differ in whether

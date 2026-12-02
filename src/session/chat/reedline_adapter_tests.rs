@@ -62,6 +62,27 @@ fn test_completer_bridges_suggestions() {
 	assert_eq!(suggestions[0].span.end, 7);
 }
 
+#[test]
+fn cli_shell_completion_operates_on_plain_words_only() {
+	let (mut adapter, ..) = adapter();
+	for line in ["!", "!cat $(pwd)", "!cat `pwd`", "!cat *"] {
+		assert!(adapter.complete(line, line.len()).suggestions().is_empty());
+	}
+	let line = "!prin";
+	let result = adapter.complete(line, line.len());
+	// zsh is optional. Only macOS guarantees it; Windows and minimal Linux hosts need not have it.
+	if std::path::Path::new("/bin/zsh").is_file() {
+		let print = result
+			.suggestions()
+			.iter()
+			.find(|s| s.value == "print")
+			.expect("zsh builtin");
+		assert_eq!(print.span, Span::new(1, line.len()));
+	} else {
+		assert!(result.suggestions().is_empty());
+	}
+}
+
 fn styled_to_string(styled: &reedline::StyledText) -> String {
 	styled.buffer.iter().map(|(_, s)| s.as_str()).collect()
 }

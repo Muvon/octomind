@@ -104,6 +104,16 @@ fn test_ctrl_a_moves_to_line_start() {
 }
 
 #[test]
+fn cli_shell_at_sign_stays_literal() {
+	let (mut h, state, ..) = mk();
+	state.lock().unwrap().buffer = "!ssh user".into();
+	assert_eq!(
+		h.parse_event(key(KeyCode::Char('@'), KeyModifiers::NONE)),
+		ReedlineEvent::Edit(vec![EditCommand::InsertChar('@')])
+	);
+}
+
+#[test]
 fn test_gt_opens_reply_picker_only_at_line_start() {
 	let (mut h, state, _, reverse, _) = mk();
 	let picker = ReedlineEvent::Multiple(vec![

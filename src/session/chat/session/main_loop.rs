@@ -440,8 +440,7 @@ pub async fn run_interactive_session(args: &super::params::GenericSessionArgs, c
 		// Cleared on any successful API call.
 		let mut last_failed_followup: bool = false;
 
-		// Quote set by `/reply`; the next prompt starts with it for the user to
-		// trim and answer below.
+		// A quoted reply or a shell draft not yet submitted with Enter.
 		let mut reply_prefill: Option<String> = None;
 
 		// Idle-time prompt cache keepalive. Set after each successful API call,
@@ -723,6 +722,23 @@ pub async fn run_interactive_session(args: &super::params::GenericSessionArgs, c
 
 					// Handle the input result with proper error recovery
 					let mut input = match input_result {
+						InputResult::Draft(buffer) => {
+							reply_prefill = Some(buffer);
+							continue;
+						}
+						InputResult::Shell(command) => {
+							if let Err(error) = crate::session::chat::response::run_cli_shell(
+								&command,
+								&mut chat_session,
+								&current_config,
+								operation_rx.clone(),
+							)
+							.await
+							{
+								eprintln!("Shell: {error:#}");
+							}
+							continue;
+						}
 						InputResult::Text(text, clipboard_items) => {
 							apply_clipboard_items(&mut chat_session, clipboard_items);
 							text

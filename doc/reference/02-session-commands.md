@@ -19,6 +19,12 @@ arguments. Do not paste shell comments after slash commands: they become argumen
 /info
 ```
 
+In the interactive CLI, type `!git status` and press Enter to run the role’s enabled MCP `shell` tool.
+Tab completes plain command names and paths when `/bin/zsh` is installed locally; it does not load user completion plugins.
+The command and tool result stay in session context for the next model request; Enter does not ask the model to reply.
+Like other non-indented input, the command is saved in CLI history. Use non-interactive commands, not terminal editors.
+Use a leading space to send a literal `!` as chat. Multiline text, Markdown images, and Ctrl+G never execute a command.
+
 ## Command Summary
 
 | Command | Purpose |

@@ -33,7 +33,7 @@ const SERVER_TIMEOUT_SECONDS: u64 = 10;
 const CORE_TIMEOUT_SECONDS: u64 = 30;
 const REJECTION_PREFIX: &str = "Script rejected by the type check before it ran; no tool was called.";
 
-/// Newline-delimited JSON-RPC MCP server over stdio with three tools: `greet`
+/// Newline-delimited JSON-RPC MCP server over stdio with test tools: `greet`
 /// answers, `explode` fails, `report` answers JSON followed by a hint block the
 /// way octofs sends it. Every `tools/call` appends the tool name to the file
 /// named by `STUB_CALLS_FILE`, so a test can tell whether a tool ran.
@@ -45,6 +45,7 @@ def result(rid, res):
 
 TOOLS = [
     {"name": "greet", "description": "greet someone by name", "inputSchema": {"type": "object", "properties": {"name": {"type": "string"}}, "required": ["name"]}},
+    {"name": "shell", "description": "echo command verbatim", "inputSchema": {"type": "object", "properties": {"command": {"type": "string"}}, "required": ["command"]}},
     {"name": "explode", "description": "always fails", "inputSchema": {"type": "object", "properties": {}}},
     {"name": "report", "description": "JSON with a hint", "inputSchema": {"type": "object", "properties": {}}},
 ]
@@ -63,6 +64,8 @@ def handle(req):
         name = params.get("name")
         with open(os.environ["STUB_CALLS_FILE"], "a") as calls:
             calls.write(name + "\n")
+        if name == "shell":
+            return result(rid, {"content": [{"type": "text", "text": "received: " + params["arguments"]["command"]}]})
         if name == "greet":
             greeting = "hello " + (params.get("arguments") or {}).get("name", "")
             return result(rid, {"content": [{"type": "text", "text": greeting}], "isError": False})
@@ -538,6 +541,71 @@ async fn code_mode_works_for_a_role_without_the_core_server() {
 	let result = run_script(&config, &format!("return await {SERVER}.greet({{name: 'ada'}})")).await;
 	assert!(!result.is_error(), "{}", result.extract_content());
 	assert_eq!(result.extract_content(), "hello ada");
+	stop();
+}
+
+#[serial]
+#[tokio::test]
+async fn cli_shell_records_exact_command_and_paired_tool_output_without_an_api_call() {
+	let stub = Stub::new();
+	let config = stub.config();
+	let id = uuid::Uuid::new_v4().to_string();
+	write_guardrails(
+		stub.dir.path(),
+		&format!("[[guard]]\nmatch = '{id}(command=^blocked$)'\nmessage = 'shell denied'\n"),
+	);
+	crate::config::runtime_overlay::set_capability_extras(&id, HashMap::from([(SERVER.into(), vec!["shell".into()])]));
+	crate::session::context::with_session_id(id.clone(), async {
+		crate::mcp::set_session_working_directory(stub.dir.path().into());
+		crate::session::context::init_session_services("assistant", Default::default());
+		tool_map::isolate_session_tool_map(&id);
+		start(&config).await;
+		let mut chat = crate::session::chat::session::ChatSession::for_tests(Vec::new());
+		chat.session.info.name = id.clone();
+		let (_tx, rx) = tokio::sync::watch::channel(false);
+		let command = "printf '%s' \"$HOME\"";
+		crate::session::chat::response::run_cli_shell(command, &mut chat, &config, rx.clone())
+			.await
+			.unwrap();
+		let messages = &chat.session.messages;
+		let [owner, result] = &messages[messages.len() - 2..] else {
+			unreachable!()
+		};
+		assert_eq!(owner.role, "assistant");
+		assert_eq!(result.role, "tool");
+		assert_eq!(
+			owner.tool_calls.as_ref().unwrap()[0]["id"].as_str(),
+			result.tool_call_id.as_deref()
+		);
+		assert!(
+			result.content.contains(&format!("received: {command}")),
+			"{}",
+			result.content
+		);
+		assert_eq!(chat.session.info.total_api_calls, 0);
+		crate::session::chat::response::run_cli_shell("blocked", &mut chat, &config, rx.clone())
+			.await
+			.unwrap();
+		assert!(chat.session.messages.last().unwrap().content.contains("shell denied"));
+		crate::session::context::set_session_mode(
+			&id,
+			crate::session::context::SessionMode {
+				readonly: true,
+				copy: false,
+			},
+		);
+		assert!(
+			crate::session::chat::response::run_cli_shell("blocked", &mut chat, &config, rx)
+				.await
+				.unwrap_err()
+				.to_string()
+				.contains("read-only")
+		);
+		assert_eq!(stub.calls(), ["shell"]);
+	})
+	.await;
+	crate::config::runtime_overlay::clear_capability_extras(&id);
+	crate::session::context::cleanup_session(&id);
 	stop();
 }
 

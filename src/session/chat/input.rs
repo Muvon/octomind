@@ -54,6 +54,10 @@ pub enum InputResult {
 		String,
 		Vec<crate::session::chat::reedline_adapter::PendingClipboardItem>,
 	),
+	/// Only a submitted editor line can run a command; injected text never can.
+	Shell(String),
+	/// An inbox wake raced with typing. Reopen the draft after delivery.
+	Draft(String),
 	/// Input was cancelled (Ctrl+C)
 	Cancelled,
 	/// User wants to exit (Ctrl+D)
@@ -65,11 +69,39 @@ pub enum InputResult {
 	),
 }
 
-/// What the prompt takes from the session for `/reply`.
+/// Single-line shell input at column zero; Markdown images remain chat.
+pub(super) fn shell_input(line: &str) -> Option<&str> {
+	line.strip_prefix('!')
+		.filter(|rest| !rest.starts_with('[') && !rest.contains(['\n', '\r']))
+}
+
+fn submitted_line(
+	line: String,
+	clipboard: Vec<crate::session::chat::reedline_adapter::PendingClipboardItem>,
+	add_only: bool,
+) -> InputResult {
+	if add_only {
+		return InputResult::AddWithoutSending(line, clipboard);
+	}
+	let Some(command) = shell_input(&line) else {
+		return InputResult::Text(line, clipboard);
+	};
+	if command.trim().is_empty() {
+		println!("Type a command after !");
+		return InputResult::Draft(line);
+	}
+	if !clipboard.is_empty() {
+		println!("Shell commands do not take media attachments; command not run.");
+		return InputResult::Draft(line);
+	}
+	InputResult::Shell(command.to_owned())
+}
+
+/// Initial editor contents and replies available to quote.
 pub struct ReplyInput {
 	/// Assistant replies, newest first, listed by the `/reply` and `>` pickers.
 	pub replies: Vec<crate::session::chat::session::commands::Reply>,
-	/// Quote `/reply` asked the prompt to start with.
+	/// A quoted reply or an unsubmitted shell draft.
 	pub prefill: Option<String>,
 }
 
@@ -84,6 +116,10 @@ fn display_shortcuts_help() {
 	println!(
 		"{}",
 		"│ /           - Commands (type /help for list)            │".bright_black()
+	);
+	println!(
+		"{}",
+		"│ !command    - Run in shell; keep output for next turn   │".bright_black()
 	);
 	println!(
 		"{}",
@@ -606,11 +642,7 @@ pub fn read_user_input(
 				// Successful read — clear the CPR transient-failure counter.
 				CPR_FAILURE_COUNT.store(0, Ordering::Relaxed);
 
-				return if add_without_sending {
-					Ok(InputResult::AddWithoutSending(line, clipboard_items))
-				} else {
-					Ok(InputResult::Text(line, clipboard_items))
-				};
+				return Ok(submitted_line(line, clipboard_items, add_without_sending));
 			}
 			Ok(Signal::CtrlC(_)) => {
 				// Ctrl+C - Return cancellation result
@@ -636,6 +668,9 @@ pub fn read_user_input(
 				// preserve what the user typed instead of dropping it.
 				if buffer.trim().is_empty() {
 					return Ok(InputResult::Text(String::new(), Vec::new()));
+				}
+				if shell_input(&buffer).is_some() {
+					return Ok(InputResult::Draft(buffer));
 				}
 				return Ok(InputResult::Text(buffer, Vec::new()));
 			}

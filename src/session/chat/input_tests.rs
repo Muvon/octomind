@@ -15,6 +15,20 @@
 use super::*;
 
 #[test]
+fn cli_shell_only_recognizes_a_single_line_at_column_zero() {
+	assert_eq!(shell_input("!printf '%s' \"$HOME\" "), Some("printf '%s' \"$HOME\" "));
+	assert!(matches!(submitted_line("!printf ok".into(), vec![], false), InputResult::Shell(s) if s == "printf ok"));
+	assert!(matches!(submitted_line("!ls".into(), vec![], true), InputResult::AddWithoutSending(s, _) if s == "!ls"));
+	assert!(matches!(
+		submitted_line("! ".into(), vec![], false),
+		InputResult::Draft(_)
+	));
+	for text in [" !ls", "hi!", "![alt](path)", "!echo a\nnext", "> !pwd"] {
+		assert_eq!(shell_input(text), None);
+	}
+}
+
+#[test]
 fn test_strip_ansi() {
 	assert_eq!(strip_ansi("plain"), "plain");
 	assert_eq!(strip_ansi("\x1b[94m▍\x1b[0m x"), "▍ x");

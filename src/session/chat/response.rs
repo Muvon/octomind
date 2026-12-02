@@ -34,6 +34,69 @@ use crate::websocket::{
 	AssistantPayload, CostPayload, ServerMessage, ThinkingPayload, ToolResultPayload, ToolUsePayload,
 };
 
+/// A CLI shell submission is a tool round, not a request for an assistant reply.
+pub(crate) async fn run_cli_shell(
+	command: &str,
+	chat_session: &mut ChatSession,
+	config: &Config,
+	cancel: tokio::sync::watch::Receiver<bool>,
+) -> Result<()> {
+	anyhow::ensure!(
+		!crate::session::context::current_session_mode().readonly,
+		"read-only session; command not run"
+	);
+	anyhow::ensure!(
+		crate::mcp::get_available_functions(config)
+			.await
+			.iter()
+			.any(|f| f.name == "shell")
+			&& crate::mcp::tool_map::get_server_for_tool("shell")
+				.is_some_and(|server| crate::mcp::shell_granted(&server)),
+		"no shell tool is enabled for this role; command not run"
+	);
+	let call = crate::mcp::McpToolCall {
+		tool_name: "shell".into(),
+		tool_id: format!("cli_{}", uuid::Uuid::new_v4().simple()),
+		parameters: serde_json::json!({ "command": command }),
+	};
+	if *cancel.borrow() {
+		return Ok(());
+	}
+	chat_session.add_user_message_with_attachments(&format!("!{command}"), Vec::new(), Vec::new())?;
+	let calls = crate::mcp::code::script_direct_calls(config, vec![call]).await;
+	display_tool_preview(config, &calls).await;
+	let (results, elapsed, stop) = tool_execution::execute_tools_parallel(
+		calls.clone(),
+		"User submitted a CLI shell command",
+		chat_session,
+		config,
+		&mut ToolProcessor::new(),
+		cancel.clone(),
+		OutputMode::Interactive,
+	)
+	.await?;
+	if *cancel.borrow() || results.is_empty() {
+		return Ok(());
+	}
+	if !config.get_log_level().is_info_enabled() && !config.get_log_level().is_debug_enabled() {
+		for result in results.iter().filter(|result| !result.is_error()) {
+			super::tool_display::display_tool_output_smart(&result.extract_content());
+		}
+	}
+	chat_session.record_cli_tool_call(&calls[0])?;
+	tool_result_processor::add_tool_results(&results, chat_session, config)?;
+	chat_session.session.info.total_tool_time_ms += elapsed;
+	chat_session.deliver_plugin_result_notes()?;
+	if let Some(stop) = stop {
+		match stop {
+			tool_execution::RoundStop::Plugin(note) => println!("{note}"),
+			tool_execution::RoundStop::RepeatedRounds(n) => println!("Stopped after {n} identical tool rounds."),
+		}
+	}
+	println!("Shell result added to context for the next model turn.");
+	Ok(())
+}
+
 // Response processing parameters struct
 pub struct ResponseProcessingParams<'a, S: OutputSink> {
 	pub content: String,

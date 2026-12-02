@@ -383,15 +383,13 @@ async fn initialize_resume_recent_without_match_creates_new() {
 #[tokio::test]
 async fn initialize_resume_recent_finds_project_session() {
 	let _data = DataDirGuard::new();
-	// Session names embed the project basename as a dash-delimited segment
-	// (`find_most_recent_session_for_project` matches `-{basename}-`).
 	let basename = std::env::current_dir()
 		.expect("cwd")
 		.file_name()
 		.and_then(|n| n.to_str())
 		.expect("cwd basename")
 		.to_string();
-	let crafted_name = format!("991231-{basename}-2359-abcd");
+	let crafted_name = format!("991231-{basename}-2359-session10");
 	let mut first = initialized_named_session(&crafted_name).await;
 	first.model = "ollama:resume-recent".to_string();
 	first.session.info.model = first.model.clone();

@@ -731,6 +731,40 @@ fn find_most_recent_session_returns_latest_modification_time() {
 	);
 }
 
+#[test]
+#[serial_test::serial]
+fn resume_recent_uses_the_whole_project_name_across_generated_id_formats() {
+	let _guard = DataDirGuard::new();
+	let project = Path::new("/work/cointrapper");
+	let old = "261129-cointrapper-1257-0188";
+	let new = "261201-cointrapper-1845-session114";
+	let lines = [summary_json_line(&test_session_info("x"), 1)];
+	let old_path = write_named_session(old, &lines);
+	set_mtime(&old_path, 1_000);
+	set_mtime(&write_named_session(new, &lines), 2_000);
+	for unrelated in [
+		"261201-cointrapper-web-2355-session128",
+		"261129-125700-web-cointrapper-abcd1234",
+	] {
+		set_mtime(&write_named_session(unrelated, &lines), 3_000);
+	}
+	assert_eq!(
+		find_most_recent_session_for_project(project).unwrap().as_deref(),
+		Some(new)
+	);
+	// Resuming an older ID makes it most recent even within the same second.
+	std::fs::File::options()
+		.write(true)
+		.open(old_path)
+		.unwrap()
+		.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_millis(2_000_500))
+		.unwrap();
+	assert_eq!(
+		find_most_recent_session_for_project(project).unwrap().as_deref(),
+		Some(old)
+	);
+}
+
 // ---- append_to_session_file ----
 
 #[test]

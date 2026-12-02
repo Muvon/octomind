@@ -81,54 +81,44 @@ pub fn list_available_sessions() -> Result<Vec<(String, SessionInfo)>, anyhow::E
 	Ok(sessions)
 }
 
-// Find the most recent session for a specific project directory
-// This works by checking the session name which includes the project basename
+// Generated names use YYMMDD-project-HHMM-suffix, or YYMMDD-HHMMSS-project-suffix
+// in older logs. The project itself can contain dashes.
+fn transcript_project(name: &str) -> Option<&str> {
+	let digits = |s: &str, len| s.len() == len && s.bytes().all(|b| b.is_ascii_digit());
+	let (date, rest) = name.split_once('-')?;
+	let (body, suffix) = rest.rsplit_once('-')?;
+	if !digits(date, 6) || suffix.is_empty() {
+		return None;
+	}
+	let (project, time) = body.rsplit_once('-')?;
+	// The old eight-hex suffix disambiguates a legacy project ending in four digits.
+	if digits(time, 4) && !(suffix.len() == 8 && suffix.bytes().all(|b| b.is_ascii_hexdigit())) {
+		return Some(project);
+	}
+	let (time, project) = body.split_once('-')?;
+	digits(time, 6).then_some(project)
+}
+
 pub fn find_most_recent_session_for_project(project_dir: &Path) -> Result<Option<String>, anyhow::Error> {
-	let sessions_dir = get_sessions_dir()?;
-
-	if !sessions_dir.exists() {
+	let Some(project) = project_dir.file_name().and_then(|name| name.to_str()) else {
 		return Ok(None);
-	}
-
-	// Get the basename of the current project directory
-	let project_basename = project_dir.file_name().and_then(|n| n.to_str()).unwrap_or("");
-
-	if project_basename.is_empty() {
-		return Ok(None);
-	}
-
-	let mut matching_sessions: Vec<(String, u64)> = Vec::new();
-
-	for entry in std_fs::read_dir(sessions_dir)? {
+	};
+	let mut latest = None;
+	for entry in std_fs::read_dir(get_sessions_dir()?)? {
 		let entry = entry?;
-		let path = entry.path();
-
-		if path.is_file() && path.extension().is_some_and(|ext| ext == "zst") {
-			// file_stem() gives "name.jsonl" for "name.jsonl.zst"; strip the .jsonl suffix
-			let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or_default();
-			let name = stem.strip_suffix(".jsonl").unwrap_or(stem);
-
-			// Session name format: YYMMDD-basename-HHMM-suffix. Match the basename
-			// as a dash-delimited segment, not a raw substring — otherwise project
-			// "app" also matches sessions of "myapp"/"application".
-			if name.contains(&format!("-{project_basename}-")) {
-				// Get file modification time for sorting
-				if let Ok(metadata) = std_fs::metadata(&path) {
-					if let Ok(modified) = metadata.modified() {
-						if let Ok(duration) = modified.duration_since(std::time::SystemTime::UNIX_EPOCH) {
-							matching_sessions.push((name.to_string(), duration.as_secs()));
-						}
-					}
-				}
-			}
+		let filename = entry.file_name();
+		let Some(name) = filename.to_str().and_then(|s| s.strip_suffix(".jsonl.zst")) else {
+			continue;
+		};
+		if transcript_project(name) != Some(project) {
+			continue;
+		}
+		let metadata = entry.metadata()?;
+		if metadata.is_file() {
+			latest = latest.max(Some((metadata.modified()?, name.to_owned())));
 		}
 	}
-
-	// Sort by modification time (newest first)
-	matching_sessions.sort_by_key(|b| std::cmp::Reverse(b.1));
-
-	// Return the most recent session name
-	Ok(matching_sessions.first().map(|(name, _)| name.clone()))
+	Ok(latest.map(|(_, name)| name))
 }
 
 /// Check if there are incomplete tool calls that need cleanup

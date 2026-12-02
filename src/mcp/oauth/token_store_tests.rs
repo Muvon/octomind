@@ -16,8 +16,11 @@ use super::*;
 
 // Isolated per-process keystore file so tests never touch the real one.
 pub(super) fn test_keystore_path() -> PathBuf {
+	let pid = std::env::var("OCTOMIND_TEST_KEYSTORE_PID")
+		.map(|s| s.parse::<u32>().expect("test process id"))
+		.unwrap_or_else(|_| std::process::id());
 	std::env::temp_dir()
-		.join(format!("octomind-keystore-test-{}", std::process::id()))
+		.join(format!("octomind-keystore-test-{pid}"))
 		.join("keystore.json")
 }
 

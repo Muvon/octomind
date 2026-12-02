@@ -333,16 +333,18 @@ pub fn build_oauth_config_from_metadata(
 /// * `Ok(OAuthConfig)` - Discovered OAuth configuration (from cache or fresh discovery)
 /// * `Err` - If discovery fails at any step
 pub async fn discover_oauth_from_mcp_server(server_url: &str, server_name: &str) -> Result<OAuthConfig> {
-	// Check cache first to avoid repeated discovery
-	{
-		let cache = DISCOVERED_OAUTH_CACHE.read().unwrap();
-		if let Some(cached_config) = cache.get(server_name) {
-			crate::log_debug!(
-				"Using cached OAuth config for server '{}' (skipping discovery)",
-				server_name
-			);
-			return Ok(cached_config.clone());
+	// Discovery is cached per process, but another process can replace a rejected DCR registration.
+	if let Some(config) = cached_discovery(server_name) {
+		if config.client_id == super::cimd::CLIENT_METADATA_URL
+			|| super::token_store::load_registration(server_name)
+				.await?
+				.is_some_and(|r| {
+					r.client_id == config.client_id
+						&& r.client_secret.as_deref().unwrap_or_default() == config.client_secret
+				}) {
+			return Ok(config);
 		}
+		clear_discovered_oauth_cache(server_name);
 	}
 
 	crate::log_debug!(

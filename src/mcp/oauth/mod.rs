@@ -156,7 +156,7 @@ impl OAuthConfig {
 	}
 }
 
-// Global lock to prevent concurrent OAuth flows for the same client_id
+// Queue same-process waiters asynchronously before taking the cross-process lock.
 lazy_static::lazy_static! {
 	static ref OAUTH_LOCKS: Arc<Mutex<HashMap<String, Arc<Mutex<()>>>>> = Arc::new(Mutex::new(HashMap::new()));
 }
@@ -228,21 +228,29 @@ pub fn is_sign_in_unavailable(error: &anyhow::Error) -> bool {
 	error.chain().any(|cause| cause.is::<SignInUnavailable>())
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum TokenMode {
+	AllowSignIn,
+	RefreshOnly,
+	ForceRefresh,
+}
+
 /// Gets an access token for the given OAuth configuration and server name.
 /// Uses a per-server lock to prevent concurrent OAuth flows.
 ///
 /// # Arguments
 /// * `discover` - Cached RFC 9728 discovery for this server
 /// * `server_name` - Server name for token storage (each server has separate token)
-/// * `force_refresh` - Force token refresh even if valid token exists
+/// * `mode` - Whether the caller can sign in, may only renew, or requested a forced refresh
 pub async fn get_access_token<F: std::future::Future<Output = anyhow::Result<OAuthConfig>>>(
 	server_name: &str,
-	force_refresh: bool,
+	mode: TokenMode,
 	discover: impl Fn() -> F,
 ) -> Result<Option<String>, anyhow::Error> {
 	// One OAuth flow or refresh per server at a time
 	let lock = server_lock(server_name).await;
 	let _guard = lock.lock().await;
+	let _file = token_store::lock_server(server_name).await?;
 
 	let config = match discover().await {
 		Ok(config) => config,
@@ -253,7 +261,7 @@ pub async fn get_access_token<F: std::future::Future<Output = anyhow::Result<OAu
 	};
 
 	// Check for valid token again after acquiring lock (another thread might have completed OAuth)
-	if !force_refresh {
+	if mode != TokenMode::ForceRefresh {
 		crate::log_debug!(
 			"🔍 GET_ACCESS_TOKEN: Checking for existing valid token for server_name='{}'",
 			server_name
@@ -279,6 +287,10 @@ pub async fn get_access_token<F: std::future::Future<Output = anyhow::Result<OAu
 		return Ok(Some(access_token));
 	}
 
+	if mode == TokenMode::RefreshOnly {
+		return Ok(None);
+	}
+
 	// Usually a cache hit. An invalid_client refresh evicted the rejected identity:
 	// sign in with its replacement, not the config we used for the refresh.
 	let config = discover().await?;
@@ -294,25 +306,6 @@ pub async fn get_access_token<F: std::future::Future<Output = anyhow::Result<OAu
 		OAuthCallbackResult::Cancelled => Ok(None),
 		OAuthCallbackResult::Timeout => Err(anyhow::anyhow!("OAuth timed out")),
 	}
-}
-
-/// Access token for `server_name` without user interaction: the stored token
-/// while valid, else a refresh-token renewal. Never opens a browser — `Ok(None)`
-/// means only an interactive sign-in can produce a token.
-pub async fn get_access_token_non_interactive(
-	config: &OAuthConfig,
-	server_name: &str,
-) -> Result<Option<String>, anyhow::Error> {
-	let lock = server_lock(server_name).await;
-	let _guard = lock.lock().await;
-
-	let valid_token = get_valid_token(server_name, config.refresh_buffer_seconds)
-		.await
-		.map_err(|e| anyhow::anyhow!("Failed to check token: {}", e))?;
-	if let Some(metadata) = valid_token {
-		return Ok(Some(metadata.access_token));
-	}
-	refresh_stored_token(config, server_name).await
 }
 
 /// Per-server lock serializing sign-in and refresh, so a rotating refresh
@@ -350,7 +343,7 @@ async fn refresh_stored_token(config: &OAuthConfig, server_name: &str) -> Result
 			// A single-use refresh token may have been spent by another octomind
 			// process while this request was in flight. The store then holds its
 			// replacement: use it, and delete only a token that was actually sent.
-			if let Ok(Some(current)) = load_token(server_name).await {
+			if let Some(current) = load_token(server_name).await? {
 				if current.refresh_token.as_deref() != Some(refresh_token.as_str()) {
 					return Ok(Some(current.access_token));
 				}
@@ -362,23 +355,16 @@ async fn refresh_stored_token(config: &OAuthConfig, server_name: &str) -> Result
 				body
 			);
 			if error == INVALID_CLIENT_ERROR {
-				if let Err(e) = token_store::clear_registration(server_name).await {
-					crate::log_error!("Failed to delete client registration for '{}': {}", server_name, e);
-				}
+				token_store::clear_registration(server_name).await?;
 				clear_discovered_oauth_cache(server_name);
 			}
-			if let Err(e) = clear_token(server_name, false, None, None, None).await {
-				crate::log_error!("Failed to delete rejected OAuth token for '{}': {}", server_name, e);
-			}
+			clear_token(server_name, false, None, None, None).await?;
 			return Ok(None);
 		}
 		Err(e @ RefreshError::Transient(_)) => {
-			crate::log_error!(
-				"OAuth token refresh for '{}' failed, keeping the token: {}",
-				server_name,
-				e
+			return Err(
+				anyhow::Error::new(e).context(format!("OAuth refresh for '{server_name}' failed; token retained"))
 			);
-			return Ok(None);
 		}
 	};
 
@@ -391,11 +377,8 @@ async fn refresh_stored_token(config: &OAuthConfig, server_name: &str) -> Result
 		expires_at: token_expires_at(response.expires_in),
 		scopes: response.scope.unwrap_or(stored.scopes),
 	};
-	// Same contract as the sign-in callback: the token works for this process
-	// either way, a failed save only means renewing again next time.
-	if let Err(e) = save_token(server_name, &metadata).await {
-		crate::log_error!("Failed to persist refreshed OAuth token for '{}': {}", server_name, e);
-	}
+	// A rotating provider has already consumed the previous refresh token.
+	save_token(server_name, &metadata).await?;
 	Ok(Some(response.access_token))
 }
 

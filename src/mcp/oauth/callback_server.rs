@@ -346,13 +346,14 @@ async fn process_callback(query: &str, state: &CallbackServerState) -> OAuthCall
 				scopes: scopes.clone(),
 			};
 			// Save under the server name — the key get_valid_token looks up.
-			// A failed save means re-auth next time; say so instead of hiding it.
 			if let Err(e) = save_token(&state.server_name, &metadata).await {
-				crate::log_error!(
-					"Failed to persist OAuth token for '{}' (re-auth will be required): {}",
-					state.server_name,
-					e
-				);
+				crate::log_error!("Failed to persist OAuth token for '{}': {}", state.server_name, e);
+				return OAuthCallbackResult::Error {
+					error: "token_storage_failed".into(),
+					description: Some(
+						"Octomind could not save the sign-in. Check the data directory is writable.".into(),
+					),
+				};
 			}
 
 			OAuthCallbackResult::Success {

@@ -149,8 +149,16 @@ pub async fn get_server_functions_cached(server: &McpServerConfig) -> Result<Vec
 		// a valid stored token, else a refresh-token renewal. This never triggers
 		// the browser flow during tool map initialization.
 		// Only check for servers that have been discovered to require OAuth
-		if let Some(oauth_config) = crate::mcp::oauth::discovery::cached_discovery(server_id) {
-			match crate::mcp::oauth::get_access_token_non_interactive(&oauth_config, server_id).await {
+		if let Some(url) = server
+			.url()
+			.filter(|_| crate::mcp::oauth::discovery::cached_discovery(server_id).is_some())
+		{
+			use crate::mcp::oauth::{discover_oauth_from_mcp_server, get_access_token, TokenMode};
+			match get_access_token(server_id, TokenMode::RefreshOnly, || {
+				discover_oauth_from_mcp_server(url, server_id)
+			})
+			.await
+			{
 				Ok(None) => {
 					// No valid or refreshable token - don't trigger OAuth, return empty
 					crate::log_debug!(

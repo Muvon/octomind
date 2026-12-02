@@ -189,10 +189,10 @@ pub async fn resolve_client_id(
 					registration_endpoint: registration_endpoint.clone(),
 					redirect_uri: oauth_config.callback_url.clone(),
 				};
-				// The client works for this process either way; a failed save only costs a re-registration next start.
-				if let Err(e) = save_registration(server_name, &registration).await {
-					crate::log_error!("Failed to persist client registration for '{}': {}", server_name, e);
-				}
+				// Tokens issued to an unpersisted client cannot be refreshed after restart.
+				save_registration(server_name, &registration)
+					.await
+					.context("Failed to persist OAuth client registration")?;
 				return Ok(OAuthConfig {
 					client_id: dcr_response.client_id,
 					client_secret: dcr_response.client_secret.unwrap_or_default(),

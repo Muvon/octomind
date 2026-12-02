@@ -693,6 +693,24 @@ async fn test_second_discovery_reuses_stored_dcr_registration() {
 	assert_eq!(second.client_secret, "dcr-secret");
 	assert_eq!(registrations.load(std::sync::atomic::Ordering::SeqCst), 1);
 
+	// A second process replaced this identity while our discovery cache was warm.
+	let mut replacement = super::super::token_store::load_registration(&name)
+		.await
+		.unwrap()
+		.unwrap();
+	replacement.client_id = "replacement".into();
+	super::super::token_store::save_registration(&name, &replacement)
+		.await
+		.unwrap();
+	assert_eq!(
+		discover_oauth_from_mcp_server(&server_url, &name)
+			.await
+			.unwrap()
+			.client_id,
+		"replacement"
+	);
+	assert_eq!(registrations.load(std::sync::atomic::Ordering::SeqCst), 1);
+
 	use super::super::{get_access_token, is_sign_in_unavailable, save_token, TokenMetadata};
 	save_token(
 		&name,
@@ -706,9 +724,11 @@ async fn test_second_discovery_reuses_stored_dcr_registration() {
 	)
 	.await
 	.unwrap();
-	let error = get_access_token(&name, false, || discover_oauth_from_mcp_server(&server_url, &name))
-		.await
-		.unwrap_err();
+	let error = get_access_token(&name, super::super::TokenMode::AllowSignIn, || {
+		discover_oauth_from_mcp_server(&server_url, &name)
+	})
+	.await
+	.unwrap_err();
 	assert!(is_sign_in_unavailable(&error));
 	assert_eq!(
 		cached_discovery(&name).expect("rediscovered before sign-in").client_id,

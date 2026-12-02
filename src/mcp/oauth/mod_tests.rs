@@ -80,7 +80,7 @@ async fn get_access_token_returns_stored_valid_token_without_flow() {
 	let server = unique_server("oauth-valid");
 	store_token(&server, "stored-access-token", now_secs() + 3600).await;
 
-	let token = get_access_token(&server, false, || async { Ok(valid_config()) })
+	let token = get_access_token(&server, TokenMode::AllowSignIn, || async { Ok(valid_config()) })
 		.await
 		.expect("valid stored token must be returned");
 	assert_eq!(token.as_deref(), Some("stored-access-token"));
@@ -97,7 +97,7 @@ async fn get_access_token_expired_token_falls_through_to_flow() {
 
 	// Flow starts (no valid token) and aborts on the invalid config —
 	// proving the expired token was NOT returned.
-	let err = get_access_token(&server, false, || async { Ok(invalid_config()) })
+	let err = get_access_token(&server, TokenMode::AllowSignIn, || async { Ok(invalid_config()) })
 		.await
 		.unwrap_err();
 	assert!(err.to_string().contains("OAuth config validation failed"), "{err}");
@@ -113,7 +113,7 @@ async fn get_access_token_force_refresh_skips_valid_stored_token() {
 
 	// force_refresh bypasses the token check and goes straight to the flow,
 	// which aborts on the invalid config instead of returning the token.
-	let err = get_access_token(&server, true, || async { Ok(invalid_config()) })
+	let err = get_access_token(&server, TokenMode::ForceRefresh, || async { Ok(invalid_config()) })
 		.await
 		.unwrap_err();
 	assert!(err.to_string().contains("OAuth config validation failed"), "{err}");
@@ -126,7 +126,7 @@ async fn get_access_token_force_refresh_skips_valid_stored_token() {
 async fn get_access_token_missing_token_starts_flow() {
 	let server = unique_server("oauth-missing");
 
-	let err = get_access_token(&server, false, || async { Ok(invalid_config()) })
+	let err = get_access_token(&server, TokenMode::AllowSignIn, || async { Ok(invalid_config()) })
 		.await
 		.unwrap_err();
 	assert!(err.to_string().contains("OAuth config validation failed"), "{err}");
@@ -206,7 +206,7 @@ async fn get_access_token_renews_near_expiry_token_with_refresh_token() {
 	let mut config = valid_config();
 	config.token_url = token_url;
 
-	let token = get_access_token(&server, false, || async { Ok(config.clone()) })
+	let token = get_access_token(&server, TokenMode::AllowSignIn, || async { Ok(config.clone()) })
 		.await
 		.expect("refresh must succeed without a browser flow");
 	assert_eq!(token.as_deref(), Some("refreshed-token"));
@@ -241,7 +241,7 @@ async fn get_access_token_rejected_refresh_falls_back_to_sign_in() {
 	let mut config = invalid_config();
 	config.token_url = token_url;
 
-	let err = get_access_token(&server, false, || async { Ok(config.clone()) })
+	let err = get_access_token(&server, TokenMode::AllowSignIn, || async { Ok(config.clone()) })
 		.await
 		.unwrap_err();
 	assert!(err.to_string().contains("OAuth config validation failed"), "{err}");
@@ -252,7 +252,7 @@ async fn get_access_token_rejected_refresh_falls_back_to_sign_in() {
 }
 
 // ------------------------------------------------------------------
-// get_access_token_non_interactive — never reaches the browser flow
+// RefreshOnly — never reaches the browser flow
 // ------------------------------------------------------------------
 
 #[serial]
@@ -268,7 +268,7 @@ async fn non_interactive_token_renews_near_expiry_token() {
 	let mut config = valid_config();
 	config.token_url = token_url;
 
-	let token = get_access_token_non_interactive(&config, &server)
+	let token = get_access_token(&server, TokenMode::RefreshOnly, || async { Ok(config.clone()) })
 		.await
 		.expect("refresh");
 	assert_eq!(token.as_deref(), Some("refreshed-token"));
@@ -292,7 +292,7 @@ async fn non_interactive_token_rejected_refresh_yields_none_without_sign_in() {
 	let mut config = invalid_config();
 	config.token_url = token_url;
 
-	let token = get_access_token_non_interactive(&config, &server)
+	let token = get_access_token(&server, TokenMode::RefreshOnly, || async { Ok(config.clone()) })
 		.await
 		.expect("rejection is Ok(None), not an error");
 	assert_eq!(token, None);
@@ -432,12 +432,16 @@ async fn rejected_refresh_deletes_token_and_is_not_retried() {
 	let mut config = valid_config();
 	config.token_url = token_url;
 
-	let token = get_access_token_non_interactive(&config, &server).await.unwrap();
+	let token = get_access_token(&server, TokenMode::RefreshOnly, || async { Ok(config.clone()) })
+		.await
+		.unwrap();
 	assert_eq!(token, None);
 	assert_eq!(requests.load(std::sync::atomic::Ordering::SeqCst), 1);
 	assert!(token_store::load_token(&server).await.unwrap().is_none());
 
-	let token = get_access_token_non_interactive(&config, &server).await.unwrap();
+	let token = get_access_token(&server, TokenMode::RefreshOnly, || async { Ok(config.clone()) })
+		.await
+		.unwrap();
 	assert_eq!(token, None);
 	assert_eq!(
 		requests.load(std::sync::atomic::Ordering::SeqCst),
@@ -485,7 +489,9 @@ async fn rejected_refresh_keeps_token_another_process_renewed() {
 	let mut config = valid_config();
 	config.token_url = token_url;
 
-	let token = get_access_token_non_interactive(&config, &server).await.unwrap();
+	let token = get_access_token(&server, TokenMode::RefreshOnly, || async { Ok(config.clone()) })
+		.await
+		.unwrap();
 
 	assert_eq!(token.as_deref(), Some("renewed-elsewhere"));
 	let stored = token_store::load_token(&server)
@@ -507,8 +513,13 @@ async fn server_error_on_refresh_keeps_token() {
 	let mut config = valid_config();
 	config.token_url = token_url;
 
-	let token = get_access_token_non_interactive(&config, &server).await.unwrap();
-	assert_eq!(token, None);
+	let error = get_access_token(&server, TokenMode::AllowSignIn, || async { Ok(config.clone()) })
+		.await
+		.unwrap_err();
+	assert!(
+		format!("{error:#}").contains("503"),
+		"must report the refresh failure, not start sign-in: {error}"
+	);
 	assert_eq!(requests.load(std::sync::atomic::Ordering::SeqCst), 1);
 	let stored = token_store::load_token(&server).await.unwrap().expect("token kept");
 	assert_eq!(stored.refresh_token.as_deref(), Some("stored-refresh-token"));
@@ -524,7 +535,11 @@ async fn invalid_scope_on_refresh_keeps_token() {
 	let (url, endpoint) = spawn_token_endpoint("400 Bad Request", r#"{"error":"invalid_scope"}"#.into()).await;
 	let mut config = valid_config();
 	config.token_url = url;
-	assert_eq!(get_access_token_non_interactive(&config, &server).await.unwrap(), None);
+	assert!(
+		get_access_token(&server, TokenMode::RefreshOnly, || async { Ok(config.clone()) })
+			.await
+			.is_err()
+	);
 	endpoint.await.unwrap();
 	assert_eq!(
 		load_token(&server)
@@ -559,8 +574,67 @@ async fn invalid_client_on_refresh_deletes_registration() {
 	let mut config = valid_config();
 	config.token_url = token_url;
 
-	let token = get_access_token_non_interactive(&config, &server).await.unwrap();
+	let token = get_access_token(&server, TokenMode::RefreshOnly, || async { Ok(config.clone()) })
+		.await
+		.unwrap();
 	assert_eq!(token, None);
 	assert!(token_store::load_registration(&server).await.unwrap().is_none());
 	assert!(token_store::load_token(&server).await.unwrap().is_none());
+}
+
+/// Launch a second copy of this test in a different cwd, sharing only the fake keystore.
+#[tokio::test]
+async fn processes_share_one_refresh() {
+	const SERVER: &str = "cross-process-rotation";
+	const ENDPOINT: &str = "OCTOMIND_TEST_REFRESH_ENDPOINT";
+	let mut config = valid_config();
+	if let Ok(url) = std::env::var(ENDPOINT) {
+		config.token_url = url;
+		let token = get_access_token(SERVER, TokenMode::AllowSignIn, || async { Ok(config.clone()) })
+			.await
+			.unwrap();
+		assert_eq!(token.as_deref(), Some("renewed"));
+		return;
+	}
+
+	use tokio::io::{AsyncReadExt, AsyncWriteExt};
+	store_refreshable_token(SERVER, 1).await;
+	let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+	config.token_url = format!("http://{}/token", listener.local_addr().unwrap());
+	let cwd = tempfile::tempdir().unwrap();
+	let mut child = tokio::process::Command::new(std::env::current_exe().unwrap())
+		.args(["--exact", "mcp::oauth::mod_tests::processes_share_one_refresh"])
+		.env("OCTOMIND_TEST_KEYSTORE_PID", std::process::id().to_string())
+		.env(ENDPOINT, &config.token_url)
+		.current_dir(cwd.path())
+		.kill_on_drop(true)
+		.spawn()
+		.unwrap();
+
+	let (mut request, _) = tokio::time::timeout(std::time::Duration::from_secs(10), listener.accept())
+		.await
+		.expect("child must refresh")
+		.unwrap();
+	request.read_exact(&mut [0; 1]).await.unwrap();
+	// Poll the parent's lookup while the child's refresh request is still in flight.
+	let lookup = get_access_token(SERVER, TokenMode::RefreshOnly, || async { Ok(config.clone()) });
+	tokio::pin!(lookup);
+	let duplicate = tokio::time::timeout(std::time::Duration::from_millis(150), async {
+		tokio::select! {
+			_ = listener.accept() => panic!("both processes spent the same refresh token"),
+			_ = &mut lookup => panic!("parent returned before renewal"),
+		}
+	})
+	.await;
+	assert!(duplicate.is_err());
+	let body = r#"{"access_token":"renewed","refresh_token":"rotated","token_type":"Bearer","expires_in":3600}"#;
+	request.write_all(format!("HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",body.len()).as_bytes()).await.unwrap();
+	drop(request);
+	drop(listener);
+	assert_eq!(lookup.await.unwrap().as_deref(), Some("renewed"));
+	assert!(child.wait().await.unwrap().success());
+	assert_eq!(
+		load_token(SERVER).await.unwrap().unwrap().refresh_token.as_deref(),
+		Some("rotated")
+	);
 }

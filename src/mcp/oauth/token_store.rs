@@ -19,16 +19,15 @@
 //! mode 0600) replaced atomically via temp-file + rename: cross-platform, works
 //! headless (no system keychain / dbus / Secret Service), and — unlike SQLite
 //! in WAL mode — safe on an NFS-mounted home. Tokens are keyed per MCP server
-//! name. Cross-process writes are last-writer-wins: the rename keeps the file
-//! always valid, and a lost update at worst forces one extra re-auth.
+//! name. A stable sibling lock serializes read-modify-write across processes.
 
 use anyhow::{anyhow, Context, Result};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use std::fs::File;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct TokenMetadata {
@@ -55,8 +54,29 @@ pub enum TokenStoreError {
 	SerializationError(#[from] serde_json::Error),
 }
 
-/// Serializes in-process read-modify-write cycles on the keystore file.
-static FILE_LOCK: Mutex<()> = Mutex::new(());
+/// Never lock a JSON file itself: atomic replacement changes its inode.
+async fn lock_file(name: String) -> Result<File> {
+	let path = keystore_path()?.with_file_name(name);
+	tokio::task::spawn_blocking(move || {
+		std::fs::create_dir_all(path.parent().context("lock path has no parent")?)?;
+		let file = File::options()
+			.read(true)
+			.write(true)
+			.create(true)
+			.truncate(false)
+			.open(&path)?;
+		file.lock()
+			.with_context(|| format!("failed to lock {}", path.display()))?;
+		Ok(file)
+	})
+	.await?
+}
+
+pub(super) async fn lock_server(server_name: &str) -> Result<File> {
+	use sha2::{Digest, Sha256};
+	let key = hex::encode(Sha256::digest(server_name.as_bytes()));
+	lock_file(format!("oauth-{key}.lock")).await
+}
 
 const REGISTRATIONS_FILE: &str = "client-registrations.json";
 
@@ -123,7 +143,7 @@ pub async fn save_token(server_name: &str, metadata: &TokenMetadata) -> Result<(
 		metadata.access_token.chars().take(10).collect::<String>()
 	);
 	let path = keystore_path()?;
-	let _guard = FILE_LOCK.lock().unwrap();
+	let _guard = lock_file("keystore.lock".into()).await?;
 	let mut tokens: HashMap<String, TokenMetadata> = read_all(&path)?;
 	tokens.insert(server_name.to_string(), metadata.clone());
 	write_all(&path, &tokens)?;
@@ -164,7 +184,7 @@ pub async fn clear_token(
 	}
 
 	let path = keystore_path()?;
-	let _guard = FILE_LOCK.lock().unwrap();
+	let _guard = lock_file("keystore.lock".into()).await?;
 	let mut tokens: HashMap<String, TokenMetadata> = read_all(&path)?;
 	if tokens.remove(server_name).is_some() {
 		write_all(&path, &tokens)?;
@@ -196,7 +216,7 @@ fn registrations_path() -> Result<PathBuf> {
 
 pub async fn save_registration(server_name: &str, registration: &ClientRegistration) -> Result<()> {
 	let path = registrations_path()?;
-	let _guard = FILE_LOCK.lock().unwrap();
+	let _guard = lock_file("keystore.lock".into()).await?;
 	let mut registrations: HashMap<String, ClientRegistration> = read_all(&path)?;
 	registrations.insert(server_name.to_string(), registration.clone());
 	write_all(&path, &registrations)?;
@@ -211,7 +231,7 @@ pub async fn load_registration(server_name: &str) -> Result<Option<ClientRegistr
 
 pub async fn clear_registration(server_name: &str) -> Result<()> {
 	let path = registrations_path()?;
-	let _guard = FILE_LOCK.lock().unwrap();
+	let _guard = lock_file("keystore.lock".into()).await?;
 	let mut registrations: HashMap<String, ClientRegistration> = read_all(&path)?;
 	if registrations.remove(server_name).is_some() {
 		write_all(&path, &registrations)?;

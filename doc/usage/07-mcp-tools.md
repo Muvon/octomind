@@ -267,7 +267,7 @@ Replace the sample session IDs with IDs returned by `run` or `list`.
 #### Agent matching
 
 The candidates are the agents the caller may reach. A base agent with the `orchestration` capability reaches the variants of its own namespace. Its `# Uses:` header adds agents: a comma-separated list of `<namespace>`, `<namespace>:<variant>` or `*` for every other
-agent, variants included. The header is read only on a base agent; a variant reaches only copies of itself. An agent with the header declares the `orchestration` capability; in the community tap `assistant` has `# Uses: *` and other agents list the agents that take over part of their own work, for example `developer` lists `designer` and `security-analyst`. An agent with the header starts a copy of itself only with `role` set to its own name; a run without `role` never picks the caller. A caller that is not a tap agent, such as a role from your local config, reaches every installed agent.
+agent, variants included. The header is read only on a base agent; a variant reaches only copies of itself. An agent with the header declares the `orchestration` capability; in the community tap `assistant` has `# Uses: *` and other agents list the agents that take over part of their own work. Read the caller’s `# Uses:` header for its current handoffs. An agent with the header starts a copy of itself only with `role` set to its own name; a run without `role` never picks the caller. A caller that is not a tap agent, such as a role from your local config, reaches every installed agent.
 Candidates are ranked by cosine similarity between the prompt and each agent's title and description, which needs the
 local embedding model. The best one gets the task when it clears a score threshold and a margin over the second best.
 
@@ -445,7 +445,7 @@ For a local HTTP MCP server already listening at this endpoint, call `mcp` in se
 
 ### `skill` — Skill Management from Taps
 
-Manage local, tap, and MCP skills (reusable instruction packs).
+Manage local, tap, Agent Plugin, and MCP skills (reusable instruction packs). Only tap skills use the owner namespace directory as a hard gate; this does not change the capability `domains` gate or the rules for other skill sources.
 
 **Parameters:**
 

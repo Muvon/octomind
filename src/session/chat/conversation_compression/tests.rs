@@ -382,6 +382,45 @@ fn preserves_active_skill_in_drain_range() {
 }
 
 #[test]
+fn compression_preserves_the_active_namespace_body_not_a_newer_same_name() {
+	use crate::session::context::{
+		cleanup_session, get_active_skills, register_active_skill, set_session_role, with_session_id_sync,
+	};
+
+	let sid = "compression-skill-provenance".to_string();
+	let mut mine = skill_msg("shared");
+	mine.content = "<skill name=\"shared\" tap_namespace=\"writer\">\nwriter body\n</skill>".into();
+	let mut foreign = skill_msg("shared");
+	foreign.content = "<skill name=\"shared\" tap_namespace=\"lawyer\">\nforeign body\n</skill>".into();
+	let messages = [
+		msg("system"),
+		mine.clone(),
+		foreign,
+		skill_msg("shared"),
+		skill_msg("local"),
+	];
+
+	register_active_skill(&sid, "shared", Some("writer"));
+	register_active_skill(&sid, "local", None);
+	set_session_role(&sid, "writer:draft");
+	let names = get_active_skills(&sid);
+	with_session_id_sync(sid.clone(), || {
+		let kept = collect_preserved_skills(&messages, 1, 4, &names);
+		assert_eq!(
+			kept.iter().map(|m| m.content.as_str()).collect::<Vec<_>>(),
+			[mine.content.as_str(), messages[4].content.as_str()]
+		);
+
+		// A role change invalidates even an active-name snapshot from before the fold.
+		set_session_role(&sid, "lawyer");
+		let kept = collect_preserved_skills(&messages, 1, 4, &names);
+		assert_eq!(kept.len(), 1);
+		assert_eq!(kept[0].content, messages[4].content);
+	});
+	cleanup_session(&sid);
+}
+
+#[test]
 fn drops_forgotten_skill_from_preservation() {
 	// Skill is in range but not in active list → must be dropped.
 	let messages = vec![

@@ -62,9 +62,9 @@ octomind tap init "$TAP_OWNER/release-kit" --agent release-reviewer
 
 ### 2. Locate where the agent goes
 
-The starter agent is `agents/release-reviewer/default.toml` inside the tap. The directory `release-reviewer` is the agent's namespace, and the file `default.toml` is its base agent, so the tag is `release-reviewer`. The tap may also contain `skills/`, `capabilities/`, `deps/`,
-`workflows/`, and `plugins/`; those are separate extension surfaces. This agent needs only its manifest because you
-will supply the release note in the conversation.
+The starter agent is `agents/release-reviewer/default.toml` inside the tap. The directory `release-reviewer` is the agent's namespace, and the file `default.toml` is its base agent, so the tag is `release-reviewer`. Add any release-review skills under `agents/release-reviewer/skills/`. Capabilities, dependency installers, workflows,
+and Agent Plugins have their own top-level directories. This agent needs only its manifest because you will supply the
+release note in the conversation.
 
 Inspect the generated starter before replacing it:
 
@@ -198,7 +198,7 @@ through the interactive welcome message. Compare the same input on the second ma
 
 An agent covers a whole field of work and does the work itself. A specialty inside the field (a procedure, a format, a
 jurisdiction, a platform) is a skill of the agent's namespace. This is the default, and it is how the community tap is
-built: 34 base agents, about 330 skills, no variants.
+built: 34 base agents, hundreds of namespace-owned skills, no variants.
 
 A variant (`<namespace>:<variant>`) is the exception. It is for a private tap, and only when a skill cannot do the job.
 Choose by asking, in this order:

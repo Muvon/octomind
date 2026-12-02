@@ -633,7 +633,7 @@ hook/validator events, and model tool choice can vary.
 
 | | Skill validators (`programming-rust`, etc.) | Guardrails (`[[validator]]`) |
 |---|---|---|
-| Source | `<tap>/skills/<name>/validate` | `.agents/guardrails.toml` (project) |
+| Source | `<tap>/agents/<namespace>/skills/<name>/validate` | `.agents/guardrails.toml` (project) |
 | Trigger | active skill plus enabled validation | declared in guardrails file |
 | State | skill auto-activation | per-validator cursor into call log |
 | Filter | always when skill active | `roles` + `when` + `match` |

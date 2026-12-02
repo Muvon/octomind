@@ -396,6 +396,16 @@ fn bound_monitor_content(content: &mut String, max_batch_bytes: usize) {
 // Consumer API
 // ---------------------------------------------------------------------------
 
+/// Drop queued injections and validator follow-ups for a revoked skill, not user input.
+pub(crate) fn remove_skill_messages(session_id: &str, skill: &str) {
+	let mut guard = INBOX.write().unwrap();
+	if let Some(queue) = guard.as_mut().and_then(|registry| registry.get_mut(session_id)) {
+		queue.messages.retain(|message| {
+			!matches!(&message.source, InboxSource::Skill { name } | InboxSource::SkillValidator { name } if name == skill)
+		});
+	}
+}
+
 /// Pop the next pending message for the current session, or `None` if empty.
 pub fn try_pop_inbox_message() -> Option<InboxMessage> {
 	let session_id = crate::session::context::current_session_id()?;

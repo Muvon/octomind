@@ -22,7 +22,7 @@ use super::*;
 use crate::mcp::runtime::skill::ActivateCheck;
 use crate::session::chat::session::ChatSession;
 use crate::session::context::{
-	add_active_skill, cleanup_session, has_active_skill, set_session_config, with_session_id,
+	add_active_skill, cleanup_session, has_active_skill, set_session_config, set_session_role, with_session_id,
 };
 use crate::session::Message;
 use serial_test::serial;
@@ -117,14 +117,13 @@ fn skill_md(name: &str, domains: &str, rules: &[&str]) -> String {
 	)
 }
 
-/// Install a skill into the default tap and return its name.
-fn install_tap_skill(name: &str, domains: &str, rules: &[&str]) -> String {
-	let tap = default_tap_dir();
-	write_file(
-		&tap.join("skills").join(name).join("SKILL.md"),
-		&skill_md(name, domains, rules),
-	);
-	name.to_string()
+/// Install a tap skill. The deprecated frontmatter names a different namespace.
+fn install_owned_skill(owner: &str, name: &str, rules: &[&str]) -> PathBuf {
+	let agent = default_tap_dir().join("agents").join(owner);
+	write_file(&agent.join("default.toml"), "# Title: T\n# Description: D\n");
+	let skill_dir = agent.join("skills").join(name);
+	write_file(&skill_dir.join("SKILL.md"), &skill_md(name, "ignored-domain", rules));
+	skill_dir
 }
 
 fn set_pool(entries: Vec<PoolEntry>) {
@@ -209,9 +208,10 @@ async fn load_env_skills_injects_tap_skill_and_marks_active() {
 	let _env = crate::session::chat::test_support::ENV_LOCK.lock().await;
 	let _guard = DataDirGuard::new();
 	let _skills = SkillsEnvGuard::set("env-skill");
-	install_tap_skill("env-skill", "developer", &[]);
+	install_owned_skill("developer", "env-skill", &[]);
 
 	let sid = "__skillauto_env_inject".to_string();
+	set_session_role(&sid, "developer:rust");
 	let mut session = ChatSession::for_tests(Vec::new());
 	with_session_id(sid.clone(), async {
 		load_env_skills(&mut session, &test_config()).await;
@@ -231,13 +231,64 @@ async fn load_env_skills_injects_tap_skill_and_marks_active() {
 
 #[tokio::test]
 #[serial]
+async fn env_and_workflow_preloads_skip_foreign_and_legacy_tap_skills() {
+	use crate::session::context::get_env_skills;
+
+	let _env = crate::session::chat::test_support::ENV_LOCK.lock().await;
+	let _guard = DataDirGuard::new();
+	// Workflow step skills are passed to the child through this same environment variable.
+	let _skills = SkillsEnvGuard::set("foreign-preload,legacy-preload,owned-preload");
+	install_owned_skill("writer", "foreign-preload", &[]);
+	install_owned_skill("developer", "owned-preload", &[]);
+	write_file(
+		&default_tap_dir().join("skills/legacy-preload/SKILL.md"),
+		&skill_md("legacy-preload", "*", &[]),
+	);
+
+	for restored in [false, true] {
+		let sid = format!("__skillauto_scoped_env_{restored}");
+		set_session_role(&sid, "developer:rust");
+		let history = if restored {
+			vec![Message {
+				role: "user".to_string(),
+				content: "<skill name=\"foreign-preload\">\nold body\n</skill>".to_string(),
+				..Default::default()
+			}]
+		} else {
+			Vec::new()
+		};
+		let mut session = ChatSession::for_tests(history);
+		with_session_id(sid.clone(), async {
+			load_env_skills(&mut session, &test_config()).await
+		})
+		.await;
+
+		assert_eq!(session.session.messages.len(), if restored { 2 } else { 1 });
+		assert!(session
+			.session
+			.messages
+			.last()
+			.unwrap()
+			.content
+			.contains("# owned-preload body"));
+		assert!(has_active_skill(&sid, "owned-preload"));
+		for denied in ["foreign-preload", "legacy-preload"] {
+			assert!(!has_active_skill(&sid, denied), "{denied}");
+			assert!(!get_env_skills(&sid).contains(&denied.to_string()), "{denied}");
+		}
+		cleanup_session(&sid);
+	}
+}
+
+#[tokio::test]
+#[serial]
 async fn load_env_skill_enables_required_server_without_stored_session_config() {
 	let _env = crate::session::chat::test_support::ENV_LOCK.lock().await;
 	let _guard = DataDirGuard::new();
 	let _skills = SkillsEnvGuard::set("env-server-skill");
 	let tap = default_tap_dir();
 	write_file(
-		&tap.join("skills/env-server-skill/SKILL.md"),
+		&install_owned_skill("developer", "env-server-skill", &[]).join("SKILL.md"),
 		"---\nname: env-server-skill\ndescription: Env server fixture\ncapabilities: env-server-cap\n---\n\n# env server body\n",
 	);
 	let server_script = tap.join("env-skill-server.py");
@@ -254,12 +305,20 @@ async fn load_env_skill_enables_required_server_without_stored_session_config() 
 
 	let sid = "__skillauto_env_server".to_string();
 	let config = test_config();
-	let mut session = ChatSession::for_tests(Vec::new());
+	let mut session = ChatSession::for_tests(vec![Message {
+		role: "user".into(),
+		content: "<skill name=\"env-server-skill\" tap_namespace=\"developer\">\nold instructions\n</skill>".into(),
+		..Default::default()
+	}]);
+	super::super::skill::retire_tap_skill_bodies(&mut session.session.messages, None);
 	with_session_id(sid.clone(), async {
 		crate::session::context::init_session_services("developer", Default::default());
 		assert!(crate::session::context::get_session_config(&sid).is_none());
 
+		assert!(!has_active_skill(&sid, "env-server-skill"));
 		load_env_skills(&mut session, &config).await;
+		assert_eq!(session.session.messages.len(), 2);
+		assert!(session.session.messages[1].content.contains("# env server body"));
 
 		let (_, enabled) = crate::session::context::get_dynamic_server_for_session(&sid, "env-skill-server")
 			.expect("required server registered");
@@ -277,9 +336,10 @@ async fn load_env_skills_skips_already_active_skill() {
 	let _env = crate::session::chat::test_support::ENV_LOCK.lock().await;
 	let _guard = DataDirGuard::new();
 	let _skills = SkillsEnvGuard::set("env-skill");
-	install_tap_skill("env-skill", "developer", &[]);
+	install_owned_skill("developer", "env-skill", &[]);
 
 	let sid = "__skillauto_env_skip".to_string();
+	set_session_role(&sid, "developer:rust");
 	add_active_skill(&sid, "env-skill");
 	let mut session = ChatSession::for_tests(Vec::new());
 	with_session_id(sid.clone(), async {
@@ -294,25 +354,37 @@ async fn load_env_skills_skips_already_active_skill() {
 
 #[tokio::test]
 #[serial]
-async fn load_env_skills_resume_path_marks_existing_message_active() {
+async fn tap_env_preload_reactivates_from_disk_not_from_the_resume_message() {
 	let _env = crate::session::chat::test_support::ENV_LOCK.lock().await;
 	let _guard = DataDirGuard::new();
 	let _skills = SkillsEnvGuard::set("env-skill");
-	install_tap_skill("env-skill", "developer", &[]);
+	install_owned_skill("developer", "env-skill", &[]);
 
 	let sid = "__skillauto_env_resume".to_string();
+	set_session_role(&sid, "developer:rust");
 	let restored = Message {
 		role: "user".to_string(),
-		content: "<skill name=\"env-skill\">\nold body\n</skill>".to_string(),
+		content: "<skill name=\"env-skill\" tap_namespace=\"developer\">\nold body\n</skill>".to_string(),
 		..Default::default()
 	};
 	let mut session = ChatSession::for_tests(vec![restored]);
+	super::super::skill::retire_tap_skill_bodies(&mut session.session.messages, None);
 	with_session_id(sid.clone(), async {
 		load_env_skills(&mut session, &test_config()).await;
 	})
 	.await;
 
-	assert_eq!(session.session.messages.len(), 1, "history untouched");
+	assert_eq!(
+		session.session.messages.len(),
+		2,
+		"historical marker and fresh instructions"
+	);
+	assert!(session.session.messages[0].content.contains("no longer active"));
+	assert!(session.session.messages[1].content.contains("# env-skill body"));
+	assert_eq!(
+		crate::session::context::active_tap_skills(&sid),
+		[("env-skill".to_string(), "developer".to_string())]
+	);
 	assert!(has_active_skill(&sid, "env-skill"));
 	cleanup_session(&sid);
 }
@@ -326,9 +398,10 @@ async fn load_env_skills_resume_path_marks_existing_message_active() {
 async fn run_activation_disabled_in_config_activates_nothing() {
 	let _env = crate::session::chat::test_support::ENV_LOCK.lock().await;
 	let _guard = DataDirGuard::new();
-	install_tap_skill("never", "developer", &["content(rust)"]);
+	install_owned_skill("developer", "never", &["content(rust)"]);
 
 	let sid = "__skillauto_disabled".to_string();
+	set_session_role(&sid, "developer:rust");
 	let mut config: crate::config::Config =
 		toml::from_str(include_str!("../../../config-templates/default.toml")).expect("parse default config template");
 	config.skills.auto_activation = false;
@@ -366,9 +439,10 @@ async fn run_activation_disabled_in_config_activates_nothing() {
 async fn run_activation_skips_system_managed_content() {
 	let _env = crate::session::chat::test_support::ENV_LOCK.lock().await;
 	let _guard = DataDirGuard::new();
-	install_tap_skill("never", "developer", &["content(rust)"]);
+	install_owned_skill("developer", "never", &["content(rust)"]);
 
 	let sid = "__skillauto_sysmgd".to_string();
+	set_session_role(&sid, "developer:rust");
 	set_pool(vec![PoolEntry {
 		name: "never".to_string(),
 		description: String::new(),
@@ -400,9 +474,10 @@ async fn run_activation_rejects_low_intent_input() {
 	let _env = crate::session::chat::test_support::ENV_LOCK.lock().await;
 	let _guard = DataDirGuard::new();
 	// Rule matches the short input verbatim — only the intent gate stops it.
-	install_tap_skill("never", "developer", &["content(try)"]);
+	install_owned_skill("developer", "never", &["content(try)"]);
 
 	let sid = "__skillauto_lowintent".to_string();
+	set_session_role(&sid, "developer:rust");
 	set_pool(vec![PoolEntry {
 		name: "never".to_string(),
 		description: String::new(),
@@ -427,9 +502,10 @@ async fn run_activation_rejects_low_intent_input() {
 async fn run_activation_without_pool_is_noop() {
 	let _env = crate::session::chat::test_support::ENV_LOCK.lock().await;
 	let _guard = DataDirGuard::new();
-	install_tap_skill("rust-helper", "developer", &["content(rust)"]);
+	install_owned_skill("developer", "rust-helper", &["content(rust)"]);
 
 	let sid = "__skillauto_nopool".to_string();
+	set_session_role(&sid, "developer:rust");
 	clear_pool();
 
 	let mut session = ChatSession::for_tests(Vec::new());
@@ -458,18 +534,20 @@ async fn run_activation_without_pool_is_noop() {
 async fn run_activation_deterministic_match_injects_skill() {
 	let _env = crate::session::chat::test_support::ENV_LOCK.lock().await;
 	let _guard = DataDirGuard::new();
-	install_tap_skill("rust-helper", "developer", &["content(rust)"]);
+	install_owned_skill("developer", "rust-helper", &["content(rust)"]);
+
+	install_owned_skill("writer", "foreign-helper", &["content(rust)"]);
+	write_file(
+		&default_tap_dir().join("skills/root-helper/SKILL.md"),
+		&skill_md("root-helper", "*", &["content(rust)"]),
+	);
 
 	let sid = "__skillauto_match".to_string();
-	set_pool(vec![PoolEntry {
-		name: "rust-helper".to_string(),
-		description: String::new(),
-		rules: content_rule("rust"),
-		evolution: None,
-	}]);
+	set_session_role(&sid, "developer:rust");
 
 	let mut session = ChatSession::for_tests(Vec::new());
 	with_session_id(sid.clone(), async {
+		init_pool("developer:rust");
 		run_activation(
 			"please help with rust development",
 			Path::new("/tmp"),
@@ -494,9 +572,10 @@ async fn run_activation_deterministic_match_injects_skill() {
 async fn run_activation_no_matching_rule_is_silent() {
 	let _env = crate::session::chat::test_support::ENV_LOCK.lock().await;
 	let _guard = DataDirGuard::new();
-	install_tap_skill("py-helper", "developer", &["content(python)"]);
+	install_owned_skill("developer", "py-helper", &["content(python)"]);
 
 	let sid = "__skillauto_nomatch".to_string();
+	set_session_role(&sid, "developer:rust");
 	set_pool(vec![PoolEntry {
 		name: "py-helper".to_string(),
 		description: String::new(),
@@ -527,9 +606,10 @@ async fn run_activation_no_matching_rule_is_silent() {
 async fn run_activation_skips_already_active_skills() {
 	let _env = crate::session::chat::test_support::ENV_LOCK.lock().await;
 	let _guard = DataDirGuard::new();
-	install_tap_skill("rust-helper", "developer", &["content(rust)"]);
+	install_owned_skill("developer", "rust-helper", &["content(rust)"]);
 
 	let sid = "__skillauto_active".to_string();
+	set_session_role(&sid, "developer:rust");
 	add_active_skill(&sid, "rust-helper");
 	set_pool(vec![PoolEntry {
 		name: "rust-helper".to_string(),
@@ -560,10 +640,11 @@ async fn run_activation_skips_already_active_skills() {
 async fn run_activation_multiple_deterministic_matches_all_activate() {
 	let _env = crate::session::chat::test_support::ENV_LOCK.lock().await;
 	let _guard = DataDirGuard::new();
-	install_tap_skill("rust-a", "developer", &["content(rust)"]);
-	install_tap_skill("rust-b", "developer", &["content(rust)"]);
+	install_owned_skill("developer", "rust-a", &["content(rust)"]);
+	install_owned_skill("developer", "rust-b", &["content(rust)"]);
 
 	let sid = "__skillauto_multi".to_string();
+	set_session_role(&sid, "developer:rust");
 	set_pool(vec![
 		PoolEntry {
 			name: "rust-a".to_string(),
@@ -630,6 +711,7 @@ async fn activate_with_judging_plugin(
 ) -> crate::plugins::test_support::StubPlugin {
 	let stub = crate::plugins::test_support::StubPlugin::new(&["judge"]).answer(answer);
 	crate::plugins::test_support::connect_stub(sid, "developer", Path::new("/tmp"), &stub).await;
+	set_session_role(&sid.to_string(), "developer");
 	set_pool(entries);
 	let mut session = ChatSession::for_tests(Vec::new());
 	with_session_id(sid.to_string(), async {
@@ -650,8 +732,8 @@ fn finish_judging_test(sid: &str) {
 async fn a_skill_the_plugin_picks_with_enough_confidence_is_activated() {
 	let _env = crate::session::chat::test_support::ENV_LOCK.lock().await;
 	let _guard = DataDirGuard::new();
-	install_tap_skill("fits", "developer", &[]);
-	install_tap_skill("other", "developer", &[]);
+	install_owned_skill("developer", "fits", &[]);
+	install_owned_skill("developer", "other", &[]);
 
 	let sid = "__skillauto_judge_pick".to_string();
 	let entries = vec![rule_less_entry("fits"), rule_less_entry("other")];
@@ -677,7 +759,7 @@ async fn a_skill_the_plugin_picks_with_enough_confidence_is_activated() {
 async fn a_skill_the_plugin_picks_below_the_floor_is_not_activated() {
 	let _env = crate::session::chat::test_support::ENV_LOCK.lock().await;
 	let _guard = DataDirGuard::new();
-	install_tap_skill("fits", "developer", &[]);
+	install_owned_skill("developer", "fits", &[]);
 
 	let sid = "__skillauto_judge_low".to_string();
 	let answer = skill_choice("fits", crate::plugins::judgement::SKILL_ACTIVATE_AT - 0.01);
@@ -698,7 +780,7 @@ async fn a_skill_the_plugin_picks_below_the_floor_is_not_activated() {
 async fn a_plugin_that_picks_none_activates_no_skill() {
 	let _env = crate::session::chat::test_support::ENV_LOCK.lock().await;
 	let _guard = DataDirGuard::new();
-	install_tap_skill("fits", "developer", &[]);
+	install_owned_skill("developer", "fits", &[]);
 
 	let sid = "__skillauto_judge_none".to_string();
 	let answer = skill_choice(crate::plugins::judgement::NONE, 0.99);
@@ -719,8 +801,8 @@ async fn a_plugin_that_picks_none_activates_no_skill() {
 async fn a_rule_that_decided_keeps_the_plugin_from_being_asked() {
 	let _env = crate::session::chat::test_support::ENV_LOCK.lock().await;
 	let _guard = DataDirGuard::new();
-	install_tap_skill("rust-helper", "developer", &["content(rust)"]);
-	install_tap_skill("fits", "developer", &[]);
+	install_owned_skill("developer", "rust-helper", &["content(rust)"]);
+	install_owned_skill("developer", "fits", &[]);
 
 	let sid = "__skillauto_judge_rules".to_string();
 	let mut ruled = rule_less_entry("rust-helper");
@@ -745,9 +827,10 @@ async fn a_rule_that_decided_keeps_the_plugin_from_being_asked() {
 async fn without_a_plugin_that_judges_the_rules_abstaining_activates_nothing() {
 	let _env = crate::session::chat::test_support::ENV_LOCK.lock().await;
 	let _guard = DataDirGuard::new();
-	install_tap_skill("fits", "developer", &[]);
+	install_owned_skill("developer", "fits", &[]);
 
 	let sid = "__skillauto_judge_absent".to_string();
+	set_session_role(&sid, "developer:rust");
 	set_pool(vec![rule_less_entry("fits")]);
 	let mut session = ChatSession::for_tests(Vec::new());
 	with_session_id(sid.clone(), async {
@@ -772,13 +855,13 @@ async fn without_a_plugin_that_judges_the_rules_abstaining_activates_nothing() {
 
 #[test]
 #[serial]
-fn init_pool_collects_domain_matching_skills() {
+fn init_pool_collects_namespace_matching_skills() {
 	let _guard = DataDirGuard::new();
-	install_tap_skill("in-domain", "developer", &["content(rust)"]);
+	install_owned_skill("developer", "in-domain", &["content(rust)"]);
 	// No rules → still in the pool, reachable only by the evaluation choice.
-	install_tap_skill("no-rules", "developer", &[]);
+	install_owned_skill("developer", "no-rules", &[]);
 	// Different domain → excluded.
-	install_tap_skill("other-domain", "medical", &["content(rust)"]);
+	install_owned_skill("medical", "other-domain", &["content(rust)"]);
 
 	init_pool("developer");
 
@@ -836,20 +919,10 @@ fn pool_names(key: &str) -> Vec<String> {
 async fn init_pool_skips_malformed_tap_entries() {
 	let _env = crate::session::chat::test_support::ENV_LOCK.lock().await;
 	let _guard = DataDirGuard::new();
-	let tap = default_tap_dir();
-
-	// A skill directory without SKILL.md.
-	std::fs::create_dir_all(tap.join("skills").join("_notaskill")).expect("dir");
-	// A SKILL.md that fails frontmatter parsing.
-	write_file(
-		&tap.join("skills").join("badmeta").join("SKILL.md"),
-		"no frontmatter at all\n",
-	);
-	// A skill for a different domain.
-	write_file(
-		&tap.join("skills").join("writer-skill").join("SKILL.md"),
-		&skill_md("writer-skill", "writer", &["content(rust)"]),
-	);
+	let bad = install_owned_skill("developer", "badmeta", &[]);
+	std::fs::create_dir_all(bad.with_file_name("_notaskill")).expect("dir");
+	write_file(&bad.join("SKILL.md"), "no frontmatter at all\n");
+	install_owned_skill("writer", "writer-skill", &["content(rust)"]);
 
 	clear_pool();
 	init_pool("developer");
@@ -930,7 +1003,7 @@ fn init_pool_reads_universal_skill_dirs() {
 async fn run_activation_with_empty_pool_entries_returns_early() {
 	let _env = crate::session::chat::test_support::ENV_LOCK.lock().await;
 	let _guard = DataDirGuard::new();
-	install_tap_skill("rust-helper", "developer", &["content(rust)"]);
+	install_owned_skill("developer", "rust-helper", &["content(rust)"]);
 
 	let sid = "__skillauto_emptyentries".to_string();
 	// A pool for the session that exists but holds no entries: activation
@@ -964,9 +1037,10 @@ async fn load_env_skills_injection_failure_leaves_history_untouched() {
 	let _env = crate::session::chat::test_support::ENV_LOCK.lock().await;
 	let _guard = DataDirGuard::new();
 	let _skills = SkillsEnvGuard::set("env-skill");
-	install_tap_skill("env-skill", "developer", &[]);
+	install_owned_skill("developer", "env-skill", &[]);
 
 	let sid = "__skillauto_env_injectfail".to_string();
+	set_session_role(&sid, "developer:rust");
 	let mut session = ChatSession::for_tests(Vec::new());
 	// Point the session file at an unwritable path: appending the injected
 	// skill content must fail, be logged, and skip injection.
@@ -982,18 +1056,6 @@ async fn load_env_skills_injection_failure_leaves_history_untouched() {
 		"failed injection must not leave partial history"
 	);
 	cleanup_session(&sid);
-}
-
-/// Install a skill owned by `owner` (`agents/<owner>/skills/<name>/`). Its frontmatter names
-/// the domain `ignored-domain`, which is never read: the location binds the skill.
-fn install_owned_skill(owner: &str, name: &str, rules: &[&str]) -> PathBuf {
-	let skill_dir = default_tap_dir().join("agents").join(owner).join("skills").join(name);
-	write_file(&skill_dir.join("SKILL.md"), &skill_md(name, "ignored-domain", rules));
-	write_file(
-		&default_tap_dir().join("agents").join(owner).join("default.toml"),
-		"# Title: T\n# Description: D\n",
-	);
-	skill_dir
 }
 
 #[test]
@@ -1021,75 +1083,27 @@ fn an_owned_skill_enters_the_pool_only_for_its_owner() {
 
 #[test]
 #[serial]
-fn the_pool_takes_the_rules_of_the_owned_skill_over_a_shared_one_of_the_same_name() {
+fn tap_pool_uses_its_namespace_rules_never_root_or_foreign_rules() {
 	let _guard = DataDirGuard::new();
-	install_tap_skill("dup-rules", "doctor developer", &["content(shared)"]);
+	write_file(
+		&default_tap_dir().join("skills/dup-rules/SKILL.md"),
+		&skill_md("dup-rules", "*", &["content(shared)"]),
+	);
 	install_owned_skill("doctor", "dup-rules", &["content(owned)", "content(second)"]);
+	install_owned_skill("doctor", "a-owned", &[]);
 
-	for (domain, rule_lines) in [("doctor", 2), ("developer", 1)] {
-		clear_pool();
-		init_pool(domain);
-		let pools = get_pool().read().expect("pool lock");
-		let entries = &pools.get("__default__").expect("pool").entries;
-		assert_eq!(entries.len(), 1, "{domain}: one entry per name");
-		assert_eq!(entries[0].rules.len(), rule_lines, "{domain}");
+	clear_pool();
+	init_pool("doctor:blood");
+	assert_eq!(pool_names("__default__"), ["a-owned", "dup-rules"]);
+	{
+		let pools = get_pool().read().unwrap();
+		let entries = &pools.get("__default__").unwrap().entries;
+		assert_eq!(entries[1].rules.len(), 2);
 	}
-	clear_pool();
-}
-
-#[test]
-#[serial]
-fn an_owned_skill_binds_to_the_namespace_so_a_variant_session_gets_it() {
-	let _guard = DataDirGuard::new();
-	install_owned_skill("writer", "owned-skill", &["content(draft)"]);
-	install_tap_skill("shared-ns", "writer", &["content(draft)"]);
-
-	clear_pool();
-	init_pool("writer:fiction");
-	assert_eq!(
-		pool_names("__default__"),
-		vec!["shared-ns".to_string(), "owned-skill".to_string()],
-		"a session of `writer:fiction` gets the skills of the namespace `writer`"
-	);
-
-	clear_pool();
-	init_pool("writer-extra:fiction");
-	assert!(pool_names("__default__").is_empty(), "another namespace does not");
-	clear_pool();
-}
-
-#[test]
-#[serial]
-fn a_shared_skill_is_still_gated_by_its_domains() {
-	let _guard = DataDirGuard::new();
-	install_tap_skill("shared-two", "developer writer", &["content(rust)"]);
-	install_tap_skill("shared-manual", "", &["content(rust)"]);
-
-	clear_pool();
-	init_pool("writer");
-	assert_eq!(pool_names("__default__"), vec!["shared-two".to_string()]);
-
-	clear_pool();
-	init_pool("lawyer");
-	assert!(pool_names("__default__").is_empty());
-	clear_pool();
-}
-
-#[test]
-#[serial]
-fn shared_and_owned_skills_enter_the_pool_in_a_fixed_order() {
-	let _guard = DataDirGuard::new();
-	install_owned_skill("writer", "b-owned", &["content(x)"]);
-	install_owned_skill("writer", "a-owned", &["content(x)"]);
-	install_tap_skill("z-shared", "writer", &["content(x)"]);
-
-	clear_pool();
-	init_pool("writer");
-	assert_eq!(
-		pool_names("__default__"),
-		vec!["z-shared".to_string(), "a-owned".to_string(), "b-owned".to_string()],
-		"shared first, then the agent's skills by name"
-	);
+	for role in ["doctor-extra:blood", "ignored-domain", "developer"] {
+		init_pool(role);
+		assert!(pool_names("__default__").is_empty(), "{role}");
+	}
 	clear_pool();
 }
 
@@ -1104,26 +1118,21 @@ fn write_validate_script(skill_dir: &Path, body: &str) {
 	}
 }
 
+#[cfg(unix)] // The fixture executes POSIX shell scripts.
 #[tokio::test]
 #[serial]
 async fn run_validators_end_to_end_reports_failures_and_skips_bad_skills() {
 	let _env = crate::session::chat::test_support::ENV_LOCK.lock().await;
 	let _guard = DataDirGuard::new();
-	let tap = default_tap_dir();
 
 	// Failing validator with stderr output.
-	let fail_dir = tap.join("skills").join("val-fail");
-	write_file(&fail_dir.join("SKILL.md"), &skill_md("val-fail", "developer", &[]));
+	let fail_dir = install_owned_skill("developer", "val-fail", &[]);
 	write_validate_script(&fail_dir, "#!/bin/sh\necho 'val-fail: broken' >&2\nexit 1\n");
 	// Existing but non-executable validator: spawn fails.
-	let noexec_dir = tap.join("skills").join("val-noexec");
-	write_file(&noexec_dir.join("SKILL.md"), &skill_md("val-noexec", "developer", &[]));
+	let noexec_dir = install_owned_skill("developer", "val-noexec", &[]);
 	write_file(&noexec_dir.join("validate"), "#!/bin/sh\nexit 0\n");
 	// Skill dir without any validate script.
-	write_file(
-		&tap.join("skills").join("val-noval").join("SKILL.md"),
-		&skill_md("val-noval", "developer", &[]),
-	);
+	install_owned_skill("developer", "val-noval", &[]);
 	// A second tap without a skills dir — the search must continue past it.
 	let bare_tap = crate::directories::get_octomind_data_dir()
 		.expect("data dir")
@@ -1143,10 +1152,11 @@ async fn run_validators_end_to_end_reports_failures_and_skips_bad_skills() {
 	.expect("taps.toml");
 
 	let sid = "__skillauto_val_e2e".to_string();
+	set_session_role(&sid, "developer");
 	with_session_id(sid.clone(), async {
-		add_active_skill(&sid, "val-fail");
-		add_active_skill(&sid, "val-noexec");
-		add_active_skill(&sid, "val-noval");
+		crate::session::context::register_active_skill(&sid, "val-fail", Some("developer"));
+		crate::session::context::register_active_skill(&sid, "val-noexec", Some("developer"));
+		crate::session::context::register_active_skill(&sid, "val-noval", Some("developer"));
 
 		let failures = run_validators("assistant output", &std::env::temp_dir()).await;
 		assert_eq!(
@@ -1168,30 +1178,43 @@ async fn run_validators_end_to_end_reports_failures_and_skips_bad_skills() {
 	get_retry_tracker().write().expect("retry lock").clear();
 }
 
+#[cfg(unix)] // The fixture executes POSIX shell scripts.
 #[tokio::test]
 #[serial]
-async fn the_validator_of_a_shared_name_is_the_one_the_agent_loaded() {
+async fn validators_resolve_active_names_only_within_the_current_namespace() {
 	let _env = crate::session::chat::test_support::ENV_LOCK.lock().await;
 	let _guard = DataDirGuard::new();
-	let tap = default_tap_dir();
-	// A shared `dup-lint` for developers and one owned by `doctor`, with different validators.
-	let shared = tap.join("skills").join("dup-lint");
-	write_file(&shared.join("SKILL.md"), &skill_md("dup-lint", "developer", &[]));
-	write_validate_script(&shared, "#!/bin/sh\necho shared >&2\nexit 1\n");
-	let owned = install_owned_skill("doctor", "dup-lint", &[]);
-	write_validate_script(&owned, "#!/bin/sh\necho owned >&2\nexit 1\n");
+	let root = default_tap_dir().join("skills/dup-lint");
+	write_file(&root.join("SKILL.md"), &skill_md("dup-lint", "*", &[]));
+	write_validate_script(&root, "#!/bin/sh\necho root >&2\nexit 1\n");
+	let doctor = install_owned_skill("doctor", "dup-lint", &[]);
+	write_validate_script(&doctor, "#!/bin/sh\necho doctor >&2\nexit 1\n");
+	let developer = install_owned_skill("developer", "dup-lint", &[]);
+	write_validate_script(&developer, "#!/bin/sh\necho developer >&2\nexit 1\n");
+	let link = install_owned_skill("developer", "linked-lint", &[]);
+	std::os::unix::fs::symlink(doctor.join("validate"), link.join("validate")).unwrap();
 
-	for (role, expected) in [("doctor:blood", "owned\n"), ("developer", "shared\n")] {
+	for (role, expected) in [
+		("doctor:blood", Some("doctor\n")),
+		("developer", None),
+		("writer", None),
+		("ignored-domain", None),
+	] {
 		let sid = format!("__skillauto_dup_{}", role.replace(':', "_"));
-		crate::session::context::set_session_role(&sid, role);
+		set_session_role(&sid, role);
 		with_session_id(sid.clone(), async {
-			add_active_skill(&sid, "dup-lint");
+			crate::session::context::register_active_skill(&sid, "dup-lint", Some("doctor"));
+			crate::session::context::register_active_skill(&sid, "linked-lint", Some("developer"));
 			let failures = run_validators("assistant output", &std::env::temp_dir()).await;
-			assert_eq!(failures, vec![("dup-lint".to_string(), expected.to_string())], "{role}");
+			let expected: Vec<_> = expected
+				.into_iter()
+				.map(|msg| ("dup-lint".to_string(), msg.to_string()))
+				.collect();
+			assert_eq!(failures, expected, "{role}");
 		})
 		.await;
 		cleanup_session(&sid);
-		get_retry_tracker().write().expect("retry lock").clear();
+		get_retry_tracker().write().unwrap().clear();
 	}
 }
 
@@ -1200,15 +1223,14 @@ async fn the_validator_of_a_shared_name_is_the_one_the_agent_loaded() {
 async fn run_validators_skips_retry_capped_skills_and_broken_taps() {
 	let _env = crate::session::chat::test_support::ENV_LOCK.lock().await;
 	let _guard = DataDirGuard::new();
-	let tap = default_tap_dir();
-	let capped_dir = tap.join("skills").join("val-capped");
-	write_file(&capped_dir.join("SKILL.md"), &skill_md("val-capped", "developer", &[]));
+	let capped_dir = install_owned_skill("developer", "val-capped", &[]);
 	write_validate_script(&capped_dir, "#!/bin/sh\necho 'still failing' >&2\nexit 1\n");
 
 	let sid = "__skillauto_val_cap".to_string();
+	set_session_role(&sid, "developer");
 	let max_retries = with_session_id(sid.clone(), async {
 		let max = get_skills_config().max_retries;
-		add_active_skill(&sid, "val-capped");
+		crate::session::context::register_active_skill(&sid, "val-capped", Some("developer"));
 		// At the cap: the validator must not even be scheduled.
 		get_retry_tracker()
 			.write()
@@ -1234,14 +1256,13 @@ async fn run_validators_skips_retry_capped_skills_and_broken_taps() {
 	get_retry_tracker().write().expect("retry lock").clear();
 }
 
+#[cfg(unix)] // The fixture executes POSIX shell scripts.
 #[tokio::test]
 #[serial]
 async fn run_validators_timeout_zero_passes_and_resets_retries() {
 	let _env = crate::session::chat::test_support::ENV_LOCK.lock().await;
 	let _guard = DataDirGuard::new();
-	let tap = default_tap_dir();
-	let pass_dir = tap.join("skills").join("val-pass");
-	write_file(&pass_dir.join("SKILL.md"), &skill_md("val-pass", "developer", &[]));
+	let pass_dir = install_owned_skill("developer", "val-pass", &[]);
 	write_validate_script(&pass_dir, "#!/bin/sh\nexit 0\n");
 
 	let mut config: crate::config::Config =
@@ -1252,6 +1273,7 @@ async fn run_validators_timeout_zero_passes_and_resets_retries() {
 	config.skills.validation_timeout = 0;
 
 	let sid = "__skillauto_val_timeout0".to_string();
+	set_session_role(&sid, "developer");
 	set_session_config(&sid, &config);
 	get_retry_tracker()
 		.write()
@@ -1259,7 +1281,7 @@ async fn run_validators_timeout_zero_passes_and_resets_retries() {
 		.insert("val-pass".to_string(), 1);
 
 	with_session_id(sid.clone(), async {
-		add_active_skill(&sid, "val-pass");
+		crate::session::context::register_active_skill(&sid, "val-pass", Some("developer"));
 		let failures = run_validators("assistant output", &std::env::temp_dir()).await;
 		assert!(failures.is_empty(), "passing validator reports nothing: {failures:?}");
 	})
@@ -1407,6 +1429,7 @@ async fn a_plugin_skill_match_is_reported_by_mode_and_observed_ones_stay_out() {
 	);
 }
 
+#[cfg(unix)] // The fixture executes POSIX shell scripts.
 #[tokio::test]
 #[serial]
 async fn run_validators_runs_the_validate_script_of_an_owned_skill() {
@@ -1416,8 +1439,9 @@ async fn run_validators_runs_the_validate_script_of_an_owned_skill() {
 	write_validate_script(&skill_dir, "#!/bin/sh\necho 'val-owned: broken' >&2\nexit 1\n");
 
 	let sid = "__skillauto_val_owned".to_string();
+	set_session_role(&sid, "writer");
 	with_session_id(sid.clone(), async {
-		add_active_skill(&sid, "val-owned");
+		crate::session::context::register_active_skill(&sid, "val-owned", Some("writer"));
 		let failures = run_validators("assistant output", &std::env::temp_dir()).await;
 		assert_eq!(
 			failures,

@@ -102,6 +102,15 @@ pub async fn enable_server(
 	filter_tools: Option<Vec<String>>,
 	config: &crate::config::Config,
 ) -> Result<Vec<McpFunction>> {
+	enable_server_with_owner(name, filter_tools, config, None).await
+}
+
+pub(super) async fn enable_server_with_owner(
+	name: &str,
+	filter_tools: Option<Vec<String>>,
+	config: &crate::config::Config,
+	skill: Option<&str>,
+) -> Result<Vec<McpFunction>> {
 	let filter_tools = config.global_tool_filter(name, filter_tools.filter(|tools| !tools.is_empty()));
 	anyhow::ensure!(
 		!filter_tools.as_ref().is_some_and(Vec::is_empty),
@@ -153,7 +162,11 @@ pub async fn enable_server(
 
 	// Update the registry (session or global)
 	if let Some(ref sid) = session_id {
-		crate::session::context::enable_dynamic_server_for_session(sid, name, functions.clone());
+		if let Some(skill) = skill {
+			crate::session::context::enable_dynamic_functions(sid, name, functions.clone(), Some(skill));
+		} else {
+			crate::session::context::enable_dynamic_server_for_session(sid, name, functions.clone());
+		}
 	} else {
 		// Fall back to global singleton for CLI mode
 		let manager = get_manager();
@@ -198,8 +211,7 @@ async fn refresh_stored_functions(server: &McpServerConfig) -> Result<()> {
 		.filter(|f| stored.contains(&f.name))
 		.collect();
 	if let Some(session_id) = crate::session::context::current_session_id() {
-		crate::session::context::disable_dynamic_server_for_session(&session_id, name);
-		crate::session::context::enable_dynamic_server_for_session(&session_id, name, refreshed);
+		crate::session::context::replace_dynamic_functions(&session_id, name, refreshed);
 	} else {
 		get_manager()
 			.write()

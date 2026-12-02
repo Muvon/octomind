@@ -501,7 +501,7 @@ mod tests {
 	#[test]
 	fn test_build_resource_catalog_empty_dir() {
 		let dir = tempfile::tempdir().unwrap();
-		let result = build_resource_catalog(dir.path());
+		let result = build_resource_catalog(dir.path(), false);
 		assert!(result.is_empty(), "no subdirs → empty catalog");
 	}
 
@@ -510,7 +510,7 @@ mod tests {
 		let dir = tempfile::tempdir().unwrap();
 		fs::create_dir(dir.path().join("other")).unwrap();
 		fs::write(dir.path().join("other/file.txt"), "content").unwrap();
-		let result = build_resource_catalog(dir.path());
+		let result = build_resource_catalog(dir.path(), false);
 		assert!(result.is_empty(), "unknown subdir → not included");
 	}
 
@@ -521,7 +521,7 @@ mod tests {
 		fs::create_dir(&scripts).unwrap();
 		fs::write(scripts.join("deploy.sh"), "#!/bin/bash\necho hi").unwrap();
 
-		let result = build_resource_catalog(dir.path());
+		let result = build_resource_catalog(dir.path(), false);
 		assert!(result.contains("**scripts/**"));
 		assert!(result.contains("deploy.sh"));
 		assert!(result.contains(&scripts.join("deploy.sh").display().to_string()));
@@ -545,7 +545,7 @@ mod tests {
 		fs::create_dir(&assets).unwrap();
 		fs::write(assets.join("template.json"), "{}").unwrap();
 
-		let result = build_resource_catalog(dir.path());
+		let result = build_resource_catalog(dir.path(), false);
 		assert!(result.contains("**scripts/**"));
 		assert!(result.contains("run.sh"));
 		assert!(result.contains("**references/**"));
@@ -564,7 +564,7 @@ mod tests {
 		fs::create_dir(&refs).unwrap();
 		fs::write(refs.join("note.md"), "note").unwrap();
 
-		let result = build_resource_catalog(dir.path());
+		let result = build_resource_catalog(dir.path(), false);
 		assert!(!result.contains("**scripts/**"), "empty scripts/ should be skipped");
 		assert!(result.contains("**references/**"));
 	}
@@ -578,7 +578,7 @@ mod tests {
 		fs::write(scripts.join("a_first.sh"), "").unwrap();
 		fs::write(scripts.join("m_middle.sh"), "").unwrap();
 
-		let result = build_resource_catalog(dir.path());
+		let result = build_resource_catalog(dir.path(), false);
 		let pos_a = result.find("a_first.sh").unwrap();
 		let pos_m = result.find("m_middle.sh").unwrap();
 		let pos_z = result.find("z_last.sh").unwrap();
@@ -597,7 +597,7 @@ mod tests {
 		fs::create_dir(scripts.join("nested")).unwrap();
 		fs::write(scripts.join("real.sh"), "").unwrap();
 
-		let result = build_resource_catalog(dir.path());
+		let result = build_resource_catalog(dir.path(), false);
 		assert!(result.contains("real.sh"));
 		assert!(
 			!result.contains("nested"),
@@ -612,7 +612,7 @@ mod tests {
 		fs::create_dir(&refs).unwrap();
 		fs::write(refs.join("doc.md"), "content").unwrap();
 
-		let result = build_resource_catalog(dir.path());
+		let result = build_resource_catalog(dir.path(), false);
 		assert!(result.starts_with("\n\n## Skill Resources\n\n"));
 	}
 
@@ -781,167 +781,93 @@ mod tests {
 
 	#[test]
 	#[serial_test::serial]
-	fn test_find_skill_by_name_tap_source_and_name_mismatch() {
+	fn tap_lookup_and_listing_use_the_current_namespace_before_deduplicating() {
+		use crate::mcp::runtime::skill::{find_all_skills_with_details, find_skill_by_name_pub};
+		use crate::session::context::{cleanup_session, set_session_role, with_session_id_sync};
+
 		let _env = EnvGuard::new(&["OCTOMIND_DATA_DIR"]);
 		let dir = tempfile::tempdir().unwrap();
 		std::env::set_var("OCTOMIND_DATA_DIR", dir.path());
 
-		// The default tap needs no taps.toml — creating the dir is enough.
-		let tap = dir.path().join("taps").join("muvon").join("octomind-tap");
-		fs::create_dir_all(tap.join("skills").join("skilltest-tapfind")).unwrap();
-		fs::write(
-			tap.join("skills").join("skilltest-tapfind").join("SKILL.md"),
-			"---\nname: skilltest-tapfind\ndescription: Tap fixture\n---\n\nTAPFIND-BODY\n",
-		)
-		.unwrap();
-		// Directory name and frontmatter name disagree: must NOT resolve.
-		fs::create_dir_all(tap.join("skills").join("skilltest-mismatch")).unwrap();
-		fs::write(
-			tap.join("skills").join("skilltest-mismatch").join("SKILL.md"),
-			"---\nname: skilltest-other-name\ndescription: Mismatched fixture\n---\n\nBody\n",
-		)
-		.unwrap();
-
-		let (_, _, content) = crate::mcp::runtime::skill::find_skill_by_name_pub("skilltest-tapfind")
-			.expect("tap skill resolves by name");
-		assert!(content.contains("TAPFIND-BODY"));
-		assert!(
-			crate::mcp::runtime::skill::find_skill_by_name_pub("skilltest-mismatch").is_none(),
-			"dir/name mismatch must not resolve"
-		);
-	}
-
-	#[test]
-	#[serial_test::serial]
-	fn test_owned_skill_is_found_by_bare_name_and_bound_to_its_owner() {
-		let _env = EnvGuard::new(&["OCTOMIND_DATA_DIR"]);
-		let dir = tempfile::tempdir().unwrap();
-		std::env::set_var("OCTOMIND_DATA_DIR", dir.path());
-
-		let tap = dir.path().join("taps").join("muvon").join("octomind-tap");
-		let owned = tap.join("agents").join("writer").join("skills").join("skilltest-owned");
-		fs::create_dir_all(&owned).unwrap();
-		fs::write(tap.join("agents").join("writer").join("default.toml"), "").unwrap();
-		fs::write(
-			owned.join("SKILL.md"),
-			"---\nname: skilltest-owned\ndescription: Owned fixture\ndomains: lawyer\n---\n\nOWNED-BODY\n",
-		)
-		.unwrap();
-
-		let (meta, skill_dir, content) = crate::mcp::runtime::skill::find_skill_by_name_pub("skilltest-owned")
-			.expect("owned skill resolves by name");
-		assert!(content.contains("OWNED-BODY"));
-		assert_eq!(skill_dir, owned);
-		assert_eq!(
-			meta.domains,
-			vec!["writer".to_string()],
-			"the location binds it, not `domains:`"
-		);
-		let listed = crate::mcp::runtime::skill::find_all_skills_with_details();
-		assert!(listed.iter().any(|(meta, _)| meta.name == "skilltest-owned"));
-	}
-
-	#[test]
-	#[serial_test::serial]
-	fn test_a_name_shared_by_skills_resolves_by_owner_then_domains_then_any() {
-		let _env = EnvGuard::new(&["OCTOMIND_DATA_DIR"]);
-		let dir = tempfile::tempdir().unwrap();
-		std::env::set_var("OCTOMIND_DATA_DIR", dir.path());
-
-		let tap = dir.path().join("taps").join("muvon").join("octomind-tap");
-		let skill = |path: std::path::PathBuf, domains: &str, body: &str| {
+		let tap = dir.path().join("taps/muvon/octomind-tap");
+		let skill = |base: &str, dir: &str, name: &str, domains: &str, body: &str| {
+			let path = tap.join(base).join(dir);
 			fs::create_dir_all(&path).unwrap();
 			fs::write(
 				path.join("SKILL.md"),
-				format!("---\nname: skilltest-dup\ndescription: Dup\ndomains: {domains}\n---\n\n{body}\n"),
+				format!("---\nname: {name}\ndescription: Fixture\ndomains: {domains}\n---\n\n{body}\n"),
 			)
 			.unwrap();
 		};
-		skill(tap.join("skills").join("skilltest-dup"), "lawyer", "SHARED-LAWYER");
-		for owner in ["alpha", "doctor"] {
-			fs::create_dir_all(tap.join("agents").join(owner)).unwrap();
-			fs::write(tap.join("agents").join(owner).join("default.toml"), "").unwrap();
-		}
+		skill("agents/alpha/skills", "skilltest-dup", "skilltest-dup", "*", "ALPHA");
 		skill(
-			tap.join("agents").join("alpha").join("skills").join("skilltest-dup"),
-			"",
-			"OWNED-ALPHA",
+			"agents/doctor/skills",
+			"skilltest-dup",
+			"skilltest-dup",
+			"writer",
+			"DOCTOR",
 		);
 		skill(
-			tap.join("agents").join("doctor").join("skills").join("skilltest-dup"),
-			"",
-			"OWNED-DOCTOR",
+			"agents/doctor/skills",
+			"skilltest-exclusive",
+			"skilltest-exclusive",
+			"*",
+			"EXCLUSIVE",
 		);
+		skill(
+			"agents/doctor/skills",
+			"skilltest-mismatch",
+			"skilltest-other-name",
+			"*",
+			"BAD",
+		);
+		skill("skills", "skilltest-old-root", "skilltest-old-root", "*", "LEGACY");
+		fs::write(tap.join("agents/alpha/default.toml"), "").unwrap();
+		fs::write(tap.join("agents/doctor/blood.toml"), "").unwrap();
 
-		let resolve = |role: Option<&str>| {
+		for (role, expected) in [
+			(Some("alpha"), Some("ALPHA")),
+			(Some("doctor:blood"), Some("DOCTOR")),
+			(Some("doctor"), Some("DOCTOR")),
+			(Some("writer"), None),
+			(None, None),
+		] {
 			let sid = "__skilltest_dup".to_string();
 			if let Some(role) = role {
-				crate::session::context::set_session_role(&sid, role);
+				set_session_role(&sid, role);
 			}
-			let found = crate::session::context::with_session_id_sync(sid.clone(), || {
-				crate::mcp::runtime::skill::find_skill_by_name_pub("skilltest-dup")
-					.expect("resolves")
-					.2
+			with_session_id_sync(sid.clone(), || {
+				let found = find_skill_by_name_pub("skilltest-dup");
+				assert_eq!(
+					found
+						.as_ref()
+						.map(|(_, _, body)| body.trim_end().lines().last().unwrap()),
+					expected
+				);
+				let names: Vec<_> = find_all_skills_with_details()
+					.into_iter()
+					.map(|(meta, _)| meta.name)
+					.filter(|name| name.starts_with("skilltest-"))
+					.collect();
+				let expected_names = match expected {
+					Some("DOCTOR") => &["skilltest-dup", "skilltest-exclusive"][..],
+					Some(_) => &["skilltest-dup"][..],
+					None => &[][..],
+				};
+				assert_eq!(names, expected_names, "{role:?}");
+				assert_eq!(
+					find_skill_by_name_pub("skilltest-exclusive").is_some(),
+					expected == Some("DOCTOR")
+				);
+				for name in ["skilltest-old-root", "skilltest-mismatch", "skilltest-other-name"] {
+					assert!(find_skill_by_name_pub(name).is_none(), "{name}");
+				}
+				if let Some((meta, _, _)) = found {
+					assert_eq!(meta.domains, [role.unwrap().split(':').next().unwrap()]);
+				}
 			});
-			crate::session::context::cleanup_session(&sid);
-			found
-		};
-		assert!(
-			resolve(Some("doctor:blood")).contains("OWNED-DOCTOR"),
-			"the owner namespace first"
-		);
-		assert!(
-			resolve(Some("lawyer")).contains("SHARED-LAWYER"),
-			"then a shared skill that admits it"
-		);
-		// A manual use by an agent that neither owns nor is admitted still finds one: the first.
-		assert!(resolve(Some("writer")).contains("SHARED-LAWYER"));
-		assert!(resolve(None).contains("SHARED-LAWYER"));
-	}
-
-	#[test]
-	#[serial_test::serial]
-	fn test_tap_skills_are_listed_shared_first_then_agents_by_name() {
-		let _env = EnvGuard::new(&["OCTOMIND_DATA_DIR"]);
-		let dir = tempfile::tempdir().unwrap();
-		std::env::set_var("OCTOMIND_DATA_DIR", dir.path());
-
-		let tap = dir.path().join("taps").join("muvon").join("octomind-tap");
-		for (owner, name) in [
-			(Some("zeta"), "skilltest-order-z2"),
-			(Some("zeta"), "skilltest-order-z1"),
-			(Some("alpha"), "skilltest-order-a"),
-			(None, "skilltest-order-shared"),
-		] {
-			let base = match owner {
-				Some(agent) => tap.join("agents").join(agent).join("skills"),
-				None => tap.join("skills"),
-			};
-			fs::create_dir_all(base.join(name)).unwrap();
-			fs::write(
-				base.join(name).join("SKILL.md"),
-				format!("---\nname: {name}\ndescription: Order fixture\n---\n\nBody\n"),
-			)
-			.unwrap();
-			if let Some(agent) = owner {
-				fs::write(tap.join("agents").join(agent).join("default.toml"), "").unwrap();
-			}
+			cleanup_session(&sid);
 		}
-
-		let names: Vec<String> = crate::mcp::runtime::skill::find_all_skills_with_details()
-			.into_iter()
-			.map(|(meta, _)| meta.name)
-			.filter(|name| name.starts_with("skilltest-order-"))
-			.collect();
-		assert_eq!(
-			names,
-			[
-				"skilltest-order-shared",
-				"skilltest-order-a",
-				"skilltest-order-z1",
-				"skilltest-order-z2"
-			]
-		);
 	}
 
 	#[test]
@@ -1085,9 +1011,10 @@ mod tests {
 		std::env::set_var("OCTOMIND_DATA_DIR", data.path());
 
 		let tap = data.path().join("taps").join("muvon").join("octomind-tap");
-		fs::create_dir_all(tap.join("skills").join("skilltest-dup")).unwrap();
+		fs::create_dir_all(tap.join("agents/doctor/skills/skilltest-dup")).unwrap();
+		fs::write(tap.join("agents/doctor/default.toml"), "").unwrap();
 		fs::write(
-			tap.join("skills").join("skilltest-dup").join("SKILL.md"),
+			tap.join("agents/doctor/skills/skilltest-dup").join("SKILL.md"),
 			"---\nname: skilltest-dup\ndescription: Tap copy\n---\n\nTAP-COPY\n",
 		)
 		.unwrap();
@@ -1104,6 +1031,7 @@ mod tests {
 		crate::session::context::with_session_id(sid.clone(), async {
 			crate::session::context::set_session_workdir(&sid, project.path().to_path_buf());
 
+			crate::session::context::set_session_role(&sid, "doctor");
 			let found = crate::mcp::runtime::skill::find_all_skills_with_details();
 			let hits: Vec<&std::path::PathBuf> = found
 				.iter()
@@ -1112,6 +1040,13 @@ mod tests {
 				.collect();
 			assert_eq!(hits.len(), 1, "tap copy must win over the project copy");
 			assert!(hits[0].starts_with(&tap), "expected the tap copy, got {:?}", hits[0]);
+
+			crate::session::context::set_session_role(&sid, "writer");
+			let found = crate::mcp::runtime::skill::find_skill_by_name_pub("skilltest-dup").unwrap();
+			assert!(
+				found.2.contains("PROJECT-COPY"),
+				"foreign tap skill cannot shadow the project"
+			);
 		})
 		.await;
 		crate::session::context::cleanup_session(&sid);

@@ -283,23 +283,12 @@ fn skill_dirs_lists_a_namespace_once_when_a_longer_name_sorts_between_its_tags()
 		fs::write(root.join(file), "").unwrap();
 	}
 	fs::create_dir_all(root.join("agents/ab/skills/one")).unwrap();
-	let owned: Vec<(Option<String>, String)> = tap
-		.skill_dirs()
-		.unwrap()
-		.into_iter()
-		.map(|skill| {
-			(
-				skill.owner,
-				skill.dir.file_name().unwrap().to_string_lossy().into_owned(),
-			)
-		})
-		.collect();
-	assert_eq!(owned, [(Some("ab".to_string()), "one".to_string())]);
+	assert_eq!(tap.skill_dirs("ab").unwrap(), [root.join("agents/ab/skills/one")]);
 }
 
 #[serial]
 #[test]
-fn skill_dirs_lists_shared_skills_first_then_each_agent_by_name() {
+fn skill_dirs_are_sorted_and_only_from_the_requested_namespace() {
 	let _data = DataDirGuard::new();
 	let tap = Tap {
 		name: "alice/tools".to_string(),
@@ -307,8 +296,7 @@ fn skill_dirs_lists_shared_skills_first_then_each_agent_by_name() {
 	};
 	let root = tap.local_dir().expect("local dir");
 	for dir in [
-		"skills/s-b",
-		"skills/s-a",
+		"skills/root-skill",
 		"agents/zeta/skills/z-1",
 		"agents/alpha/skills/a-2",
 		"agents/alpha/skills/a-1",
@@ -316,34 +304,21 @@ fn skill_dirs_lists_shared_skills_first_then_each_agent_by_name() {
 	] {
 		fs::create_dir_all(root.join(dir)).unwrap();
 	}
-	fs::write(root.join("skills/not-a-skill.txt"), "").unwrap();
-	for agent in ["alpha", "zeta"] {
-		fs::write(root.join("agents").join(agent).join("default.toml"), "").unwrap();
-	}
+	fs::write(root.join("agents/alpha/variant.toml"), "").unwrap();
+	fs::write(root.join("agents/zeta/default.toml"), "").unwrap();
+	fs::write(root.join("agents/alpha/skills/not-a-skill.txt"), "").unwrap();
 
-	let found: Vec<(Option<String>, String)> = tap
-		.skill_dirs()
-		.unwrap()
-		.into_iter()
-		.map(|skill| {
-			(
-				skill.owner,
-				skill.dir.file_name().unwrap().to_string_lossy().into_owned(),
-			)
-		})
-		.collect();
-	let owned = |agent: &str, skill: &str| (Some(agent.to_string()), skill.to_string());
 	assert_eq!(
-		found,
-		vec![
-			(None, "s-a".to_string()),
-			(None, "s-b".to_string()),
-			owned("alpha", "a-1"),
-			owned("alpha", "a-2"),
-			owned("zeta", "z-1"),
-		],
-		"a directory with no manifest owns nothing"
+		tap.skill_dirs("alpha").unwrap(),
+		[
+			root.join("agents/alpha/skills/a-1"),
+			root.join("agents/alpha/skills/a-2")
+		]
 	);
+	assert_eq!(tap.skill_dirs("zeta").unwrap(), [root.join("agents/zeta/skills/z-1")]);
+	for namespace in ["no-manifest", "", "*", "../zeta", "alpha:variant"] {
+		assert!(tap.skill_dirs(namespace).unwrap().is_empty(), "{namespace}");
+	}
 }
 
 #[serial]
@@ -355,7 +330,7 @@ fn skill_dirs_of_a_tap_without_skills_is_empty() {
 		local_path: None,
 	};
 	fs::create_dir_all(tap.local_dir().unwrap()).unwrap();
-	assert!(tap.skill_dirs().unwrap().is_empty());
+	assert!(tap.skill_dirs("missing").unwrap().is_empty());
 }
 
 #[serial]

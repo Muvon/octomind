@@ -209,6 +209,22 @@ pub async fn setup_and_initialize_session(
 		ChatSession::initialize(session_params).await?
 	};
 
+	// Use the live restored role and do not carry a pre-resume TAP overlay
+	// into the new activation lifetime, even when the role name is the same.
+	let role = if chat_session.was_resumed || chat_session.role != role {
+		let role = chat_session.role.clone();
+		let output = config_for_role.runtime_output_mode.take();
+		config_for_role = if activate_interactive_tools {
+			config.get_merged_config_for_interactive_role(&role)
+		} else {
+			config.get_merged_config_for_role(&role)
+		};
+		config_for_role.runtime_output_mode = output;
+		role
+	} else {
+		role
+	};
+
 	// Resume resolves the saved model before validating credentials or capabilities.
 	let validation = validate_provider_credentials(&chat_session.model).and_then(|()| {
 		if args.schema.is_some() {

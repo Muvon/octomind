@@ -11,7 +11,7 @@ leaves gaps. You need standing project instructions, a skill that activates for 
 ## What you will set up
 
 - [Project `AGENTS.md` instructions](../usage/03-configuration.md) loaded at session startup.
-- A [skill with domain and content activation rules](../usage/15-skills.md).
+- A [namespace-owned skill with content activation rules](../usage/15-skills.md).
 - A [local tap](../integration/04-tap-system.md) containing the skill and its executable validator.
 - [`/skill` inspection and toggling](../reference/02-session-commands.md).
 - An explicitly configured [MCP server](../usage/07-mcp-tools.md) for reading files and running commands.
@@ -47,7 +47,7 @@ is simple: `domain.py` contains pure functions, and names use snake_case.
 ```bash
 mkdir "$HOME/octomind-conventions-demo"
 cd "$HOME/octomind-conventions-demo"
-mkdir -p project-tap/skills/customer-domain
+mkdir -p project-tap/agents/conventions/skills/customer-domain
 cat > domain.py <<'EOF'
 def customer_label(customer_name):
     return customer_name
@@ -107,17 +107,17 @@ python3 check_conventions.py
 
 ### 3. Author the skill and its activation rule
 
-Save `project-tap/skills/customer-domain/SKILL.md` with the exact contents below.
+Save `project-tap/agents/conventions/skills/customer-domain/SKILL.md` with the exact contents below.
 The directory and frontmatter name must agree. Both `name` and `description` are required.
 
-`domains: conventions` matches the plain role you will create. The two checks on one rule line are AND:
+The skill’s path binds it to the `conventions` namespace, matching the name of the local role you will create.
+Omit `domains:` in the tap skill. The two checks on one rule line are AND:
 `domain.py` must exist and the new user request must contain the word `customer`. Separate rule lines would be OR.
 
 ```markdown
 ---
 name: customer-domain
 description: Implement customer domain functions with the project's naming and dependency conventions.
-domains: conventions
 rules:
   - file(domain.py) content(customer)
 ---
@@ -132,7 +132,7 @@ Report the observed result. Do not claim a check passed from reading its source.
 Check that you saved a nonempty file at the discovery path:
 
 ```bash
-test -s project-tap/skills/customer-domain/SKILL.md
+test -s project-tap/agents/conventions/skills/customer-domain/SKILL.md
 ```
 
 ### 4. Add the skill validator inside the tap
@@ -144,7 +144,7 @@ Its nonzero exit plus nonempty stderr produces repair feedback. On success, it r
 failure counter. The saved `skill-validation.json` lets you observe which check actually ran.
 
 ```bash
-cat > project-tap/skills/customer-domain/validate <<'EOF'
+cat > project-tap/agents/conventions/skills/customer-domain/validate <<'EOF'
 #!/usr/bin/env python3
 from pathlib import Path
 import json
@@ -161,8 +161,8 @@ if run.returncode:
     print(output or "The convention check failed without output.", file=sys.stderr)
     sys.exit(1)
 EOF
-chmod +x project-tap/skills/customer-domain/validate
-printf 'Proposed change.\n' | project-tap/skills/customer-domain/validate assistant
+chmod +x project-tap/agents/conventions/skills/customer-domain/validate
+printf 'Proposed change.\n' | project-tap/agents/conventions/skills/customer-domain/validate assistant
 ```
 
 ### 5. Enable automatic activation and validation
@@ -231,7 +231,7 @@ Start the role again. Project `AGENTS.md` instructions load independently of ski
 octomind run conventions
 ```
 
-Before sending a task, toggle the exact skill on, then list it. Manual activation bypasses domain and rule matching.
+Before sending a task, toggle the exact skill on, then list it. Manual activation does not evaluate the rules, but tap skill ownership still applies.
 Typing the same exact toggle again turns it off. Listing with `/skill` does not toggle anything.
 
 ```text
@@ -254,15 +254,16 @@ python3 -c 'import json; r=json.load(open("skill-validation.json")); print(r["ex
 ## Variations
 
 - For instruction-only skills, use `.agents/skills/customer-domain/SKILL.md` and omit the validator. Project skills
-  support automatic activation; automatic validator lookup still requires a tap.
+  support automatic activation with `domains: conventions` in their frontmatter; automatic validator lookup
+  still requires a tap.
 - Preload the registered skill with `OCTOMIND_SKILLS=customer-domain octomind run conventions`. This skips activation
   rules and uses exact comma-separated skill names.
 - Replace the content check with `content(review)` to activate on review requests, or add a second rule line for
-  another trigger. Keep `domains` aligned with the agent's namespace (the tag before any `:`).
+  another trigger. Keep the tap skill under the namespace of the role (the tag before any `:`).
 
 ## Troubleshooting
 
-**The skill is listed but never activates.** Check `domains`, the rule, and the directory/frontmatter name match.
+**The skill is listed but never activates.** Check its owner directory, the rule, and the directory/frontmatter name match.
 Restart after adding the skill. Short acknowledgments such as “ok” do not pass automatic activation's intent gate.
 
 **The validator never runs.** Keep `validate` inside the registered tap, enable `auto_validation`, and make the script

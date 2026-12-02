@@ -14,7 +14,7 @@
 
 //! Skill auto-activation engine.
 //!
-//! Scans the tap skill pool for skills in the current agent's domain.
+//! Scans tap skills owned by the current agent's namespace.
 //! Evaluates declarative rules on user input to determine which skills
 //! should be active.
 //!
@@ -24,7 +24,6 @@
 //! Validators run only on the final assistant message (end of turn),
 //! passing the assistant content to each skill's `validate` script.
 
-use crate::agent::taps::TapSkillDir;
 use crate::config::guardrails::{MODE_APPLY, MODE_OBSERVE};
 use crate::plugins::judgement;
 use crate::plugins::protocol::{RuleOutcome, SkillDir};
@@ -81,7 +80,7 @@ pub fn clear_pool_for_session(session_id: &str) {
 /// conversation history. The legacy message scan is kept as fallback for restored sessions that may not have
 /// populated the registry yet.
 ///
-/// Skills from OCTOMIND_SKILLS are always marked active (even if already present).
+/// A previously loaded name is only marked as an env skill if it still resolves here.
 pub async fn load_env_skills(session: &mut crate::session::chat::session::ChatSession, config: &crate::config::Config) {
 	let env_val = match std::env::var("OCTOMIND_SKILLS") {
 		Ok(v) if !v.trim().is_empty() => v,
@@ -100,33 +99,26 @@ pub async fn load_env_skills(session: &mut crate::session::chat::session::ChatSe
 		.session
 		.messages
 		.iter()
-		.filter(|m| m.role == "user")
+		.filter(|m| m.role == "user" && super::skill::message_tap_namespace(&m.content).is_none())
 		.filter_map(|m| super::skill::extract_skill_name(&m.content).map(String::from))
 		.collect();
 
 	for name in &skill_names {
 		let name_str = (*name).to_string();
 
-		// Primary guard: if already active in this session (from resume, /skill, or prior load_env_skills), skip injection
-		if session_id
-			.as_ref()
-			.is_some_and(|sid| crate::session::context::has_active_skill(sid, &name_str))
-		{
-			// Still ensure it is registered (harmless if duplicate)
-			if let Some(sid) = &session_id {
-				crate::session::context::add_active_skill(sid, &name_str);
-				crate::session::context::add_env_skill(sid, &name_str);
+		if let Some(sid) = &session_id {
+			if crate::session::context::has_active_skill(sid, name) {
+				crate::session::context::add_env_skill(sid, name);
+				continue;
 			}
-			continue;
-		}
-
-		if existing.contains(*name) {
-			// Legacy path for restored sessions without active registry entry
-			if let Some(sid) = &session_id {
-				crate::session::context::add_active_skill(sid, &name_str);
-				crate::session::context::add_env_skill(sid, &name_str);
+			// Only non-tap skills retain the name-only resume behavior. A TAP preload
+			// must actually activate the namespace-owned file and its grants.
+			if existing.contains(*name) && super::skill::find_skill_by_name(name).is_some_and(|skill| !skill.tap_owned)
+			{
+				crate::session::context::add_active_skill(sid, name);
+				crate::session::context::add_env_skill(sid, name);
+				continue;
 			}
-			continue;
 		}
 
 		let call = crate::mcp::McpToolCall {
@@ -135,8 +127,17 @@ pub async fn load_env_skills(session: &mut crate::session::chat::session::ChatSe
 			parameters: serde_json::json!({"action": "use_silent", "name": name}),
 		};
 
-		match super::skill::execute_skill_tool(&call, config).await {
-			Ok(_) => {
+		let result = super::skill::execute_skill_tool(&call, config)
+			.await
+			.and_then(|result| {
+				if result.is_error() {
+					Err(result.extract_content())
+				} else {
+					Ok(())
+				}
+			});
+		match result {
+			Ok(()) => {
 				if let Some(content) = super::skill::take_silent_skill_content() {
 					// Don't silently mark the skill active if its instructions never
 					// made it into the session — at least surface the failure.
@@ -147,6 +148,7 @@ pub async fn load_env_skills(session: &mut crate::session::chat::session::ChatSe
 				}
 				// Emit structured event for JSONL/WebSocket consumers
 				if let Some(sid) = &session_id {
+					crate::session::context::add_env_skill(sid, name);
 					crate::mcp::process::send_notification_message(crate::websocket::ServerMessage::skill(
 						"activate",
 						&name_str,
@@ -280,9 +282,8 @@ fn observed_only(binding: &SkillBinding) -> bool {
 	false
 }
 
-/// Initialize the skill pool for the given agent domain (e.g., "developer").
-/// Scans all taps for skills with declarative rules whose `domains` field
-/// includes the namespace of the given agent tag (e.g. "developer" for `developer:rust`).
+/// Initialize the pool with tap skills owned by the namespace of the given agent tag
+/// (e.g. "developer" for `developer:rust`), and eligible non-tap skills.
 pub fn init_pool(domain: &str) {
 	// Skills are bound to namespaces: a variant session gets the skills of its namespace.
 	let domain = crate::agent::registry::namespace_of(domain);
@@ -290,52 +291,23 @@ pub fn init_pool(domain: &str) {
 		Ok(t) => t,
 		Err(e) => {
 			crate::log_debug!("skill_auto: failed to load taps: {}", e);
+			get_pool().write().unwrap().remove(&current_pool_key());
 			return;
 		}
 	};
 
 	let mut entries = Vec::new();
 	let mut seen_names = std::collections::HashSet::new();
-	// Where the entry of each shared tap skill sits, so that a skill the namespace owns can
-	// take the place of a shared one with the same name: the order `find_tap_skill` loads by.
-	let mut shared_slots = std::collections::HashMap::new();
-
-	// 1. Tap skills (highest priority)
-	for tap in &taps {
-		for TapSkillDir { owner, dir: skill_dir } in tap.skill_dirs().unwrap_or_default() {
-			// Must have SKILL.md with metadata
-			let skill_md = skill_dir.join("SKILL.md");
-			let content = match std::fs::read_to_string(&skill_md) {
-				Ok(c) => c,
-				Err(_) => continue,
-			};
-
-			let meta = match super::skill::parse_tap_skill_meta(&content, owner.as_deref()) {
-				Some(m) => m,
-				None => continue,
-			};
-
-			// Must have domains that include the current domain
-			if meta.domains.is_empty() || !meta.domains.iter().any(|d| d == domain || d == "*") {
-				continue;
-			}
-
-			let entry = PoolEntry {
+	// 1. Tap skills (highest priority), using the same lookup order as activation.
+	for skill in super::skill::tap_skills(&taps, domain, None) {
+		let meta = skill.meta;
+		if seen_names.insert(meta.name.clone()) {
+			entries.push(PoolEntry {
 				name: meta.name,
 				description: meta.description,
 				rules: meta.rules,
 				evolution: None,
-			};
-			if seen_names.insert(entry.name.clone()) {
-				if owner.is_none() {
-					shared_slots.insert(entry.name.clone(), entries.len());
-				}
-				entries.push(entry);
-			} else if owner.is_some() {
-				if let Some(slot) = shared_slots.remove(&entry.name) {
-					entries[slot] = entry;
-				}
-			}
+			});
 		}
 	}
 
@@ -812,7 +784,7 @@ async fn auto_activate_skill(
 	};
 
 	match super::skill::execute_skill_tool(&call, config).await {
-		Ok(_) => {
+		Ok(result) if !result.is_error() => {
 			if let Some(content) = super::skill::take_silent_skill_content() {
 				let _ = session.add_system_managed_user_message(&content);
 			}
@@ -841,6 +813,13 @@ async fn auto_activate_skill(
 					format!("[{}]", trigger).dimmed()
 				);
 			}
+		}
+		Ok(result) => {
+			crate::log_debug!(
+				"skill_auto: failed to activate '{}': {}",
+				name,
+				result.extract_content()
+			);
 		}
 		Err(e) => {
 			crate::log_debug!("skill_auto: failed to activate '{}': {}", name, e);
@@ -873,10 +852,10 @@ pub async fn run_validators(content: &str, workdir: &std::path::Path) -> Vec<(St
 		None => return Vec::new(),
 	};
 
-	let active_skills = crate::session::context::get_active_skills(&session_id);
-	if active_skills.is_empty() {
+	let Some(namespace) = crate::session::context::current_session_domain() else {
 		return Vec::new();
-	}
+	};
+	let active_skills = crate::session::context::active_tap_skills(&session_id);
 
 	let timeout = if skills_config.validation_timeout == 0 {
 		Duration::from_secs(3600) // 0 = effectively unlimited (1h)
@@ -891,7 +870,10 @@ pub async fn run_validators(content: &str, workdir: &std::path::Path) -> Vec<(St
 	// animation phase label so the user sees exactly what's being validated.
 	let mut scheduled_names: Vec<String> = Vec::new();
 
-	for skill_name in &active_skills {
+	for (skill_name, owner) in &active_skills {
+		if owner != &namespace {
+			continue;
+		}
 		// Check retry cap before even running the script
 		if max_retries > 0 {
 			let retries = retry_tracker.read().unwrap();
@@ -908,11 +890,11 @@ pub async fn run_validators(content: &str, workdir: &std::path::Path) -> Vec<(St
 		}
 
 		// The validate script of the skill that was loaded: the same pick as the loader makes
-		let Some((_, skill_dir, _)) = super::skill::find_tap_skill(skill_name) else {
+		let Some(skill) = super::skill::find_tap_skill(skill_name) else {
 			continue;
 		};
-		let validate_script = skill_dir.join("validate");
-		if !validate_script.exists() {
+		let validate_script = skill.dir.join("validate");
+		if !validate_script.symlink_metadata().is_ok_and(|meta| meta.is_file()) {
 			continue; // skill found but no validate script
 		}
 

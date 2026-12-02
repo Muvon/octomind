@@ -30,7 +30,8 @@ Activate it manually, or send a fresh request such as `Review the current change
 /skill project-review
 ```
 
-Typing `/skill project-review` again toggles it off. Manual activation does not require matching domains or rules.
+Typing `/skill project-review` again toggles it off. This project skill’s `domains:` and `rules:` do not restrict
+manual activation. Tap skills, by contrast, are available only in their owner namespace.
 
 ## How Skills Work
 
@@ -45,8 +46,7 @@ skill’s instruction body is injected into the session context, giving the AI d
 
 Octomind discovers skills in this order, with **first-wins** deduplication by frontmatter `name`:
 
-1. **Taps** (highest priority) — `<tap>/skills/<name>/SKILL.md` (a **shared skill**) and
-   `<tap>/agents/<namespace>/skills/<name>/SKILL.md` (an **owned skill**)
+1. **Taps** (highest priority) — `<tap>/agents/<namespace>/skills/<name>/SKILL.md` for the current session namespace
 2. **Project universal dir** — `<workdir>/.agents/skills/<name>/SKILL.md`
 3. **Global universal dir** — `~/.agents/skills/<name>/SKILL.md`
 4. **Agent plugins** — skills below discovered plugin roots (`plugins/<plugin>/skills/<name>/SKILL.md`)
@@ -56,12 +56,15 @@ The first time Octomind starts, it moves skills from `~/.config/agents/skills/` 
 
 A specialty of an agent is a skill, not a new agent; a variant is the exception (see [Skill or Variant](../integration/04-tap-system.md#skill-or-variant)).
 A namespace is a directory `agents/<namespace>/` of a tap. Its base agent has the tag `<namespace>` and its variants
-have `<namespace>:<variant>`; see [Tap System](../integration/04-tap-system.md#tap-layout). An owned skill belongs to its
-namespace and applies to the base agent and every variant. A shared skill is bound to namespaces by `domains:`. Both are
-addressed by the bare skill name; in one tap a shared skill wins over an owned skill of the same name.
+have `<namespace>:<variant>`; see [Tap System](../integration/04-tap-system.md#tap-layout). Tap skills are listed and
+loaded by bare name only within their owner namespace. The legacy top-level `<tap>/skills/` directory is not
+searched. Move legacy tap skills under their owner namespace and remove `domains:`. To use another field’s
+expertise, run or delegate to the specialist instead.
 
 A skill pack in either universal directory works without a tap. Plugin skills support listing and manual/env loading,
 but the automatic activation pool currently scans taps, universal directories, and generated bindings only.
+[Skills over MCP](07-mcp-tools.md#skill--skill-management-from-taps) are discovered separately by the `skill` tool
+and require interactive approval to load. Tap namespace ownership does not apply to local, plugin, or MCP skills.
 
 ## Configuration
 
@@ -84,22 +87,25 @@ max_retries = 3              # per-skill failure cap; 0 disables the cap
 OCTOMIND_SKILLS=project-review octomind run developer
 ```
 
-**2. Auto-activation** — skills with declarative `rules:` in frontmatter activate based on project context (e.g.,
-`Cargo.toml` detected, user mentions "rust"). Auto-activation requires **both** a non-empty `rules:` list **and** a
-`domains:` entry naming the namespace of the current agent (an owned skill needs no entry, its location binds it) —
-`rules:` alone is not enough (skills without a matching domain are never placed in the activation pool). Automatic user-input activation skips already-active skills; the runtime
-capability intent path can also evaluate skill rules.
+**2. Auto-activation** — declarative `rules:` in frontmatter match project and message context (e.g.,
+`Cargo.toml` exists and the user mentions Rust). For a tap skill, the owner directory scopes those rules to
+its namespace. A project or global skill needs a matching `domains:` entry or `"*"` to join the automatic
+activation pool. Automatic user-input activation skips already-active skills; the runtime capability intent path
+can also evaluate skill rules.
 
 **3. Manual** — via the `/skill` command or the `skill` MCP tool:
 ```text
 /skill project-review
 ```
 
-For the AI-facing `skill` MCP tool, use this arguments object:
+For the AI-facing `skill` MCP tool, use this arguments object for manual activation:
 
 ```json
 {"action":"use","name":"project-review"}
 ```
+
+**4. Workflow step** — set `skills = ["spec-authoring"]` on a step with `role = "developer"` to preload that
+namespace’s tap skill. A workflow step cannot load a tap skill from another namespace.
 
 ### Skill Directory Structure
 
@@ -120,9 +126,11 @@ open them on demand via `shell`/`view`.
 
 ### Frontmatter
 
+This example is for a skill under the project or global `.agents/skills/` directory. Omit `domains:` for tap skills.
+
 ```yaml
 ---
-name: programming-rust
+name: project-rust
 description: "Rust conventions, idiomatic patterns, and cargo tooling. Auto-activates in Rust projects."
 license: Apache-2.0
 compatibility: "Requires cargo and rustc."
@@ -142,14 +150,14 @@ the skill is skipped entirely.
 
 | Field | Required | Description |
 |-------|----------|-------------|
-| `name` | yes | Use a lowercase hyphenated name by convention. Used as the skill identifier. Must equal the directory name to be activatable by name (`use`/`forget`/auto-activation look up `skills/<name>/` and verify the frontmatter `name` matches). The `/skill` and `skill` list views use the frontmatter `name` regardless of directory. |
+| `name` | yes | Use a lowercase hyphenated name by convention. Used as the skill identifier. Must equal the directory name to be activatable by name (`use`/`forget`/auto-activation look up `skills/<name>/` and verify the frontmatter `name` matches). Tap skills also require this match to appear in the `/skill` and `skill` list views. |
 | `description` | yes | What the skill does and when to use it. |
 | `capabilities` | no | Capabilities to auto-load when skill activates. Space-delimited or `["git", "memory"]`. |
-| `domains` | no | Namespaces for auto-activation scoping: the agent tag without its `:<variant>`. Without this, a shared skill is manual-only. An owned skill ignores this line. |
+| `domains` | no | Namespaces for project/global automatic activation: the agent tag without its `:<variant>`. Tap skills ignore this field; the owner directory is authoritative. |
 | `allowed-tools` | no | Space-delimited expected tool names, not permission grants. The MCP `skill` list/use results warn about missing tools; the slash-command list does not show that compatibility warning. |
 | `license` | no | License name (e.g., `Apache-2.0`). |
 | `compatibility` | no | Free-text environment requirements (shown by the MCP skill list). |
-| `rules` | no | Declarative activation rules. Each `- ` line is an OR-group; space-separated checks within a line are AND. Empty = manual-only. |
+| `rules` | no | Declarative activation rules. Each `- ` line is an OR-group; space-separated checks within a line are AND. Empty = no declarative matches. |
 
 The parser is a small line-oriented frontmatter reader, not a general YAML loader. Keep metadata on one line; use
 space-separated values or inline arrays for `domains` and `capabilities`. Avoid inline comments on values: `domains:
@@ -171,7 +179,7 @@ below).
 
 - Each `- ` line is an **OR-group** — if **any** group matches, the skill activates.
 - Space-separated checks within a line are **AND** — **all** must match for the group to activate.
-- Empty `rules:` (or omitted) = manual-only skill.
+- Empty or omitted `rules:` means no declarative matches.
 
 ```yaml
 rules:
@@ -218,17 +226,18 @@ Auto-activation does not run on every message — it is gated to avoid expensive
 
 ### Domain Scoping
 
-The `domains` field limits which agents evaluate this skill's rules:
+Project and global skills use `domains:` to limit which namespaces evaluate their rules:
 
 ```yaml
 domains: developer devops
 ```
 
-- Matching uses the namespace of the agent's tag: `developer` and `developer:acme` both match `domains: developer`.
-  `domains: "*"` matches any agent
-- An owned skill takes its domain from its location, so a `domains:` line in it is not read
-- Reduces the activation pool to relevant skills only
-- Skills without `domains` are manual-only (backward compatible)
+- Matching uses the namespace of the role tag: `developer` and `developer:acme` both match
+  `domains: developer`. `domains: "*"` matches any namespace.
+- Omitting `domains:` keeps a project or global skill out of the automatic activation pool but does not
+  prevent manual activation or explicit preloading.
+- Tap skills derive scope from `agents/<namespace>/skills/`, including for manual activation and explicit
+  preloading. A `domains:` field in a tap skill does not change that scope.
 
 ## Environment Variable: OCTOMIND_SKILLS
 
@@ -250,7 +259,7 @@ octomind run developer
 
 ## Validate Script
 
-An optional executable script named `validate` in the skill's own directory (`<tap>/skills/<name>/validate`, or the same place of an owned skill) checks the assistant response. Automatic validation
+An optional executable script named `validate` in the skill's own directory (`<tap>/agents/<namespace>/skills/<name>/validate` for a tap skill) checks the assistant response. Automatic validation
 currently searches tap directories only: a validator in a universal directory or plugin is not run by this path. Enable
 `[skills].auto_validation` to use it.
 
@@ -266,13 +275,13 @@ currently searches tap directories only: a validator in a universal directory or
   stderr, or stdout when stderr is empty. A non-zero exit that produces no stderr/stdout output yields **no feedback**
   and does **not** increment the retry counter — so don't write a silent `exit 1` and expect the model to be corrected.
 
-For example, in a local tap you own, install this validator for `project-review`. It checks that the response states its
+For example, copy the earlier `project-review` skill into a local tap’s `developer` namespace and add this validator. It checks that the response states its
 validation limits and emits actionable feedback on failure:
 
 ```bash
-mkdir -p my-skills/skills/project-review
-cp .agents/skills/project-review/SKILL.md my-skills/skills/project-review/SKILL.md
-cat > my-skills/skills/project-review/validate <<'EOF'
+mkdir -p my-skills/agents/developer/skills/project-review
+sed '/^domains:/d' .agents/skills/project-review/SKILL.md > my-skills/agents/developer/skills/project-review/SKILL.md
+cat > my-skills/agents/developer/skills/project-review/validate <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 if grep -qi 'validation' ; then
@@ -281,7 +290,7 @@ fi
 printf '%s\n' 'Include a validation statement saying what you inspected or ran.' >&2
 exit 1
 EOF
-chmod +x my-skills/skills/project-review/validate
+chmod +x my-skills/agents/developer/skills/project-review/validate
 octomind tap myorg/my-skills ./my-skills
 ```
 
@@ -380,8 +389,9 @@ There is no shipped lint tool. When authoring a skill, verify by hand:
 
 ## Common questions
 
-**Why did my rule not activate?** Check that the skill is in a supported automatic location, its name matches the
-directory, and its `domains` contain the namespace of the agent's tag or `*` (an owned skill lives under the namespace's `agents/<namespace>/skills/`). Restart after adding a skill, and send a request with at least
+**Why did my rule not activate?** Check that the skill is in a supported automatic location and its name matches the
+directory. For a tap skill, check `agents/<namespace>/skills/` against the session namespace. For a project or global
+skill, check that `domains:` contains the namespace or `*`. Restart after adding a skill, and send a request with at least
 eight non-whitespace characters. Use `/skill project-review` to test manual loading independently.
 
 **Why did validation not run?** It is disabled by default and the runner searches taps only. Check the executable bit on

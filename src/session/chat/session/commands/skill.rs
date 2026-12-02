@@ -138,7 +138,7 @@ fn handle_list(pattern: Option<&str>, page: usize) -> Result<CommandResult> {
 	let active_count = entries.iter().filter(|(_, active)| *active).count();
 	let total_pages = if total == 0 { 0 } else { total.div_ceil(SKILLS_PER_PAGE) };
 
-	if page > total_pages && total > 0 {
+	if page > total_pages.max(1) {
 		return Ok(CommandResult::HandledWithOutput(Box::new(CommandOutput::Error {
 			error: format!("Page {} not found. Total pages: {}", page, total_pages),
 			context: Some(json!({"page": page, "total_pages": total_pages})),
@@ -213,7 +213,7 @@ async fn handle_use(session: &mut ChatSession, name: &str, config: &Config) -> R
 	};
 
 	match crate::mcp::runtime::skill::execute_skill_tool(&call, config).await {
-		Ok(_) => {
+		Ok(result) if !result.is_error() => {
 			if let Some(content) = crate::mcp::runtime::skill::take_silent_skill_content() {
 				// Injection failure means the skill's instructions never reached the
 				// session — do not report success, surface it.
@@ -231,6 +231,12 @@ async fn handle_use(session: &mut ChatSession, name: &str, config: &Config) -> R
 					"use", name, None, sid,
 				));
 			}
+		}
+		Ok(result) => {
+			let data = json!({"subcommand": "error", "message": result.extract_content()});
+			return Ok(CommandResult::HandledWithOutput(Box::new(CommandOutput::Skill {
+				data,
+			})));
 		}
 		Err(e) => {
 			let data = json!({"subcommand": "error", "message": format!("Error: {}", e)});

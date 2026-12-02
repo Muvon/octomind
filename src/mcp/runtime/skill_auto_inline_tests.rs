@@ -496,8 +496,9 @@ async fn validators_report_failure_then_cap_after_max_retries() {
 		.join("taps")
 		.join("muvon")
 		.join("octomind-tap");
-	let skill_dir = tap.join("skills").join("skillauto-failing");
+	let skill_dir = tap.join("agents/developer/skills/skillauto-failing");
 	std::fs::create_dir_all(&skill_dir).expect("skill dir");
+	std::fs::write(tap.join("agents/developer/default.toml"), "").expect("agent manifest");
 	std::fs::write(
 		skill_dir.join("SKILL.md"),
 		"---\nname: skillauto-failing\ndescription: Test skill\n---\n\n# body\n",
@@ -511,7 +512,8 @@ async fn validators_report_failure_then_cap_after_max_retries() {
 	config.skills.auto_validation = true;
 	config.skills.validation_timeout = 10;
 	crate::session::context::set_session_config(&sid, &config);
-	crate::session::context::add_active_skill(&sid, "skillauto-failing");
+	crate::session::context::set_session_role(&sid, "developer");
+	crate::session::context::register_active_skill(&sid, "skillauto-failing", Some("developer"));
 	get_retry_tracker().write().unwrap().clear();
 
 	let failures = crate::session::context::with_session_id(sid.clone(), async {

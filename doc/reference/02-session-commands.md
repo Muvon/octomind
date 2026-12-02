@@ -540,7 +540,8 @@ revises, or finishes it; without a plugin, `/plan` reports that there is no plan
 
 ### `/skill [NAME|PAGE|PATTERN [PAGE]]`
 
-Manage skills from taps. Skills are reusable instruction packs that inject domain knowledge into context.
+Manage skills available to the session. Tap skills are listed and toggled only in their owner namespace;
+project, global, and plugin skills keep their own discovery rules. See [Skills](../usage/15-skills.md).
 
 | Usage | Description |
 |-------|-------------|

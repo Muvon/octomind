@@ -144,29 +144,6 @@ struct RefreshState {
 const AGENTS_DIR: &str = "agents";
 const SKILLS_DIR: &str = "skills";
 
-/// A skill directory of a tap and the agent it belongs to.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TapSkillDir {
-	/// The namespace that owns the skill by location (`agents/<ns>/skills/`): its base agent
-	/// and every variant. `None` for a shared skill (`skills/`), bound through its `domains:`.
-	pub owner: Option<String>,
-	pub dir: PathBuf,
-}
-
-/// The subdirectories of `dir` by name; none when `dir` is missing or unreadable.
-fn sorted_subdirs(dir: &Path) -> Vec<PathBuf> {
-	let Ok(entries) = fs::read_dir(dir) else {
-		return Vec::new();
-	};
-	let mut dirs: Vec<PathBuf> = entries
-		.flatten()
-		.map(|entry| entry.path())
-		.filter(|path| path.is_dir())
-		.collect();
-	dirs.sort();
-	dirs
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Tap {
 	/// Tap name in `user/repo` format.
@@ -283,31 +260,30 @@ impl Tap {
 		Ok(manifests)
 	}
 
-	/// Every skill directory of this tap with the namespace that owns it: `Some(ns)` for
-	/// `agents/<ns>/skills/<skill>/`, `None` for the shared `skills/<skill>/`. Order is
-	/// fixed: shared skills first, then namespaces by name, each namespace's skills by name.
-	pub fn skill_dirs(&self) -> Result<Vec<TapSkillDir>> {
-		let root = self.local_dir()?;
-		let mut skills: Vec<TapSkillDir> = sorted_subdirs(&root.join(SKILLS_DIR))
-			.into_iter()
-			.map(|dir| TapSkillDir { owner: None, dir })
-			.collect();
-		// Sorted by tag, `ab:x` can fall behind `ab-c`, so a namespace must be sorted to dedup.
-		let mut namespaces: Vec<String> = self
-			.agent_manifests()?
-			.iter()
-			.map(|(tag, _)| namespace_of(tag).to_string())
-			.collect();
-		namespaces.sort();
-		namespaces.dedup();
-		for namespace in namespaces {
-			let owned = sorted_subdirs(&self.agents_dir()?.join(&namespace).join(SKILLS_DIR));
-			skills.extend(owned.into_iter().map(|dir| TapSkillDir {
-				owner: Some(namespace.clone()),
-				dir,
-			}));
+	/// Skill directories owned by this exact namespace, in name order. A variant-only
+	/// namespace can own skills, but the old tap-wide `skills/` directory cannot.
+	pub fn skill_dirs(&self, namespace: &str) -> Result<Vec<PathBuf>> {
+		let agents = self.agents_dir()?;
+		// The tap itself may be a local symlink, but links inside it must not transfer ownership.
+		if !agents.symlink_metadata().is_ok_and(|meta| meta.is_dir())
+			|| !self
+				.agent_manifests()?
+				.iter()
+				.any(|(tag, _)| namespace_of(tag) == namespace)
+		{
+			return Ok(Vec::new());
 		}
-		Ok(skills)
+		let root = agents.join(namespace).join(SKILLS_DIR);
+		if !root.symlink_metadata().is_ok_and(|meta| meta.is_dir()) {
+			return Ok(Vec::new());
+		}
+		let mut dirs: Vec<_> = fs::read_dir(root)?
+			.flatten()
+			.filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
+			.map(|entry| entry.path())
+			.collect();
+		dirs.sort();
+		Ok(dirs)
 	}
 
 	/// Returns the deps directory path for this tap.

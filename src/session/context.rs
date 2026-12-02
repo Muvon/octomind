@@ -686,10 +686,17 @@ pub fn clear_shown_tool_help(session_id: &SessionId) {
 use crate::config::McpServerConfig;
 use crate::mcp::McpFunction;
 
+#[derive(Default)]
+struct DynamicFunctions {
+	functions: Vec<McpFunction>,
+	independent: Option<std::collections::HashSet<String>>,
+	skills: HashMap<String, std::collections::HashSet<String>>,
+}
+
 /// Type alias for a session's dynamic server state (servers map, functions map, enabled map).
 type DynamicServerState = (
 	HashMap<String, McpServerConfig>,
-	HashMap<String, Vec<McpFunction>>,
+	HashMap<String, DynamicFunctions>,
 	HashMap<String, bool>,
 );
 
@@ -714,23 +721,66 @@ pub fn register_dynamic_server_for_session(session_id: &SessionId, server: McpSe
 /// cap's tool record when the second one activates. Dedup is by `name`:
 /// a function already present is skipped, not duplicated.
 pub fn enable_dynamic_server_for_session(session_id: &SessionId, server_name: &str, funcs: Vec<McpFunction>) -> bool {
+	enable_dynamic_functions(session_id, server_name, funcs, None)
+}
+
+pub(crate) fn enable_dynamic_functions(
+	session_id: &SessionId,
+	server_name: &str,
+	funcs: Vec<McpFunction>,
+	skill: Option<&str>,
+) -> bool {
 	let mut guard = DYNAMIC_SERVER_REGISTRIES.write().unwrap();
-	if let Some(registry) = guard.as_mut() {
-		if let Some((servers, functions, enabled)) = registry.get_mut(session_id) {
-			if servers.contains_key(server_name) {
-				let entry = functions.entry(server_name.to_string()).or_default();
-				let known: std::collections::HashSet<String> = entry.iter().map(|f| f.name.clone()).collect();
-				for f in funcs {
-					if !known.contains(&f.name) {
-						entry.push(f);
-					}
-				}
-				enabled.insert(server_name.to_string(), true);
-				return true;
-			}
+	if let Some((servers, functions, enabled)) = guard.as_mut().and_then(|registry| registry.get_mut(session_id)) {
+		if servers.contains_key(server_name) {
+			let entry = functions.entry(server_name.to_string()).or_default();
+			let granted = match skill {
+				Some(skill) => entry.skills.entry(skill.to_string()).or_default(),
+				None => entry.independent.get_or_insert_with(Default::default),
+			};
+			granted.extend(funcs.iter().map(|f| f.name.clone()));
+			let known: std::collections::HashSet<String> = entry.functions.iter().map(|f| f.name.clone()).collect();
+			entry
+				.functions
+				.extend(funcs.into_iter().filter(|f| !known.contains(&f.name)));
+			enabled.insert(server_name.to_string(), true);
+			return true;
 		}
 	}
 	false
+}
+
+/// Replace schemas after a grant change without changing who owns the functions.
+pub(crate) fn replace_dynamic_functions(session_id: &SessionId, server_name: &str, funcs: Vec<McpFunction>) {
+	let mut guard = DYNAMIC_SERVER_REGISTRIES.write().unwrap();
+	if let Some(entry) = guard
+		.as_mut()
+		.and_then(|r| r.get_mut(session_id))
+		.and_then(|(_, funcs, _)| funcs.get_mut(server_name))
+	{
+		entry.functions = funcs;
+	}
+}
+
+/// Return this skill's now-unowned tool names and whether another dynamic owner remains.
+pub(crate) fn revoke_dynamic_skill_grant(
+	session_id: &SessionId,
+	server: &str,
+	skill: &str,
+) -> Option<(Vec<String>, bool)> {
+	let mut guard = DYNAMIC_SERVER_REGISTRIES.write().unwrap();
+	let (_, functions, _) = guard.as_mut()?.get_mut(session_id)?;
+	let entry = functions.get_mut(server)?;
+	let tools = entry.skills.remove(skill)?;
+	let unowned: Vec<_> = tools
+		.into_iter()
+		.filter(|tool| {
+			!entry.independent.as_ref().is_some_and(|other| other.contains(tool))
+				&& !entry.skills.values().any(|other| other.contains(tool))
+		})
+		.collect();
+	entry.functions.retain(|f| !unowned.contains(&f.name));
+	Some((unowned, entry.independent.is_some() || !entry.skills.is_empty()))
 }
 
 /// Disable a dynamic MCP server for a session.
@@ -784,7 +834,7 @@ pub fn get_dynamic_server_functions_for_session(session_id: &SessionId, server_n
 	let guard = DYNAMIC_SERVER_REGISTRIES.read().unwrap();
 	if let Some(registry) = guard.as_ref() {
 		if let Some((_, functions, _)) = registry.get(session_id) {
-			return functions.get(server_name).cloned();
+			return functions.get(server_name).map(|entry| entry.functions.clone());
 		}
 	}
 	None
@@ -813,7 +863,7 @@ pub fn get_all_dynamic_server_functions_for_session(session_id: &SessionId) -> V
 			return functions
 				.iter()
 				.filter(|(name, _)| *enabled.get(*name).unwrap_or(&false))
-				.flat_map(|(_, funcs)| funcs.iter().cloned())
+				.flat_map(|(_, entry)| entry.functions.iter().cloned())
 				.collect();
 		}
 	}
@@ -838,7 +888,7 @@ pub fn is_dynamic_server_tool(session_id: &SessionId, tool_name: &str) -> bool {
 		if let Some((_, functions, _)) = registry.get(session_id) {
 			return functions
 				.values()
-				.any(|funcs| funcs.iter().any(|f| f.name == tool_name));
+				.any(|entry| entry.functions.iter().any(|f| f.name == tool_name));
 		}
 	}
 	false
@@ -850,7 +900,7 @@ pub fn get_dynamic_server_name_by_tool(session_id: &SessionId, tool_name: &str) 
 	if let Some(registry) = guard.as_ref() {
 		if let Some((_, functions, _)) = registry.get(session_id) {
 			for (server_name, funcs) in functions {
-				if funcs.iter().any(|f| f.name == tool_name) {
+				if funcs.functions.iter().any(|f| f.name == tool_name) {
 					return Some(server_name.clone());
 				}
 			}
@@ -888,7 +938,12 @@ pub fn clear_dynamic_servers_for_session(session_id: &SessionId) {
 
 /// Registry for active skills per session.
 /// Each entry is the skill name that has been injected into context via `skill(use)`.
-static ACTIVE_SKILLS: RwLock<Option<HashMap<SessionId, Vec<String>>>> = RwLock::new(None);
+struct ActiveSkill {
+	name: String,
+	tap_namespace: Option<String>,
+}
+
+static ACTIVE_SKILLS: RwLock<Option<HashMap<SessionId, Vec<ActiveSkill>>>> = RwLock::new(None);
 
 // Server-qualified skill reference -> verified manifest in the calling session.
 struct ApprovedManifest {
@@ -947,12 +1002,30 @@ fn clear_remote_skill_manifests(session_id: &SessionId) {
 
 /// Register a skill as active for a session.
 pub fn add_active_skill(session_id: &SessionId, skill_name: &str) {
+	register_active_skill(session_id, skill_name, None);
+}
+
+pub(crate) fn register_active_skill(session_id: &SessionId, skill_name: &str, tap_namespace: Option<&str>) {
 	let mut guard = ACTIVE_SKILLS.write().unwrap();
 	let registry = guard.get_or_insert_with(HashMap::new);
 	let skills = registry.entry(session_id.clone()).or_default();
-	if !skills.contains(&skill_name.to_string()) {
-		skills.push(skill_name.to_string());
+	if !skills.iter().any(|skill| skill.name == skill_name) {
+		skills.push(ActiveSkill {
+			name: skill_name.to_string(),
+			tap_namespace: tap_namespace.map(str::to_string),
+		});
 	}
+}
+
+pub(crate) fn active_tap_skills(session_id: &SessionId) -> Vec<(String, String)> {
+	let guard = ACTIVE_SKILLS.read().unwrap();
+	guard
+		.as_ref()
+		.and_then(|sessions| sessions.get(session_id))
+		.into_iter()
+		.flatten()
+		.filter_map(|skill| Some((skill.name.clone(), skill.tap_namespace.clone()?)))
+		.collect()
 }
 
 /// Remove a skill from active state for a session.
@@ -960,7 +1033,7 @@ pub fn remove_active_skill(session_id: &SessionId, skill_name: &str) {
 	let mut guard = ACTIVE_SKILLS.write().unwrap();
 	if let Some(registry) = guard.as_mut() {
 		if let Some(skills) = registry.get_mut(session_id) {
-			skills.retain(|s| s != skill_name);
+			skills.retain(|s| s.name != skill_name);
 		}
 	}
 }
@@ -970,7 +1043,7 @@ pub fn get_active_skills(session_id: &SessionId) -> Vec<String> {
 	let guard = ACTIVE_SKILLS.read().unwrap();
 	if let Some(registry) = guard.as_ref() {
 		if let Some(skills) = registry.get(session_id) {
-			return skills.clone();
+			return skills.iter().map(|skill| skill.name.clone()).collect();
 		}
 	}
 	Vec::new()
@@ -981,7 +1054,7 @@ pub fn has_active_skill(session_id: &SessionId, skill_name: &str) -> bool {
 	let guard = ACTIVE_SKILLS.read().unwrap();
 	if let Some(registry) = guard.as_ref() {
 		if let Some(skills) = registry.get(session_id) {
-			return skills.iter().any(|s| s == skill_name);
+			return skills.iter().any(|s| s.name == skill_name);
 		}
 	}
 	false
@@ -1023,6 +1096,17 @@ pub fn get_env_skills(session_id: &SessionId) -> Vec<String> {
 		}
 	}
 	Vec::new()
+}
+
+pub(crate) fn remove_env_skill(session_id: &SessionId, skill_name: &str) {
+	if let Some(skills) = ENV_SKILLS
+		.write()
+		.unwrap()
+		.as_mut()
+		.and_then(|sessions| sessions.get_mut(session_id))
+	{
+		skills.retain(|name| name != skill_name);
+	}
 }
 
 /// Clear all env skills when a session ends.

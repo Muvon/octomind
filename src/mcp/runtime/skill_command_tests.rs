@@ -144,6 +144,95 @@ async fn test_skill_discovery_and_list() {
 
 #[tokio::test]
 #[serial]
+async fn tap_skill_tool_list_use_and_resources_follow_namespace_ownership() {
+	use crate::session::chat::session::commands::{CommandOutput, CommandResult};
+	use crate::session::chat::session::ChatSession;
+	use crate::session::chat_helper::CommandCompleter;
+	use crate::session::context::{cleanup_session, has_active_skill, set_session_role, with_session_id};
+
+	let _env = crate::session::chat::test_support::ENV_LOCK.lock().await;
+	let _data = DataDirGuard::new();
+	let tap = crate::directories::get_octomind_data_dir()
+		.unwrap()
+		.join("taps/muvon/octomind-tap");
+	let owned = tap.join("agents/writer/skills/scoped-tap-notes");
+	let legacy = tap.join("skills/scoped-tap-legacy");
+	for (dir, name) in [(&owned, "scoped-tap-notes"), (&legacy, "scoped-tap-legacy")] {
+		std::fs::create_dir_all(dir.join("references")).unwrap();
+		std::fs::write(
+			dir.join("SKILL.md"),
+			format!("---\nname: {name}\ndescription: {name}\ndomains: *\n---\n\n{name} body\n"),
+		)
+		.unwrap();
+	}
+	std::fs::write(tap.join("agents/writer/draft.toml"), "").unwrap();
+	std::fs::write(owned.join("references/owned.md"), "owned resource").unwrap();
+	#[cfg(unix)] // Unix filesystem symlink fixture.
+	std::os::unix::fs::symlink(legacy.join("SKILL.md"), owned.join("references/foreign-link.md")).unwrap();
+
+	for (role, allowed) in [("writer:draft", true), ("developer", false)] {
+		let mut config = skill_config();
+		let completion = "/skill scoped-tap-";
+		let (_, suggestions) = CommandCompleter::new(&config, role).complete(completion, completion.len());
+		assert_eq!(suggestions.iter().any(|s| s.replacement == "scoped-tap-notes"), allowed);
+		assert!(!suggestions.iter().any(|s| s.replacement == "scoped-tap-legacy"));
+
+		let sid = format!("__skilltest_scoped_{allowed}");
+		set_session_role(&sid, role);
+		with_session_id(sid.clone(), async {
+			let mut session = ChatSession::for_tests(Vec::new());
+			let (_sender, cancelled) = tokio::sync::watch::channel(false);
+			let cmd = session
+				.process_command("/skill scoped-tap-*", &mut config, role, cancelled)
+				.await
+				.unwrap();
+			let CommandResult::HandledWithOutput(output) = cmd else {
+				panic!("expected slash output")
+			};
+			let CommandOutput::Skill { data } = *output else {
+				panic!("expected skill list")
+			};
+			assert_eq!(data["total"].as_u64(), Some(if allowed { 1 } else { 0 }));
+
+			let list = execute_skill_tool(&skill_call(json!({"action": "list", "pattern": "scoped-tap-"})))
+				.await
+				.unwrap();
+			assert!(!list.is_error(), "{}", list.extract_content());
+			assert_eq!(list.extract_content().contains("scoped-tap-notes"), allowed);
+			assert!(!list.extract_content().contains("scoped-tap-legacy"));
+
+			for action in ["use", "use_silent"] {
+				let denied = execute_skill_tool(&skill_call(json!({"action": action, "name": "scoped-tap-legacy"})))
+					.await
+					.unwrap();
+				assert!(denied.is_error());
+			}
+
+			if !allowed {
+				let denied = execute_skill_tool(&skill_call(json!({"action": "use", "name": "scoped-tap-notes"})))
+					.await
+					.unwrap();
+				assert!(denied.is_error());
+				assert!(!has_active_skill(&sid, "scoped-tap-notes"));
+			} else {
+				let result =
+					execute_skill_tool(&skill_call(json!({"action": "use_silent", "name": "scoped-tap-notes"})))
+						.await
+						.unwrap();
+				assert!(!result.is_error(), "{}", result.extract_content());
+				let content = take_silent_skill_content().expect("own skill was injected");
+				assert!(content.contains("scoped-tap-notes body"));
+				assert!(content.contains("owned.md"));
+				assert!(!content.contains("foreign-link.md"));
+			}
+		})
+		.await;
+		cleanup_session(&sid);
+	}
+}
+
+#[tokio::test]
+#[serial]
 async fn test_skill_use_and_forget_round_trip() {
 	let sid = "__skilltest_use".to_string();
 	crate::session::context::with_session_id(sid.clone(), async {
@@ -321,7 +410,7 @@ async fn test_skill_use_silent_round_trip() {
 		let content = take_silent_skill_content().expect("silent content stored");
 		assert_eq!(
 			content,
-			format!("<skill name=\"{SKILL_NAME}\" description=\"Testing widget skills end to end\">\n# Widget skill\n{INSTRUCTIONS_MARKER}: always widget carefully.\n\n</skill>")
+			format!("<skill name=\"{SKILL_NAME}\" source=\"local\" description=\"Testing widget skills end to end\">\n# Widget skill\n{INSTRUCTIONS_MARKER}: always widget carefully.\n\n</skill>")
 		);
 		// Taking is destructive — a second take returns None.
 		assert!(take_silent_skill_content().is_none());
@@ -751,7 +840,7 @@ async fn test_skill_list_empty_reports_no_skills() {
 		assert!(!is_err(&result), "list failed: {}", text_of(&result));
 		assert_eq!(
 			text_of(&result),
-			"No skills found. Add skills to your tap under skills/<name>/SKILL.md, or agents/<ns>/skills/<name>/SKILL.md for one agent namespace"
+			"No skills found. Add tap skills under agents/<namespace>/skills/<name>/SKILL.md for the owning agent namespace."
 		);
 	})
 	.await;
@@ -847,7 +936,7 @@ async fn test_skill_use_refcounts_already_enabled_server() {
 			text_of(&result)
 		);
 
-		// The skill now owns the server for forget-time offloading.
+		// The forget path can inspect the server but must not remove the independently enabled owner.
 		let owned = crate::session::context::take_skill_capability_servers(&sid, "skilltest-refcap-skill");
 		assert_eq!(owned, vec!["skilltest-refcap-srv".to_string()]);
 	})

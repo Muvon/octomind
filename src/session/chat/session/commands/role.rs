@@ -103,38 +103,17 @@ pub async fn handle_role(session: &mut ChatSession, config: &mut Config, params:
 
 	let target_role = resolved_role;
 
-	// Commit the merged config into the live session config BEFORE reinit so
-	// that downstream code (MCP init, system-prompt build, thread-local config)
-	// sees the new servers/roles/settings.
-	//
-	// We commit the *merged-for-new-role* view (filtered `mcp.servers`,
-	// patched `role_map`) — not the raw base config returned by the resolver.
-	// Reason: the chat loop's `current_config` (`main_loop.rs:395`) is
-	// initialized from `get_merged_config_for_role(...)` at startup, and the
-	// MCP routing ownership check in `src/mcp/mod.rs:769-783` inspects
-	// `config.mcp.servers` to decide whether a tool's server is owned by the
-	// current session. If we wrote the base config here, the new role's
-	// merged server list would silently regress to the full disk list,
-	// breaking that invariant and producing spurious "belongs to another
-	// session" errors after a role swap.
-	*config = if config.output_mode().is_interactive() {
-		resolved_config.get_merged_config_for_interactive_role(&target_role)
-	} else {
-		resolved_config.get_merged_config_for_role(&target_role)
-	};
-
 	// Apply the complete resolved role profile.
-	let role_profile = config.get_model_profile_for_role(&target_role);
+	let role_profile = resolved_config.get_model_profile_for_role(&target_role);
 	session.role = target_role.clone();
 	session.apply_model_profile(&role_profile);
-	crate::config::set_thread_role(&session.role);
 
 	// Reinitialize for the new role: start its MCP servers, rebuild system prompt.
-	if let Err(e) = session.reinitialize_for_role(&target_role, config).await {
+	if let Err(e) = session.reinitialize_for_role(&old_role, &resolved_config, config).await {
 		// Revert everything
 		session.role = old_role.clone();
 		session.apply_model_profile(&old_profile);
-		crate::config::set_thread_role(&session.role);
+		session.session.info.role.clone_from(&old_role);
 		*config = old_config;
 
 		// Best-effort restore of MCP servers for the old role

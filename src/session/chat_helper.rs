@@ -92,8 +92,11 @@ impl<'a> CommandCompleter<'a> {
 	}
 
 	/// Get available skill names for /skill completion (toggle by name).
-	fn get_skill_names() -> Vec<String> {
-		crate::mcp::runtime::skill::find_all_skills_with_details()
+	fn get_skill_names(&self) -> Vec<String> {
+		// Reedline completion can run off the session task.
+		let namespace = crate::session::context::current_session_domain()
+			.unwrap_or_else(|| crate::agent::registry::namespace_of(self.role).to_string());
+		crate::mcp::runtime::skill::find_all_skills_for_namespace(Some(&namespace))
 			.iter()
 			.map(|(meta, _)| meta.name.clone())
 			.collect()
@@ -666,7 +669,8 @@ impl<'a> CommandCompleter<'a> {
 			let prefix_len = skill_prefix.len();
 			let subcommand_part = if pos > prefix_len { &line[prefix_len..pos] } else { "" };
 
-			let candidates: Vec<Pair> = Self::get_skill_names()
+			let candidates: Vec<Pair> = self
+				.get_skill_names()
 				.iter()
 				.filter(|s| s.starts_with(subcommand_part))
 				.map(|s| Pair {

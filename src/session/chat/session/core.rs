@@ -518,6 +518,8 @@ impl ChatSession {
 					if !params.config.has_role(role) {
 						anyhow::bail!("Cannot resume session '{}': role '{}' not found", session_name, role);
 					}
+					crate::mcp::runtime::skill::retire_tap_skill_bodies(&mut session.messages, None);
+
 					let mut role_profile = params.config.get_model_profile_for_role(role);
 					// Restoring a role must preserve the session's model; explicitly
 					// selecting a role instead adopts its configured profile.
@@ -754,6 +756,11 @@ impl ChatSession {
 			)?;
 		// Publish restored state only after the last fallible part of opening the session.
 		if let Some((plan, schedule)) = restored {
+			// Disk resume is a new activation lifetime, even if ACP reuses the
+			// same session ID in the same process. A memory rebind bypasses this.
+			crate::session::context::with_session_id_sync(name.clone(), || {
+				crate::mcp::runtime::skill::revoke_tap_skills_except(name, None);
+			});
 			if let Some(plan) = plan {
 				crate::mcp::core::plan::core::restore_plan(name, plan);
 			}
@@ -1194,79 +1201,75 @@ impl ChatSession {
 		Ok(())
 	}
 
-	/// Reinitialize session for new role - updates system prompt and MCP servers
+	/// Commit a role change, then rebuild its tools and system prompt.
 	pub async fn reinitialize_for_role(
 		&mut self,
-		new_role: &str,
-		config: &crate::config::Config,
+		old_role: &str,
+		resolved: &crate::config::Config,
+		config: &mut crate::config::Config,
 	) -> anyhow::Result<()> {
 		use super::prompt_setup::build_system_prompt;
 		use colored::Colorize;
 
-		// Get current directory for system prompt processing
-		// Get current directory for system prompt processing - use thread-local if set (ACP/WebSocket), otherwise process cwd
-		let current_dir = crate::mcp::get_thread_working_directory();
-		let config_for_role = config.get_merged_config_for_role(new_role);
+		// Complete fallible persistence before revoking anything: a failed
+		// switch must leave the old role's active skills and grants intact.
+		match self.session.messages.first() {
+			Some(message) => anyhow::ensure!(
+				message.role == "system",
+				"Expected first message to be system message, found: {}",
+				message.role
+			),
+			None => self.add_system_message("")?,
+		}
+		self.save()?;
 
-		// Never stop servers here: they are keyed by name and shared by every
-		// session on the process, so another session may be mid-call on one. MCP
-		// init below starts only the new role's servers that aren't running yet.
+		let new_role = self.role.clone();
+		let namespace = crate::agent::registry::namespace_of(&new_role);
+		let namespace_changed = crate::agent::registry::namespace_of(old_role) != namespace;
+		if let Some(sid) = crate::session::context::current_session_id() {
+			crate::session::context::set_session_role(&sid, &new_role);
+			if namespace_changed {
+				crate::mcp::runtime::skill::revoke_tap_skills_except(&sid, Some(namespace));
+			}
+		} else {
+			crate::config::set_thread_role(&new_role);
+		}
+		if namespace_changed {
+			crate::mcp::runtime::skill::retire_tap_skill_bodies(&mut self.session.messages, Some(namespace));
+			// A cache keepalive can replay the last request verbatim.
+			self.last_sent_messages.clear();
+		}
+		// Merge only after revocation; otherwise an old skill's overlay can be
+		// baked into the destination role's allowed_tools.
+		*config = if config.output_mode().is_interactive() {
+			resolved.get_merged_config_for_interactive_role(&new_role)
+		} else {
+			resolved.get_merged_config_for_role(&new_role)
+		};
+		crate::config::set_thread_config(config);
+		crate::session::context::bump_context_epoch();
+		self.invalidate_tool_cache();
 
-		// Mirror the session-startup boot sequence so /role swaps get the same
-		// tool surface a fresh session for the new role would get: static MCP
-		// init + env-driven skills + env-driven capabilities. Without the
-		// env-* steps, tools from OCTOMIND_SKILLS / OCTOMIND_CAPABILITIES
-		// (e.g. playwright's browser_*) wouldn't register for the new role,
-		// and the routing ownership check would reject calls with
-		// "belongs to another session".
-		if let Err(e) = crate::mcp::initialize_mcp_for_role(new_role, config).await {
+		// Use the destination's tools, but leave shared MCP processes running.
+		if let Err(e) = crate::mcp::initialize_mcp_for_role(&new_role, config).await {
 			println!(
-				"{}: {}",
-				"Warning: Failed to initialize MCP for new role".bright_yellow(),
-				e
+				"{}",
+				format!("Warning: Failed to initialize MCP for new role: {}", e).bright_yellow()
 			);
-			println!("{}", "Some tools may not be available".yellow());
 		} else {
 			println!("{}", "✓ MCP servers and tools updated for new role".bright_green());
 		}
-
-		// Load env-driven skills and capabilities for the new role BEFORE the
-		// system prompt is rebuilt so the prompt reflects the resulting tool
-		// surface. Both calls are idempotent; the underlying registries guard
-		// against double activation.
-		crate::mcp::runtime::skill_auto::load_env_skills(self, &config_for_role).await;
-		crate::mcp::runtime::capability::load_env_capabilities(&config_for_role, None).await;
-
-		// Create new system prompt for the role (AFTER MCP servers are initialized)
-		// This ensures the tools definition reflects the new role's available tools
-		let new_system_prompt = build_system_prompt(&current_dir, &config_for_role, new_role).await;
-		self.system_prompt_built = true;
-
-		// Find and replace the first system message (should be index 0)
-		if let Some(first_msg) = self.session.messages.first_mut() {
-			if first_msg.role == "system" {
-				// Replace the system message content.
-				// Persistence: the new system prompt is reflected on the next session save
-				// (or by the caller's own session-file append logic for mutations).
-				first_msg.content = new_system_prompt;
-
-				println!("{}", "✓ System prompt updated with new role's tools".bright_green());
-			} else {
-				// This shouldn't happen in normal operation, but handle gracefully
-				return Err(anyhow::anyhow!(
-					"Expected first message to be system message, found: {}",
-					first_msg.role
-				));
-			}
-		} else {
-			// No messages yet - add system message (shouldn't happen for role switching)
-			self.add_system_message(&new_system_prompt)?;
-			println!("{}", "✓ System prompt initialized for new role".bright_green());
+		if namespace_changed {
+			crate::mcp::runtime::skill_auto::init_pool(&new_role);
 		}
+		crate::mcp::runtime::skill_auto::load_env_skills(self, config).await;
+		crate::mcp::runtime::capability::load_env_capabilities(config, None).await;
 
-		// Save the session to persist the changes
-		self.save()?;
-
+		let workdir = crate::mcp::get_thread_working_directory();
+		let prompt = build_system_prompt(&workdir, config, &new_role).await;
+		self.system_prompt_built = true;
+		self.session.messages[0].content = prompt;
+		println!("{}", "✓ System prompt updated with new role's tools".bright_green());
 		Ok(())
 	}
 

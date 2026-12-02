@@ -673,13 +673,14 @@ async fn reinitialize_for_role_replaces_system_prompt_and_saves() {
 	let _data = DataDirGuard::new();
 	let _lock = crate::session::chat::test_support::ENV_LOCK.lock().await;
 	let config = test_config();
+	let mut live_config = config.clone();
 
 	let dir = tempfile::tempdir().unwrap();
 	let mut session = ChatSession::for_tests(vec![message("system", "old system prompt"), message("user", "hi")]);
 	session.session.session_file = Some(dir.path().join("session.jsonl.zst"));
 
 	session
-		.reinitialize_for_role("core", &config)
+		.reinitialize_for_role("core", &config, &mut live_config)
 		.await
 		.expect("role reinitialization");
 
@@ -702,12 +703,13 @@ async fn reinitialize_for_role_without_system_first_message_errors() {
 	let _data = DataDirGuard::new();
 	let _lock = crate::session::chat::test_support::ENV_LOCK.lock().await;
 	let config = test_config();
+	let mut live_config = config.clone();
 
 	let mut session = ChatSession::for_tests(vec![message("user", "no system here")]);
 	session.session.session_file = Some(tempfile::tempdir().unwrap().keep());
 
 	let err = session
-		.reinitialize_for_role("core", &config)
+		.reinitialize_for_role("core", &config, &mut live_config)
 		.await
 		.expect_err("non-system first message must fail");
 	assert!(err.to_string().contains("Expected first message to be system"), "{err}");
@@ -719,13 +721,14 @@ async fn reinitialize_for_role_on_empty_session_adds_system_message() {
 	let _data = DataDirGuard::new();
 	let _lock = crate::session::chat::test_support::ENV_LOCK.lock().await;
 	let config = test_config();
+	let mut live_config = config.clone();
 
 	let mut session = ChatSession::for_tests(Vec::new());
 	let session_dir = tempfile::tempdir().expect("session dir");
 	session.session.session_file = Some(session_dir.path().join("session.jsonl.zst"));
 
 	session
-		.reinitialize_for_role("core", &config)
+		.reinitialize_for_role("core", &config, &mut live_config)
 		.await
 		.expect("empty session reinitializes");
 
@@ -779,9 +782,27 @@ async fn resume_restores_role_and_critical_knowledge_from_log() {
 			serde_json::json!({"type": "COMMAND", "command": "/role task_refiner"}),
 			serde_json::json!({"type": "KNOWLEDGE_ENTRY", "content": "keep the widget minimal"}),
 			serde_json::to_value(&user_msg).unwrap(),
+			serde_json::to_value(message(
+				"user",
+				"<skill name=\"foreign\" tap_namespace=\"assistant\">\nSTALE INSTRUCTIONS\n</skill>",
+			))
+			.unwrap(),
+			serde_json::to_value(message(
+				"user",
+				"<skill name=\"unclassified\">\nLEGACY UNVERIFIED INSTRUCTIONS\n</skill>",
+			))
+			.unwrap(),
+			serde_json::to_value(message(
+				"user",
+				"<skill name=\"local\" source=\"local\">\nLOCAL INSTRUCTIONS\n</skill>",
+			))
+			.unwrap(),
 		],
 	);
 
+	let sid = "cov-resume-runtime".to_string();
+	crate::session::context::register_active_skill(&sid, "foreign", Some("assistant"));
+	crate::session::context::register_active_skill(&sid, "local", None);
 	let config = test_config();
 	let params = SessionInitParams::new(&config, "assistant").with_resume("cov-resume-runtime".to_string());
 	let session = ChatSession::initialize(params).await.expect("resume seeded session");
@@ -798,6 +819,23 @@ async fn resume_restores_role_and_critical_knowledge_from_log() {
 		session.session.messages.iter().any(|m| m.content == "resumed question"),
 		"transcript messages must be restored"
 	);
+	assert!(session
+		.session
+		.messages
+		.iter()
+		.any(|m| m.content.contains("LOCAL INSTRUCTIONS")));
+	assert!(session
+		.session
+		.messages
+		.iter()
+		.any(|m| m.content.contains("Earlier skill 'foreign'")));
+	assert!(session
+		.session
+		.messages
+		.iter()
+		.all(|m| !m.content.contains("STALE INSTRUCTIONS") && !m.content.contains("LEGACY UNVERIFIED INSTRUCTIONS")));
+	assert_eq!(crate::session::context::get_active_skills(&sid), ["local"]);
+	crate::session::context::cleanup_session(&sid);
 }
 
 #[serial_test::serial]

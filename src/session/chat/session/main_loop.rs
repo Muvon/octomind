@@ -457,6 +457,7 @@ pub async fn run_interactive_session(args: &super::params::GenericSessionArgs, c
 			let switched = crate::session::context::with_session_id(chat_session.session.info.name.clone(), async {
 				let mut switched = false;
 				loop {
+					let role = chat_session.role.clone();
 					// SMART CANCELLATION: Handle cancellation with surgical cleanup
 					// CRITICAL: Check cancellation BEFORE resetting processing state
 					// This ensures cleanup logic sees the correct state (e.g., CallingAPI)
@@ -1560,7 +1561,7 @@ pub async fn run_interactive_session_with_input(
 
 	crate::session::context::with_session_id(session_id, async move {
 		// MCP init — progress display handled internally when stderr is a terminal
-		crate::mcp::initialize_mcp_for_role(&role, config).await?;
+		crate::mcp::initialize_mcp_for_role(&role, &config_for_role).await?;
 		let _runtime_guards = init_session_runtime(args, config, &chat_session, &role).await?;
 		let daemon = args.daemon;
 		let mut chat_session = chat_session;

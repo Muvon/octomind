@@ -941,6 +941,11 @@ pub(super) fn collect_preserved_skills(
 		return Vec::new();
 	}
 
+	let active_tap_skills = crate::session::context::current_session_id()
+		.map(|sid| crate::session::context::active_tap_skills(&sid))
+		.unwrap_or_default();
+	let namespace = crate::session::context::current_session_domain();
+
 	// Walk the range once, recording the last index per skill name.
 	// Using a Vec<(name, idx)> to preserve insertion order of first-seen names
 	// while still letting us update the idx to the latest occurrence.
@@ -959,6 +964,15 @@ pub(super) fn collect_preserved_skills(
 			None => continue,
 		};
 		if !active_skill_names.iter().any(|n| n == &name) {
+			continue;
+		}
+		let owner = active_tap_skills
+			.iter()
+			.find(|(skill, _)| skill == &name)
+			.map(|(_, ns)| ns.as_str());
+		if crate::mcp::runtime::skill::message_tap_namespace(&msg.content) != owner
+			|| owner.is_some_and(|owner| Some(owner) != namespace.as_deref())
+		{
 			continue;
 		}
 		let idx = range_start + offset;

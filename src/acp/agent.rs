@@ -1238,16 +1238,21 @@ impl OctomindAgent {
 		}
 		// Session-scoped services (inbox, job manager, skill pool, mode) come up before anything
 		// reads the session's tools, so they never see a session whose mode is not recorded yet.
-		let role_for_pool = self.role.clone();
+		let role_for_pool = session_role.clone();
 		// The session's own flag covers both `acp --readonly` and a stored read-only session.
 		let mode = crate::session::context::SessionMode {
 			readonly: chat_session.session.info.readonly,
 			copy: self.mode.copy,
 		};
-		crate::session::context::with_session_id(session_id.clone(), async move {
+		crate::session::context::with_session_id(session_id.clone(), async {
 			crate::session::context::init_session_services(&role_for_pool, mode);
+			if role_for_pool != self.role {
+				crate::mcp::initialize_mcp_for_role(&role_for_pool, &config_for_role).await?;
+			}
+			Ok::<_, anyhow::Error>(())
 		})
-		.await;
+		.await
+		.map_err(|e| agent_client_protocol::Error::internal_error().data(e.to_string()))?;
 		// Plugins connect before the system prompt is built: its status-line
 		// instruction lists the fields they registered, read in the session's scope.
 		crate::plugins::lifecycle::connect(
@@ -1382,7 +1387,7 @@ impl OctomindAgent {
 					.entry(session_id.clone())
 					.or_default()
 					.new_operation();
-				let config_for_role = self.config.borrow().get_merged_config_for_role(&self.role);
+				let config_for_role = self.config.borrow().get_merged_config_for_role(&chat_session.role);
 				let status_text = match crate::session::chat::session::commands::handle_done(
 					&mut chat_session,
 					&config_for_role,
@@ -1552,7 +1557,7 @@ impl OctomindAgent {
 				)));
 			}
 
-			let config_for_role = self.config.borrow().get_merged_config_for_role(&self.role);
+			let config_for_role = self.config.borrow().get_merged_config_for_role(&chat_session.role);
 
 			// The wait for this prompt is over; fold the keepalive's ping costs in before
 			// the next AI turn starts.
@@ -2017,16 +2022,21 @@ impl OctomindAgent {
 		let actual_session_id = chat_session.session.info.name.clone();
 		// Session-scoped services (inbox, job manager, skill pool, mode) come up before anything
 		// reads the session's tools, so they never see a session whose mode is not recorded yet.
-		let role_for_pool = self.role.clone();
+		let role_for_pool = session_role.clone();
 		// The session's own flag covers both `acp --readonly` and a stored read-only session.
 		let mode = crate::session::context::SessionMode {
 			readonly: chat_session.session.info.readonly,
 			copy: self.mode.copy,
 		};
-		crate::session::context::with_session_id(actual_session_id.clone(), async move {
+		crate::session::context::with_session_id(actual_session_id.clone(), async {
 			crate::session::context::init_session_services(&role_for_pool, mode);
+			if role_for_pool != self.role {
+				crate::mcp::initialize_mcp_for_role(&role_for_pool, &config_for_role).await?;
+			}
+			Ok::<_, anyhow::Error>(())
 		})
-		.await;
+		.await
+		.map_err(|e| agent_client_protocol::Error::internal_error().data(e.to_string()))?;
 		// Plugins connect before the system prompt is rebuilt: its status-line
 		// instruction lists the fields they registered, read in the session's scope.
 		crate::plugins::lifecycle::connect(

@@ -106,15 +106,12 @@ agents/
     skills/
       skill-name/
         SKILL.md         # Owned skill, applies to the whole namespace
+        scripts/         # Executable scripts
+        references/      # Documentation files
+        assets/          # Static files
 deps/
   org/
     tool.sh              # Dependency install script (idempotent)
-skills/
-  skill-name/
-    SKILL.md             # Shared skill instructions
-    scripts/             # Executable scripts
-    references/          # Documentation files
-    assets/              # Static files
 capabilities/
   capability-name/
     config.toml          # REQUIRED: triggers = [...] (drives auto-activation); optional domains = [...]
@@ -129,11 +126,10 @@ plugins/
 Each directory under `agents/` is a **namespace**. Its `default.toml` is the **base agent** of the namespace, with the
 tag `<namespace>`. Every other `<variant>.toml` is a **variant**, with the tag `<namespace>:<variant>`. The tag
 `<namespace>:default` is the base agent, and its canonical form is `<namespace>`. A namespace may hold variants and no
-`default.toml`. A skill under `agents/<namespace>/skills/` is an **owned skill** of that namespace; a skill under the
-top-level `skills/` is a **shared skill**. See [Skills](#skills).
+`default.toml`. A skill under `agents/<namespace>/skills/` belongs to that namespace. See [Skills](#skills).
 
 > Two distinct files are involved when you work with taps: the **on-disk tap repo** (the tree above — `agents/`,
-> `deps/`, `skills/`, `capabilities/`, `workflows/`, and `plugins/`) and **your `config.toml`** (where `[taps]`,
+> `deps/`, `capabilities/`, `workflows/`, and `plugins/`) and **your `config.toml`** (where `[taps]`,
 > `[capabilities]`, and `[registry]` live). Each TOML snippet below notes which file it belongs to.
 
 ## Agent Manifests
@@ -181,7 +177,7 @@ If the role needs tools to manage its configuration (`mcp` / `skill` / `capabili
 
 An agent covers a whole field of work and does the work itself. A specialty inside the field (a procedure, a format, a
 jurisdiction, a platform) is a skill of the agent's namespace. This is the default, and it is how the community tap
-`muvon/tap` is built: 34 base agents, about 330 skills, no variants.
+`muvon/tap` is built: 34 base agents, hundreds of namespace-owned skills, no variants.
 
 A variant (`<namespace>:<variant>`) is the exception. It is for a private tap, and only when a skill cannot do the job.
 Choose by asking, in this order:
@@ -196,21 +192,21 @@ A variant is a complete manifest of its own, so each thing it repeats from the b
 
 ## Skills
 
-Skills are reusable instruction packs. Each specialty procedure of an agent is a skill, in one of two places:
+Each tap skill lives at `agents/<namespace>/skills/<skill>/SKILL.md`. Its owner namespace comes from that path
+and includes the base agent and every variant. Octomind ignores the legacy top-level tap `skills/` directory
+and any `domains:` in tap skill frontmatter. Move each legacy skill under its owner namespace and remove that
+field; the separate capability `domains` gate is unchanged. To get work from another field, run that specialist
+or delegate to it instead of importing its skill.
 
-- An owned skill, at `agents/<namespace>/skills/<skill>/SKILL.md`, belongs to that namespace and applies to its base
-  agent and every variant. It needs no `domains:` line, and a `domains:` line in it is ignored.
-- A shared skill, at `skills/<skill>/SKILL.md`, is bound to namespaces by its `domains:` line, for example
-  `domains: developer devops`. Without `domains:` it is manual-only.
-
-A skill is addressed by its bare name in both places. When a shared and an owned skill of one tap have the same name,
-the shared skill is used. A skill loads when the user's message matches its `rules:` in SKILL.md frontmatter, when a
-workflow step lists it in `skills = [...]`, when `OCTOMIND_SKILLS=a,b octomind run <name>` preloads it, or when
-`/skill use <name>` loads it by hand. See [Skills](../usage/15-skills.md) for full documentation.
+List and load tap skills by bare name in sessions of their owner namespace. A skill can load when the user’s
+message matches its `rules:`, a workflow step lists it in `skills = [...]`, `OCTOMIND_SKILLS=a,b octomind run <name>`
+preloads it, or the operator runs `/skill <name>`. See [Skills](../usage/15-skills.md) for full documentation.
 
 Skills are **not tap-only**. They are resolved (first-wins, deduped by name) from, in order: taps, then
 `<workdir>/.agents/skills/`, then `~/.agents/skills/`. Agent Plugin skills are searched next, followed by skills
 that a plugin such as Besydr generates. Later sources cannot shadow an authored skill already found by name.
+The tap ownership rule does not change these sources. [Skills over MCP](../usage/07-mcp-tools.md#skill--skill-management-from-taps)
+are a separate mechanism: the `skill` tool loads them from connected servers, not from tap directories.
 
 A skill may declare `capabilities: [...]` in its frontmatter. Activation loads their servers. Forgetting the skill
 releases its server references and offloads servers no remaining skill owns; old injected content is cleaned up at the
@@ -219,7 +215,7 @@ next compression.
 ### Skill Structure
 
 ```text
-skills/code-review/
+agents/developer/skills/code-review/
   SKILL.md              # Instructions (injected into context)
   validate              # Optional: validation script
   scripts/
@@ -286,7 +282,7 @@ When an agent calls `tap(action="run", prompt=…)`, the runtime picks the targe
 # Uses: *
 ```
 
-In the community tap `assistant` is the only agent with `# Uses: *`; other agents with `orchestration` list the agents that take over part of their own work, for example `developer` lists `designer` and `security-analyst`. An agent that reaches no other agent can still start copies of itself with `tap` (see [From within a session](#from-within-a-session--the-tap-orchestration-tool)).
+In the community tap `assistant` is the only agent with `# Uses: *`; other agents with `orchestration` list the agents that take over part of their own work. From the tap checkout, run `grep -H '^# Uses:' agents/*/default.toml` to see the current handoffs. An agent that reaches no other agent can still start copies of itself with `tap` (see [From within a session](#from-within-a-session--the-tap-orchestration-tool)).
 
 For example, use a stored project label and an environment-supplied service URL in a manifest:
 

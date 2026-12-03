@@ -316,34 +316,43 @@ pub fn push_monitor_message_for_session(
 	description: &str,
 	content: String,
 	max_batch_bytes: usize,
+	terminal: Option<&str>,
 ) {
 	let mut guard = INBOX.write().unwrap();
 	let Some(queue) = guard.as_mut().and_then(|registry| registry.get_mut(session_id)) else {
 		return;
 	};
-	if let Some(pending) = queue
+	let limit = max_batch_bytes.saturating_add(2048);
+	let pending = if let Some(pending) = queue
 		.messages
 		.iter_mut()
 		.find(|message| matches!(&message.source, InboxSource::Monitor { id: pending_id, .. } if pending_id == id))
 	{
-		append_monitor_content(&mut pending.content, &content, max_batch_bytes);
+		append_monitor_content(&mut pending.content, &content, limit);
+		pending
 	} else {
-		let mut content = content;
-		bound_monitor_content(&mut content, max_batch_bytes);
-		queue.messages.push_back(InboxMessage {
+		queue.messages.push_back_mut(InboxMessage {
 			source: InboxSource::Monitor {
 				id: id.to_string(),
 				description: description.to_string(),
 			},
 			content,
-		});
+		})
+	};
+	// A terminal notice must survive even when earlier output filled the delivery.
+	if let Some(status) = terminal {
+		let mut footer = format!("\nStatus: {status}");
+		bound_monitor_content(&mut footer, max_batch_bytes);
+		bound_monitor_content(&mut pending.content, limit - footer.len());
+		pending.content.push_str(&footer);
+	} else {
+		bound_monitor_content(&mut pending.content, limit);
 	}
 	queue.notify.notify_one();
 }
 
-fn append_monitor_content(existing: &mut String, addition: &str, max_batch_bytes: usize) {
+fn append_monitor_content(existing: &mut String, addition: &str, limit: usize) {
 	const MARKER: &str = "\n[additional monitor output omitted while this delivery was pending]";
-	let limit = max_batch_bytes.saturating_add(2048);
 	if existing.ends_with(MARKER) {
 		return;
 	}
@@ -378,9 +387,8 @@ fn append_monitor_content(existing: &mut String, addition: &str, max_batch_bytes
 	existing.push_str(MARKER);
 }
 
-fn bound_monitor_content(content: &mut String, max_batch_bytes: usize) {
+fn bound_monitor_content(content: &mut String, limit: usize) {
 	const MARKER: &str = "\n[monitor delivery truncated to its configured pending-message limit]";
-	let limit = max_batch_bytes.saturating_add(2048);
 	if content.len() <= limit {
 		return;
 	}

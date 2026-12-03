@@ -135,7 +135,7 @@ async fn monitor_stops_descendants_on_cancel_and_deadline() {
 				.parse::<libc::pid_t>()
 				.expect("valid child PID");
 			if timeout_ms.is_some() {
-				assert!(message.content.contains("monitor reached timeout"));
+				assert!(message.content.contains("monitor reached timeout; start a new monitor"));
 			} else {
 				assert!(cancel_monitor(&session_id, &id));
 			}
@@ -214,6 +214,31 @@ async fn failed_command_injects_one_terminal_diagnostic() {
 		assert!(crate::session::inbox::try_pop_inbox_message().is_none());
 		clear_for_session(&session_id);
 		crate::session::inbox::clear_inbox_for_session(&session_id);
+	})
+	.await;
+}
+
+#[tokio::test]
+async fn quiet_timeout_survives_a_full_pending_delivery() {
+	use crate::session::{context, inbox};
+
+	let session_id = format!("monitor-backlog-{}", Uuid::new_v4());
+	context::with_session_id(session_id.clone(), async {
+		context::init_session_services("local", context::SessionMode::default());
+		let cap = MIN_MAX_BATCH_BYTES;
+		let mut buffer = BoundedBuffer::new(cap);
+		for _ in 0..4 {
+			buffer.push(&vec![b'x'; cap]);
+			flush_batch(&session_id, "m1", "watch", &mut buffer, cap, None);
+		}
+		let status = "monitor reached timeout; monitoring has ended";
+		flush_batch(&session_id, "m1", "watch", &mut buffer, cap, Some(status));
+
+		let message = inbox::try_pop_inbox_message().expect("monitor delivery");
+		assert!(message.content.contains(status), "missing terminal notice");
+		assert!(message.content.len() <= cap + 2048);
+		assert!(inbox::try_pop_inbox_message().is_none());
+		context::cleanup_session(&session_id);
 	})
 	.await;
 }

@@ -145,7 +145,7 @@ Actions:
 
 The command runs through `sh -c` in the session working directory. It should remain running, write event text to stdout as events arrive, and use stderr for diagnostics. Empty intervals produce no turn. Output is capped per batch; excess bytes are reported as omitted rather than growing memory. A pending delivery from the same monitor is coalesced and bounded. Non-zero exit, I/O failure, or an unexpected clean exit is injected once as terminal status; monitors are never auto-restarted, preventing broken-command failure loops.
 
-flush_interval_seconds defaults to 30 and must be within 5..3600 seconds. max_batch_bytes defaults to 65536 and must be within 1024..1048576 bytes. Out-of-range values are rejected, not clamped. timeout_ms defaults to 600000; set persistent=true for no deadline. Monitors are owned by the current session and stop when it is cleaned up.
+flush_interval_seconds defaults to 30 and must be within 5..3600 seconds. max_batch_bytes defaults to 65536 and must be within 1024..1048576 bytes. Out-of-range values are rejected, not clamped. timeout_ms defaults to 600000; at the deadline you get one notice and can start a new monitor if still needed. Set persistent=true for no deadline. Monitors are owned by the current session and stop when it is cleaned up.
 
 On Unix, the deadline kills the watcher and every process it started."#.to_string(),
 		parameters: json!({
@@ -579,7 +579,9 @@ async fn run_monitor(
 
 	let terminal = match &outcome {
 		MonitorOutcome::Stopped => None,
-		MonitorOutcome::TimedOut => Some("monitor reached timeout; monitoring has ended".to_string()),
+		MonitorOutcome::TimedOut => {
+			Some("monitor reached timeout; start a new monitor if the watch is still needed".to_string())
+		}
 		MonitorOutcome::Exited(status) if status.success() => {
 			Some("command exited successfully; monitoring has ended".to_string())
 		}
@@ -652,11 +654,14 @@ fn flush_batch(
 		content.push_str(rendered.trim_end());
 		content.push_str("\n--- end output ---");
 	}
-	if let Some(status) = terminal {
-		content.push_str("\nStatus: ");
-		content.push_str(status);
-	}
-	crate::session::inbox::push_monitor_message_for_session(session_id, id, description, content, max_batch_bytes);
+	crate::session::inbox::push_monitor_message_for_session(
+		session_id,
+		id,
+		description,
+		content,
+		max_batch_bytes,
+		terminal,
+	);
 }
 
 #[derive(Debug)]

@@ -77,10 +77,11 @@ fn only_user_initiated_sources_are_not_system_managed() {
 
 #[test]
 fn coalesced_monitor_content_remains_bounded() {
+	let limit = 3072;
 	let mut content = "first".to_string();
-	append_monitor_content(&mut content, &"x".repeat(10_000), 1024);
-	assert!(content.len() <= 1024 + 2048);
+	append_monitor_content(&mut content, &"x".repeat(10_000), limit);
+	assert!(content.len() <= limit);
 	assert!(content.contains("additional monitor output omitted"));
-	bound_monitor_content(&mut content, 1024);
-	assert!(content.len() <= 1024 + 2048);
+	bound_monitor_content(&mut content, limit);
+	assert!(content.len() <= limit);
 }

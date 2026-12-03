@@ -62,7 +62,7 @@ Important: Every `run` call WITHOUT a `session` id starts a completely fresh age
 
 Matching:
 - `run` without `role` reads only `prompt` to match an agent, so the prompt must name the kind of work and the deliverable. The result names the role that took the task.
-- When no agent is matched, `run` returns an error, starts nothing, and lists the closest agents by name. If one of them covers the task, call `run` again with the same prompt and `role` set to that name. If none does, do the task with your own tools or report it. Do not rephrase the same task to force a match.
+- When no agent is matched, `run` returns an error, starts nothing, and lists the closest agents by name. Do not retry the same task by name or rephrase it to force a match. Do the task with your own tools or report that it is outside what you can do.
 - Pass `role` only with a name this tool returned: from create, in that list, or as the role of an earlier run. Never guess a name. No action lists every installed agent.
 
 Copies of yourself:

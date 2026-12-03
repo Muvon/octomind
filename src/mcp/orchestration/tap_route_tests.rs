@@ -12,13 +12,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! The route's error text, the judgement over the cosine pick (the ranked
-//! candidates are the input, a stub plugin answers) and the ranking of a task
-//! against a roster of agents.
+//! The route's error text, reach rules, two-stage scorer and header baseline.
 
 use super::*;
 use crate::agent::registry::AgentHeader;
-use crate::plugins::judgement::TAP_TOP_K;
 use crate::plugins::test_support::{connect_stub, StubPlugin};
 use crate::session::context::with_session_id;
 use serial_test::serial;
@@ -73,122 +70,35 @@ fn a_no_match_error_names_the_best_ranked_agents_and_the_recovery_step() {
 	assert!(!error.contains(&format!("d{SHOWN_CANDIDATES}:x")));
 }
 
-fn tap_choice(choice: &str, probabilities: &[(&str, f64)]) -> serde_json::Value {
-	let probabilities: std::collections::BTreeMap<&str, f64> = probabilities.iter().copied().collect();
-	serde_json::json!({"judgements": {"specialist": {
-		"type": "choice",
-		"choice": choice,
-		"probabilities": probabilities,
-	}}})
-}
-
-async fn judging_plugin(sid: &str, answers: Vec<serde_json::Value>) -> StubPlugin {
-	let stub = StubPlugin::new(&["judge"]).queue(answers);
+#[tokio::test]
+#[serial]
+async fn cascade_controls_the_result_even_with_a_judgement_plugin() {
+	let sid = "tap-cascade";
+	let stub = StubPlugin::new(&["judge"]).answer(serde_json::json!({"judgements": {"specialist": {
+		"type": "choice", "choice": "other", "probabilities": {"other": 1.0}
+	}}}));
 	connect_stub(sid, "developer", std::path::Path::new("/tmp"), &stub).await;
-	stub
-}
 
-async fn pick_in<'a>(
-	sid: &str,
-	task: &str,
-	cosine: Option<(f32, &'a TapAgentHeader)>,
-	ranked: &[(f32, &'a TapAgentHeader)],
-) -> Option<(f32, &'a TapAgentHeader)> {
-	with_session_id(sid.to_string(), evaluate_pick(task, cosine, ranked)).await
-}
+	let best = agent("best");
+	let other = agent("other");
+	with_session_id(sid.to_string(), async {
+		let header = [(0.70, &best), (0.62, &other)];
+		let picked = choose_route(&header, async { panic!("a passing header must not score skills") })
+			.await
+			.unwrap();
+		assert_eq!(picked.unwrap().1.tag, "best");
 
-#[test]
-fn the_named_agent_gets_the_task_and_none_starts_nothing() {
-	let candidates = ["a:x", "b:x"];
-	assert_eq!(apply_tap_answer(&candidates, "b:x"), Some("b:x"));
-	assert_eq!(apply_tap_answer(&candidates, judgement::NONE), None);
-}
+		let ties = [(0.70, &best), (0.69, &other)];
+		let picked = choose_route(&ties, async { Ok(Some((0.65, &other))) }).await.unwrap();
+		assert_eq!(picked.unwrap().1.tag, "other");
+		assert!(choose_route(&ties, async { Ok(None) }).await.unwrap().is_none());
+	})
+	.await;
 
-#[tokio::test]
-async fn evaluate_pick_keeps_the_cosine_decision_without_a_plugin_that_judges() {
-	let agents = [agent("a:x"), agent("b:x")];
-	let ranked: Vec<(f32, &TapAgentHeader)> = vec![(0.9, &agents[0]), (0.5, &agents[1])];
-
-	let picked = pick_in("tap-judge-absent", "do the a thing", Some(ranked[0]), &ranked).await;
-
-	assert_eq!(picked.map(|(_, agent)| agent.tag.as_str()), Some("a:x"));
-}
-
-#[tokio::test]
-#[serial]
-async fn evaluate_pick_asks_over_the_top_candidates_and_can_veto_the_cosine_winner() {
-	let sid = "tap-judge-veto";
-	let stub = judging_plugin(sid, vec![tap_choice("none", &[("none", 0.99)])]).await;
-	let tags: Vec<String> = (0..TAP_TOP_K + 2).map(|i| format!("d{i:02}:x")).collect();
-	let agents: Vec<TapAgentHeader> = tags.iter().map(|tag| agent(tag)).collect();
-	let ranked: Vec<(f32, &TapAgentHeader)> = agents
-		.iter()
-		.enumerate()
-		.map(|(i, agent)| (0.9 - i as f32 * 0.01, agent))
-		.collect();
-
-	let picked = pick_in(sid, "unrelated task", Some(ranked[0]), &ranked).await;
-
-	assert!(picked.is_none());
-	let asked = stub.sent("judge");
-	assert_eq!(asked.len(), 1);
-	assert_eq!(asked[0]["purpose"], "taps");
-	// The task is the whole subject: the plugin reads what the agent would.
-	assert_eq!(asked[0]["subject"], "unrelated task");
-	let options = asked[0]["questions"]["specialist"]["options"]
-		.as_object()
-		.expect("options");
-	// The best `TAP_TOP_K` by score plus `none`; the two worst are left out.
-	let mut listed: Vec<String> = tags[..TAP_TOP_K].to_vec();
-	listed.push("none".to_string());
-	assert_eq!(options.keys().cloned().collect::<Vec<_>>(), listed);
-	assert_eq!(options["d00:x"], "d00:x title. d00:x description");
-	crate::plugins::end_session(sid);
-}
-
-#[tokio::test]
-#[serial]
-async fn evaluate_pick_follows_the_choice_at_any_probability() {
-	let sid = "tap-judge-follow";
-	// 0.3 is a top option of a wide list: the mass is spread over the other candidates.
-	let answer = tap_choice("b:x", &[("b:x", 0.3)]);
-	let stub = judging_plugin(sid, vec![answer.clone(), answer]).await;
-	let agents = [agent("a:x"), agent("b:x")];
-	let ranked: Vec<(f32, &TapAgentHeader)> = vec![(0.5, &agents[0]), (0.49, &agents[1])];
-
-	// Cosine abstained: the choice's agent gets the task.
-	let picked = pick_in(sid, "do the b thing", None, &ranked).await;
-	assert_eq!(
-		picked.map(|(score, agent)| (score, agent.tag.as_str())),
-		Some((0.3, "b:x"))
+	assert!(
+		stub.sent("judge").is_empty(),
+		"a plugin must not override automatic routing"
 	);
-
-	// Cosine picked another one: the choice's agent replaces it.
-	let picked = pick_in(sid, "do the b thing", Some(ranked[0]), &ranked).await;
-	assert_eq!(
-		picked.map(|(score, agent)| (score, agent.tag.as_str())),
-		Some((0.3, "b:x"))
-	);
-
-	// Both changed the outcome; the plugin hears of one of them with its next event.
-	assert_eq!(stub.sent("judge")[1]["judged"]["taps"], 1);
-	crate::plugins::end_session(sid);
-}
-
-#[tokio::test]
-#[serial]
-async fn evaluate_pick_keeps_cosine_when_the_plugin_gives_no_usable_answer() {
-	let sid = "tap-judge-unusable";
-	// An empty answer, then a choice that was never offered.
-	let stub = judging_plugin(sid, vec![serde_json::json!({}), tap_choice("z:x", &[("z:x", 0.9)])]).await;
-	let agents = [agent("a:x"), agent("b:x")];
-	let ranked: Vec<(f32, &TapAgentHeader)> = vec![(0.9, &agents[0]), (0.5, &agents[1])];
-
-	for _ in 0..2 {
-		let picked = pick_in(sid, "do the a thing", Some(ranked[0]), &ranked).await;
-		assert_eq!(picked.map(|(_, agent)| agent.tag.as_str()), Some("a:x"));
-	}
-	assert_eq!(stub.sent("judge").len(), 2);
 	crate::plugins::end_session(sid);
 }
 
@@ -405,8 +315,10 @@ async fn tasks_reach_the_agent_of_their_field_and_uncovered_tasks_reach_none() {
 	let mut wrong = Vec::new();
 	let mut missed = Vec::new();
 	for (task, expected) in AGENT_TASKS {
-		let ranked = rank_agents(task, &candidates).await.expect("rank");
-		let picked = crate::mcp::runtime::capability::select_with_margin(ranked.clone(), ROUTE_THRESHOLD, ROUTE_MARGIN)
+		let task_vec = crate::embeddings::embed(task).await.expect("embed");
+		let ranked = rank_agents(&task_vec, &candidates).await.expect("rank");
+		// Keep checking the original header-only baseline on the frozen roster.
+		let picked = crate::mcp::runtime::capability::select_with_margin(ranked.clone(), 0.66, 0.05)
 			.map(|(_, agent)| agent.tag.as_str());
 		eprintln!(
 			"route fixture: expected={:?} picked={:?} top1={}={:.3} top2={}={:.3} | {task}",
@@ -426,6 +338,40 @@ async fn tasks_reach_the_agent_of_their_field_and_uncovered_tasks_reach_none() {
 		"{} agent tasks found no agent: {missed:#?}",
 		missed.len()
 	);
+}
+
+#[test]
+fn strict_header_requires_both_inclusive_boundaries() {
+	let best = agent("best");
+	let other = agent("other");
+	assert!(pick_header(&[]).is_none());
+	assert!(pick_header(&[(0.70_f32.next_down(), &best)]).is_none());
+	assert_eq!(pick_header(&[(0.70, &best)]).unwrap().1.tag, "best");
+	assert_eq!(pick_header(&[(0.70, &best), (0.62, &other)]).unwrap().1.tag, "best");
+	assert!(pick_header(&[(0.70, &best), (0.62_f32.next_up(), &other)]).is_none());
+}
+
+#[test]
+fn rescue_weights_the_strongest_owned_skill_and_falls_back_to_header() {
+	assert_eq!(rescue_score(0.42, std::iter::empty()), 0.42);
+	assert!((rescue_score(0.40, [0.60, 0.80, 0.70].into_iter()) - 0.68).abs() < f32::EPSILON);
+}
+
+#[test]
+fn rescue_requires_the_global_gap_even_for_a_single_reachable_agent() {
+	let best = agent("best");
+	let foreign = agent("foreign");
+	let reach = [&best];
+	assert!(pick_rescue(&[], &reach).is_none());
+	assert!(pick_rescue(&[(0.62, &best)], &[]).is_none());
+	assert!(pick_rescue(&[(0.62_f32.next_down(), &best)], &reach).is_none());
+	assert_eq!(pick_rescue(&[(0.62, &best)], &reach).unwrap().1.tag, "best");
+	assert_eq!(
+		pick_rescue(&[(0.62, &best), (0.56, &foreign)], &reach).unwrap().1.tag,
+		"best"
+	);
+	assert!(pick_rescue(&[(0.62, &best), (0.56_f32.next_up(), &foreign)], &reach).is_none());
+	assert!(pick_rescue(&[(0.90, &foreign), (0.62, &best)], &reach).is_none());
 }
 
 /// Briefs the cosine stage may refuse before the fixture fails: 4 are refused

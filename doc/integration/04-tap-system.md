@@ -567,11 +567,11 @@ To activate capabilities matching an intent in the current session, use the addi
 Each `run` returns a run id of the form `tap-<role-with-dashes>-runN` (e.g. `tap-my-agents-run3` for
 `my-agents`). Use that id to `stop` a run or to resume it (pass it back as `session` on a subsequent `run`).
 
-`run` ranks the agents the caller may reach by cosine similarity between the prompt and each agent's title and
-description. The best one gets the task when it clears a score threshold and a margin over the second best. If a judgement plugin answers for the pick, its choice among the top candidates replaces that decision; with no answer the score decision stands. If nothing matches, `run` starts nothing and returns an
-error that begins `No agent was matched to this task.` and lists the closest agents; the same call with `role` set to one of those names starts that agent without
-matching. Matching needs the local embedding
-model. Runs always execute in the
+Without `role`, `run` [matches the brief](../usage/07-mcp-tools.md#agent-matching) first against reachable
+agent headers, then against a blend of headers and owned-skill metadata across the catalog. Only a reachable agent
+can win. A plugin judgement cannot override the scorer. If neither pass matches, `run` starts nothing and returns
+an error beginning `No agent was matched to this task.` with the closest reachable headers. An explicitly named
+reachable `role` bypasses matching. Matching needs the local embedding model. Runs always execute in the
 background; the reply lands as a user message in the next turn. See [MCP Tools —
 `tap`](../usage/07-mcp-tools.md#tap-tool-run-agents-from-taps) for the full schema.
 

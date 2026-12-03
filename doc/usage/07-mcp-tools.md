@@ -268,12 +268,12 @@ Replace the sample session IDs with IDs returned by `run` or `list`.
 
 The candidates are the agents the caller may reach. A base agent with the `orchestration` capability reaches the variants of its own namespace. Its `# Uses:` header adds agents: a comma-separated list of `<namespace>`, `<namespace>:<variant>` or `*` for every other
 agent, variants included. The header is read only on a base agent; a variant reaches only copies of itself. An agent with the header declares the `orchestration` capability; in the community tap `assistant` has `# Uses: *` and other agents list the agents that take over part of their own work. Read the caller’s `# Uses:` header for its current handoffs. An agent with the header starts a copy of itself only with `role` set to its own name; a run without `role` never picks the caller. A caller that is not a tap agent, such as a role from your local config, reaches every installed agent.
-Candidates are ranked by cosine similarity between the prompt and each agent's title and description, which needs the
-local embedding model. The best one gets the task when it clears a score threshold and a margin over the second best.
+Automatic matching uses cosine similarities from the local embedding model:
 
-When nothing matches, `run` starts nothing and returns an error that lists the five best-ranked candidates by name,
-title and description. The caller can send the task again with `role` set to one of those names: that agent starts
-without matching. `role` reaches only the same candidates. A `role` outside the caller's reach is refused with an error that lists the names it can pass instead. A
+1. Score each reachable agent's title and description. The winner needs a score of at least 0.70 and a lead of at least 0.08 over the reachable runner-up.
+2. If no header wins, score every catalog agent again: 30% header score plus 70% of the best match against an owned skill's title and description. Keep the header score for an agent with no owned skills. Start an agent only if it is reachable, scores at least 0.62, and leads every other catalog agent, including unreachable ones, by at least 0.06. A plugin cannot replace the result or override an abstention.
+
+Routing compares metadata only; it does not load a skill. If nothing matches, `run` starts nothing and lists up to five closest reachable headers for diagnosis. An explicitly named `role` starts without matching, but the caller must not use it to retry an automatic abstention. A `role` outside the caller's reach is refused with an error that lists the names it can pass instead. A
 caller that reaches no agent gets `No agent matches this task. Do it with the tools you have, or report that it is
 outside what you can do.`
 

@@ -1891,3 +1891,144 @@ async fn foreign_tap_skills_list_load_and_forget_by_reference_in_both_surfaces()
 	.await;
 	cleanup_session(&sid);
 }
+
+// ---------------------------------------------------------------------------
+// tap_routing_texts: the skill texts the tap routing rescue ranks
+// ---------------------------------------------------------------------------
+
+use crate::agent::taps::Tap;
+
+fn routing_tap(name: &str) -> Tap {
+	Tap {
+		name: name.to_string(),
+		local_path: None,
+	}
+}
+
+#[test]
+#[serial]
+fn tap_routing_texts_join_frontmatter_title_and_description() {
+	let _data = DataDirGuard::new();
+	let tap = routing_tap("acme/alt");
+	let root = tap.local_dir().expect("local dir");
+	install_tap_skill(&root, "developer", "skilltest-titled", "title: Titled Skill\n", "BODY");
+	install_tap_skill(
+		&root,
+		"developer",
+		"skilltest-quoted",
+		"title: 'Quoted Title'\n",
+		"BODY",
+	);
+	// A title only in the body, an empty one, or none at all: no candidate.
+	install_tap_skill(
+		&root,
+		"developer",
+		"skilltest-body",
+		"",
+		"title: Body Title\n# Body Heading\n",
+	);
+	install_tap_skill(&root, "developer", "skilltest-empty", "title:   \n", "BODY");
+	install_tap_skill(&root, "developer", "skilltest-untitled", "", "BODY");
+	// A title without a description is a candidate; no separator is left dangling.
+	let bare = install_tap_skill(&root, "developer", "skilltest-bare", "", "");
+	std::fs::write(
+		bare.join("SKILL.md"),
+		"---\nname: skilltest-bare\ndescription:\ntitle: Bare Title\n---\n",
+	)
+	.expect("SKILL.md");
+
+	let taps = [tap];
+	assert_eq!(
+		tap_routing_texts(&taps, "developer"),
+		[
+			"Bare Title",
+			"Quoted Title. skilltest-quoted skill",
+			"Titled Skill. skilltest-titled skill"
+		]
+	);
+	// The namespace is the caller's: another one owns none of these skills.
+	assert!(tap_routing_texts(&taps, "reviewer").is_empty());
+}
+
+#[test]
+#[serial]
+fn tap_routing_texts_follow_tap_order_and_path_ownership() {
+	let _data = DataDirGuard::new();
+	let user_tap = routing_tap("acme/alt");
+	let built_in = routing_tap("muvon/tap");
+	let user_root = user_tap.local_dir().expect("local dir");
+	let built_in_root = built_in.local_dir().expect("local dir");
+	// The same bare name in two taps: the first tap's skill wins it, titled or not.
+	install_tap_skill(&user_root, "developer", "skilltest-clash", "", "USER");
+	install_tap_skill(
+		&built_in_root,
+		"developer",
+		"skilltest-clash",
+		"title: Built-in Title\n",
+		"BUILTIN",
+	);
+	install_tap_skill(
+		&built_in_root,
+		"developer",
+		"skilltest-owned",
+		"title: Owned Title\n",
+		"BODY",
+	);
+	// Another namespace's skill and the tap-wide shared directory own nothing here.
+	install_tap_skill(
+		&built_in_root,
+		"writer",
+		"skilltest-foreign",
+		"title: Foreign Title\n",
+		"BODY",
+	);
+	let shared = built_in_root.join("skills").join("skilltest-shared");
+	std::fs::create_dir_all(&shared).expect("shared dir");
+	std::fs::write(
+		shared.join("SKILL.md"),
+		"---\nname: skilltest-shared\ndescription: shared skill\ntitle: Shared Title\n---\n",
+	)
+	.expect("SKILL.md");
+	// A name that differs from its directory is not a valid skill.
+	let mismatched = install_tap_skill(
+		&built_in_root,
+		"developer",
+		"skilltest-mismatch",
+		"title: Mismatch\n",
+		"",
+	);
+	std::fs::write(
+		mismatched.join("SKILL.md"),
+		"---\nname: other-name\ndescription: d\ntitle: Mismatch\n---\n",
+	)
+	.expect("SKILL.md");
+	// An invalid entry claims nothing: a valid namesake in a later tap wins the name.
+	install_tap_skill(
+		&user_root,
+		"developer",
+		"skilltest-mismatch",
+		"title: Valid Namesake\n",
+		"",
+	);
+
+	assert_eq!(
+		tap_routing_texts(&[user_tap.clone(), built_in.clone()], "developer"),
+		[
+			"Valid Namesake. skilltest-mismatch skill",
+			"Owned Title. skilltest-owned skill"
+		],
+		"the untitled user skill claims its name; the built-in namesake does not stand in"
+	);
+	assert_eq!(
+		tap_routing_texts(&[built_in.clone(), user_tap], "developer"),
+		[
+			"Built-in Title. skilltest-clash skill",
+			"Owned Title. skilltest-owned skill",
+			"Valid Namesake. skilltest-mismatch skill"
+		]
+	);
+	assert_eq!(
+		tap_routing_texts(&[built_in], "writer"),
+		["Foreign Title. skilltest-foreign skill"]
+	);
+}

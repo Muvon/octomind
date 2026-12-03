@@ -68,9 +68,8 @@ With or without a plugin, Octomind still runs:
 - its own rules for which skill and which capability a request activates, which agent gets a delegated task, and
   which tool results a compaction summarizes.
 
-For each of those four rules Octomind also asks its plugins for a judgement. Besydr answers with its decision model
-when the matching switch is on in its `[decision]` table (`skills`, `capabilities`, `taps`, `compression`; all off by
-default), and Octomind then acts on the answer. With no answer the rule's own outcome stands. See
+Octomind can ask plugins for judgements on skill activation, capability activation, and compaction. With no answer
+the rule's own outcome stands. Automatic agent matching does not ask for a plugin judgement. See
 [Plugins: judge](../integration/05-plugins.md#judge).
 
 Without the plugin there is no completion check, no tool admission check, no learning across sessions, no condensing of

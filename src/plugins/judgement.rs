@@ -41,9 +41,6 @@ pub const CAPABILITY_ACTIVATE_AT: f64 = 0.6;
 /// How many of the best-matching capabilities the choice lists.
 pub const CAPABILITY_TOP_K: usize = 5;
 
-/// How many of the best-matching agents the choice lists.
-pub const TAP_TOP_K: usize = 16;
-
 /// A tool result is dropped from a fold when the probability that later work
 /// needs it is below this.
 pub const COMPRESSION_KEEP_AT: f64 = 0.5;
@@ -74,13 +71,6 @@ pub const CAPABILITIES: Roster = Roster {
 	id: "capability",
 	question: "Which capability applies to the request? Choose the one whose description matches what the request asks for; choose none when no listed capability fits.",
 	none: "No capability in this list applies to the request",
-};
-
-pub const TAPS: Roster = Roster {
-	purpose: "taps",
-	id: "specialist",
-	question: "Which agent should do the task? Choose the one whose description covers the work the task asks for; choose none when no listed agent fits.",
-	none: "No agent in this list fits the task",
 };
 
 /// The purpose of the judgement over the tool results of a fold.

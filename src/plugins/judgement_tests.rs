@@ -39,7 +39,6 @@ async fn each_roster_sends_its_purpose_its_question_and_the_none_option() {
 	let rosters = [
 		(&SKILLS, "skills", "skill"),
 		(&CAPABILITIES, "capabilities", "capability"),
-		(&TAPS, "taps", "specialist"),
 	];
 	for (roster, purpose, question_id) in rosters {
 		let session_id = format!("judgement-payload-{purpose}");

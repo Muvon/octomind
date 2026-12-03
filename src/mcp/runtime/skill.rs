@@ -422,16 +422,26 @@ pub(crate) fn parse_skill_meta(content: &str) -> Option<SkillMeta> {
 	parse_skill_meta_with_owner(content, None)
 }
 
-fn parse_skill_meta_with_owner(content: &str, owner: Option<&str>) -> Option<SkillMeta> {
-	let content = content.trim_start();
-	if !content.starts_with("---") {
-		return None;
-	}
+/// The frontmatter block of a SKILL.md, between its `---` fences and without
+/// them. `None` when the file opens with no fence or the block never closes.
+fn frontmatter(content: &str) -> Option<&str> {
+	let after_open = content.trim_start().strip_prefix("---")?.trim_start_matches('\n');
+	Some(&after_open[..after_open.find("\n---")?])
+}
 
-	// Find the closing ---
-	let after_open = content.strip_prefix("---")?.trim_start_matches('\n');
-	let end = after_open.find("\n---")?;
-	let frontmatter = &after_open[..end];
+/// The `title` of a SKILL.md's frontmatter, when it is not empty. The
+/// AgentSkills frontmatter has no such field, so `SkillMeta` leaves it to the
+/// readers that want it (tap routing).
+fn frontmatter_title(content: &str) -> Option<String> {
+	frontmatter(content)?.lines().find_map(|line| {
+		let (key, value) = line.split_once(':')?;
+		let title = value.trim().trim_matches('"').trim_matches('\'').trim();
+		(key.trim() == "title" && !title.is_empty()).then(|| title.to_string())
+	})
+}
+
+fn parse_skill_meta_with_owner(content: &str, owner: Option<&str>) -> Option<SkillMeta> {
+	let frontmatter = frontmatter(content)?;
 
 	let mut name = None;
 	let mut description = None;
@@ -937,6 +947,27 @@ fn skills_in_dirs<'a>(
 			tap_owned: true,
 		})
 	})
+}
+
+/// What tap routing matches the skills of `namespace` on: `"<title>. <description>"`
+/// from the SKILL.md frontmatter, one text per bare name in `taps` order, each
+/// tap's skills by name. Only `tap_skills` are read, so a project, user, remote
+/// or tap-wide shared skill is never a candidate. The first valid skill of a name
+/// claims it even without a title: the entries it shadows never stand in, and a
+/// skill without a title is no candidate. Nothing is loaded or activated.
+pub(crate) fn tap_routing_texts(taps: &[Tap], namespace: &str) -> Vec<String> {
+	let mut seen_names = std::collections::HashSet::new();
+	tap_skills(taps, namespace, None)
+		.filter(|skill| seen_names.insert(skill.meta.name.clone()))
+		.filter_map(|skill| {
+			let title = frontmatter_title(&skill.content)?;
+			Some(if skill.meta.description.is_empty() {
+				title
+			} else {
+				format!("{title}. {}", skill.meta.description)
+			})
+		})
+		.collect()
 }
 
 pub(super) fn find_tap_skill(name: &str) -> Option<LocalSkill> {

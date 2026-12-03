@@ -15,35 +15,28 @@
 //! Picks who a task handed to `tap(action="run")` goes to.
 //!
 //! The calling agent sends only the task. The candidates are the agents it may
-//! reach (`resolver::reachable_agents`); cosine similarity between the task
-//! and each candidate's title and description ranks them. The best match gets
-//! the task when it is clearly ahead. No match is
-//! an error that names the closest agents; the caller may send the task
-//! again with one of them as `role`, which starts it without matching.
+//! reach (`resolver::reachable_agents`). A clear match to an agent's title
+//! and description wins first; on abstention, rerank using the best matching
+//! owned skill as well, and require a lead over the whole catalog. No match is
+//! an error that names the closest reachable agents without starting a run.
 //!
 //! A task may also go to a copy of the caller (see [`reach`]): a `role` that
 //! names the caller, or no `role` from a tap agent that reaches no other agent.
 
 use crate::agent::taps::TapAgentHeader;
-use crate::plugins::judgement;
+use std::future::Future;
 
-/// Lowest cosine between the task and an agent's title and description
-/// for the cosine stage alone to hand the task over. Calibrated 2026-11 with
-/// the margin below on 2,232 task briefs written for the 186 agents of the
-/// default tap (`octomind-tap/model/scripts/calibrate_cpus.py`): the pair
-/// that hands over the most briefs while a wrong agent gets at most 2%
-/// of them and a brief from another field fires on at most 3%. At 0.66 with
-/// margin 0.05 a brief ranked against its own domain reaches its agent
-/// 44% of the time, a wrong one 1.0%, and a foreign brief fires 2.5%. The
-/// embedding graph scores the same on ARM and x86, so the pair holds on every
-/// machine.
-const ROUTE_THRESHOLD: f32 = 0.66;
+// gap-0.7 improved the header-only baseline with the same weights: on 1,164
+// held-out briefs, correct handoffs rose 171 → 302 and wrong ones fell 41 → 17.
+// Recheck both when tuning: octomind-tap/model/scripts/eval_route_cascade.py.
+const HEADER_THRESHOLD: f32 = 0.70;
+const HEADER_MARGIN: f32 = 0.08;
+const RESCUE_THRESHOLD: f32 = 0.62;
+const RESCUE_MARGIN: f32 = 0.06;
+const RESCUE_SKILL_WEIGHT: f32 = 0.70;
+const RESCUE_HEADER_WEIGHT: f32 = 0.30;
 
-/// Required gap between the best and second-best agent. Two near-tied
-/// agents abstain: a wrong handoff is silent, a refusal costs one turn.
-/// At 0.04 a wrong agent among all agents gets 3.0% of the briefs and a
-/// foreign brief fires 3.4%.
-const ROUTE_MARGIN: f32 = 0.05;
+type RankedAgent<'a> = (f32, &'a TapAgentHeader);
 
 /// How many ranked candidates the debug log and a no-match error show.
 const SHOWN_CANDIDATES: usize = 5;
@@ -52,9 +45,9 @@ const SHOWN_CANDIDATES: usize = 5;
 pub const NO_AGENT: &str =
 	"No agent matches this task. Do it with the tools you have, or report that it is outside what you can do.";
 
-/// Last line of a no-match error: how the caller recovers from it.
+/// Don't turn a low-confidence match into a named run by retrying it.
 const NO_MATCH_RECOVERY: &str =
-	"If one of them covers the task, call `run` again with `role` set to its name. If none does, do the task with the tools you have, or report that it is outside what you can do.";
+	"Do not retry this task by name. Do it with the tools you have, or report that it is outside what you can do.";
 
 /// Tool error when a copy of an agent asks for another copy of itself.
 pub const COPY_OF_COPY: &str =
@@ -166,7 +159,12 @@ pub async fn route_task(task: &str, role: Option<&str>, config: &crate::config::
 		Reach::Match(reachable) => reachable,
 	};
 
-	let ranked = rank_agents(task, &reachable)
+	// A narrow skill should not displace a clear header match. Stop there
+	// to avoid reading skills and scoring the full catalog when not needed.
+	let task_vec = crate::embeddings::embed(task)
+		.await
+		.map_err(|error| format!("tap run embedding failed: {error:#}"))?;
+	let ranked = rank_agents(&task_vec, &reachable)
 		.await
 		.map_err(|error| format!("tap run embedding failed: {error:#}"))?;
 	let preview: Vec<String> = ranked
@@ -178,13 +176,15 @@ pub async fn route_task(task: &str, role: Option<&str>, config: &crate::config::
 		"tap route: caller={:?} candidates={} threshold={} margin={} top=[{}]",
 		caller,
 		ranked.len(),
-		ROUTE_THRESHOLD,
-		ROUTE_MARGIN,
+		HEADER_THRESHOLD,
+		HEADER_MARGIN,
 		preview.join(", ")
 	);
 
-	let cosine = crate::mcp::runtime::capability::select_with_margin(ranked.clone(), ROUTE_THRESHOLD, ROUTE_MARGIN);
-	match evaluate_pick(task, cosine, &ranked).await {
+	let picked = choose_route(&ranked, try_rescue(&task_vec, &agents, &reachable))
+		.await
+		.map_err(|error| format!("tap run skill scoring failed: {error:#}"))?;
+	match picked {
 		Some((score, agent)) => {
 			crate::log_debug!("tap route: picked '{}' (score {:.2})", agent.tag, score);
 			Ok(routed(agent, false))
@@ -215,26 +215,113 @@ fn closest_agents(reason: &str, ranked: &[(f32, &TapAgentHeader)]) -> String {
 	)
 }
 
-/// `candidates` with their cosine to `task`, best first.
-async fn rank_agents<'a>(
-	task: &str,
-	candidates: &[&'a TapAgentHeader],
-) -> anyhow::Result<Vec<(f32, &'a TapAgentHeader)>> {
-	// `embed` loads the model on first use: a delegation waits for it once
-	// instead of failing while it warms up.
-	let task_vec = crate::embeddings::embed(task).await?;
+/// `candidates` with their header cosine to the task vector, best first.
+async fn rank_agents<'a>(task_vec: &[f32], candidates: &[&'a TapAgentHeader]) -> anyhow::Result<Vec<RankedAgent<'a>>> {
 	let corpus: Vec<String> = candidates.iter().map(|agent| describe(agent)).collect();
 	let corpus_vecs = crate::embeddings::embed_many(&corpus).await?;
-	let mut ranked: Vec<(f32, &TapAgentHeader)> = candidates
+	let mut ranked: Vec<_> = candidates
 		.iter()
-		.zip(corpus_vecs.iter())
-		.map(|(agent, vec)| (crate::embeddings::cosine(&task_vec, vec), *agent))
+		.zip(&corpus_vecs)
+		.map(|(agent, vec)| (crate::embeddings::cosine(task_vec, vec), *agent))
 		.collect();
-	ranked.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
+	sort_ranked(&mut ranked);
 	Ok(ranked)
 }
 
-/// The text an agent is matched on and a plugin's judgement reads.
+fn sort_ranked(ranked: &mut [RankedAgent<'_>]) {
+	ranked.sort_by(|a, b| b.0.total_cmp(&a.0));
+}
+
+/// An inclusive floor and lead. Adding the margin avoids subtracting two
+/// nearly equal scores when a winner is right on the boundary.
+fn clears_gate(ranked: &[RankedAgent<'_>], threshold: f32, margin: f32) -> bool {
+	ranked.first().is_some_and(|(score, _)| {
+		let runner_up = ranked.get(1).map_or(0.0, |(score, _)| *score);
+		*score >= threshold && *score >= runner_up + margin
+	})
+}
+
+fn pick_header<'a>(ranked: &[RankedAgent<'a>]) -> Option<RankedAgent<'a>> {
+	clears_gate(ranked, HEADER_THRESHOLD, HEADER_MARGIN).then(|| ranked[0])
+}
+
+/// The scorer is authoritative: a plugin override could start a run
+/// that both gates refused.
+async fn choose_route<'a>(
+	ranked: &[RankedAgent<'a>],
+	rescue: impl Future<Output = anyhow::Result<Option<RankedAgent<'a>>>>,
+) -> anyhow::Result<Option<RankedAgent<'a>>> {
+	match pick_header(ranked) {
+		Some(winner) => Ok(Some(winner)),
+		None => rescue.await,
+	}
+}
+
+/// A caller's narrow reach must not make the wrong specialty look like a
+/// clear winner. Unreachable agents can block a rescue but cannot receive it.
+fn pick_rescue<'a>(ranked: &[RankedAgent<'a>], reachable: &[&TapAgentHeader]) -> Option<RankedAgent<'a>> {
+	let &(score, agent) = ranked.first()?;
+	(clears_gate(ranked, RESCUE_THRESHOLD, RESCUE_MARGIN)
+		&& reachable.iter().any(|candidate| candidate.tag == agent.tag))
+	.then_some((score, agent))
+}
+
+/// Favor the most relevant specialty without losing the agent's broader fit.
+/// An agent with no eligible skills keeps its header score rather than taking a penalty.
+fn rescue_score(header: f32, skills: impl Iterator<Item = f32>) -> f32 {
+	skills.reduce(f32::max).map_or(header, |skill| {
+		RESCUE_HEADER_WEIGHT * header + RESCUE_SKILL_WEIGHT * skill
+	})
+}
+
+/// Rank the whole catalog for the rescue. Namespace variants use the same
+/// owned skills; their headers and scores still compete separately.
+async fn try_rescue<'a>(
+	task_vec: &[f32],
+	agents: &'a [TapAgentHeader],
+	reachable: &[&TapAgentHeader],
+) -> anyhow::Result<Option<RankedAgent<'a>>> {
+	let headers: Vec<_> = agents.iter().map(describe).collect();
+	let header_vecs = crate::embeddings::embed_many(&headers).await?;
+	let taps = crate::agent::taps::get_taps()?;
+	let mut owned = std::collections::HashMap::new();
+	let mut texts = Vec::new();
+	let ranges: Vec<_> = agents
+		.iter()
+		.map(|agent| {
+			let namespace = crate::agent::registry::namespace_of(&agent.tag);
+			owned
+				.entry(namespace)
+				.or_insert_with(|| {
+					let start = texts.len();
+					texts.extend(crate::mcp::runtime::skill::tap_routing_texts(&taps, namespace));
+					start..texts.len()
+				})
+				.clone()
+		})
+		.collect();
+	let skills = if texts.is_empty() {
+		Vec::new()
+	} else {
+		crate::embeddings::embed_many(&texts).await?
+	};
+	let skill_scores: Vec<_> = skills
+		.iter()
+		.map(|vec| crate::embeddings::cosine(task_vec, vec))
+		.collect();
+	let mut ranked: Vec<_> = agents
+		.iter()
+		.zip(header_vecs.iter().zip(ranges))
+		.map(|(agent, (vec, range))| {
+			let header = crate::embeddings::cosine(task_vec, vec);
+			(rescue_score(header, skill_scores[range].iter().copied()), agent)
+		})
+		.collect();
+	sort_ranked(&mut ranked);
+	Ok(pick_rescue(&ranked, reachable))
+}
+
+/// The header text an agent is matched on.
 fn describe(agent: &TapAgentHeader) -> String {
 	let parts: Vec<&str> = [agent.header.title.as_deref(), agent.header.description.as_deref()]
 		.into_iter()
@@ -245,68 +332,6 @@ fn describe(agent: &TapAgentHeader) -> String {
 	} else {
 		parts.join(". ")
 	}
-}
-
-/// A plugin picks among the best cosine matches: cosine only shortlists, the
-/// choice decides. The agent it names gets the task, whatever cosine
-/// ranked first; `none` starts nothing. With no answer, the cosine decision
-/// stands.
-async fn evaluate_pick<'a>(
-	task: &str,
-	cosine: Option<(f32, &'a TapAgentHeader)>,
-	ranked: &[(f32, &'a TapAgentHeader)],
-) -> Option<(f32, &'a TapAgentHeader)> {
-	let Some(session_id) = crate::session::context::current_session_id() else {
-		return cosine;
-	};
-	let candidates = &ranked[..ranked.len().min(judgement::TAP_TOP_K)];
-	let descriptions: Vec<String> = candidates.iter().map(|(_, agent)| describe(agent)).collect();
-	let Some(pick) = judgement::TAPS
-		.pick(
-			&session_id,
-			task,
-			candidates
-				.iter()
-				.zip(descriptions.iter())
-				.map(|((_, agent), description)| (agent.tag.as_str(), description.as_str())),
-		)
-		.await
-	else {
-		return cosine;
-	};
-	let cosine_tag = cosine.map(|(_, agent)| agent.tag.as_str());
-	let tags: Vec<&str> = candidates.iter().map(|(_, agent)| agent.tag.as_str()).collect();
-	let picked = match apply_tap_answer(&tags, &pick.choice) {
-		Some(tag) if cosine_tag == Some(tag) => cosine,
-		Some(tag) => candidates
-			.iter()
-			.find(|(_, agent)| agent.tag == tag)
-			.map(|(_, agent)| (pick.probability(tag) as f32, *agent)),
-		None => None,
-	};
-	if picked.map(|(_, agent)| agent.tag.as_str()) != cosine_tag {
-		crate::log_debug!(
-			"tap judgement: {} → {} (choice '{}' p={:.2})",
-			cosine_tag.unwrap_or("none"),
-			picked.map(|(_, agent)| agent.tag.as_str()).unwrap_or("none"),
-			pick.choice,
-			pick.probability(&pick.choice)
-		);
-		pick.applied(&session_id);
-	}
-	picked
-}
-
-/// The agent the choice names, among the tags it listed: `none` names
-/// no agent. No probability bar: `choice` is already the likeliest option
-/// of the list, `none` included, and that list spreads the mass over up to
-/// `TAP_TOP_K` agents. Measured 2026-11 with live Jev over the 14
-/// developer agents: three of four 2 KB briefs from a real lead got their
-/// top option at 0.30 to 0.51, so a 0.6 bar refused them; on 168 written briefs
-/// the bar kept the same 158 right picks and only turned 2 of 8 wrong picks
-/// into refusals.
-fn apply_tap_answer<'a>(candidates: &[&'a str], choice: &str) -> Option<&'a str> {
-	candidates.iter().copied().find(|tag| *tag == choice)
 }
 
 #[cfg(test)]

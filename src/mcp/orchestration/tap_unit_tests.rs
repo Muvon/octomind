@@ -528,14 +528,64 @@ async fn run_with_an_unrelated_task_starts_nothing_and_names_the_closest_agents(
 		content.starts_with("No agent was matched to this task."),
 		"content: {content}"
 	);
-	// The name the caller may pass back as `role`, with what that agent does.
+	// Show the closest reachable header without inviting a retry by name.
 	assert!(
 		content
 			.contains("- developer — Rust build debugger. Debugs a failing Rust build and fixes the compile errors."),
 		"content: {content}"
 	);
-	assert!(content.contains("with `role` set to its name"), "content: {content}");
+	assert!(content.contains("Do not retry this task by name"), "content: {content}");
 	assert_eq!(runs, 0);
+}
+
+#[tokio::test]
+#[serial]
+async fn owned_skill_rescues_a_route_but_an_unreachable_tie_blocks_it() {
+	let guard = TempDataDir::new();
+	install_rust_agent(guard.path());
+	install_unit_agent(
+		guard.path(),
+		"foreign",
+		"Rust build debugger",
+		"Debugs a failing Rust build and fixes the compile errors.",
+	);
+	let root = guard.path().join("taps/muvon/octomind-tap");
+	let install_skill = |owner: &str| {
+		let dir = root.join("agents").join(owner).join("skills/menu-planning");
+		std::fs::create_dir_all(&dir).unwrap();
+		std::fs::write(
+			dir.join("SKILL.md"),
+			"---\nname: menu-planning\ntitle: Plan a three-day vegetarian menu\ndescription: For a family of four\n---\nMenu planning.\n",
+		)
+		.unwrap();
+	};
+	install_skill("developer");
+	let caller = Arc::new(crate::agent::manifest::Manifest {
+		tag: "lead".to_string(),
+		root: root.clone(),
+		raw: "# Title: Build lead\n# Description: Coordinates compilers.\n# Uses: developer\n[[roles]]\n".to_string(),
+	});
+	let mut config = unit_config();
+	config.tap_manifest = Some(caller.clone());
+	let sid = "__tapunit_skill_rescue".to_string();
+	crate::session::context::set_session_role(&sid, &caller.tag);
+	let (winner, blocked) = crate::session::context::with_session_id(sid.clone(), async {
+		let brief = "Plan a three-day vegetarian menu. For a family of four";
+		let winner = super::super::tap_route::route_task(brief, None, &config).await;
+		install_skill("foreign");
+		let blocked = super::super::tap_route::route_task(brief, None, &config).await;
+		(winner, blocked)
+	})
+	.await;
+	crate::session::context::clear_session_role(&sid);
+	assert_eq!(
+		winner.unwrap_or_else(|error| panic!("{error}")).manifest.tag,
+		"developer"
+	);
+	let error = blocked.err().expect("an unreachable tie must block the rescue");
+	assert!(error.starts_with("No agent was matched to this task."));
+	assert!(error.contains("- developer"));
+	assert!(!error.contains("- foreign"));
 }
 
 #[tokio::test]

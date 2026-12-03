@@ -407,3 +407,81 @@ async fn test_interactive_retry_after_provider_failure() {
 		"retry-after-failure session failed.\nstdout:\n{stdout}\ntranscript:\n{stderr}"
 	);
 }
+
+async fn interrupt_preprocessing(home: &std::path::Path) {
+	let output = tokio::process::Command::new("python3")
+		.arg(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/pty_driver.py"))
+		.args([
+			"--interrupt",
+			"cancel this request",
+			"started",
+			"/loglevel",
+			"/help",
+			"--",
+		])
+		.arg(env!("CARGO_BIN_EXE_octomind"))
+		.arg("run")
+		.env("HOME", home)
+		.env("OCTOMIND_DATA_DIR", home.join(".local/share/octomind"))
+		.env("DO_NOT_TRACK", "1")
+		.current_dir(home)
+		.output()
+		.await
+		.expect("run pty driver");
+	assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+}
+
+#[tokio::test]
+async fn ctrl_c_interrupts_a_pipe_without_plugins() {
+	use std::os::unix::fs::PermissionsExt;
+	let home = tempfile::tempdir().unwrap();
+	write_sandbox_config(home.path());
+	let agents = home.path().join(".agents");
+	std::fs::create_dir(&agents).unwrap();
+	let script = home.path().join("slow-pipe");
+	std::fs::write(&script, "#!/bin/sh\n: > started\nexec sleep 60\n").unwrap();
+	std::fs::set_permissions(script, std::fs::Permissions::from_mode(0o700)).unwrap();
+	std::fs::write(
+		agents.join("guardrails.toml"),
+		"[[pipe]]\nname = 'slow'\ncommand = 'slow-pipe'\n",
+	)
+	.unwrap();
+	interrupt_preprocessing(home.path()).await;
+}
+
+#[tokio::test]
+async fn ctrl_c_interrupts_a_pending_plugin_prompt() {
+	let home = tempfile::tempdir().unwrap();
+	write_sandbox_config(home.path());
+	let script = home.path().join("plugin.py");
+	std::fs::write(
+		&script,
+		r#"
+import json, sys
+from pathlib import Path
+for line in sys.stdin:
+    msg = json.loads(line)
+    if msg["method"] == "initialize":
+        result = {"protocol": 1, "plugin": {"name":"slow","version":"1"}, "subscribe":["prompt.submit"]}
+        print(json.dumps({"jsonrpc":"2.0","id":msg["id"],"result":result}), flush=True)
+    elif msg["method"] == "prompt.submit":
+        Path("started").touch()  # deliberately leave the request unanswered
+    elif msg["method"] == "cancel":
+        Path("cancelled").touch()
+"#,
+	)
+	.unwrap();
+	std::fs::write(
+		home.path().join(".local/share/octomind/config/plugin.toml"),
+		format!(
+			"[[plugins]]\nname = 'slow'\ntype = 'stdio'\ncommand = 'python3'\nargs = [{:?}]\n",
+			script.to_str().unwrap()
+		),
+	)
+	.unwrap();
+	interrupt_preprocessing(home.path()).await;
+	assert!(
+		home.path().join("cancelled").exists(),
+		"the plugin should receive cancellation"
+	);
+}

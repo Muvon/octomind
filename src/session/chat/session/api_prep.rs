@@ -24,7 +24,7 @@ use anyhow::Result;
 pub async fn prepare_for_api_call(
 	chat_session: &mut ChatSession,
 	config: &Config,
-	operation_rx: tokio::sync::watch::Receiver<bool>,
+	mut operation_rx: tokio::sync::watch::Receiver<bool>,
 ) -> Result<()> {
 	// Check for cancellation before compression
 	if *operation_rx.borrow() {
@@ -60,13 +60,16 @@ pub async fn prepare_for_api_call(
 	}
 	crate::session::chat::conversation_compression::ensure_context_within_ceiling(chat_session, config).await?;
 
-	// Deterministic auto-activation: when the latest message is a fresh
-	// user input and a non-active capability strongly matches (margin-gated
-	// cosine over hand-authored triggers), enable its MCP servers
-	// directly — no LLM in the routing loop. Silent no-op if the model
-	// isn't ready or nothing clears the gate.
+	// Capability selection may wait for a plugin judgement before the first
+	// provider request. Don't hold an interrupted turn open for that answer.
 	if config.auto_capabilities {
-		crate::mcp::runtime::capability::auto_activate_capabilities(chat_session, config).await;
+		tokio::select! {
+			biased;
+			Ok(_) = operation_rx.wait_for(|cancelled| *cancelled) => {
+				return Err(crate::session::cancellation::Cancelled.into());
+			}
+			_ = crate::mcp::runtime::capability::auto_activate_capabilities(chat_session, config) => {}
+		}
 	}
 
 	// Ensure system message is cached before making API calls

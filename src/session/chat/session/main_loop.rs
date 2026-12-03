@@ -1118,6 +1118,7 @@ pub async fn run_interactive_session(args: &super::params::GenericSessionArgs, c
 					// (skill activation, layer processing, compression checks)
 					// api_executor will stop and restart with proper cost/context values
 					let animation_manager = crate::session::chat::animation_manager::get_animation_manager();
+					animation_manager.set_cancel_receiver(operation_rx.clone());
 					animation_manager
 						.start_animation(
 							&crate::config::with_thread_config(|c| c.output_mode())
@@ -1125,41 +1126,30 @@ pub async fn run_interactive_session(args: &super::params::GenericSessionArgs, c
 						)
 						.await;
 
-					// Run skill activation on user input. Inbox-injected turns (schedule,
-					// skill replay, validator, background agent) drive the next action but
-					// are not the user's request — activating on them injects skills in
-					// response to the control plane, not to anything the user asked for.
-					if !injected_source
+					let system_managed_input = injected_source
 						.as_ref()
-						.is_some_and(|source| source.is_system_managed())
-					{
-						crate::mcp::runtime::skill_auto::run_activation(
-							&input,
-							&current_dir,
-							&mut chat_session,
-							&current_config,
-						)
-						.await;
-					}
-
-					// Check for cancellation before starting layered processing
-					if cancellation.is_cancelled() {
-						animation_manager.stop_current().await;
-						continue;
-					}
-
-					// Run pipe pre-processing if a matching [[pipe]] is configured.
-					let processed_input = run_pipe_if_enabled(&input, &role, first_message_processed).await?;
-					// Control-plane input is not something the user typed.
-					let processed_input = if injected_source
-						.as_ref()
-						.is_some_and(|source| source.is_system_managed())
-					{
-						processed_input
-					} else {
-						match chat_session.submit_prompt(processed_input, &input).await {
+						.is_some_and(|source| source.is_system_managed());
+					// Race the whole input stage: skills, pipes and prompt.submit can each
+					// wait on external work. Dropping the wait cancels the pipe/plugin
+					// request; the loop's Ctrl+C path takes care of the UI and session.
+					let processed_input = tokio::select! {
+						biased;
+						_ = cancellation.cancelled() => continue,
+						result = async {
+							// Control-plane input drives work but isn't a user request.
+							if !system_managed_input {
+								crate::mcp::runtime::skill_auto::run_activation(
+									&input, &current_dir, &mut chat_session, &current_config,
+								).await;
+							}
+							let prompt = run_pipe_if_enabled(&input, &role, first_message_processed).await?;
+							if system_managed_input {
+								Ok(prompt)
+							} else {
+								chat_session.submit_prompt(prompt, &input).await
+							}
+						} => match result {
 							Ok(prompt) => prompt,
-							// A plugin refused the prompt: say why and take the next input.
 							Err(error) if error.is::<crate::plugins::PromptBlocked>() => {
 								animation_manager.stop_current().await;
 								println!("{}", error.to_string().bright_yellow());
@@ -1168,12 +1158,6 @@ pub async fn run_interactive_session(args: &super::params::GenericSessionArgs, c
 							Err(error) => return Err(error),
 						}
 					};
-
-					// Check for cancellation after pipe processing
-					if cancellation.is_cancelled() {
-						animation_manager.stop_current().await;
-						continue;
-					}
 
 					// Snapshot the user's original input for retry-on-failure (Ctrl+G with empty input).
 					let original_input_for_retry = input.clone();
@@ -1196,9 +1180,6 @@ pub async fn run_interactive_session(args: &super::params::GenericSessionArgs, c
 							.unwrap_or_default()
 							.as_millis()
 					);
-					let system_managed_input = injected_source
-						.as_ref()
-						.is_some_and(|source| source.is_system_managed());
 
 					// CRITICAL FIX: Set processing state BEFORE adding user message
 					// This ensures cancellation cleanup works correctly if Ctrl+C is pressed

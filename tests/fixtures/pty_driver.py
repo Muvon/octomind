@@ -8,7 +8,7 @@ appears in output produced AFTER the prompt was sent. Finally types /exit
 and waits for a clean child exit. The child must exit on its own — killing
 it would drop its LLVM coverage profile.
 
-Usage: pty_driver.py [--draft <keys> <expect>] <expect1> <prompt1> [<expect2> <prompt2> ...] -- <command> [args...]
+Usage: pty_driver.py [--draft <keys> <expect> | --interrupt <prompt> <ready_file>] <expect1> <prompt1> [<expect2> <prompt2> ...] -- <command> [args...]
 
 Prints the full transcript to stderr and PTY_OK to stdout on success.
 Exit codes: 0 success, 1 an expected text never appeared, 2 child died
@@ -28,6 +28,9 @@ def main():
     draft = None
     if flat[:1] == ["--draft"]:
         draft, flat = flat[1:3], flat[3:]
+    interrupt = None
+    if flat[:1] == ["--interrupt"]:
+        interrupt, flat = flat[1:3], flat[3:]
     command = sys.argv[sep + 1 :]
     pairs = list(zip(flat[0::2], flat[1::2]))
     assert pairs, "need at least one (expect, prompt) pair"
@@ -107,6 +110,19 @@ def main():
         sys.exit(code)
 
     try:
+        if interrupt:
+            prompt, ready_file = interrupt
+            if not wait_for_prompt(deadline - time.time()):
+                give_up("no initial prompt", 1)
+            os.write(fd, prompt.encode() + b"\r")
+            while not os.path.exists(ready_file):
+                if time.time() >= deadline or not pump():
+                    give_up("preprocessing never started", 1)
+            start = len(transcript)
+            os.write(fd, b"\x03")
+            if not read_until(PROMPT_READY.decode(), start, 2):
+                give_up("Ctrl+C did not reopen the prompt within 2 seconds", 1)
+
         for expect_text, prompt_text in pairs:
             if not wait_for_prompt(deadline - time.time()):
                 give_up(f"no prompt to type {prompt_text!r} into", 1)

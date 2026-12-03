@@ -49,9 +49,18 @@ fn test_parse_tap_arg() {
 fn test_expand_path() {
 	let home = dirs::home_dir().expect("home dir in test env");
 	assert_eq!(expand_path("~/x").expect("tilde"), home.join("x"));
-	assert_eq!(expand_path("/abs/path").expect("absolute"), PathBuf::from("/abs/path"));
 	let cwd = std::env::current_dir().expect("cwd");
+	// `/abs/path` has no drive letter, so on Windows it is relative; build an absolute path for each OS.
+	let abs = cwd.join("abs").join("path");
+	assert_eq!(expand_path(abs.to_str().expect("utf-8")).expect("absolute"), abs);
 	assert_eq!(expand_path("./rel").expect("relative"), cwd.join("rel"));
+	// Any other relative path resolves against the current directory too, not against
+	// the folder that will hold the tap symlink.
+	for rel in [".", "rel", "../x"] {
+		let expanded = expand_path(rel).expect(rel);
+		assert!(expanded.is_absolute(), "{rel} -> {}", expanded.display());
+		assert_eq!(expanded, cwd.join(rel));
+	}
 }
 
 /// Write `.git/REFRESH_STAMP` holding `content` as a refresh started at `at`.

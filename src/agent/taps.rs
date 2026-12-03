@@ -377,14 +377,15 @@ fn refresh_due(tap_dir: &Path, stamp: &str) -> bool {
 	}
 }
 
-/// Expand a path that may contain `~` or `./`.
+/// Expand a path that may start with `~/`; any relative path is resolved against the
+/// current directory, so a symlink to it does not depend on where the link lives.
 fn expand_path(path: &str) -> Result<PathBuf> {
 	if let Some(stripped) = path.strip_prefix("~/") {
 		let home = dirs::home_dir().context("Cannot determine home directory")?;
 		Ok(home.join(stripped))
-	} else if let Some(stripped) = path.strip_prefix("./") {
+	} else if Path::new(path).is_relative() {
 		let cwd = std::env::current_dir().context("Cannot determine current directory")?;
-		Ok(cwd.join(stripped))
+		Ok(cwd.join(path.strip_prefix("./").unwrap_or(path)))
 	} else {
 		Ok(PathBuf::from(path))
 	}
@@ -729,7 +730,7 @@ pub fn fetch_workflow(name: &str) -> Result<(String, String)> {
 ///
 /// Format: `user/repo` or `user/repo /path/to/local`
 pub fn add_tap(arg: &str) -> Result<()> {
-	let tap = parse_tap_arg(arg)?;
+	let mut tap = parse_tap_arg(arg)?;
 
 	if tap.name == built_in_tap()?.name {
 		anyhow::bail!(
@@ -751,6 +752,11 @@ pub fn add_tap(arg: &str) -> Result<()> {
 		if !target.exists() {
 			anyhow::bail!("Local tap directory does not exist: {}", target.display());
 		}
+		// Record where the tap really points, so `octomind tap` lists the absolute path.
+		let absolute = target
+			.to_str()
+			.context(format!("Local tap path is not valid UTF-8: {}", target.display()))?
+			.to_string();
 		// Create parent dirs (e.g. ~/.local/share/octomind/taps/user/)
 		if let Some(parent) = tap_dir.parent() {
 			fs::create_dir_all(parent).context(format!("Failed to create tap parent dir: {}", parent.display()))?;
@@ -773,6 +779,7 @@ pub fn add_tap(arg: &str) -> Result<()> {
 			target.display()
 		))?;
 		crate::log_info!("Symlinked tap {} -> {}", tap.name, target.display());
+		tap.local_path = Some(absolute);
 	} else {
 		// GitHub tap: clone or update
 		if !tap_dir.exists() {

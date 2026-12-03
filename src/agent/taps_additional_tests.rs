@@ -506,6 +506,41 @@ fn add_tap_local_symlinks_and_persists() {
 	assert_eq!(listed[0].local_path.as_deref(), Some(src.path().to_str().unwrap()));
 }
 
+#[cfg(unix)]
+#[serial]
+#[test]
+fn add_tap_local_relative_path_resolves_against_current_dir() {
+	let _data = DataDirGuard::new();
+	let src = tempfile::tempdir().unwrap();
+	let tap_src = src.path().join("my-tap");
+	fs::create_dir(&tap_src).unwrap();
+
+	// A path relative to the current directory, built without changing the process cwd
+	// (other tests read it in parallel): `../` up to the root, then the temp dir.
+	let cwd = std::env::current_dir().unwrap();
+	let mut rel = PathBuf::new();
+	for _ in cwd.components().skip(1) {
+		rel.push("..");
+	}
+	rel.push(tap_src.strip_prefix("/").expect("absolute temp dir"));
+	assert!(rel.is_relative());
+
+	add_tap(&format!("alice/tools {}", rel.display())).expect("add local tap");
+
+	let dir = tap_dir_for("alice/tools");
+	let link = fs::read_link(&dir).unwrap();
+	assert!(
+		link.is_absolute(),
+		"symlink must not store the relative text: {}",
+		link.display()
+	);
+	assert_eq!(link, cwd.join(&rel));
+	assert_eq!(fs::canonicalize(&dir).unwrap(), fs::canonicalize(&tap_src).unwrap());
+
+	let listed = list_taps().unwrap();
+	assert_eq!(listed[0].local_path.as_deref(), Some(link.to_str().unwrap()));
+}
+
 #[serial]
 #[test]
 fn add_tap_local_missing_directory_errors() {

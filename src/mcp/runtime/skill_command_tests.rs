@@ -1325,6 +1325,7 @@ async fn test_skill_use_grants_capability_tools_on_role_server() {
 		"description: Role-server grant fixture\ncapabilities: skilltest-grantcap\n",
 	);
 	let config = restricted_orchestration_config();
+	crate::mcp::tool_map::isolate_session_tool_map(&sid);
 
 	crate::session::context::with_session_id(sid.clone(), async {
 		crate::session::context::set_session_workdir(&sid.to_string(), workdir.path().to_path_buf());
@@ -1381,6 +1382,7 @@ async fn test_skill_forget_keeps_tool_an_active_capability_grants() {
 		"description: Role-server grant fixture\ncapabilities: skilltest-grantcap\n",
 	);
 	let config = restricted_orchestration_config();
+	crate::mcp::tool_map::isolate_session_tool_map(&sid);
 
 	crate::session::context::with_session_id(sid.clone(), async {
 		crate::session::context::set_session_workdir(&sid.to_string(), workdir.path().to_path_buf());
@@ -1430,6 +1432,7 @@ async fn test_session_cleanup_drops_skill_tool_grants() {
 		"description: Role-server grant fixture\ncapabilities: skilltest-grantcap\n",
 	);
 	let config = restricted_orchestration_config();
+	crate::mcp::tool_map::isolate_session_tool_map(&sid);
 
 	crate::session::context::with_session_id(sid.clone(), async {
 		crate::session::context::set_session_workdir(&sid.to_string(), workdir.path().to_path_buf());

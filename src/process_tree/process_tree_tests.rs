@@ -68,11 +68,14 @@ async fn check_tree(abrupt: bool) {
 		for _ in 0..4 {
 			peers.push(listener.accept().await.unwrap().0);
 		}
+		assert!(owner.try_wait().unwrap().is_none(), "fixture exited before teardown");
 		if abrupt {
 			owner.start_kill().unwrap();
 		}
 		drop(tree);
-		assert!(!owner.wait().await.unwrap().success());
+		// Kill-on-job-close on Windows can yield exit code 0. The contract is that
+		// the live owner exits and every descendant releases its socket before the deadline.
+		owner.wait().await.unwrap();
 		for mut peer in peers {
 			// On Windows an abruptly terminated socket can reset instead of sending FIN.
 			match peer.read(&mut [0]).await {

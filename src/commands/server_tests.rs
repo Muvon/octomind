@@ -79,14 +79,16 @@ async fn execute_fails_for_a_variant_tag_that_no_tap_has() {
 	let config = template_config();
 	octomind::agent::taps::set_built_in_tap(&config.registry);
 	let args = ServerArgs {
-		tag: Some("developer:general".to_string()),
+		tag: Some("missing-namespace:missing-variant".to_string()),
 		host: "127.0.0.1".to_string(),
 		port: 0,
 		sandbox: false,
 		allow_origin: Vec::new(),
 	};
-	let err = execute(&args, &config)
+	// If resolution accepts this tag, execute starts a server that never returns.
+	let err = tokio::time::timeout(std::time::Duration::from_secs(5), execute(&args, &config))
 		.await
+		.expect("a missing tag must not start a server")
 		.expect_err("a variant of no namespace fails resolution");
 	assert!(err.to_string().contains("not in any installed tap"), "{err}");
 }

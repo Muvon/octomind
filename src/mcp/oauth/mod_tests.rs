@@ -136,43 +136,50 @@ async fn get_access_token_missing_token_starts_flow() {
 // get_access_token — refresh-token grant
 // ------------------------------------------------------------------
 
+/// Consume the complete POST before replying: closing with unread request bytes can reset the connection.
+async fn read_token_request(sock: &mut tokio::net::TcpStream) -> String {
+	use tokio::io::AsyncReadExt;
+	let mut buf = Vec::new();
+	let mut tmp = [0u8; 4096];
+	let header_end = loop {
+		let n = sock.read(&mut tmp).await.expect("read");
+		assert!(n > 0, "client closed before sending headers");
+		buf.extend_from_slice(&tmp[..n]);
+		if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+			break pos + 4;
+		}
+	};
+	let headers = String::from_utf8_lossy(&buf[..header_end]).to_lowercase();
+	let content_length: usize = headers
+		.lines()
+		.find_map(|l| l.strip_prefix("content-length:"))
+		.and_then(|v| v.trim().parse().ok())
+		.expect("content-length header");
+	while buf.len() < header_end + content_length {
+		let n = sock.read(&mut tmp).await.expect("read body");
+		assert!(n > 0, "client closed mid-body");
+		buf.extend_from_slice(&tmp[..n]);
+	}
+	String::from_utf8_lossy(&buf[header_end..header_end + content_length]).into_owned()
+}
+
 /// One-shot token endpoint: answers the first request with `status` + `body`
 /// and hands back the request body it received.
 async fn spawn_token_endpoint(status: &'static str, body: String) -> (String, tokio::task::JoinHandle<String>) {
-	use tokio::io::{AsyncReadExt, AsyncWriteExt};
+	use tokio::io::AsyncWriteExt;
 	let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
 		.await
 		.expect("bind token stub");
 	let url = format!("http://{}/oauth/token", listener.local_addr().expect("addr"));
 	let handle = tokio::spawn(async move {
 		let (mut sock, _) = listener.accept().await.expect("accept");
-		let mut buf = Vec::new();
-		let mut tmp = [0u8; 4096];
-		let header_end = loop {
-			let n = sock.read(&mut tmp).await.expect("read");
-			assert!(n > 0, "client closed before sending headers");
-			buf.extend_from_slice(&tmp[..n]);
-			if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
-				break pos + 4;
-			}
-		};
-		let headers = String::from_utf8_lossy(&buf[..header_end]).to_lowercase();
-		let content_length: usize = headers
-			.lines()
-			.find_map(|l| l.strip_prefix("content-length:"))
-			.and_then(|v| v.trim().parse().ok())
-			.expect("content-length header");
-		while buf.len() < header_end + content_length {
-			let n = sock.read(&mut tmp).await.expect("read body");
-			assert!(n > 0, "client closed mid-body");
-			buf.extend_from_slice(&tmp[..n]);
-		}
+		let request_body = read_token_request(&mut sock).await;
 		let response = format!(
 			"HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
 			body.len()
 		);
 		sock.write_all(response.as_bytes()).await.expect("write response");
-		String::from_utf8_lossy(&buf[header_end..header_end + content_length]).into_owned()
+		request_body
 	});
 	(url, handle)
 }
@@ -401,7 +408,7 @@ async fn spawn_counting_token_endpoint(
 	status: &'static str,
 	body: &'static str,
 ) -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
-	use tokio::io::{AsyncReadExt, AsyncWriteExt};
+	use tokio::io::AsyncWriteExt;
 	let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
 		.await
 		.expect("bind token stub");
@@ -411,8 +418,7 @@ async fn spawn_counting_token_endpoint(
 	tokio::spawn(async move {
 		while let Ok((mut sock, _)) = listener.accept().await {
 			counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-			let mut buf = vec![0u8; 8192];
-			let _ = sock.read(&mut buf).await;
+			read_token_request(&mut sock).await;
 			let response = format!(
 				"HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
 				body.len()
@@ -453,7 +459,7 @@ async fn rejected_refresh_deletes_token_and_is_not_retried() {
 #[serial]
 #[tokio::test]
 async fn rejected_refresh_keeps_token_another_process_renewed() {
-	use tokio::io::{AsyncReadExt, AsyncWriteExt};
+	use tokio::io::AsyncWriteExt;
 	let server = unique_server("oauth-refresh-raced");
 	store_refreshable_token(&server, now_secs() + 60).await;
 	let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
@@ -463,8 +469,7 @@ async fn rejected_refresh_keeps_token_another_process_renewed() {
 	let renewed_elsewhere = server.clone();
 	tokio::spawn(async move {
 		let (mut sock, _) = listener.accept().await.expect("accept");
-		let mut buf = vec![0u8; 8192];
-		let _ = sock.read(&mut buf).await;
+		read_token_request(&mut sock).await;
 		// Another octomind process spent the single-use refresh token first and
 		// stored its replacement while this request was in flight.
 		save_token(
@@ -597,7 +602,7 @@ async fn processes_share_one_refresh() {
 		return;
 	}
 
-	use tokio::io::{AsyncReadExt, AsyncWriteExt};
+	use tokio::io::AsyncWriteExt;
 	store_refreshable_token(SERVER, 1).await;
 	let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
 	config.token_url = format!("http://{}/token", listener.local_addr().unwrap());
@@ -615,7 +620,7 @@ async fn processes_share_one_refresh() {
 		.await
 		.expect("child must refresh")
 		.unwrap();
-	request.read_exact(&mut [0; 1]).await.unwrap();
+	read_token_request(&mut request).await;
 	// Poll the parent's lookup while the child's refresh request is still in flight.
 	let lookup = get_access_token(SERVER, TokenMode::RefreshOnly, || async { Ok(config.clone()) });
 	tokio::pin!(lookup);

@@ -12,30 +12,21 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! OSC 8 Markdown link extraction and rendering. `extract_links` mutates the
-//! composite so layout sees only labels; `render_links` re-adds the hyperlink
-//! escape sequences after wrapping. Both are exercised together here through
-//! the same path `MarkdownRenderer::styled_text` uses.
+//! OSC 8 Markdown link extraction and rendering.
 
 use super::*;
 use termimad::minimad::{Line, Text};
 use termimad::MadSkin;
 
-/// Extract links from `markdown` and render it, returning both.
+/// These parser fixtures are single paragraphs.
 fn render(markdown: &str) -> (Vec<MarkdownLink>, String) {
 	let mut text = Text::from(markdown);
+	let [Line::Normal(composite)] = text.lines.as_mut_slice() else {
+		panic!("expected one paragraph");
+	};
 	let mut links = Vec::new();
-	for line in &mut text.lines {
-		match line {
-			Line::Normal(composite) => extract_links(composite, markdown, &[], &mut links),
-			Line::TableRow(row) => {
-				for cell in &mut row.cells {
-					extract_links(cell, markdown, &[], &mut links);
-				}
-			}
-			_ => {}
-		}
-	}
+	find_links(composite, markdown, &[], &mut links);
+	apply_labels(composite, &links);
 	let skin = MadSkin::default();
 	let rendered = render_links(FmtText::from_text(&skin, text, Some(80)), &links);
 	(links, rendered)
@@ -46,7 +37,13 @@ fn plain_link_is_extracted_and_rendered_as_osc8() {
 	let (links, rendered) = render("see [docs](https://example.com) now");
 	assert_eq!(links.len(), 1);
 	assert_eq!(links[0].destination, "https://example.com/");
-	assert!(rendered.contains("\x1b]8;;https://example.com/\x1b\\"), "{rendered:?}");
+	assert!(
+		rendered.contains(&format!(
+			"\x1b]8;id={};https://example.com/\x1b\\",
+			links[0].id.simple()
+		)),
+		"{rendered:?}"
+	);
 	assert!(rendered.contains("docs"), "{rendered:?}");
 	assert!(rendered.contains("\x1b]8;;\x1b\\"), "{rendered:?}");
 }

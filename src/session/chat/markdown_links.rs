@@ -13,6 +13,7 @@
 // limitations under the License.
 
 use regex::Regex;
+use std::fmt::Write;
 use std::ops::Range;
 use std::sync::LazyLock;
 use termimad::minimad::Composite;
@@ -25,10 +26,13 @@ pub(super) struct MarkdownLink {
 	source: Range<usize>,
 	label: Range<usize>,
 	destination: String,
+	id: uuid::Uuid,
+	last_word_start: usize,
+	marked_word: String,
 }
 
-pub(super) fn extract_links(
-	composite: &mut Composite<'_>,
+pub(super) fn find_links(
+	composite: &Composite<'_>,
 	markdown: &str,
 	tags: &[Range<usize>],
 	links: &mut Vec<MarkdownLink>,
@@ -42,7 +46,6 @@ pub(super) fn extract_links(
 	let start = first.src.as_ptr() as usize - base;
 	let end = last.src.as_ptr() as usize - base + last.src.len();
 	let source = &markdown[start..end];
-	let first_link = links.len();
 	let mut consumed = 0;
 	for captures in LINK_START.captures_iter(source) {
 		let whole = captures.get(0).expect("whole link prefix");
@@ -63,21 +66,43 @@ pub(super) fn extract_links(
 			continue;
 		};
 		consumed = whole.end() + length;
+		let label = base + start + label.start()..base + start + label.end();
+		// Formatting delimiters aren't visible: attach the marker to the last
+		// word of the last parsed label fragment, not to its raw Markdown.
+		let mut fragments = composite.compounds.iter().rev().filter_map(|compound| {
+			let offset = compound.src.as_ptr() as usize;
+			let from = offset.max(label.start);
+			let to = (offset + compound.src.len()).min(label.end);
+			if from >= to {
+				return None;
+			}
+			Some(&compound.src[from - offset..to - offset])
+		});
+		let Some(last) = fragments.next() else {
+			continue;
+		};
+		let word = std::iter::once(last)
+			.chain(fragments)
+			.find_map(|fragment| fragment.split_whitespace().next_back())
+			.unwrap_or(last);
 		links.push(MarkdownLink {
 			source: address..base + start + consumed,
-			label: base + start + label.start()..base + start + label.end(),
+			label,
+			last_word_start: word.as_ptr() as usize,
+			marked_word: format!("{word} ↗"),
+			id: uuid::Uuid::new_v4(),
 			destination,
 		});
 	}
-	if first_link == links.len() {
-		return;
-	}
+}
+
+pub(super) fn apply_labels<'s>(composite: &mut Composite<'s>, links: &'s [MarkdownLink]) {
 	let mut compounds = Vec::new();
 	for compound in &composite.compounds {
 		let start = compound.src.as_ptr() as usize;
 		let end = start + compound.src.len();
 		let mut cursor = start;
-		for link in &links[first_link..] {
+		for link in links {
 			if link.source.end <= cursor || link.source.start >= end {
 				continue;
 			}
@@ -87,7 +112,17 @@ pub(super) fn extract_links(
 			let label_start = cursor.max(link.label.start);
 			let label_end = end.min(link.label.end);
 			if label_start < label_end {
-				compounds.push(compound.sub(label_start - start, label_end - start).code());
+				if (label_start..label_end).contains(&link.last_word_start) {
+					if label_start < link.last_word_start {
+						compounds.push(compound.sub(label_start - start, link.last_word_start - start));
+					}
+					// During layout only, treat "word ↗" as one unbreakable token.
+					let mut marked = compound.clone().code();
+					marked.src = &link.marked_word;
+					compounds.push(marked);
+				} else if label_start < link.last_word_start {
+					compounds.push(compound.sub(label_start - start, label_end - start));
+				}
 			}
 			cursor = end.min(link.source.end);
 		}
@@ -164,24 +199,46 @@ pub(super) fn render_links(text: FmtText<'_, '_>, links: &[MarkdownLink]) -> Str
 	if links.is_empty() {
 		return text.to_string();
 	}
-	// Layout sees only labels. Add OSC 8 after wrapping, closing each fragment
-	// separately so table padding, bullets, and subsequent lines aren't linked.
-	let replacements: Vec<_> = text
-		.lines
-		.iter()
-		.flat_map(|line| match line {
-			FmtLine::Normal(composite) => composite.compounds.iter().collect::<Vec<_>>(),
-			FmtLine::TableRow(row) => row.cells.iter().flat_map(|cell| &cell.compounds).collect(),
-			_ => Vec::new(),
-		})
-		.map(|compound| {
-			let start = compound.src.as_ptr() as usize;
-			links
+	// A layout compound is a style run, not a hyperlink boundary.
+	let mut replacements = Vec::new();
+	for line in &text.lines {
+		let composites = match line {
+			FmtLine::Normal(composite) => std::slice::from_ref(composite),
+			FmtLine::TableRow(row) => row.cells.as_slice(),
+			_ => continue,
+		};
+		for composite in composites {
+			let mut runs = composite
+				.compounds
 				.iter()
-				.find(|link| link.label.contains(&start) && start + compound.src.len() <= link.label.end)
-				.map(|link| format!("\x1b]8;;{}\x1b\\{}\x1b]8;;\x1b\\", link.destination, compound.src))
-		})
-		.collect();
+				.map(|compound| {
+					let start = compound.src.as_ptr() as usize;
+					let link = links.iter().position(|link| {
+						let marked = link.marked_word.as_ptr() as usize;
+						link.label.contains(&start) || (marked..marked + link.marked_word.len()).contains(&start)
+					});
+					(link, compound.src)
+				})
+				.peekable();
+			let mut previous = None;
+			while let Some((link, src)) = runs.next() {
+				replacements.push(link.map(|index| {
+					let mut span = String::new();
+					if previous != link {
+						// Reuse the ID across physical lines, without linking the padding or borders.
+						let link = &links[index];
+						write!(span, "\x1b]8;id={};{}\x1b\\", link.id.simple(), link.destination).unwrap();
+					}
+					write!(span, "\x1b[4m{src}\x1b[24m").unwrap();
+					if runs.peek().and_then(|(next, _)| *next) != link {
+						span.push_str("\x1b]8;;\x1b\\");
+					}
+					span
+				}));
+				previous = link;
+			}
+		}
+	}
 	let mut replacements = replacements.iter();
 	let lines = text
 		.lines
@@ -214,6 +271,7 @@ fn apply_link_sequences<'s>(
 	for compound in &mut composite.compounds {
 		if let Some(replacement) = replacements.next().expect("one replacement per compound") {
 			compound.src = replacement;
+			compound.code = false;
 		}
 	}
 	composite

@@ -255,3 +255,58 @@ fn test_balanced_layout_used_when_it_shortens_the_table() {
 	assert!(widths[1] >= 30, "Work squeezed to {widths:?}: {ours}");
 	assert_eq!(widths.iter().sum::<usize>() + widths.len() + 1, 119);
 }
+
+#[test]
+fn link_arrow_is_underlined_clickable_and_counted_during_layout() {
+	let renderer = MarkdownRenderer::new();
+	let markdown = "[see the docs](https://example.com):";
+	let close = "\x1b]8;;\x1b\\";
+	let opener = regex::Regex::new(r"\x1b\]8;id=[^;]+;https://example\.com/\x1b\\").unwrap();
+	for width in [8, 12, 13, 60] {
+		let rendered = renderer.styled_text(markdown, width);
+		assert_eq!(rendered.matches('↗').count(), 1, "{rendered:?}");
+		assert!(rendered.contains("\x1b[4mdocs ↗\x1b[24m"), "{rendered:?}");
+		assert!(
+			!rendered.contains("\x1b[48;"),
+			"unexpected code background: {rendered:?}"
+		);
+		let unstyled = without_ansi(&rendered);
+		assert!(unstyled.contains(&format!("docs ↗{close}")), "{unstyled:?}");
+		let first = opener.find(&unstyled).expect("link opener").as_str();
+		for line in unstyled.lines().filter(|line| line.contains(close)) {
+			assert_eq!(line.matches(first).count(), 1, "{line:?}");
+			assert_eq!(line.matches(close).count(), 1, "{line:?}");
+		}
+		let plain = unstyled.replace(first, "").replace(close, "");
+		assert!(plain.lines().all(|line| line.chars().count() <= width), "{plain}");
+		assert!(plain.trim_end().ends_with(':'), "{plain}");
+	}
+}
+
+#[test]
+fn table_links_mark_each_destination_but_not_literal_markdown() {
+	let renderer = MarkdownRenderer::new();
+	let markdown =
+		"| Links | Literal |\n|---|---|\n| [**one** ](https://a.example), [二](https://b.example) | `[x](no)` |";
+	let rendered = without_ansi(&renderer.styled_text(markdown, 40));
+	assert_eq!(rendered.matches('↗').count(), 2, "{rendered:?}");
+	for (host, label) in [("a", "one"), ("b", "二")] {
+		assert!(
+			rendered.contains(&format!(";https://{host}.example/\x1b\\{label} ↗\x1b]8;;\x1b\\")),
+			"{rendered:?}"
+		);
+	}
+	assert!(rendered.contains("[x](no)"), "{rendered:?}");
+}
+
+#[test]
+fn multiword_styled_label_and_arrow_are_one_link() {
+	let renderer = MarkdownRenderer::new();
+	let rendered =
+		without_ansi(&renderer.styled_text("[Open the **updated** landing preview](https://example.com):", 80));
+	assert_eq!(rendered.matches("https://example.com/").count(), 1, "{rendered:?}");
+	assert!(
+		rendered.ends_with("\x1b\\Open the updated landing preview ↗\x1b]8;;\x1b\\:\n"),
+		"{rendered:?}"
+	);
+}

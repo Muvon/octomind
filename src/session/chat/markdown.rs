@@ -408,20 +408,26 @@ impl MarkdownRenderer {
 			.map(|tag| base + tag.start()..base + tag.end())
 			.collect();
 		let mut links = Vec::new();
+		let mut linked = Vec::new();
 		for line in &mut text.lines {
-			match line {
-				Line::Normal(composite) => {
-					links::extract_links(composite, markdown, &tags, &mut links);
+			let composites = match line {
+				Line::Normal(composite) => std::slice::from_mut(composite),
+				Line::TableRow(row) => row.cells.as_mut_slice(),
+				_ => continue,
+			};
+			for composite in composites {
+				let start = links.len();
+				links::find_links(composite, markdown, &tags, &mut links);
+				if links.len() == start {
 					highlight_references(composite, &tags);
+				} else {
+					linked.push((composite, start..links.len()));
 				}
-				Line::TableRow(row) => {
-					for cell in &mut row.cells {
-						links::extract_links(cell, markdown, &tags, &mut links);
-						highlight_references(cell, &tags);
-					}
-				}
-				_ => {}
 			}
+		}
+		for (composite, range) in linked {
+			links::apply_labels(composite, &links[range]);
+			highlight_references(composite, &tags);
 		}
 		// Style parsed compounds before layout so ANSI escapes never affect
 		// wrapping or table widths, and existing inline/fenced code stays intact.

@@ -326,7 +326,9 @@ fn format_job_info_maps_remaining_status_variants() {
 }
 
 #[test]
+#[serial_test::serial]
 fn generate_id_formats_role_slug_with_scoped_sequence() {
+	let _data = crate::session::chat::test_support::DataDirGuard::new();
 	let id = tap_runs::generate_id("Developer:General").unwrap();
 	assert!(id.starts_with("tap-developer-"), "id: {id}");
 	let suffix = id.rsplit('-').next().expect("suffix");

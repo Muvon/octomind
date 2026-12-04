@@ -18,7 +18,9 @@
 use super::*;
 
 #[test]
+#[serial_test::serial]
 fn new_without_title_switches_to_a_fresh_named_session() {
+	let _data = crate::session::chat::test_support::DataDirGuard::new();
 	let mut session = ChatSession::for_tests(Vec::new());
 	let result = handle_new(&mut session, &[]).expect("handled");
 	let CommandResult::SwitchSession(name) = result else {

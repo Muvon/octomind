@@ -3524,12 +3524,15 @@ fn server_new_parses_the_address_and_stores_role_and_origins() {
 
 // ---- batch-5: residual arms ----
 
-/// Remove the sessions directory so every append to a session file fails
-/// with ENOENT. Portable: works for any user (no chmod) on every OS, and
-/// nothing recreates the directory on the paths under test.
-fn break_session_persistence() {
-	let sessions_dir = crate::session::get_sessions_dir().expect("sessions dir");
-	std::fs::remove_dir_all(sessions_dir).expect("remove sessions dir");
+/// Make just this fixture's transcript unwritable, even if a later lookup
+/// ensures the sessions directory exists again. A directory cannot be opened
+/// for writing as a regular file on any supported platform.
+fn break_session_persistence(session_id: &str) {
+	let transcript = crate::session::get_sessions_dir()
+		.expect("sessions dir")
+		.join(format!("{session_id}.jsonl.zst"));
+	std::fs::remove_file(&transcript).expect("remove fixture transcript");
+	std::fs::create_dir(transcript).expect("block transcript writes");
 }
 
 /// Write one session-log entry as an independent zstd frame — the on-disk
@@ -3847,7 +3850,7 @@ async fn pre_user_drain_reports_inbox_and_user_persistence_failures() {
 	let _welcome = read_json(&mut ws).await;
 	let session_id = create_session(&mut ws, None).await;
 
-	break_session_persistence();
+	break_session_persistence(&session_id);
 
 	// Queue an inbox message behind the session lock so the background monitor
 	// parks and the foreground pre-user drain owns it.
@@ -3916,7 +3919,7 @@ async fn monitor_closes_an_inbox_batch_it_cannot_persist_and_keeps_the_session()
 	// Let the monitor reach its parked wait state.
 	tokio::time::sleep(Duration::from_millis(200)).await;
 
-	break_session_persistence();
+	break_session_persistence(&session_id);
 
 	push_inbox_message_for_session(
 		&session_id,
@@ -3985,7 +3988,7 @@ async fn monitor_finishing_a_turn_after_the_connection_closes_keeps_the_session_
 	_env.arrived().notified().await;
 	ws.close(None).await.ok();
 	drop(ws);
-	break_session_persistence();
+	break_session_persistence(&session_id);
 
 	// The turn ends with nobody connected: the session goes back to the map and
 	// the monitor stays for the session's next event.
@@ -4033,7 +4036,7 @@ async fn user_turn_save_failure_is_reported_before_the_cost_frame() {
 	// The user message is persisted at turn start; break persistence while the
 	// API call is in flight so only the post-turn save fails.
 	_env.arrived().notified().await;
-	break_session_persistence();
+	break_session_persistence(&session_id);
 
 	let assistant = read_until(&mut ws, |frame| frame["type"] == "assistant").await;
 	assert!(
@@ -5978,10 +5981,10 @@ async fn role_switch_restarts_the_keepalive_under_the_new_roles_config() {
 	let mut config = ws_fake_config();
 	config.cache_keepalive_enabled = true;
 	config.runtime_output_mode = Some("websocket".to_string());
-	// Keep the model, tools and prompt identical so the role switch preserves
-	// the cached prefix whose keepalive this test expects to restart.
+	// Stay in the assistant namespace: switching namespaces deliberately
+	// discards the last request so a ping cannot replay revoked skill bodies.
 	let mut outbound = config.role_map["assistant"].clone();
-	outbound.name = "outbound".to_string();
+	outbound.name = "assistant:outbound".to_string();
 	outbound.config.model.model = Some("anthropic:claude-sonnet-5-5".to_string());
 	config.roles.push(outbound.clone());
 	config.role_map.insert(outbound.name.clone(), outbound);
@@ -6000,7 +6003,7 @@ async fn role_switch_restarts_the_keepalive_under_the_new_roles_config() {
 		.remove(&id)
 		.expect("created session is in memory");
 	// Session creation uses the fake provider so this offline fixture needs no credentials.
-	session.apply_model_profile(&config.get_model_profile_for_role("outbound"));
+	session.apply_model_profile(&config.get_model_profile_for_role("assistant:outbound"));
 	session.session.messages[0].cached = true;
 	session.last_sent_messages = session.session.messages.clone();
 	server.sessions.lock().await.insert(id.clone(), session);
@@ -6017,11 +6020,14 @@ async fn role_switch_restarts_the_keepalive_under_the_new_roles_config() {
 
 	send_json(
 		&mut ws,
-		serde_json::json!({"type": "command", "session_id": id, "command": "role", "args": ["outbound"]}),
+		serde_json::json!({"type": "command", "session_id": id, "command": "role", "args": ["assistant:outbound"]}),
 	)
 	.await;
 	let status = read_until(&mut ws, |v| v["type"] == "status").await;
-	assert!(status["data"].to_string().contains("outbound"), "got: {status}");
+	assert!(
+		status["data"].to_string().contains("assistant:outbound"),
+		"got: {status}"
+	);
 	assert!(
 		server.state.keepalives.lock().unwrap().contains_key(&id),
 		"the keepalive restarts under the config the switched role's next turn uses"

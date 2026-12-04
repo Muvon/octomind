@@ -1245,12 +1245,14 @@ fn xml_summary_body() -> String {
 /// Inserts a memory-only session and initializes its session-scoped services.
 async fn install_session(agent: &Rc<OctomindAgent>, session_id: &str, mut session: ChatSession) {
 	session.session.info.name = session_id.to_owned();
+	session.role.clone_from(&agent.role);
+	session.session.info.role.clone_from(&agent.role);
 	agent
 		.sessions
 		.borrow_mut()
 		.insert(session_id.to_string(), (session, std::env::current_dir().expect("cwd")));
 	context::with_session_id(session_id.to_string(), async {
-		context::init_session_services("assistant", Default::default());
+		context::init_session_services(&agent.role, Default::default());
 	})
 	.await;
 }

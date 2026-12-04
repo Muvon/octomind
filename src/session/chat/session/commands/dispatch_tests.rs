@@ -667,7 +667,9 @@ async fn info_throughput_counts_reasoning_tokens() {
 }
 
 #[tokio::test]
+#[serial_test::serial]
 async fn new_preserves_old_identity_while_extraction_completes_for_its_owner() {
+	let _data = crate::session::chat::test_support::DataDirGuard::new();
 	crate::session::accounting::isolated(async {
 		use crate::session::accounting::{self, record_call, CallKind};
 		use crate::session::context::{cleanup_session, current_session_id, init_session_services, with_session_id};

@@ -51,7 +51,7 @@ pub fn get_tap_function() -> McpFunction {
 		freeform: None,
 		// The tapped agent may change anything its own tools can.
 		annotations: Some(rmcp::model::ToolAnnotations::new().read_only(false)),
-		description: r#"Delegate work to installed or session-private tap roles. A role is a pre-built agent persona — its own system prompt, model, and tool kit. Send the task, and the agent that fits it is matched and started for you; you name a role only after this tool has shown you its name. Use this tool to hand off a focused task, check its status, or stop it.
+		description: r#"Delegate work to installed or session-private tap roles. A role is a pre-built agent persona — its own system prompt, model, and tool kit. Start a named agent directly, or let Tap match the task when no role is specified. Use this tool to hand off a focused task, check its status, or stop it.
 
 When to use:
 - The current task fits an agent better than your generalist context (legal review, docker debugging, financial analysis, …).
@@ -62,8 +62,8 @@ Important: Every `run` call WITHOUT a `session` id starts a completely fresh age
 
 Matching:
 - `run` without `role` reads only `prompt` to match an agent, so the prompt must name the kind of work and the deliverable. The result names the role that took the task.
-- When no agent is matched, `run` returns an error, starts nothing, and lists the closest agents by name. Do not retry the same task by name or rephrase it to force a match. Do the task with your own tools or report that it is outside what you can do.
-- Pass `role` only with a name this tool returned: from create, in that list, or as the role of an earlier run. Never guess a name. No action lists every installed agent.
+- When the user or your instructions name a role, pass that exact name in `role`, even if Tap has never listed it or automatic matching failed. Tap checks whether you can reach it; report a rejection rather than substituting another agent or a shell command.
+- If automatic matching starts nothing, the closest names are diagnostic suggestions, not a list of permitted roles. Do not guess a role or rephrase the brief to force a match.
 
 Copies of yourself:
 - For a tap role, `role` set to your own name starts a fresh session of you: your prompt and tools, no memory of this conversation. Start several at once, each with a self-contained `prompt`.
@@ -94,7 +94,7 @@ Actions:
 				},
 				"role": {
 					"type": "string",
-					"description": "Agent to start for a new run, by the exact name this tool returned (e.g. 'developer'), or your own name to start a copy of yourself. Optional — omit it and the agent is matched from `prompt`. Ignored when resuming with `session` (the original role is kept). For persist and unpersist: the tag create returned."
+					"description": "Agent to start for a new run, by exact name (e.g. 'developer' when the user requests it; no prior lookup required), or your own name to start a copy of yourself. Optional — omit it and the agent is matched from `prompt`. Ignored when resuming with `session` (the original role is kept). For persist and unpersist: the tag create returned."
 				},
 				"session": {
 					"type": "string",

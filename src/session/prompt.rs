@@ -46,8 +46,8 @@ pub async fn create_system_prompt(project_dir: &Path, config: &crate::config::Co
 			prompt.push_str("Missing a tool that fits your role → capability(action=\"discover\"|\"enable\", …) to activate it (no handoff). ");
 		}
 		prompt.push_str(
-			"Task outside your role → tap(action=\"run\", prompt=\"…\") to hand off; the agent is matched from the prompt. \
-		A failed handoff → do not relaunch it unchanged: complete the task with the tools you have, or report the blocker.\n\
+			"For a handoff, use tap(action=\"run\", prompt=\"…\"). If the user or your instructions name a role, pass it in `role`; omit it for automatic matching. \
+		If a named handoff fails, report Tap's error instead of switching to the CLI or another role. Do not relaunch a failed call unchanged.\n\
 		</delegation>",
 		);
 	}

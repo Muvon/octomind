@@ -165,6 +165,16 @@ fn schema_documents_every_parameter() {
 }
 
 #[test]
+fn schema_allows_the_requested_role_without_prior_discovery() {
+	let function = get_tap_function();
+	assert!(function.description.contains("even if Tap has never listed it"));
+	let role = function.parameters["properties"]["role"]["description"]
+		.as_str()
+		.unwrap();
+	assert!(role.contains("no prior lookup required"));
+}
+
+#[test]
 fn schema_description_documents_actions_and_resume_contract() {
 	let function = get_tap_function();
 	for phrase in [
@@ -530,13 +540,17 @@ async fn run_with_an_unrelated_task_starts_nothing_and_names_the_closest_agents(
 		content.starts_with("No agent was matched to this task."),
 		"content: {content}"
 	);
-	// Show the closest reachable header without inviting a retry by name.
+	// A suggestion is diagnostic; it neither authorizes a guess nor rules out an explicit request.
 	assert!(
 		content
 			.contains("- developer — Rust build debugger. Debugs a failing Rust build and fixes the compile errors."),
 		"content: {content}"
 	);
-	assert!(content.contains("Do not retry this task by name"), "content: {content}");
+	assert!(
+		content.contains("call `run` with that exact `role`"),
+		"content: {content}"
+	);
+	assert!(content.contains("do not guess"), "content: {content}");
 	assert_eq!(runs, 0);
 }
 

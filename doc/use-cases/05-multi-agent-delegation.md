@@ -10,8 +10,9 @@ To start an installed role, call `tap`:
 ```
 
 The runtime matches the prompt to the best installed agent and starts it; the reply names the matched `role` and
-`title`. If no agent fits, `run` starts nothing and returns an error that lists the closest ones. To use one of
-them anyway, repeat the call with `role` set to its name.
+`title`. If no agent fits, `run` starts nothing and returns an error that lists the closest ones. If the user or your
+instructions specify a role, pass that exact name in `role` directly. It need not appear in the suggestions; Tap
+either starts the requested role or reports why it cannot.
 
 `run` starts in the background and returns its ID. On completion, the inbox receives a tap-run result labeled with the
 ID and role. Use these arguments to inspect, message, resume, or stop it:

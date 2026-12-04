@@ -45,9 +45,9 @@ const SHOWN_CANDIDATES: usize = 5;
 pub const NO_AGENT: &str =
 	"No agent matches this task. Do it with the tools you have, or report that it is outside what you can do.";
 
-/// Don't turn a low-confidence match into a named run by retrying it.
+/// A low-confidence match is not a reachability check for a named role.
 const NO_MATCH_RECOVERY: &str =
-	"Do not retry this task by name. Do it with the tools you have, or report that it is outside what you can do.";
+	"If the user or your instructions name a role, call `run` with that exact `role`. Otherwise do not guess: do the task yourself or report the blocker.";
 
 /// Tool error when a copy of an agent asks for another copy of itself.
 pub const COPY_OF_COPY: &str =
@@ -117,7 +117,7 @@ fn reach<'a>(
 fn unreachable_role(role: &str, reachable: &[&TapAgentHeader]) -> String {
 	let names: Vec<&str> = reachable.iter().map(|agent| agent.tag.as_str()).collect();
 	format!(
-		"`{role}` is not an agent you can reach. You can reach: {}. Call `run` again with `role` set to one of them, or without `role` to match the task.",
+		"`{role}` is not an agent you can reach. You can reach: {}.",
 		names.join(", ")
 	)
 }
@@ -194,8 +194,7 @@ pub async fn route_task(task: &str, role: Option<&str>, config: &crate::config::
 }
 
 /// The tool error for a task that starts nothing: `reason`, the best-ranked
-/// agents by name, and how the caller recovers. This list is the only
-/// place the caller learns a name, so it never has to guess one.
+/// agents by name, and how the caller recovers.
 fn closest_agents(reason: &str, ranked: &[(f32, &TapAgentHeader)]) -> String {
 	let lines: Vec<String> = ranked
 		.iter()

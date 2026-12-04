@@ -273,7 +273,7 @@ Automatic matching uses cosine similarities from the local embedding model:
 1. Score each reachable agent's title and description. The winner needs a score of at least 0.70 and a lead of at least 0.08 over the reachable runner-up.
 2. If no header wins, score every catalog agent again: 30% header score plus 70% of the best match against an owned skill's title and description. Keep the header score for an agent with no owned skills. Start an agent only if it is reachable, scores at least 0.62, and leads every other catalog agent, including unreachable ones, by at least 0.06. A plugin cannot replace the result or override an abstention.
 
-Routing compares metadata only; it does not load a skill. If nothing matches, `run` starts nothing and lists up to five closest reachable headers for diagnosis. An explicitly named `role` starts without matching, but the caller must not use it to retry an automatic abstention. A `role` outside the caller's reach is refused with an error that lists the names it can pass instead. A
+Routing compares metadata only; it does not load a skill. If nothing matches, `run` starts nothing and lists up to five closest reachable headers for diagnosis. When the user or the caller’s instructions specify an exact role, pass it directly, even after a no-match. The name need not appear in the suggestions; Tap checks reachability. Do not guess a role to force a handoff. A `role` outside the caller's reach is refused with an error that lists the names it can pass instead. A
 caller that reaches no agent gets `No agent matches this task. Do it with the tools you have, or report that it is
 outside what you can do.`
 

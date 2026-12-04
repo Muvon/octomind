@@ -7,7 +7,7 @@
 #   • Validate config: octomind config --validate
 
 # Configuration version (DO NOT MODIFY - used for automatic upgrades)
-version = 36
+version = 37
 
 # ═══════════════════════════════════════════════════════════════════════════════
 # SYSTEM-WIDE SETTINGS
@@ -645,7 +645,7 @@ knowledge_retention = 25
 # they do not all fit. 0 disables analysis-finding retention.
 analysis_findings_max_tokens = 6000
 
-# Single compression trigger in absolute tokens (0 = compression disabled).
+# Baseline compression trigger in absolute tokens (0 = compression disabled).
 # Compression becomes eligible once the full context exceeds this. How deep each
 # compression goes is NOT configured: it is computed per cycle from the measured
 # session growth rate and the context ceiling (the lower of
@@ -656,6 +656,10 @@ threshold = 120000
 # Idle compaction (on by default): when you send a message after the provider's
 # prompt cache has expired, compact first if the cost math says it saves money.
 idle = true
+
+# After a plugin advances an existing plan to its next task, check once whether
+# compacting early would pay. Never creates a plan or forces a fold.
+plan = true
 
 # Evidence-grounded causal compaction (PACT): runtime-owned task/constraint
 # pins, causal tool packets, an exact active frontier, attributed folds, and a

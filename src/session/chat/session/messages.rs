@@ -371,6 +371,7 @@ impl ChatSession {
 		// seam, so a deferral that held the previous turn does not carry into
 		// this one.
 		self.fold_deferral = None;
+		self.plan_boundary_pending = false;
 		self.session.info.note_turn_start();
 
 		// This response is owned by a genuine user turn, so a `done` report may

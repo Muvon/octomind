@@ -75,7 +75,7 @@ pub use roles::*;
 // Agent configuration - removed, now uses LayerConfig directly
 
 // Current config version - increment when making breaking changes
-pub const CURRENT_CONFIG_VERSION: u32 = 36;
+pub const CURRENT_CONFIG_VERSION: u32 = 37;
 
 /// Accepted only for old configs and tap manifests; remove in a later release.
 pub(crate) const DEPRECATED_SAMPLING_KEYS: [&str; 3] = ["temperature", "top_p", "top_k"];
@@ -194,7 +194,7 @@ impl Default for CompressionAttentionConfig {
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct CompressionConfig {
 	/// Absolute token threshold at which compression becomes eligible (0 = disabled).
-	/// This is the only compression knob: how deep each compression goes is
+	/// How deep each compression goes is
 	/// computed at runtime from the measured session growth rate and the context
 	/// ceiling (min of max_session_tokens_threshold and the model's usable window).
 	pub threshold: usize,
@@ -212,6 +212,8 @@ pub struct CompressionConfig {
 	/// Compact the conversation when a user message arrives after the provider's
 	/// prompt cache has expired and the cost math says the fold saves money.
 	pub idle: bool,
+	/// Allow a confirmed intermediate plan advance to prompt an early cost check.
+	pub plan: bool,
 	/// Evidence-grounded causal attention around conversation compression.
 	/// Defaulted defensively for development configs already stamped with the
 	/// current unreleased schema version; released older configs are migrated.

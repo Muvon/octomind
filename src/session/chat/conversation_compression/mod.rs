@@ -85,7 +85,7 @@ use anyhow::Result;
 ///
 /// Mirrors that check side-effect free, in its order: a background fold in
 /// flight lands first; the ceiling margin forces a fold past every gate;
-/// below the fire line nothing changes; at it, oversized tool results are
+/// below the fire line only a pending plan advance can start an early fold; at it, oversized tool results are
 /// trimmed before any gate; then a fold cooldown or a standing deferral holds
 /// the fold, and the amortization decides. `next_is_user_turn`: the next
 /// request opens a genuine user turn, which resets the runway, the cooldown
@@ -120,9 +120,10 @@ pub fn replaces_prefix_on_next_request(session: &ChatSession, config: &Config, n
 		info.consecutive_compressions,
 	);
 	if current_tokens < fire_line {
-		return false;
-	}
-	if has_oversized_tool_results(session, config.mcp_response_tokens_threshold) {
+		if next_is_user_turn || !config.compression.plan || !session.plan_boundary_pending {
+			return false;
+		}
+	} else if has_oversized_tool_results(session, config.mcp_response_tokens_threshold) {
 		return true;
 	}
 	if !next_is_user_turn {
@@ -151,6 +152,7 @@ pub fn replaces_prefix_on_next_request(session: &ChatSession, config: &Config, n
 /// CACHE-AWARE: Uses amortized cost analysis to determine if compression is profitable
 /// considering cache invalidation costs vs. future savings over estimated remaining turns
 pub async fn should_check_compression(session: &mut ChatSession, config: &Config) -> (bool, f64) {
+	let plan_advance = std::mem::take(&mut session.plan_boundary_pending) && config.compression.plan;
 	// UNIFIED TOKEN CALCULATION - Use the single source of truth
 	// This ensures consistency with display and all other systems
 	let mut current_tokens = session.get_full_context_tokens(config).await;
@@ -192,7 +194,8 @@ pub async fn should_check_compression(session: &mut ChatSession, config: &Config
 		session.session.info.consecutive_compressions,
 	);
 
-	if current_tokens < fire_line && current_tokens < ceiling {
+	let below_line = current_tokens < fire_line;
+	if below_line && !plan_advance {
 		log_debug!(
 			"Below compression fire line (current: {}, fire line: {}, ceiling: {})",
 			current_tokens,
@@ -206,7 +209,12 @@ pub async fn should_check_compression(session: &mut ChatSession, config: &Config
 	// the response cap — the same rule ingest applies, full body spilled to disk
 	// and still readable. Deterministic and free; when it alone drops the context
 	// back under the line there is no summarize call and no cache invalidation.
-	let trimmed = trim_oversized_tool_results(session, config.mcp_response_tokens_threshold);
+	// An early plan check may price a fold, not trim the prefix below the normal line.
+	let trimmed = if below_line {
+		0
+	} else {
+		trim_oversized_tool_results(session, config.mcp_response_tokens_threshold)
+	};
 	if trimmed > 0 {
 		let after = session.get_full_context_tokens(config).await;
 		log_info!(
@@ -223,7 +231,8 @@ pub async fn should_check_compression(session: &mut ChatSession, config: &Config
 	}
 
 	log_debug!(
-		"Adaptive compression fire line reached: current={}, fire_line={}, ceiling={}, post={}, growth={:.0}, runway={:.0}",
+		"Adaptive compression eligible: plan advance={}, current={}, fire_line={}, ceiling={}, post={}, growth={:.0}, runway={:.0}",
+		plan_advance,
 		current_tokens,
 		fire_line,
 		ceiling,
@@ -232,6 +241,9 @@ pub async fn should_check_compression(session: &mut ChatSession, config: &Config
 		runway
 	);
 
+	if below_line {
+		crate::session::notice::supervisor_notice("plan advanced; checking whether early compaction would save cost");
+	}
 	match fold_ratio(
 		session,
 		&session.session.info,
@@ -986,7 +998,8 @@ async fn finish_fold(
 		);
 	}
 
-	// The fold landed, so any deferral is spent either way.
+	// The fold landed, so neither a pending early check nor a deferral carries over.
+	session.plan_boundary_pending = false;
 	session.fold_deferral = None;
 
 	Ok(true)
@@ -1045,6 +1058,10 @@ async fn check_and_compress_conversation_inner(
 ) -> Result<bool> {
 	let force_done = matches!(trigger, CompressionTrigger::Done);
 	let idle = matches!(trigger, CompressionTrigger::Idle);
+	// A forced task boundary or work already in flight supersedes an early check.
+	if force_done || session.fold_job.is_some() {
+		session.plan_boundary_pending = false;
+	}
 
 	// A background fold in flight: collect it when finished (or when a forced
 	// trigger cannot wait), otherwise leave it running and skip fresh checks —

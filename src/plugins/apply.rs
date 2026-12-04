@@ -81,7 +81,8 @@ pub fn settle(session_id: &str, session: Option<&mut Session>) {
 	crate::mcp::runtime::skill_auto::sync_plugin_skill_dirs(session_id);
 }
 
-fn apply_plan(chat_session: &ChatSession, update: PlanUpdate) -> Result<()> {
+fn apply_plan(chat_session: &mut ChatSession, update: PlanUpdate) -> Result<()> {
+	let advance = matches!(update, PlanUpdate::Advance { .. });
 	match update {
 		PlanUpdate::Start { title, tasks } => plan::sidecar_start(&title, &directives(tasks)),
 		PlanUpdate::Advance { summary } => plan::sidecar_advance(&summary),
@@ -92,7 +93,9 @@ fn apply_plan(chat_session: &ChatSession, update: PlanUpdate) -> Result<()> {
 			Ok(())
 		}
 		PlanUpdate::Finish { summary } => plan::sidecar_finish(&summary),
-	}
+	}?;
+	chat_session.plan_boundary_pending = advance && plan::current_phase().is_some();
+	Ok(())
 }
 
 fn directives(tasks: Vec<PlanTaskSpec>) -> Vec<PlanTaskDirective> {

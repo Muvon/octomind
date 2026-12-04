@@ -3916,3 +3916,65 @@ async fn compaction_sends_nothing_without_a_plugin() {
 	super::send_compact_after(&session).await;
 	assert!(!crate::plugins::active("compact-no-plugin-unit"));
 }
+
+#[tokio::test]
+async fn confirmed_intermediate_plan_advance_checks_below_the_threshold_once() {
+	use crate::plugins::{apply::apply, Effects};
+	let (mut session, mut config) = session_past_the_fire_line().await;
+	config.compression.threshold = 140_000;
+	let id = format!("plan-compaction-{}", uuid::Uuid::new_v4());
+	session.session.info.name.clone_from(&id);
+	crate::session::context::with_session_id(id, async {
+		for (update, expected) in [
+			(json!({"action":"advance","summary":"no active plan"}), false),
+			(json!({"action":"start","title":"Ship","tasks":[{"title":"build","done_when":"built"},{"title":"verify","done_when":"checked"}]}), false),
+			(json!({"action":"revise","reason":"clarify the route","tasks":[{"title":"build","done_when":"built"},{"title":"verify","done_when":"checked"}]}), false),
+			(json!({"action":"advance","summary":"built"}), true),
+			(json!({"action":"advance","summary":"checked"}), false),
+			(json!({"action":"finish","summary":"done"}), false),
+		] {
+			apply(&mut session, Effects { plan: Some(serde_json::from_value(update).unwrap()), ..Default::default() }).await.unwrap();
+			assert_eq!(super::should_check_compression(&mut session,&config).await.0,expected);
+			assert!(!super::should_check_compression(&mut session,&config).await.0);
+		}
+	}).await;
+}
+
+#[tokio::test]
+async fn plan_advance_hint_respects_switches_cooldown_and_new_user_turns() {
+	let (mut session, mut config) = session_past_the_fire_line().await;
+	let ordinary_threshold = config.compression.threshold;
+	config.compression.threshold = 140_000;
+	session.plan_boundary_pending = true;
+	assert!(super::replaces_prefix_on_next_request(&session, &config, false));
+	assert!(!super::replaces_prefix_on_next_request(&session, &config, true));
+
+	config.compression.plan = false;
+	assert!(!super::replaces_prefix_on_next_request(&session, &config, false));
+	assert!(!super::should_check_compression(&mut session, &config).await.0);
+	assert!(!session.plan_boundary_pending);
+
+	// Opt-out disables only the new timing hint, not normal compaction.
+	config.compression.threshold = ordinary_threshold;
+	assert!(super::should_check_compression(&mut session, &config).await.0);
+	config.compression.plan = true;
+	config.compression.threshold = 0;
+	session.plan_boundary_pending = true;
+	assert!(!super::should_check_compression(&mut session, &config).await.0);
+
+	config.compression.threshold = 140_000;
+	session.fold_cooldown_until_call = session.session.info.total_api_calls + 5;
+	session.plan_boundary_pending = true;
+	assert!(!super::replaces_prefix_on_next_request(&session, &config, false));
+	let (_tx, rx) = tokio::sync::watch::channel(false);
+	assert!(
+		!super::check_and_compress_conversation(&mut session, &config, rx, CompressionTrigger::Automatic)
+			.await
+			.unwrap()
+	);
+	assert!(!session.plan_boundary_pending);
+
+	session.plan_boundary_pending = true;
+	session.add_user_message("Handle a new task.").unwrap();
+	assert!(!session.plan_boundary_pending);
+}

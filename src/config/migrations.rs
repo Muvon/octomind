@@ -203,7 +203,7 @@ fn plan() -> MigrationPlan {
 			VersionMigration {
 				from: 27,
 				to: 28,
-				apply: add_v28_idle_compaction,
+				apply: |doc, template| add_compression_switch(doc, template, "idle"),
 			},
 			VersionMigration {
 				from: 28,
@@ -244,6 +244,11 @@ fn plan() -> MigrationPlan {
 				from: 35,
 				to: 36,
 				apply: |document, _| remove_v36_agents(document),
+			},
+			VersionMigration {
+				from: 36,
+				to: 37,
+				apply: |doc, template| add_compression_switch(doc, template, "plan"),
 			},
 		],
 	)
@@ -837,16 +842,33 @@ fn remove_sampling_keys(table: &mut dyn toml_edit::TableLike) {
 	}
 }
 
-/// Add the required `compression.idle` switch (on); an existing value is kept.
-fn add_v28_idle_compaction(document: &mut toml_edit::DocumentMut, template: &toml_edit::DocumentMut) -> Result<()> {
+/// Fill a newly introduced compression switch from the template without replacing user choices.
+fn add_compression_switch(
+	document: &mut toml_edit::DocumentMut,
+	template: &toml_edit::DocumentMut,
+	key: &str,
+) -> Result<()> {
 	let template_compression = required_table(template.as_table(), "compression", "embedded config")?;
+	if let Some(inline) = document
+		.get_mut("compression")
+		.and_then(toml_edit::Item::as_inline_table_mut)
+	{
+		if !inline.contains_key(key) {
+			let value = template_compression
+				.get(key)
+				.and_then(toml_edit::Item::as_bool)
+				.with_context(|| format!("embedded config must contain a boolean 'compression.{key}'"))?;
+			inline.insert(key, toml_edit::Value::from(value));
+		}
+		return Ok(());
+	}
 	let compression = ensure_table(
 		document.as_table_mut(),
 		template.as_table(),
 		"compression",
 		"user config",
 	)?;
-	merge_missing(compression, template_compression, "idle")
+	merge_missing(compression, template_compression, key)
 }
 
 fn add_v26_model_timeouts_and_transport(

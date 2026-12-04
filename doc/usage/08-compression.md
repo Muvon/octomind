@@ -44,10 +44,11 @@ max_session_tokens_threshold = 300000
 knowledge_retention = 25
 analysis_findings_max_tokens = 6000
 
-# The single compression trigger, in absolute tokens (0 = compression disabled).
+# The baseline compression trigger, in absolute tokens (0 = compression disabled).
 # Depth is NOT configured — it is computed per cycle from the measured session
 # growth rate and the context ceiling.
 threshold = 120000
+plan = true
 
 [compression.model]
 name = "openai:gpt-5.6-luna"
@@ -63,6 +64,7 @@ The example uses an explicit compression model override; the shipped name is `oc
 | Field | Shipped default | Purpose |
 |-------|-----------------|---------|
 | `compression.threshold` | `120000` | Soft automatic trigger; `0` disables automatic folding |
+| `compression.plan` | `true` | Consider an early fold once when a plugin advances an existing plan to its next task |
 | `compression.knowledge_retention` | `25` | Maximum rolling critical-knowledge entries |
 | `compression.analysis_findings_max_tokens` | `6000` | Retained findings budget; `0` disables this channel |
 | `compression.attention.enabled` | `false` | Enable attributed PACT summaries |
@@ -70,6 +72,11 @@ The example uses an explicit compression model override; the shipped name is `oc
 | `compression.attention.telemetry` | `true` | Write local compression diagnostics |
 | `compression.attention.governance.enabled` | `true` | Preserve and verify runtime-owned governance context |
 | `compression.attention.governance.verify_hash` | `true` | Verify governance before committing a fold |
+
+Plan completion is a timing hint, not a command to fold: the normal cost, cooldown and safety checks still apply.
+An interactive terminal shows a notice when that early check runs; the notice does not mean a fold happened.
+Starting, revising or finishing a plan does not request compaction. Set `plan = false` to keep the
+usual automatic policy without this hint; it does not change how the plugin manages plans.
 
 To enable attributed PACT summaries, set these tables after scalar `[compression]` fields; replace existing tables
 rather than defining the same table twice:

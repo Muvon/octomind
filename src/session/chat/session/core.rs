@@ -233,6 +233,8 @@ pub struct ChatSession {
 	/// when a background fold fails or is discarded, so a broken folder is
 	/// retried on the runway ladder instead of on every round.
 	pub fold_cooldown_until_call: usize,
+	/// Consider an early fold once, after a confirmed intermediate plan advance.
+	pub plan_boundary_pending: bool,
 	/// The decision model's last decline, with the plan step it was about
 	/// (runtime-only). A bare refusal carries nothing to judge, so the reason is
 	/// recorded and the next eligible fold weighs it against state the runtime
@@ -391,6 +393,7 @@ impl ChatSession {
 			prompt_calibration: None,
 			wait_history: Default::default(),
 			fold_cooldown_until_call: 0,
+			plan_boundary_pending: false,
 			fold_deferral: None,
 			schema: None, // Schema set later via CLI override
 			critical_knowledge: Vec::new(),
@@ -600,6 +603,7 @@ impl ChatSession {
 						prompt_calibration: None,
 						wait_history: Default::default(),
 						fold_cooldown_until_call: 0,
+						plan_boundary_pending: false,
 						fold_deferral: None,
 						schema: None,                   // Schema applied after init via CLI override
 						critical_knowledge: Vec::new(), // Will be restored from session log below
@@ -1492,6 +1496,7 @@ impl ChatSession {
 			prompt_calibration: None,
 			wait_history: Default::default(),
 			fold_cooldown_until_call: 0,
+			plan_boundary_pending: false,
 			fold_deferral: None,
 			schema: None,
 			critical_knowledge: Vec::new(),

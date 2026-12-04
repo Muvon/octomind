@@ -67,7 +67,7 @@ octomind config --validate
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| `version` | u32 | `36` | Config version. Do not modify. Used for automatic upgrades. |
+| `version` | u32 | `37` | Config version. Do not modify. Used for automatic upgrades. |
 | `log_level` | string | `"info"` | Logging verbosity: `"none"`, `"info"`, `"debug"` |
 | `default` | string | `"assistant"` | Default agent for bare `run`, `acp`, and `server`. See note below. |
 | `sandbox` | bool | `false` | Restrict writes for `run`, `acp`, and `server`; those commands also accept `--sandbox`. |
@@ -77,7 +77,7 @@ octomind config --validate
 > **About the `default` value:** `"assistant"` is a **tap agent** shipped by the built-in default tap `muvon/tap` (which resolves to the GitHub repo `github.com/muvon/octomind-tap`) — *not* a role defined in this config file. It is the global assistant. A name resolves against your local `[[roles]]` first, so a local role with the same name as a tap agent takes priority; otherwise it starts the tap agent of that name. The value is a tag: `<namespace>` for the base agent of a namespace, or `<namespace>:<variant>` for a variant from a private tap; `<namespace>:default` is the base agent.
 
 ```toml
-version = 36
+version = 37
 log_level = "info"
 default = "assistant"
 sandbox = false
@@ -540,6 +540,7 @@ Automatic context compression system.
 | `knowledge_retention` | usize | `25` | Max critical knowledge entries retained across compressions |
 | `analysis_findings_max_tokens` | usize | `6000` | Hard token budget for retained analysis findings; `0` disables retention |
 | `threshold` | usize | `120000` | Baseline automatic compression trigger in tokens; `0` disables automatic checks, while `/done` can still force compression |
+| `plan` | bool | `true` | After a plugin confirms a task complete and another plan task remains, consider one early fold under the normal cost and safety checks |
 
 The automatic trigger adapts within a long turn: successive folds raise the baseline geometrically, capped under the
 usable ceiling; a real user turn resets it. Compression may therefore wait beyond `threshold`.
@@ -597,6 +598,7 @@ Model used for compression decisions and summary generation.
 knowledge_retention = 25
 analysis_findings_max_tokens = 6000
 threshold = 120000
+plan = true
 
 [compression.model]
 name = "octohub:auto"

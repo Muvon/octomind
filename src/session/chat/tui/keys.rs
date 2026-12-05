@@ -203,6 +203,7 @@ fn edit_key(screen: &mut Screen, key: KeyEvent, effects: &mut Vec<Effect>) {
 	let mods = key.modifiers;
 	let word_mods = mods.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT);
 	match key.code {
+		KeyCode::Enter if mods.contains(KeyModifiers::CONTROL) => send_now(screen, effects),
 		KeyCode::Enter if mods.intersects(KeyModifiers::ALT | KeyModifiers::SHIFT) => composer.insert("\n"),
 		KeyCode::Enter => submit(screen, false, effects),
 		_ if ctrl(&key, 'j') => composer.insert("\n"),
@@ -356,6 +357,17 @@ fn submit(screen: &mut Screen, add_only: bool, effects: &mut Vec<Effect>) {
 	} else {
 		screen.busy = true;
 		let _ = screen.submit.send(Submission::Line(queued));
+	}
+}
+
+/// Ctrl+Enter: send now. While the agent works, queue the message and
+/// interrupt the turn, so the queue goes out at once instead of after the
+/// running step.
+fn send_now(screen: &mut Screen, effects: &mut Vec<Effect>) {
+	let was_busy = screen.busy;
+	submit(screen, false, effects);
+	if was_busy && !screen.queue.is_empty() && !screen.interrupted {
+		interrupt(screen, effects);
 	}
 }
 

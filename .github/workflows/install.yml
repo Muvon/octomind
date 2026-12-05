@@ -14,17 +14,25 @@ on:
     paths:
       - install.ps1
       - .github/workflows/install.yml
+    # `closed` starts a run whose jobs are all skipped. The run shares the pull
+    # request's concurrency group, so it cancels the one still in progress when the
+    # pull request is merged or closed.
+    types: [opened, synchronize, reopened, closed]
 
 permissions:
   contents: read
 
+# A new push supersedes whatever is still running for the same group.
+# The pull request number, not github.ref, names a pull request's group, so the
+# `closed` run lands in it.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
   install-ps1:
     name: install.ps1 (${{ matrix.shell }})
+    if: github.event.action != 'closed'
     runs-on: windows-latest
     strategy:
       fail-fast: false

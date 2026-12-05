@@ -53,9 +53,9 @@ dependencies = [
 
 [[package]]
 name = "ahash"
-version = "0.8.15"
+version = "0.8.16"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3019c0b8d883a8a17df3129e417ef463c087807d245e8881a31d583dee1c0519"
+checksum = "df3ca8d1551af9c10613a1d38022524dc2ea76206f87b36e9d273bbe8e3e8d05"
 dependencies = [
  "cfg-if",
  "getrandom 0.4.3",
@@ -3371,9 +3371,9 @@ dependencies = [
 
 [[package]]
 name = "octolib"
-version = "0.58.7"
+version = "0.58.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d6ccf1a3d1eee1ba1507d03a9031bc2f3cfb97ef261949dfa081c7955fe66a48"
+checksum = "ea9f6eb02a03dbcf7d66b9ab6f949a1a9dd7aa9815c840354c71723677bdc8fb"
 dependencies = [
  "anyhow",
  "arc-swap",
@@ -5690,9 +5690,9 @@ dependencies = [
 
 [[package]]
 name = "ureq-proto"
-version = "0.7.1"
+version = "0.7.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "622dce33c252115466d83f63e9744a18f12b4406aae51a01c15ad8fcf1185eb3"
+checksum = "cab9375d563e483ef4fa1268fbd7c0fefc0e39598920872e1e7eff4f05210b57"
 dependencies = [
  "base64 0.23.1",
  "http",

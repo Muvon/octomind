@@ -16,7 +16,9 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(feature = "server")]
+use std::path::PathBuf;
 
 /// The largest WebSocket message either side of this protocol sends or accepts.
 /// A relay in between (the cloud API) must accept this much, so every reply
@@ -171,6 +173,7 @@ impl Attachment {
 	/// extension from `media_type` — that would need a mime→extension table
 	/// kept in sync across two repos forever, and any drift becomes a silent
 	/// "file not found".
+	#[cfg(feature = "server")]
 	pub(crate) fn resolve_path(&self, media_root: &Path) -> Result<PathBuf, String> {
 		self.validate_id()?;
 		let prefix = format!("{}.", self.id);
@@ -330,6 +333,7 @@ pub struct RunLogPayload {
 }
 
 impl RunLogPayload {
+	#[cfg(feature = "server")]
 	pub(crate) fn error(request: RunLogMessage, error: String) -> Self {
 		Self {
 			session_id: request.session_id,
@@ -825,6 +829,7 @@ pub enum ObserverMessage {
 
 impl ObserverMessage {
 	/// Strings, numbers and flags only: serializing cannot fail.
+	#[cfg(feature = "server")]
 	pub(crate) fn text(&self) -> String {
 		serde_json::to_string(self).expect("observer frames are plain data")
 	}
@@ -832,6 +837,7 @@ impl ObserverMessage {
 
 /// A session frame, already serialized, wrapped for an observer. The frame text
 /// is embedded as it is, `stream_seq` included, never parsed and re-serialized.
+#[cfg(feature = "server")]
 pub(crate) fn observed_frame(session_id: &str, stream: &str, frame: &str) -> String {
 	format!(
 		r#"{{"type":"observed","session_id":{},"stream":{},"frame":{}}}"#,

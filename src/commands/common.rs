@@ -71,6 +71,7 @@ pub async fn startup(tag: Option<&str>, config: &Config, is_interactive: bool) -
 /// Initialize MCP servers only (no tap/dep resolution). Used by the server command,
 /// which sets up tracing between config resolution and MCP init.
 /// Shows a spinner in interactive mode, silent otherwise.
+#[cfg(feature = "server")]
 pub async fn startup_mcp_only(role: &str, config: &Config, is_interactive: bool) -> Result<()> {
 	if is_interactive {
 		let spinner = make_spinner();

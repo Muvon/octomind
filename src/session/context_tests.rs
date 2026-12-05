@@ -197,8 +197,8 @@ async fn test_notification_sender_registry() {
 
 	// send_notification resolves the sender through the task-local id
 	with_session_id(sid.clone(), async {
-		send_notification(crate::websocket::ServerMessage::Assistant(
-			crate::websocket::AssistantPayload {
+		send_notification(crate::protocol::ServerMessage::Assistant(
+			crate::protocol::AssistantPayload {
 				content: "ping".to_string(),
 				session_id: String::new(),
 				step: None,
@@ -207,7 +207,7 @@ async fn test_notification_sender_registry() {
 	})
 	.await;
 	match rx.try_recv().expect("notification delivered") {
-		crate::websocket::ServerMessage::Assistant(payload) => {
+		crate::protocol::ServerMessage::Assistant(payload) => {
 			assert_eq!(payload.content, "ping");
 		}
 		other => panic!("unexpected message: {:?}", other),

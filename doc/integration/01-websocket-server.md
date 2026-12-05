@@ -914,7 +914,7 @@ If an owner exits, a client re-elects on a transport failure and resubmits the r
 ## See also
 
 - [ACP Protocol](02-acp-protocol.md) — alternate stdio transport.
-- [Protocol source](../../src/websocket/protocol.rs) and [server source](../../src/websocket/server.rs).
+- [Protocol source](../../src/protocol.rs) and [server source](../../src/websocket/server.rs).
 - [CLI flags](../../src/commands/server.rs), [paths](../../src/directories.rs), and [logging
   filter](../../src/logging/tracing_setup.rs).
 

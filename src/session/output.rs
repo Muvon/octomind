@@ -24,7 +24,7 @@
 //! Uses trait-based abstraction with static dispatch for zero-cost performance.
 //! All sinks are zero-sized types (ZST) that compile down to direct function calls.
 
-use crate::websocket::ServerMessage;
+use crate::protocol::ServerMessage;
 use regex::Regex;
 use std::io::IsTerminal;
 use std::sync::LazyLock;

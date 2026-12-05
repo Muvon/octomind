@@ -149,7 +149,7 @@ pub async fn load_env_skills(session: &mut crate::session::chat::session::ChatSe
 				// Emit structured event for JSONL/WebSocket consumers
 				if let Some(sid) = &session_id {
 					crate::session::context::add_env_skill(sid, name);
-					crate::mcp::process::send_notification_message(crate::websocket::ServerMessage::skill(
+					crate::mcp::process::send_notification_message(crate::protocol::ServerMessage::skill(
 						"activate",
 						&name_str,
 						Some("env(OCTOMIND_SKILLS)".to_string()),
@@ -791,7 +791,7 @@ async fn auto_activate_skill(
 
 			// Emit structured event for JSONL/WebSocket consumers
 			if let Some(sid) = crate::session::context::current_session_id() {
-				crate::mcp::process::send_notification_message(crate::websocket::ServerMessage::skill(
+				crate::mcp::process::send_notification_message(crate::protocol::ServerMessage::skill(
 					"activate",
 					name,
 					Some(trigger.to_string()),

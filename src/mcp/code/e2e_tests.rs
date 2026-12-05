@@ -21,7 +21,7 @@ use crate::config::{Config, McpServerConfig};
 use crate::mcp::{
 	execute_tool_call, get_available_functions, get_model_functions, tool_map, McpToolCall, McpToolResult,
 };
-use crate::websocket::ServerMessage;
+use crate::protocol::ServerMessage;
 use serde_json::json;
 use serial_test::serial;
 use std::collections::HashMap;
@@ -544,6 +544,7 @@ async fn code_mode_works_for_a_role_without_the_core_server() {
 	stop();
 }
 
+#[cfg(feature = "tui")]
 #[serial]
 #[tokio::test]
 async fn cli_shell_records_exact_command_and_paired_tool_output_without_an_api_call() {

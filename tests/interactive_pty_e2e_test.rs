@@ -18,8 +18,8 @@
 //! reedline input layer, and terminal rendering ever execute under test.
 //!
 //! Unix only: the driver needs Python's `pty` module, which does not exist on
-//! Windows.
-#![cfg(unix)]
+//! Windows. It also needs the `tui` feature: other builds have no interactive session.
+#![cfg(all(unix, feature = "tui"))]
 
 #[path = "fixtures/template_with_assistant_role.rs"]
 mod template_with_assistant_role;

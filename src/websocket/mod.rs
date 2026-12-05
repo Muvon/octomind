@@ -14,14 +14,8 @@
 
 // WebSocket module for server functionality
 
-pub mod protocol;
 pub(crate) mod run_events;
 pub mod server;
 pub(crate) mod stream;
 
-// Re-export main types
-pub use protocol::{
-	AssistantPayload, ClientMessage, CostPayload, ErrorPayload, McpNotificationPayload, ServerMessage, StatusPayload,
-	ThinkingPayload, ToolResultPayload, ToolUsePayload,
-};
 pub use server::WebSocketServer;

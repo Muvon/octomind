@@ -181,7 +181,7 @@ fn injection_display(msg: &InboxMessage) -> (String, &str) {
 
 /// Render the source separately so the first content line participates in Markdown layout.
 pub fn display_injected_input(msg: &InboxMessage, config: &crate::config::Config) {
-	use crate::session::chat::markdown::{is_markdown_content, MarkdownRenderer};
+	use crate::session::chat::markdown::{is_markdown_content, render_markdown};
 	use colored::Colorize;
 
 	let icon = msg.source.display_icon();
@@ -189,10 +189,9 @@ pub fn display_injected_input(msg: &InboxMessage, config: &crate::config::Config
 	println!("{} {}", icon, format!("[{label}]").bold());
 	// An agent's report is markdown: render it the way an assistant reply is.
 	if config.enable_markdown_rendering && is_markdown_content(body) {
-		let theme = config.markdown_theme.parse().unwrap_or_default();
-		match MarkdownRenderer::with_theme(theme).render_and_print(body) {
-			Ok(()) => return,
-			Err(e) => crate::log_debug!("Injected message markdown rendering failed: {}", e),
+		if let Some(text) = render_markdown(body, &config.markdown_theme) {
+			print!("{}", text);
+			return;
 		}
 	}
 	for line in body.lines() {

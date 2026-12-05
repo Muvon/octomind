@@ -41,6 +41,7 @@ use tokio_util::task::TaskTracker;
 use crate::config::mcp::McpServerConfig;
 use crate::config::{Config, ReasoningEffortConfig};
 use crate::mcp::elicitation::Answerer;
+use crate::protocol::ServerMessage;
 use crate::session::cache_keepalive::{KeepaliveHandle, WaitKind};
 use crate::session::cancellation::SessionCancellation;
 use crate::session::chat::session::commands::CopyScope;
@@ -49,7 +50,6 @@ use crate::session::chat::session::{
 	setup_system_prompt_and_cache, ChatSession, GenericSessionArgs,
 };
 use crate::session::output::{OutputMode, WebSocketSink};
-use crate::websocket::ServerMessage;
 use crate::{log_debug, log_error, log_info};
 
 /// The one auth method we advertise: the `octomind login` device flow, driven
@@ -577,7 +577,7 @@ fn edit_diffs(params: &serde_json::Value, session_id: &str) -> Vec<ToolCallConte
 /// the client what the call is (`kind`), which files it works on (`locations`)
 /// and, for an edit, what changes (`content`). The diff comes from the input:
 /// a tool result is the tool's own report, not the text it wrote.
-fn tool_call_for(tool_use: &crate::websocket::ToolUsePayload) -> ToolCall {
+fn tool_call_for(tool_use: &crate::protocol::ToolUsePayload) -> ToolCall {
 	let locations = extract_locations(&tool_use.params, &tool_use.session_id);
 	let kind = tool_kind(&tool_use.tool, !locations.is_empty());
 	let content = if kind == ToolKind::Edit {
@@ -786,10 +786,7 @@ fn build_available_commands() -> Vec<AvailableCommand> {
 	// the handlers accept.
 	let copy_hint = format!("[{}]", CopyScope::ALL.map(CopyScope::name).join("|"));
 	let effort_hint = format!("[{}]", ReasoningEffortConfig::ALL.map(|level| level.as_str()).join("|"));
-	let context_hint = format!(
-		"[{}]",
-		crate::session::chat_helper::CommandCompleter::get_context_filters().join("|")
-	);
+	let context_hint = format!("[{}]", crate::session::chat::context_filters().join("|"));
 
 	vec![
 		AvailableCommand::new("help", "Show available commands"),

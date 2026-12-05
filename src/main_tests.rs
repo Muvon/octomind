@@ -36,6 +36,7 @@ fn configure_first_run_excludes_noninteractive_modes_and_other_commands() {
 		vec!["octomind", "run", "--format", "jsonl"],
 		vec!["octomind", "run", "--daemon"],
 		vec!["octomind", "acp"],
+		#[cfg(feature = "server")]
 		vec!["octomind", "server"],
 		vec!["octomind", "workflow"],
 		vec!["octomind", "send", "--name", "session", "hello"],

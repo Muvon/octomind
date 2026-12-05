@@ -13,7 +13,7 @@
 // limitations under the License.
 
 use super::*;
-use crate::websocket::protocol::{AssistantPayload, SessionMessage};
+use crate::protocol::{AssistantPayload, SessionMessage};
 use tokio::sync::mpsc::Receiver;
 
 fn assistant(content: &str) -> ServerMessage {

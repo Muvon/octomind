@@ -26,6 +26,8 @@
 // The server's connection future is laid out in this crate: it needs the
 // library's own limit (src/lib.rs).
 #![recursion_limit = "1024"]
+// Only builds with the WebSocket server have one to test.
+#![cfg(feature = "server")]
 
 #[path = "fixtures/template_with_assistant_role.rs"]
 mod template_with_assistant_role;

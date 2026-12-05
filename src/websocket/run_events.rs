@@ -12,11 +12,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use super::protocol::{RunEvent, RunEventPayload, RunLogMessage, RunLogPayload, ServerMessage};
 use super::server::WsSender;
+use crate::protocol::{RunEvent, RunEventPayload, RunLogMessage, RunLogPayload, ServerMessage};
 use crate::session::tap_runs::{self, TapJobStatus};
 use anyhow::{Context, Result};
-use serde_json::Value;
 use std::collections::{HashMap, VecDeque};
 use std::path::Path;
 use tokio_tungstenite::tungstenite::Message;
@@ -292,77 +291,6 @@ pub(crate) fn disk_events(dir: &Path, run_id: &str) -> Result<Option<Vec<RunEven
 		});
 	}
 	Ok(Some(events))
-}
-
-fn required_string(value: &Value, key: &str) -> Result<String> {
-	Ok(value
-		.get(key)
-		.and_then(Value::as_str)
-		.with_context(|| format!("{key}: string required"))?
-		.to_string())
-}
-
-pub(crate) fn acp_events(msg: &Value) -> Result<Vec<RunEvent>> {
-	let mut events = Vec::new();
-	if let Some(usage) = msg.pointer("/params/_meta/octomind.usage") {
-		events.push(RunEvent::Usage {
-			cost: usage
-				.get("session_cost")
-				.and_then(Value::as_f64)
-				.context("octomind.usage.session_cost missing")?,
-			input_tokens: usage
-				.get("input_tokens")
-				.and_then(Value::as_u64)
-				.context("octomind.usage.input_tokens missing")?,
-			output_tokens: usage
-				.get("output_tokens")
-				.and_then(Value::as_u64)
-				.context("octomind.usage.output_tokens missing")?,
-		});
-	}
-	if let Some(update) = msg.pointer("/params/update") {
-		let event = match update.get("sessionUpdate").and_then(Value::as_str) {
-			Some(kind @ ("agent_message_chunk" | "agent_thought_chunk")) => {
-				// ACP chunks may contain media rather than text.
-				update
-					.pointer("/content/text")
-					.and_then(Value::as_str)
-					.filter(|s| !s.is_empty())
-					.map(|text| {
-						let content = text.to_string();
-						if kind == "agent_message_chunk" {
-							RunEvent::Assistant { content }
-						} else {
-							RunEvent::Thinking { content }
-						}
-					})
-			}
-			Some("tool_call") => Some(RunEvent::ToolUse {
-				tool: required_string(update, "title")?,
-				tool_id: required_string(update, "toolCallId")?,
-				// ACP allows absent rawInput for calls without exposed parameters.
-				params: update.get("rawInput").cloned().unwrap_or(Value::Null),
-			}),
-			Some("tool_call_update") => match update.get("status").and_then(Value::as_str) {
-				Some(status @ ("completed" | "failed")) => Some(RunEvent::ToolResult {
-					tool_id: required_string(update, "toolCallId")?,
-					// ACP permits a terminal status without rawOutput.
-					content: match update.get("rawOutput") {
-						Some(Value::String(text)) => text.clone(),
-						Some(value) => value.to_string(),
-						None => String::new(),
-					},
-					success: Some(status == "completed"),
-				}),
-				_ => None,
-			},
-			_ => None,
-		};
-		if let Some(event) = event {
-			events.push(event);
-		}
-	}
-	Ok(events)
 }
 
 #[cfg(test)]

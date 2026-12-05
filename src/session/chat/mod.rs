@@ -20,18 +20,24 @@ mod command_executor;
 mod commands;
 pub(crate) mod conversation_compression;
 mod cost_tracker;
+#[cfg(feature = "tui")]
 mod edit_mode;
+#[cfg(feature = "tui")]
 pub mod elicitation;
 pub(crate) mod file_context;
 pub mod formatting;
+#[cfg(feature = "tui")]
 mod input;
 pub mod markdown;
 mod message_handler;
+#[cfg(feature = "tui")]
 mod prompt;
+#[cfg(feature = "tui")]
 mod reedline_adapter;
 pub(crate) mod response;
 pub mod session;
 mod status_prefix;
+#[cfg(feature = "tui")]
 mod syntax;
 #[cfg(test)]
 pub(crate) mod test_support;
@@ -44,20 +50,28 @@ pub use animation::format_elapsed_time;
 pub use animation_manager::{get_animation_manager, AnimationManager};
 pub use assistant_output::print_assistant_response;
 pub use command_executor::{command_exists, execute_command_layer, get_command_help, list_available_commands};
+pub(crate) use commands::{context_filters, plugin_command_names};
 pub use commands::{
 	Reach, BUILTIN_COMMANDS, CLEAR_COMMAND, COMMANDS, COPY_COMMAND, DONE_COMMAND, EXIT_COMMAND, HELP_COMMAND,
 	QUIT_COMMAND, RUN_COMMAND,
 };
 pub use conversation_compression::detached::run_detached_fold;
 pub use cost_tracker::CostTracker;
+#[cfg(feature = "tui")]
 pub use edit_mode::EmacsWithShortcutHelp;
 pub use formatting::format_duration;
-pub use input::{read_user_input, strip_ansi, InputResult};
-pub use markdown::{is_markdown_content, MarkdownRenderer, MarkdownTheme};
+#[cfg(feature = "tui")]
+pub use input::{read_user_input, InputResult};
+#[cfg(feature = "tui")]
+pub use markdown::MarkdownRenderer;
+pub use markdown::{is_markdown_content, MarkdownTheme};
 pub use message_handler::MessageHandler;
+#[cfg(feature = "tui")]
 pub use prompt::ChatPrompt;
 pub use response::process_response;
-pub use session::{format_number, run_interactive_session, run_interactive_session_with_input, ChatSession};
+#[cfg(feature = "tui")]
+pub use session::run_interactive_session;
+pub use session::{format_number, run_interactive_session_with_input, ChatSession};
 pub use thinking_display::display_thinking;
 pub use tool_display::{
 	block_blank, block_close_err, block_close_ok, block_line, block_open, block_row, block_row_text, block_section,

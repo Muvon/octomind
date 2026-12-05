@@ -7,7 +7,7 @@ Open-source AI coding agent and agent runtime: one Rust binary, any model (multi
 - Dev: `cargo run` · Build: `cargo build` / `cargo build --release` (`make build`)
 - One-shot gate: `make dev` (fmt + clippy + test)
 - Fmt: `cargo fmt --all` · Check-only: `make fmt-check`
-- Lint: `cargo clippy --all-targets --all-features -- -D warnings`
+- Lint: `cargo clippy --all-targets --all-features -- -D warnings`; also once per feature set your change touches: `--no-default-features`, `--no-default-features --features server`, `--no-default-features --features tui` (CI runs all)
 - Test: `cargo test` (debug build — what CI runs; `make test` = `cargo test --release`, slower first run)
 - Coverage: `make coverage` — `cargo llvm-cov` with `*_tests.rs` excluded so percentages describe product code
 - Cross-compile/dist: `make build-all` / `make dist` (uses `cross`, see `Cross.toml`) · Release packaging: `build.sh`
@@ -23,7 +23,7 @@ Open-source AI coding agent and agent runtime: one Rust binary, any model (multi
 | Config load / merge / role resolution | `src/config/loading.rs` (`load()`), `src/config/merge.rs` (`get_merged_config_for_role()`) |
 | Tool not found / routing bugs | `src/mcp/tool_map.rs` `get_server_for_tool()` → `src/mcp/mod.rs` `try_execute_tool_call()` |
 | Session-scoped state | `src/session/context.rs` `init_session_services()` — task-local `SessionId` via `with_session_id` |
-| Session main loop | `src/session/chat/session/main_loop.rs` (`init_session_runtime()`) |
+| Session main loop | `src/session/chat/session/main_loop.rs` (`init_session_runtime()`, non-interactive loop) · interactive loop `interactive.rs` (`tui` only) |
 | What the model is told when nobody can answer (piped, JSONL, workflow step, `tap` child) | `src/session/prompt.rs` `no_reply_section()` · delegated flag `src/agent/inputs.rs` `is_delegated()`, set in `src/acp/agent.rs` `initialize` |
 | Response / tool execution | `src/session/chat/response.rs`, `response/tool_execution.rs`, `response/tool_result_processor.rs` |
 | Skill auto-activation / validators | `src/mcp/runtime/skill_auto.rs` (`run_activation`, `run_validators`) |
@@ -34,7 +34,7 @@ Open-source AI coding agent and agent runtime: one Rust binary, any model (multi
 | Workflows | `src/workflow/` (`schema.rs`, `run.rs`, `validate.rs`) + templates `config-templates/workflow*.toml` |
 | Taps (shareable project agents) | `src/agent/` (registry, taps, resolver, deps) |
 | Layers / guardrails / pipes | `src/session/layers/`, `src/session/guardrails.rs`, `src/session/pipe.rs` |
-| ACP / WebSocket servers | `src/acp/agent.rs`, `src/websocket/server.rs` |
+| ACP / WebSocket servers | `src/acp/agent.rs`, `src/websocket/server.rs` (`server` feature) · event frames `src/protocol.rs` |
 | MCP elicitation (who answers, routing, timers) | `src/mcp/elicitation.rs` (answerers, pending questions), `src/mcp/client.rs` (`IN_FLIGHT_CALLS`, `calls_awaiting_elicitation`, `create_elicitation`), terminal prompt `src/session/chat/elicitation.rs` |
 | Sandbox / embeddings / telemetry | `src/sandbox/`, `src/embeddings/`, `src/telemetry.rs` |
 | CLI subcommands | `src/commands/` (run, tap, untap, workflow, config, send, server, acp, …) |
@@ -44,9 +44,10 @@ Open-source AI coding agent and agent runtime: one Rust binary, any model (multi
 
 **Config → role → tools.** `Config::load()` merges every `*.toml` in the config dir alphabetically (arrays concat + dedup by `name`; tables deep-merge), then `mcp-*.toml` files AFTER base files — they always win for same-named servers (intended override path; `mcp persist` writes `<config_dir>/mcp-<name>.toml` with `auto_bind`). `get_merged_config_for_role(role)` collects explicit `server_refs` UNION exact-match `auto_bind` hits → `initialize_mcp_for_role()` spawns stdio/http servers, registers builtins, builds `TOOL_MAP` (tool name → server) → `try_execute_tool_call()` dispatches.
 
+**Build features.** `tui` (interactive terminal: reedline, termimad/syntect markdown, viuer previews, arboard clipboard) and `server` (WebSocket, tokio-tungstenite) are on by default; releases also ship `--no-default-features` (headless) and `--no-default-features --features server` (server), built by `.github/scripts/build-release-variants.sh`. A feature adds only code with its own dependencies: never hide or gate commands to restrict a build. `run`, `workflow`, `acp` and `compact` stay in every build because sessions spawn them from `current_exe()`. Gate whole modules or items, and give core code one function with a cfg pair (`markdown::render_markdown`, `ImageProcessor::show_preview`) instead of cfg at each call site. `tap_runs::RunEvents` is an empty enum without `server`, so run-event code needs no cfg. `src/protocol.rs` (event frames for JSONL, WebSocket and ACP forwarding) is core, not part of `websocket/`.
 **Session lifecycle (critical invariant).** Four entry points share one init contract; session-scoped state goes inside `init_session_services()` and ALL four must keep calling it (`rg init_session_services`): CLI + non-interactive (`main_loop.rs` `init_session_runtime()`), ACP `new_session` and ACP `initialize` (`src/acp/agent.rs`), WebSocket (`src/websocket/server.rs`) — always inside `with_session_id`. Never call `init_inbox_for_session` / `init_job_manager` / similar directly.
 
-**Elicitation answerer (the one per-entry-point exception).** Who answers a session's MCP elicitations depends on the entry point and its client, so it is NOT set in `init_session_services`: each entry point calls `crate::mcp::elicitation::set_answerer` itself — interactive CLI `Terminal` (`main_loop.rs`, also on `/new`-style switches), WebSocket `Client` while the connection owning the output bound with `elicitation_v1` (`SessionStream::set_owner`; no live owner ends open questions), ACP `Client` when `initialize` advertised `clientCapabilities.elicitation`. No answerer = declined. `cleanup_session` clears it and cancels open questions. Processes that may answer call `accept_elicitations()` (`main.rs`, `run_interactive_session`).
+**Elicitation answerer (the one per-entry-point exception).** Who answers a session's MCP elicitations depends on the entry point and its client, so it is NOT set in `init_session_services`: each entry point calls `crate::mcp::elicitation::set_answerer` itself — interactive CLI `Terminal` (`interactive.rs`, also on `/new`-style switches), WebSocket `Client` while the connection owning the output bound with `elicitation_v1` (`SessionStream::set_owner`; no live owner ends open questions), ACP `Client` when `initialize` advertised `clientCapabilities.elicitation`. No answerer = declined. `cleanup_session` clears it and cancels open questions. Processes that may answer call `accept_elicitations()` (`main.rs`, `run_interactive_session`).
 
 **Runs nobody can answer.** A question in a piped run, a workflow step or a `tap` child ends the run with the work undone, so octomind, not the agent prompt, tells the model how to behave there. `no_reply_section()` (`src/session/prompt.rs`) adds one section, chosen by who reads the reply: `<delegated_run>` when the ACP client is another octomind agent (`is_delegated()`, set in `src/acp/agent.rs` `initialize` from `AGENT_CLIENT_NAME`; every `tap` run), else `<autonomy>` for `NonInteractive` and `Jsonl` output (piped `octomind run`, `--format jsonl`, workflow steps). Interactive CLI, WebSocket and IDE ACP sessions get neither, so the agent's own rules about asking apply there. Both sections share `NO_REPLY_RULES`: change that text in one place and re-test it on several models (the tap's `prompt-comprehension` skill). Tap agent prompts, skills and workflow steps never restate these rules; they state only which actions need the user's explicit yes and, where the field has one, the default to use when the user cannot be asked.
 
@@ -91,7 +92,7 @@ Open-source AI coding agent and agent runtime: one Rust binary, any model (multi
 ```
 
 ## Done
-- `cargo fmt --all` clean · `cargo clippy --all-targets --all-features -- -D warnings` exits 0 · `cargo check --all-targets --all-features` exits 0 · `cargo test` passes
+- `cargo fmt --all` clean · `cargo clippy --all-targets --all-features -- -D warnings` exits 0, and the same with each feature set your change touches (see Lint) · `cargo check --all-targets --all-features` exits 0 · `cargo test` passes
 - New `.rs` files carry the Apache header; test bodies in sibling `*_tests.rs`
 - Session-scoped changes: `rg init_session_services` confirms all four entry points covered
 - Config changes: `config-templates/default.toml` updated first; a key added, renamed, moved or removed also raises `version` there and adds a step to `plan()` in `src/config/migrations.rs`, with a test that upgrades a file of the previous version

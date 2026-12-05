@@ -16,7 +16,7 @@
 
 use crate::config::Config;
 use crate::providers::ThinkingBlock;
-use crate::session::chat::markdown::{is_markdown_content, MarkdownRenderer};
+use crate::session::chat::markdown::{is_markdown_content, render_markdown};
 use colored::Colorize;
 
 /// Check if assistant content was already displayed in thinking block
@@ -56,24 +56,15 @@ pub fn print_assistant_response(content: &str, config: &Config, _role: &str, thi
 	let rule = "─────".bright_black();
 	println!("{}", rule);
 
-	if config.enable_markdown_rendering && is_markdown_content(&content_to_display) {
-		// Use markdown rendering with theme from config.
-		// The renderer writes the complete block through our spinner-aware macro.
-		let theme = config.markdown_theme.parse().unwrap_or_default();
-		let renderer = MarkdownRenderer::with_theme(theme);
-		match renderer.render_and_print(&content_to_display) {
-			Ok(_) => {
-				// Successfully rendered as markdown
-			}
-			Err(e) => {
-				// Fallback to plain text if markdown rendering fails
-				crate::log_debug!("{}: {}", "Warning: Markdown rendering failed".yellow(), e);
-				println!("{}", content_to_display.bright_green());
-			}
-		}
+	let rendered = if config.enable_markdown_rendering && is_markdown_content(&content_to_display) {
+		render_markdown(&content_to_display, &config.markdown_theme)
 	} else {
-		// Use plain text with color
-		println!("{}", content_to_display.bright_green());
+		None
+	};
+	match rendered {
+		// One print through our spinner-aware macro writes the whole block.
+		Some(text) => print!("{}", text),
+		None => println!("{}", content_to_display.bright_green()),
 	}
 
 	println!("{}", rule);

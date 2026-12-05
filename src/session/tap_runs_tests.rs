@@ -392,9 +392,10 @@ async fn restored_runs_can_resume_and_a_cut_off_run_hands_back_once() {
 	assert!(resumed, "a restored run resumes like any finished run");
 }
 
+#[cfg(feature = "server")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn tap_run_snapshot_sequence_is_atomic_with_concurrent_emission() {
-	use crate::websocket::protocol::{RunEvent, RunLogMessage};
+	use crate::protocol::{RunEvent, RunLogMessage};
 	let parent = "tap-atomic-snapshot".to_string();
 	let id = "tap-developer-cto-abcdef";
 	crate::session::context::with_session_id(parent.clone(), async {
@@ -444,9 +445,10 @@ async fn tap_run_snapshot_sequence_is_atomic_with_concurrent_emission() {
 	clear_for_session(&parent);
 }
 
+#[cfg(feature = "server")]
 #[tokio::test]
 async fn tap_run_terminal_status_releases_buffer_and_resume_continues_sequence() {
-	use crate::websocket::protocol::{RunEvent, RunLogMessage};
+	use crate::protocol::{RunEvent, RunLogMessage};
 	let parent = "tap-terminal-replay".to_string();
 	let id = "tap-developer-cto-abcdef";
 	crate::session::context::with_session_id(parent.clone(), async {
@@ -510,6 +512,7 @@ async fn tap_run_terminal_status_releases_buffer_and_resume_continues_sequence()
 	clear_for_session(&parent);
 }
 
+#[cfg(feature = "server")]
 #[tokio::test]
 async fn websocket_tap_cancel_keeps_the_stream_running_until_child_exit() {
 	let parent = "tap-cancel-stream-owner".to_string();
@@ -534,10 +537,11 @@ async fn websocket_tap_cancel_keeps_the_stream_running_until_child_exit() {
 	clear_for_session(&parent);
 }
 
+#[cfg(feature = "server")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn concurrent_same_id_resume_claims_exactly_one_run() {
+	use crate::protocol::{RunEvent, RunLogMessage};
 	use crate::session::context::with_session_id;
-	use crate::websocket::protocol::{RunEvent, RunLogMessage};
 	let parent = "tap-concurrent-resume".to_string();
 	let id = "tap-developer-cto-abcdef";
 	with_session_id(parent.clone(), async {

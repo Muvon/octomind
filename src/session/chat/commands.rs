@@ -202,3 +202,21 @@ pub static COMMANDS: std::sync::LazyLock<Vec<&'static str>> = std::sync::LazyLoc
 		.flat_map(|&(name, ..)| std::iter::once(name).chain(alias_of(name)))
 		.collect()
 });
+
+/// Get available context filters for /context command — also the set `handle_context` accepts
+pub(crate) fn context_filters() -> Vec<&'static str> {
+	vec!["all", "assistant", "user", "tool", "large"]
+}
+
+/// Names, with the leading slash, of the commands plugins provide for the
+/// session in scope. Empty outside a session scope; the terminal reads its line
+/// on a blocking thread, which has a scope only when the caller sets one.
+pub(crate) fn plugin_command_names() -> Vec<String> {
+	let Some(session_id) = crate::session::context::current_session_id() else {
+		return Vec::new();
+	};
+	crate::plugins::commands(&session_id)
+		.into_iter()
+		.map(|command| format!("/{}", command.spec.name))
+		.collect()
+}

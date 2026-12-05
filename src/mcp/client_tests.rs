@@ -82,7 +82,7 @@ fn push_notification(peer: &InMemoryPeer, notification: ServerNotification) {
 /// Observes what `OctoClientHandler` forwards via `process::emit_notification`
 /// by registering the CLI-mode notification sender.
 struct NotificationTap {
-	rx: tokio::sync::mpsc::UnboundedReceiver<crate::websocket::ServerMessage>,
+	rx: tokio::sync::mpsc::UnboundedReceiver<crate::protocol::ServerMessage>,
 }
 
 impl NotificationTap {
@@ -94,11 +94,11 @@ impl NotificationTap {
 
 	/// Next notification for `server`/`method`, skipping stale messages other
 	/// tests may have buffered before this tap was installed.
-	async fn next(&mut self, server: &str, method: &str) -> crate::websocket::McpNotificationPayload {
+	async fn next(&mut self, server: &str, method: &str) -> crate::protocol::McpNotificationPayload {
 		tokio::time::timeout(WAIT, async {
 			loop {
 				let message = self.rx.recv().await.expect("notification sender must stay open");
-				if let crate::websocket::ServerMessage::McpNotification(payload) = message {
+				if let crate::protocol::ServerMessage::McpNotification(payload) = message {
 					if payload.server == server && payload.method == method {
 						return payload;
 					}
@@ -399,7 +399,7 @@ async fn pushed_elicitation_reaches_the_calling_sessions_client() {
 		.await
 		.expect("the question must reach the session")
 		.expect("session channel must stay open");
-	let crate::websocket::ServerMessage::Elicitation(question) = frame else {
+	let crate::protocol::ServerMessage::Elicitation(question) = frame else {
 		panic!("expected an elicitation frame, got {frame:?}");
 	};
 	assert_eq!(question.server, name);
@@ -483,7 +483,7 @@ async fn ending_a_session_cancels_its_open_question() {
 		.await
 		.expect("the question must reach the session")
 		.expect("session channel must stay open");
-	let crate::websocket::ServerMessage::Elicitation(question) = frame else {
+	let crate::protocol::ServerMessage::Elicitation(question) = frame else {
 		panic!("expected an elicitation frame, got {frame:?}");
 	};
 	forget_session(session);
@@ -514,7 +514,7 @@ async fn ending_the_tool_call_withdraws_its_question() {
 		.await
 		.expect("the question must reach the session")
 		.expect("session channel must stay open");
-	let crate::websocket::ServerMessage::Elicitation(question) = frame else {
+	let crate::protocol::ServerMessage::Elicitation(question) = frame else {
 		panic!("expected an elicitation frame, got {frame:?}");
 	};
 	drop(call);

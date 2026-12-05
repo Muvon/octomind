@@ -197,7 +197,7 @@ printf '%s\n' 'List deployment follow-up tasks' | octomind run --format jsonl --
 ## Source Reference
 
 - [CLI and stdin](../../src/commands/run.rs)
-- [Event payloads](../../src/websocket/protocol.rs)
+- [Event payloads](../../src/protocol.rs)
 - [Schema loading and capability gate](../../src/session/completion.rs)
 - [Compression JSON/XML selection](../../src/session/chat/conversation_compression/ai.rs)
 

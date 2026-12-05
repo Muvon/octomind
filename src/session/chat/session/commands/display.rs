@@ -31,6 +31,9 @@ use crate::session::chat::tool_display::{
 use crate::session::timing::{BREAK_MIN, MIN_PER_HOUR};
 use colored::Colorize;
 
+/// Width assumed when the terminal size is unknown (piped output), the same default termimad uses.
+const FALLBACK_TERMINAL_WIDTH: u16 = 50;
+
 // Note: Main display routing is now in CommandOutput::display_cli()
 // These functions handle the actual formatting
 
@@ -694,7 +697,8 @@ pub fn display_info(output: &CommandOutput) {
 
 		if !supervisor_accounting.mechanics.is_empty() {
 			block_section_with("supervisor", "this session");
-			let terminal_width = usize::from(termimad::terminal_size().0);
+			let terminal_width =
+				usize::from(crossterm::terminal::size().map_or(FALLBACK_TERMINAL_WIDTH, |(width, _)| width));
 			for line in supervisor_table(supervisor_accounting, terminal_width).lines() {
 				block_row_text(line);
 			}

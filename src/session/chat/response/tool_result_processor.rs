@@ -237,7 +237,7 @@ pub async fn process_tool_results(
 		if crate::logging::tracing_setup::is_structured_output_mode()
 			|| config.output_mode().should_suppress_cli_output()
 		{
-			let injected = crate::websocket::ServerMessage::Injected(crate::websocket::protocol::InjectedPayload {
+			let injected = crate::protocol::ServerMessage::Injected(crate::protocol::InjectedPayload {
 				source_kind: msg.source.display_kind().to_string(),
 				source_label: msg.source.display_label(),
 				content: msg.content.clone(),

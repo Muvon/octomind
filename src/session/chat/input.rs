@@ -18,6 +18,7 @@ use crate::config::Config;
 use crate::mcp::get_model_functions;
 use crate::session::estimate_sent_full_context_tokens;
 use crate::session::history::{append_to_session_history_file, load_session_history_from_file};
+use crate::utils::text::strip_ansi;
 use anyhow::Result;
 use colored::*;
 use reedline::{
@@ -188,26 +189,6 @@ fn display_shortcuts_help() {
 	println!();
 
 	let _ = std::io::stdout().flush();
-}
-
-/// Strip ANSI CSI escape sequences from a string.
-pub fn strip_ansi(s: &str) -> String {
-	let mut out = String::with_capacity(s.len());
-	let mut in_esc = false;
-	for c in s.chars() {
-		if in_esc {
-			if c.is_ascii_alphabetic() {
-				in_esc = false;
-			}
-			continue;
-		}
-		if c == '\x1b' {
-			in_esc = true;
-			continue;
-		}
-		out.push(c);
-	}
-	out
 }
 
 /// Approximate display width: char count of ANSI-stripped string.

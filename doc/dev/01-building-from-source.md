@@ -41,6 +41,24 @@ cargo build --release
 ./target/release/octomind --version
 ```
 
+Two Cargo features, both on by default, add code that needs its own dependencies:
+
+| Feature | Adds |
+|---------|------|
+| `tui` | The interactive terminal session: line editor, markdown and code highlighting, image previews, clipboard |
+| `server` | The WebSocket server (`octomind server`) |
+
+The release builds are `cargo build --release` (full), `--no-default-features` (headless) and
+`--no-default-features --features server` (server); `.github/scripts/build-release-variants.sh` builds all three for one target.
+Every build keeps `run`, `workflow`, `acp` and `compact`, because sessions start them as child processes of the binary.
+CI runs clippy on each feature set, so check the one your change touches:
+
+```bash
+cargo clippy --all-targets --no-default-features -- -D warnings
+cargo clippy --all-targets --no-default-features --features server -- -D warnings
+cargo clippy --all-targets --no-default-features --features tui -- -D warnings
+```
+
 ## Code Style
 
 Configure your editor from `rustfmt.toml` and `.editorconfig`. Formatting and whitespace hooks enforce part of this

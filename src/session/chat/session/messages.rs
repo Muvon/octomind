@@ -511,6 +511,7 @@ impl ChatSession {
 	}
 
 	/// Pair a user-initiated MCP call with its normal tool result without inventing provider usage.
+	#[cfg(feature = "tui")]
 	pub(crate) fn record_cli_tool_call(&mut self, call: &crate::mcp::McpToolCall) -> Result<()> {
 		let mut message = crate::session::Session::build_message("assistant", "");
 		message.tool_calls = Some(serde_json::json!([{

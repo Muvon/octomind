@@ -29,15 +29,6 @@ fn cli_shell_only_recognizes_a_single_line_at_column_zero() {
 }
 
 #[test]
-fn test_strip_ansi() {
-	assert_eq!(strip_ansi("plain"), "plain");
-	assert_eq!(strip_ansi("\x1b[94m▍\x1b[0m x"), "▍ x");
-	assert_eq!(strip_ansi("a\x1b[2Kb"), "ab");
-	// Unterminated escape swallows the rest — never panics
-	assert_eq!(strip_ansi("a\x1b[12;34"), "a");
-}
-
-#[test]
 fn test_display_cols() {
 	assert_eq!(display_cols(""), 0);
 	assert_eq!(display_cols("abc"), 3);

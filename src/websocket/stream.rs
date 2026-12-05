@@ -15,10 +15,10 @@
 // Session output streams: numbered, buffered, routed to the latest bind and
 // copied to every observer.
 
-use super::protocol::{
+use super::server::{WsSender, MAX_QUEUED_BYTES, MAX_QUEUED_FRAMES};
+use crate::protocol::{
 	observed_frame, server_capabilities, AckPayload, ObserveMark, ObserverMessage, ServerMessage, StreamResume,
 };
-use super::server::{WsSender, MAX_QUEUED_BYTES, MAX_QUEUED_FRAMES};
 use anyhow::Result;
 use serde::Serialize;
 use std::collections::{HashMap, VecDeque};

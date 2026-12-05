@@ -130,6 +130,21 @@ Expand-Archive $env:OCTOMIND_ARCHIVE -DestinationPath "$env:LOCALAPPDATA\octomin
 
 Then add that directory to your user `PATH`.
 
+### Builds without the terminal UI
+
+Each release ships three builds for every target. The installers, Homebrew and Scoop install the full build; the other
+two are for servers, containers and CI, where nobody types at a terminal:
+
+| Archive | What the binary can do |
+|---------|------------------------|
+| `octomind-<version>-<target>` | Everything: the interactive session, `run --format`, workflows, ACP and `octomind server` |
+| `octomind-headless-<version>-<target>` | `run --format plain` or `--format jsonl`, workflows and ACP; no interactive session, no WebSocket server |
+| `octomind-server-<version>-<target>` | The headless build plus `octomind server` |
+
+The headless and server builds leave out the line editor, markdown and code highlighting, image previews and clipboard
+access. Started at a terminal without `--format`, they exit and ask for it. A subcommand a build does not include, such
+as `server` in the headless build, is rejected as unknown. Every archive contains a binary named `octomind`.
+
 ### Cargo
 
 ```bash
@@ -138,6 +153,13 @@ cargo install octomind
 
 This builds Octomind from source and requires Rust 1.95 or newer. See [Building from
 Source](../dev/01-building-from-source.md) for the repository development setup.
+
+To build the headless or server variant from source:
+
+```bash
+cargo install octomind --no-default-features                    # headless
+cargo install octomind --no-default-features --features server  # server
+```
 
 ## Automated Installation
 

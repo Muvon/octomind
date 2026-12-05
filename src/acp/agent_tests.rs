@@ -13,10 +13,10 @@
 // limitations under the License.
 
 use super::*;
-use crate::session::chat::test_support::EnvGuard;
-use crate::websocket::{
+use crate::protocol::{
 	AssistantPayload, CostPayload, McpNotificationPayload, ThinkingPayload, ToolResultPayload, ToolUsePayload,
 };
+use crate::session::chat::test_support::EnvGuard;
 use agent_client_protocol::v1::schema::{
 	AudioContent, ClientCapabilities, ElicitationAcceptAction, ElicitationContentValue, ElicitationFormCapabilities,
 	ElicitationMode, ElicitationScope, ElicitationUrlCapabilities, EmbeddedResource, ImageContent, McpServerHttp,

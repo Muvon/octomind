@@ -16,7 +16,7 @@
 
 use crate::log_debug;
 use crate::session::chat::formatting::format_duration;
-use crate::session::chat::markdown::MarkdownRenderer;
+use crate::session::chat::markdown::render_markdown;
 use crate::session::timing::{self, SessionTurns, Turn};
 use anyhow::{Context, Result};
 use serde_json::Value;
@@ -501,22 +501,14 @@ impl SessionReport {
 		// Generate the full markdown report
 		let markdown_report = self.to_markdown_string();
 
-		// Render using markdown renderer if enabled
-		if config.enable_markdown_rendering {
-			let theme = config.markdown_theme.parse().unwrap_or_default();
-			let renderer = MarkdownRenderer::with_theme(theme);
-			match renderer.render_and_print(&markdown_report) {
-				Ok(_) => {
-					// Successfully rendered as markdown
-				}
-				Err(_) => {
-					// Fallback to plain text if markdown rendering fails
-					self.display_plain(&markdown_report);
-				}
-			}
+		let rendered = if config.enable_markdown_rendering {
+			render_markdown(&markdown_report, &config.markdown_theme)
 		} else {
-			// Use plain text rendering
-			self.display_plain(&markdown_report);
+			None
+		};
+		match rendered {
+			Some(text) => print!("{}", text),
+			None => self.display_plain(&markdown_report),
 		}
 	}
 

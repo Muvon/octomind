@@ -21,8 +21,8 @@
 //! that frame into its own `elicitation/create`) and answers through
 //! [`resolve`].
 
-use crate::websocket::protocol::ElicitationPayload;
-use crate::websocket::ServerMessage;
+use crate::protocol::ElicitationPayload;
+use crate::protocol::ServerMessage;
 use rmcp::model::{ElicitRequestParams, ElicitResult, ElicitationAction};
 use rmcp::ErrorData;
 use std::collections::HashMap;
@@ -88,7 +88,10 @@ pub(crate) async fn ask(
 		return Ok(decline(server, None, &params, "it belongs to no session"));
 	};
 	match answerer(session_id) {
+		#[cfg(feature = "tui")]
 		Some(Answerer::Terminal) => crate::session::chat::elicitation::ask(server, params).await,
+		#[cfg(not(feature = "tui"))]
+		Some(Answerer::Terminal) => unreachable!("only the interactive terminal session sets the Terminal answerer"),
 		Some(Answerer::Client) => Ok(ask_client(server, session_id, tool_id, params).await),
 		None => Ok(decline(
 			server,

@@ -13,6 +13,7 @@
 // limitations under the License.
 
 use super::*;
+use crate::session::chat::markdown::is_markdown_content;
 use std::str::FromStr;
 use termimad::FmtText;
 
@@ -309,4 +310,11 @@ fn multiword_styled_label_and_arrow_are_one_link() {
 		rendered.ends_with("\x1b\\Open the updated landing preview ↗\x1b]8;;\x1b\\:\n"),
 		"{rendered:?}"
 	);
+}
+
+#[test]
+fn test_renderer_creation() {
+	let renderer = MarkdownRenderer::new();
+	// Just test that it doesn't panic
+	assert!(!renderer.skin.headers.is_empty());
 }

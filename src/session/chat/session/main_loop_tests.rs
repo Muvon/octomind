@@ -12,20 +12,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+use super::super::core::SessionInitParams;
 use super::*;
 use crate::session::chat::test_support::{fake_provider_config, spawn_stub, ENV_LOCK};
 use crate::session::Message;
-
-fn msg(role: &str) -> Message {
-	Message {
-		role: role.to_string(),
-		..Default::default()
-	}
-}
-
-fn msgs(roles: &[&str]) -> Vec<Message> {
-	roles.iter().map(|r| msg(r)).collect()
-}
 
 fn template_config() -> crate::config::Config {
 	let mut config: crate::config::Config = toml::from_str(include_str!("../../../../config-templates/default.toml"))
@@ -75,46 +65,6 @@ fn sole_session_file() -> std::path::PathBuf {
 	files.sort();
 	assert_eq!(files.len(), 1, "expected exactly one session file, got {files:?}");
 	files.pop().unwrap()
-}
-
-#[test]
-fn test_first_call_truncates_to_user_message() {
-	// User message added, API call interrupted before any tool ran →
-	// remove the user message for a clean retry.
-	let messages = msgs(&["system", "user"]);
-	assert_eq!(interrupted_call_truncation(&messages, Some(1)), Some(1));
-
-	// Assistant text may already be streaming — still no tools → truncate.
-	let messages = msgs(&["system", "user", "assistant"]);
-	assert_eq!(interrupted_call_truncation(&messages, Some(1)), Some(1));
-}
-
-#[test]
-fn test_multiturn_with_tools_preserves_everything() {
-	// Tool results after the user message: truncating would orphan the
-	// assistant(tool_calls) + tool_result pairing the API already accepted.
-	let messages = msgs(&["system", "user", "assistant", "tool"]);
-	assert_eq!(interrupted_call_truncation(&messages, Some(1)), None);
-}
-
-#[test]
-fn test_tools_from_previous_turns_do_not_count() {
-	// A tool message BEFORE this operation's user message belongs to a prior
-	// turn — the current operation is still a clean first call.
-	let messages = msgs(&["user", "assistant", "tool", "user"]);
-	assert_eq!(interrupted_call_truncation(&messages, Some(3)), Some(3));
-}
-
-#[test]
-fn test_missing_or_stale_index_preserves_state() {
-	let messages = msgs(&["system", "user"]);
-	// No operation context → nothing to truncate
-	assert_eq!(interrupted_call_truncation(&messages, None), None);
-	// Index at/past the end (already rolled back elsewhere) → no-op
-	assert_eq!(interrupted_call_truncation(&messages, Some(2)), None);
-	assert_eq!(interrupted_call_truncation(&messages, Some(99)), None);
-	// Empty session
-	assert_eq!(interrupted_call_truncation(&[], Some(0)), None);
 }
 
 fn snapshot(text: &str) -> JobStatusRead {
@@ -395,84 +345,6 @@ async fn a_resource_status_is_reported_once_per_distinct_reading() {
 	})
 	.await;
 	crate::session::shell_jobs::clear_for_session(session_id);
-}
-
-#[test]
-fn test_clipboard_image_refused_for_known_non_vision_model() {
-	use crate::session::chat::reedline_adapter::PendingClipboardItem;
-	use crate::session::image::{ImageAttachment, ImageData, SourceType};
-
-	let mut session = ChatSession::for_tests(Vec::new());
-	session.model = "openai:gpt-3.5-turbo".to_string();
-	let attachment = ImageAttachment {
-		data: ImageData::Base64("unused".to_string()),
-		media_type: "image/png".to_string(),
-		source_type: SourceType::Clipboard,
-		dimensions: Some((1, 1)),
-		size_bytes: None,
-	};
-
-	apply_clipboard_items(&mut session, vec![PendingClipboardItem::Image(attachment)]);
-	assert!(!session.has_pending_image());
-}
-
-#[test]
-fn test_clipboard_image_attached_for_unknown_proxy_model() {
-	use crate::session::chat::reedline_adapter::PendingClipboardItem;
-	use crate::session::image::{ImageAttachment, ImageData, SourceType};
-
-	let mut session = ChatSession::for_tests(Vec::new());
-	session.model = "openrouter:vendor/totally-unknown-model-xyz".to_string();
-	let attachment = ImageAttachment {
-		data: ImageData::Base64("unused".to_string()),
-		media_type: "image/png".to_string(),
-		source_type: SourceType::Clipboard,
-		dimensions: Some((1, 1)),
-		size_bytes: None,
-	};
-
-	apply_clipboard_items(&mut session, vec![PendingClipboardItem::Image(attachment)]);
-	assert!(session.has_pending_image());
-}
-
-#[test]
-fn test_clipboard_video_refused_for_known_non_video_model() {
-	use crate::session::chat::reedline_adapter::PendingClipboardItem;
-	use crate::session::video::{SourceType, VideoAttachment, VideoData};
-
-	let mut session = ChatSession::for_tests(Vec::new());
-	session.model = "openai:gpt-3.5-turbo".to_string();
-	let attachment = VideoAttachment {
-		data: VideoData::Base64("unused".to_string()),
-		media_type: "video/mp4".to_string(),
-		source_type: SourceType::Clipboard,
-		dimensions: Some((1, 1)),
-		size_bytes: None,
-		duration_secs: None,
-	};
-
-	apply_clipboard_items(&mut session, vec![PendingClipboardItem::Video(attachment)]);
-	assert!(!session.has_pending_video());
-}
-
-#[test]
-fn test_clipboard_video_attached_for_unknown_proxy_model() {
-	use crate::session::chat::reedline_adapter::PendingClipboardItem;
-	use crate::session::video::{SourceType, VideoAttachment, VideoData};
-
-	let mut session = ChatSession::for_tests(Vec::new());
-	session.model = "openrouter:vendor/totally-unknown-model-xyz".to_string();
-	let attachment = VideoAttachment {
-		data: VideoData::Base64("unused".to_string()),
-		media_type: "video/mp4".to_string(),
-		source_type: SourceType::Clipboard,
-		dimensions: Some((1, 1)),
-		size_bytes: None,
-		duration_secs: None,
-	};
-
-	apply_clipboard_items(&mut session, vec![PendingClipboardItem::Video(attachment)]);
-	assert!(session.has_pending_video());
 }
 
 #[test]
@@ -1157,9 +1029,12 @@ async fn runtime_guard_drop_cancels_only_its_session_tasks() {
 	crate::session::shell_jobs::clear_for_session(&other_id);
 }
 
+// `/new` restarts a session in place, which only the interactive loop does.
+#[cfg(feature = "tui")]
 #[tokio::test]
 #[serial_test::serial]
 async fn new_session_releases_active_fixed_port_hook_before_runtime_init() {
+	use super::super::commands::CommandResult;
 	let _data = DataDirGuard::new();
 	let script_dir = tempfile::tempdir().unwrap();
 	let script = script_dir.path().join("hook.sh");

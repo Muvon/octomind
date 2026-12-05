@@ -1756,7 +1756,7 @@ async fn execute_use(call: &McpToolCall, request: UseRequest, config: &Config) -
 		crate::log_debug!("skill: queued '{}' for injection in session {}", key, session_id);
 
 		// Emit structured lifecycle event for JSONL/WebSocket consumers
-		crate::mcp::process::send_notification_message(crate::websocket::ServerMessage::skill(
+		crate::mcp::process::send_notification_message(crate::protocol::ServerMessage::skill(
 			"use",
 			&key,
 			None,
@@ -1833,7 +1833,7 @@ fn execute_forget(call: &McpToolCall) -> Result<McpToolResult, String> {
 	crate::log_debug!("skill: forgot '{}' from session {}", key, session_id);
 
 	// Emit structured lifecycle event for JSONL/WebSocket consumers
-	crate::mcp::process::send_notification_message(crate::websocket::ServerMessage::skill(
+	crate::mcp::process::send_notification_message(crate::protocol::ServerMessage::skill(
 		"forget",
 		key,
 		None,

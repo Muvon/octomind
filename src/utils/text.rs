@@ -26,6 +26,26 @@ pub fn truncate(s: &str, max: usize) -> String {
 	}
 }
 
+/// Strip ANSI CSI escape sequences from a string.
+pub fn strip_ansi(s: &str) -> String {
+	let mut out = String::with_capacity(s.len());
+	let mut in_esc = false;
+	for c in s.chars() {
+		if in_esc {
+			if c.is_ascii_alphabetic() {
+				in_esc = false;
+			}
+			continue;
+		}
+		if c == '\x1b' {
+			in_esc = true;
+			continue;
+		}
+		out.push(c);
+	}
+	out
+}
+
 #[cfg(test)]
 #[path = "text_tests.rs"]
 mod tests;

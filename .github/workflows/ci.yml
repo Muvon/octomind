@@ -40,6 +40,45 @@ jobs:
       # run page and as an artifact without any external service.
       coverage: false
 
+  # The shared job lints the full build only. Each release variant compiles a
+  # different set of modules, so each one is linted too: code gated behind one
+  # feature must not break a build without it.
+  feature-builds:
+    name: Clippy (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: headless
+            flags: --no-default-features
+          - name: server
+            flags: --no-default-features --features server
+          - name: tui without server
+            flags: --no-default-features --features tui
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v7
+
+    - name: Install Rust
+      uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+      with:
+        toolchain: 1.99.1
+        components: clippy
+
+    - name: Setup protoc
+      uses: arduino/setup-protoc@c65c819552d16ad3c9b72d9dfd5ba5237b9c906b # v3
+      with:
+        repo-token: ${{ secrets.GITHUB_TOKEN }}
+
+    - name: Cache dependencies
+      uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      with:
+        key: ${{ matrix.name }}
+
+    - name: Clippy
+      run: cargo clippy --all-targets ${{ matrix.flags }} -- -D warnings
+
   test:
     name: Test Suite
     runs-on: ${{ matrix.os }}

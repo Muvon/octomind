@@ -29,12 +29,13 @@ use crate::{log_debug, log_info};
 use anyhow::Result;
 use colored::Colorize;
 
-use crate::session::output::{visible_assistant_content, OutputMode, OutputSink};
-use crate::websocket::{
+use crate::protocol::{
 	AssistantPayload, CostPayload, ServerMessage, ThinkingPayload, ToolResultPayload, ToolUsePayload,
 };
+use crate::session::output::{visible_assistant_content, OutputMode, OutputSink};
 
 /// A CLI shell submission is a tool round, not a request for an assistant reply.
+#[cfg(feature = "tui")]
 pub(crate) async fn run_cli_shell(
 	command: &str,
 	chat_session: &mut ChatSession,

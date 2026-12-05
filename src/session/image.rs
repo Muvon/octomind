@@ -178,6 +178,7 @@ impl ImageProcessor {
 	}
 
 	/// Load image from clipboard
+	#[cfg(feature = "tui")]
 	pub fn load_from_clipboard() -> Result<Option<ImageAttachment>> {
 		use arboard::Clipboard;
 
@@ -192,7 +193,14 @@ impl ImageProcessor {
 		}
 	}
 
+	/// Builds without the `tui` feature have no clipboard access.
+	#[cfg(not(feature = "tui"))]
+	pub fn load_from_clipboard() -> Result<Option<ImageAttachment>> {
+		anyhow::bail!("clipboard is not available in this build (built without the `tui` feature)")
+	}
+
 	/// Convert clipboard image data to attachment
+	#[cfg(feature = "tui")]
 	fn convert_clipboard_image(img_data: arboard::ImageData) -> Result<ImageAttachment> {
 		// Convert RGBA bytes to DynamicImage
 		let width = img_data.width;
@@ -254,6 +262,7 @@ impl ImageProcessor {
 	}
 
 	/// Show image preview in terminal
+	#[cfg(feature = "tui")]
 	pub fn show_preview(attachment: &ImageAttachment) -> Result<()> {
 		if let ImageData::Base64(ref data) = attachment.data {
 			let img_bytes = general_purpose::STANDARD.decode(data)?;
@@ -280,6 +289,12 @@ impl ImageProcessor {
 				crate::log_debug!("⚠️  Preview not available: {}", e);
 			}
 		}
+		Ok(())
+	}
+
+	/// Builds without the `tui` feature draw no terminal previews.
+	#[cfg(not(feature = "tui"))]
+	pub fn show_preview(_attachment: &ImageAttachment) -> Result<()> {
 		Ok(())
 	}
 

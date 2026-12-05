@@ -822,7 +822,7 @@ impl ChatSession {
 			return Ok(());
 		}
 
-		let expanded = crate::session::chat_helper::CommandCompleter::expand_tilde(path, dirs::home_dir().as_deref());
+		let expanded = crate::directories::expand_tilde(path, dirs::home_dir().as_deref());
 		let file_path = expanded.as_path();
 		if !file_path.exists() {
 			return Err(anyhow::anyhow!("Image file not found: {}", path));
@@ -907,7 +907,7 @@ impl ChatSession {
 			return Ok(());
 		}
 
-		let expanded = crate::session::chat_helper::CommandCompleter::expand_tilde(path, dirs::home_dir().as_deref());
+		let expanded = crate::directories::expand_tilde(path, dirs::home_dir().as_deref());
 		let file_path = expanded.as_path();
 		if !file_path.exists() {
 			return Err(anyhow::anyhow!("Video file not found: {}", path));

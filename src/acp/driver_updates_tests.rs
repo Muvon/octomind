@@ -47,7 +47,7 @@ fn forward_session_update_maps_every_rendered_kind() {
 		"rawOutput": {"error": "boom"}
 	}));
 
-	use crate::websocket::ServerMessage;
+	use crate::protocol::ServerMessage;
 	match rx.try_recv().expect("assistant message") {
 		ServerMessage::Assistant(p) => assert_eq!(p.content, "hi"),
 		_ => panic!("expected Assistant"),
@@ -217,4 +217,34 @@ fn truncate_action_collapses_newlines_and_caps_length() {
 	let capped = truncate_action(&"x".repeat(10), 5);
 	assert_eq!(capped.chars().count(), 5);
 	assert!(capped.ends_with('…'));
+}
+
+#[test]
+fn acp_events_preserve_terminal_results_and_usage() {
+	for (status, success) in [("completed", true), ("failed", false)] {
+		let events = acp_events(&json!({"params":{"update":{"sessionUpdate":"tool_call_update", "toolCallId":"call", "status":status, "rawOutput":{"ok":success}}}})).unwrap();
+		assert_eq!(
+			events,
+			vec![RunEvent::ToolResult {
+				tool_id: "call".into(),
+				content: json!({"ok":success}).to_string(),
+				success: Some(success)
+			}]
+		);
+	}
+	assert!(acp_events(
+		&json!({"params":{"update":{"sessionUpdate":"tool_call_update", "toolCallId":"call", "status":"in_progress"}}})
+	)
+	.unwrap()
+	.is_empty());
+	let events = acp_events(&json!({"params":{"_meta":{"octomind.usage":{"session_cost":0.12,"input_tokens":12,"output_tokens":3}}, "update":{"sessionUpdate":"session_info_update"}}})).unwrap();
+	assert_eq!(
+		events,
+		vec![RunEvent::Usage {
+			cost: 0.12,
+			input_tokens: 12,
+			output_tokens: 3
+		}]
+	);
+	assert!(acp_events(&json!({"params":{"_meta":{"octomind.usage":{}}}})).is_err());
 }

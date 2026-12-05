@@ -179,3 +179,28 @@ fn truncation_marks_the_cut() {
 	assert_eq!(truncate("日本語テキスト", 7), "日本語…");
 	assert_eq!(output_rows("\x1b[31mabcdef\x1b[0m", 4), 2);
 }
+
+#[test]
+fn the_cursor_row_matches_the_frame_at_the_drawing_width() {
+	let mut v = view("hello", 5, 20);
+	v.partial = "0123456789012345678901234";
+	v.queued = vec!["queued"];
+	let drawn = frame(&v);
+	let widths: Vec<usize> = drawn.lines.iter().map(|line| output_width(line)).collect();
+	assert_eq!(
+		cursor_row_at(&widths, drawn.cursor_line, drawn.cursor_col, 20),
+		drawn.cursor_row
+	);
+}
+
+#[test]
+fn a_narrower_window_pushes_the_cursor_down_by_the_rewrapped_rows() {
+	// Two full 20-cell lines above the cursor line; at 10 columns each takes two rows.
+	let widths = [20, 20, 9];
+	assert_eq!(cursor_row_at(&widths, 2, 9, 20), 2);
+	assert_eq!(cursor_row_at(&widths, 2, 9, 10), 4);
+	// The cursor's own line wraps too once its column passes the new width.
+	assert_eq!(cursor_row_at(&widths, 2, 9, 5), 9);
+	// A wider window unwraps a long pending line.
+	assert_eq!(cursor_row_at(&[30, 4], 1, 4, 40), 1);
+}

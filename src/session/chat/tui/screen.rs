@@ -70,6 +70,7 @@ pub(super) struct Question {
 	pub(super) reply: std::sync::mpsc::Sender<Option<String>>,
 	/// What was in the input box when the question came; restored after it.
 	pub(super) draft: String,
+	pub(super) draft_attachments: Vec<PendingClipboardItem>,
 }
 
 /// Text derived from the input box, recomputed only when the box changes.
@@ -84,6 +85,11 @@ pub(super) struct Screen {
 	/// Terminal rows the live area takes now, and the row the cursor is on.
 	drawn_rows: usize,
 	cursor_row: usize,
+	/// Width of each drawn line and where the cursor sits in them, to find the
+	/// cursor's row again after the terminal re-wraps them on a resize.
+	drawn_widths: Vec<usize>,
+	cursor_line: usize,
+	cursor_col: usize,
 	/// Output written without its line break yet, shown on top of the area.
 	partial: Option<(Stream, String)>,
 	activity: Option<(String, Instant)>,
@@ -185,12 +191,13 @@ pub fn ask_line(question: &str) -> Option<Option<String>> {
 	let _one_at_a_time = QUESTION.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
 	let (reply, answer) = std::sync::mpsc::channel();
 	with_screen(|screen| {
-		let (draft, _) = screen.composer.take();
+		let (draft, draft_attachments) = screen.composer.take();
 		screen.menu = None;
 		screen.question = Some(Question {
 			label: crate::utils::text::strip_ansi(question).trim().to_string(),
 			reply,
 			draft,
+			draft_attachments,
 		});
 		screen.redraw();
 	})?;
@@ -274,6 +281,9 @@ impl Screen {
 		Self {
 			drawn_rows: 0,
 			cursor_row: 0,
+			drawn_widths: Vec::new(),
+			cursor_line: 0,
+			cursor_col: 0,
 			partial: None,
 			activity: None,
 			composer,
@@ -473,6 +483,18 @@ impl Screen {
 		let _ = queue!(out, cursor::MoveToColumn(frame.cursor_col as u16));
 		self.drawn_rows = frame.rows;
 		self.cursor_row = frame.cursor_row;
+		self.drawn_widths = frame.lines.iter().map(|line| render::output_width(line)).collect();
+		self.cursor_line = frame.cursor_line;
+		self.cursor_col = frame.cursor_col;
+	}
+
+	/// The window changed to `width` columns and the terminal re-wrapped the
+	/// live area: find the cursor's row again so the next erase reaches the
+	/// area's top instead of leaving rows of it behind.
+	pub(super) fn reflow(&mut self, width: usize) {
+		if self.drawn_rows > 0 {
+			self.cursor_row = render::cursor_row_at(&self.drawn_widths, self.cursor_line, self.cursor_col, width);
+		}
 	}
 
 	/// Print a line above the live area from code that holds the lock.

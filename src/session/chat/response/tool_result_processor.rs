@@ -252,6 +252,13 @@ pub async fn process_tool_results(
 		.add_mid_turn_inbox(delivered, config, operation_cancelled.clone())
 		.await?;
 
+	// Messages the user typed in the terminal while this turn ran reach the model
+	// here, after this round's tool results, so it reads them before it plans
+	// the next step instead of after the whole turn.
+	for typed in crate::utils::terminal_output::take_typed_messages() {
+		chat_session.add_mid_turn_user_message(typed)?;
+	}
+
 	// Make follow-up API call; summaries are projected only for the request.
 	let full_summaries = chat_session.prepare_request_messages();
 	let follow_up_result = make_follow_up_api_call(chat_session, config, operation_cancelled.clone()).await;

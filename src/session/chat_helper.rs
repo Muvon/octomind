@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Implementation of a command completer for reedline
+// Command completer for the interactive input box
 use crate::config::ReasoningEffortConfig;
 use crate::session::chat::session::commands::CopyScope;
 use fuzzy_matcher::skim::SkimMatcherV2;
@@ -75,7 +75,7 @@ impl<'a> CommandCompleter<'a> {
 
 	/// Get available skill names for /skill completion (toggle by reference).
 	fn get_skill_names(&self) -> Vec<String> {
-		// Reedline completion can run off the session task.
+		// Completion can run off the session task.
 		let namespace = crate::session::context::current_session_domain()
 			.unwrap_or_else(|| crate::agent::registry::namespace_of(self.role).to_string());
 		crate::mcp::runtime::skill::find_all_skills_for_namespace(Some(&namespace))
@@ -431,7 +431,7 @@ impl<'a> CommandCompleter<'a> {
 
 impl<'a> CommandCompleter<'a> {
 	pub(crate) fn complete(&self, line: &str, pos: usize) -> (usize, Vec<Pair>) {
-		// Guard cursor position to nearest char boundary (reedline passes byte offsets)
+		// Guard cursor position to nearest char boundary (the input box passes byte offsets)
 		let pos = crate::utils::truncation::floor_char_boundary(line, pos.min(line.len()));
 		if let Some((start, query)) = Self::find_at_query(line, pos) {
 			let candidates = if Self::is_path_query(query) {

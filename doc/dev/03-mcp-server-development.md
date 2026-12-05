@@ -495,8 +495,8 @@ rules.
 
 An external server's `elicitation/create` is answered by whoever answers for the session that made the tool call
 (`src/mcp/elicitation.rs`). Each entry point registers that answerer with `set_answerer`, because it differs per
-entry point and per client: the interactive CLI registers `Answerer::Terminal` (the reedline prompt in
-`src/session/chat/elicitation.rs`); the WebSocket server lets it follow output ownership (`SessionStream::set_owner` in
+entry point and per client: the interactive CLI registers `Answerer::Terminal` (questions asked in the
+input box by `src/session/chat/elicitation.rs`); the WebSocket server lets it follow output ownership (`SessionStream::set_owner` in
 `src/websocket/stream.rs`): `Answerer::Client` while the owning connection's bind listed `elicitation_v1`, none
 otherwise, and with no live owner the session's open questions end; the ACP agent registers `Client` when the client's
 `initialize` advertised `clientCapabilities.elicitation`. A `Client` question goes out as `ServerMessage::Elicitation`

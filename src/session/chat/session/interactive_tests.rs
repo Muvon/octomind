@@ -68,7 +68,6 @@ fn test_missing_or_stale_index_preserves_state() {
 
 #[test]
 fn test_clipboard_image_refused_for_known_non_vision_model() {
-	use crate::session::chat::reedline_adapter::PendingClipboardItem;
 	use crate::session::image::{ImageAttachment, ImageData, SourceType};
 
 	let mut session = ChatSession::for_tests(Vec::new());
@@ -87,7 +86,6 @@ fn test_clipboard_image_refused_for_known_non_vision_model() {
 
 #[test]
 fn test_clipboard_image_attached_for_unknown_proxy_model() {
-	use crate::session::chat::reedline_adapter::PendingClipboardItem;
 	use crate::session::image::{ImageAttachment, ImageData, SourceType};
 
 	let mut session = ChatSession::for_tests(Vec::new());
@@ -106,7 +104,6 @@ fn test_clipboard_image_attached_for_unknown_proxy_model() {
 
 #[test]
 fn test_clipboard_video_refused_for_known_non_video_model() {
-	use crate::session::chat::reedline_adapter::PendingClipboardItem;
 	use crate::session::video::{SourceType, VideoAttachment, VideoData};
 
 	let mut session = ChatSession::for_tests(Vec::new());
@@ -126,7 +123,6 @@ fn test_clipboard_video_refused_for_known_non_video_model() {
 
 #[test]
 fn test_clipboard_video_attached_for_unknown_proxy_model() {
-	use crate::session::chat::reedline_adapter::PendingClipboardItem;
 	use crate::session::video::{SourceType, VideoAttachment, VideoData};
 
 	let mut session = ChatSession::for_tests(Vec::new());
@@ -142,4 +138,20 @@ fn test_clipboard_video_attached_for_unknown_proxy_model() {
 
 	apply_clipboard_items(&mut session, vec![PendingClipboardItem::Video(attachment)]);
 	assert!(session.has_pending_video());
+}
+
+#[tokio::test]
+async fn context_tokens_grow_with_messages() {
+	let config = toml::from_str::<Config>(include_str!("../../../../config-templates/default.toml"))
+		.expect("parse default config template");
+
+	let empty = calculate_current_context_tokens(&[], &config, "assistant").await;
+	let messages = vec![Message {
+		role: "user".to_string(),
+		content: "please review the authentication module end to end".to_string(),
+		..Default::default()
+	}];
+	let one = calculate_current_context_tokens(&messages, &config, "assistant").await;
+
+	assert!(one > empty, "one={one} empty={empty}");
 }

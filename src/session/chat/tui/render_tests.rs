@@ -1,0 +1,181 @@
+// Copyright 2026 Muvon Un Limited
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+use super::*;
+
+fn view(text: &str, cursor: usize, width: usize) -> View<'static> {
+	View {
+		width,
+		height: 24,
+		partial: "",
+		activity: None,
+		queued: Vec::new(),
+		prompt: Prompt::Rail,
+		painted: vec![(Paint::Plain, text.to_string())],
+		cursor,
+		hint: "",
+		menu: None,
+		status: "",
+	}
+}
+
+fn plain(frame: &Frame) -> Vec<String> {
+	frame.lines.iter().map(|line| strip_ansi(line)).collect()
+}
+
+#[test]
+fn an_empty_box_is_one_row_with_the_cursor_after_the_rail() {
+	let frame = frame(&view("", 0, 40));
+	assert_eq!(plain(&frame), ["▍ 〉"]);
+	assert_eq!((frame.rows, frame.cursor_row, frame.cursor_col), (1, 0, PROMPT_WIDTH));
+}
+
+#[test]
+fn long_text_wraps_under_the_rail() {
+	// 10 columns leave 6 for text after the 4-cell prompt.
+	let frame = frame(&view("abcdefghij", 10, 10));
+	assert_eq!(plain(&frame), ["▍ 〉abcdef", "▍   ghij"]);
+	assert_eq!((frame.cursor_row, frame.cursor_col), (1, 8));
+}
+
+#[test]
+fn a_cursor_after_a_full_row_moves_to_the_next_row() {
+	let frame = frame(&view("abcdef", 6, 10));
+	assert_eq!(frame.rows, 2);
+	assert_eq!((frame.cursor_row, frame.cursor_col), (1, PROMPT_WIDTH));
+}
+
+#[test]
+fn a_cursor_before_a_line_break_stays_on_its_line() {
+	let frame = frame(&view("a\nb", 1, 40));
+	assert_eq!(plain(&frame), ["▍ 〉a", "▍   b"]);
+	assert_eq!((frame.cursor_row, frame.cursor_col), (0, 5));
+}
+
+#[test]
+fn the_hint_follows_the_cursor_without_moving_it() {
+	let mut v = view("hel", 3, 40);
+	v.hint = "lo";
+	let frame = frame(&v);
+	assert_eq!(plain(&frame), ["▍ 〉hello"]);
+	assert!(frame.lines[0].contains("\x1b[2mlo"));
+	assert_eq!(frame.cursor_col, 7);
+}
+
+#[test]
+fn tabs_and_control_characters_take_known_widths() {
+	let frame = frame(&view("a\tb\x1bc", 5, 40));
+	assert_eq!(plain(&frame), ["▍ 〉a    b·c"]);
+	assert_eq!(frame.cursor_col, PROMPT_WIDTH + 8);
+}
+
+#[test]
+fn activity_and_queued_messages_sit_above_the_box() {
+	let mut v = view("", 0, 60);
+	v.activity = Some(Activity {
+		message: "Working …",
+		elapsed: Duration::from_secs(3),
+	});
+	v.queued = vec!["fix the docs\nand the tests"];
+	let frame = frame(&v);
+	let rows = plain(&frame);
+	assert_eq!(rows.len(), 4);
+	assert!(rows[0].contains("Working …") && rows[0].contains("Esc to interrupt"));
+	assert_eq!(rows[1], "  ↳ fix the docs");
+	assert!(rows[2].contains("next step"));
+	assert_eq!(rows[3], "▍ 〉");
+	assert_eq!(frame.cursor_row, 3);
+}
+
+#[test]
+fn many_queued_messages_are_counted() {
+	let mut v = view("", 0, 60);
+	v.queued = vec!["one", "two", "three", "four", "five"];
+	let rows = plain(&frame(&v));
+	assert_eq!(rows[3], "  ↳ … 2 more");
+}
+
+#[test]
+fn the_menu_marks_the_selected_row() {
+	let items = vec![
+		Suggestion {
+			value: "list".to_string(),
+			display: None,
+			description: Some("show servers".to_string()),
+			start: 5,
+			end: 7,
+			append_whitespace: false,
+			prose: false,
+		},
+		Suggestion {
+			value: "info".to_string(),
+			display: None,
+			description: None,
+			start: 5,
+			end: 7,
+			append_whitespace: false,
+			prose: false,
+		},
+	];
+	let mut v = view("/mcp li", 7, 40);
+	v.menu = Some((&items, 1));
+	let frame = frame(&v);
+	let rows = plain(&frame);
+	assert_eq!(rows[1].trim_end(), "  list  show servers");
+	assert_eq!(rows[2].trim_end(), "  info");
+	assert!(frame.lines[2].starts_with(REVERSE));
+	assert_eq!(frame.cursor_row, 0);
+}
+
+#[test]
+fn a_short_terminal_keeps_the_rows_around_the_cursor() {
+	let text = "1\n2\n3\n4\n5\n6";
+	let mut v = view(text, text.len(), 40);
+	v.height = 4;
+	let frame = frame(&v);
+	assert_eq!(frame.rows, 3);
+	assert_eq!(plain(&frame), ["▍   4", "▍   5", "▍   6"]);
+	assert_eq!(frame.cursor_row, 2);
+}
+
+#[test]
+fn pending_output_takes_the_rows_it_wraps_to() {
+	let mut v = view("", 0, 10);
+	v.partial = "0123456789abc";
+	let wrapped = frame(&v);
+	assert_eq!(wrapped.lines.len(), 2);
+	assert_eq!(wrapped.rows, 3);
+	assert_eq!(wrapped.cursor_row, 2);
+
+	// Escape sequences alone take no row.
+	v.partial = "\x1b[2K\r";
+	assert_eq!(frame(&v).rows, 1);
+}
+
+#[test]
+fn a_question_replaces_the_rail() {
+	let mut v = view("y", 1, 40);
+	v.prompt = Prompt::Question("Send? [Y/n]");
+	let frame = frame(&v);
+	assert_eq!(plain(&frame), ["Send? [Y/n] y"]);
+	assert_eq!(frame.cursor_col, 13);
+}
+
+#[test]
+fn truncation_marks_the_cut() {
+	assert_eq!(truncate("hello world", 6), "hello…");
+	assert_eq!(truncate("short", 6), "short");
+	assert_eq!(truncate("日本語テキスト", 7), "日本語…");
+	assert_eq!(output_rows("\x1b[31mabcdef\x1b[0m", 4), 2);
+}

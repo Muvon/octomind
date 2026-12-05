@@ -172,7 +172,6 @@ impl ChatSession {
 			}
 
 			use colored::*;
-			use std::io::{self, Write};
 
 			// The notice and the y/N prompt go to stderr: stdout carries the session's
 			// data (`--format jsonl` events, plain answers) and must stay parseable.
@@ -199,12 +198,10 @@ impl ChatSession {
 			}
 
 			// Interactive mode - ask user for confirmation
-			eprint!("{}", "Do you want to continue? (y/N): ".bright_white().bold());
-			io::stderr().flush()?;
-
-			let mut input = String::new();
-			io::stdin().read_line(&mut input)?;
-			let response = input.trim().to_lowercase();
+			let question = format!("{}", "Do you want to continue? (y/N): ".bright_white().bold());
+			let response = crate::utils::terminal_output::read_answer(&question)?
+				.trim()
+				.to_lowercase();
 
 			if response == "y" || response == "yes" {
 				// User confirmed, reset checkpoint to current cost
@@ -431,6 +428,28 @@ impl ChatSession {
 	pub fn add_system_managed_user_message(&mut self, content: &str) -> Result<()> {
 		let content = crate::session::ensure_system_managed(content);
 		self.push_persisted(crate::session::Session::build_message("user", &content))
+	}
+
+	/// A message the user typed while this turn ran. It joins the turn as the
+	/// user's own words, after the latest tool results, without starting a new
+	/// turn: timing, the completion gate and plugin state stay with the one
+	/// that is running.
+	pub fn add_mid_turn_user_message(&mut self, typed: crate::utils::terminal_output::TypedMessage) -> Result<()> {
+		let content = crate::utils::file_renderer::expand_at_file_refs(&typed.text);
+		let mut message = crate::session::Session::build_message("user", &content);
+		if !typed.images.is_empty() {
+			match self.ensure_model_supports_vision() {
+				Ok(()) => message.images = Some(typed.images),
+				Err(error) => crate::log_error!("{}", error),
+			}
+		}
+		if !typed.videos.is_empty() {
+			match self.ensure_model_supports_video() {
+				Ok(()) => message.videos = Some(typed.videos),
+				Err(error) => crate::log_error!("{}", error),
+			}
+		}
+		self.push_persisted(message)
 	}
 
 	/// Write a message to the session log, then add it to the history.

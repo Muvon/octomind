@@ -45,8 +45,14 @@ pub enum SourceType {
 	Url,
 }
 
+/// Width of a terminal image preview, in cells.
+const PREVIEW_COLUMNS: u32 = 40;
+/// Most rows viuer's cell drawing may take for a preview.
+#[cfg(feature = "tui")]
+const PREVIEW_ROWS: u32 = 20;
+
 /// Inline-graphics protocol selected for rendering an image escape sequence
-/// suitable for printing via reedline's `ExternalPrinter`.
+/// printed above the live input area.
 #[derive(Debug, Copy, Clone)]
 enum InlineProtocol {
 	/// Kitty graphics protocol — used on Kitty, Ghostty, WezTerm.
@@ -277,17 +283,7 @@ impl ImageProcessor {
 				crate::log_info!("📏 Size: {:.1}KB", size as f64 / 1024.0);
 			}
 
-			// Display small preview using viuer
-			let config = viuer::Config {
-				width: Some(40),
-				height: Some(20),
-				absolute_offset: false,
-				..Default::default()
-			};
-
-			if let Err(e) = viuer::print(&img, &config) {
-				crate::log_debug!("⚠️  Preview not available: {}", e);
-			}
+			Self::print_preview(&img)?;
 		}
 		Ok(())
 	}
@@ -299,12 +295,11 @@ impl ImageProcessor {
 	}
 
 	/// Render the image into a terminal-graphics escape sequence String, suitable
-	/// for printing via reedline's `ExternalPrinter` while a prompt is live.
+	/// for printing above the live input area while the user types.
 	///
-	/// Why this exists separately from `show_preview`: viuer writes directly to
-	/// stdout (which reedline owns during input), and Kitty graphics sends an OK
-	/// response back on stdin (`\x1b_Gi=N;OK\x1b\\`) that reedline reads as user
-	/// input — visibly leaking `Gi=N;OK` into the buffer.
+	/// Why this exists separately from `show_preview`: Kitty graphics sends an OK
+	/// response back on stdin (`\x1b_Gi=N;OK\x1b\\`) that the input box would
+	/// read as typed keys — visibly leaking `Gi=N;OK` into the buffer.
 	///
 	/// Fix: hand-build the Kitty escape with `q=2` (quiet — terminal sends NO
 	/// response, ever, per the Kitty graphics protocol) or fall back to iTerm2
@@ -314,28 +309,54 @@ impl ImageProcessor {
 	/// Returns `None` on terminals without inline-graphics support so the caller
 	/// can fall back to a text-only notification.
 	///
-	/// Returns `(escape, estimated_cell_rows)`. The row count is the caller's
-	/// hint to reserve vertical space when printing through reedline's
-	/// `ExternalPrinter`: reedline counts `\n`s in the payload to know how far
-	/// to scroll its prompt, but inline-graphics escapes contain ZERO newlines
-	/// yet occupy real cell-rows on screen. Without padding, when the input
-	/// buffer already holds typed text the redraw lands on top of the rendered
-	/// image and corrupts the layout. Caller appends `rows` newlines to the
-	/// payload to give reedline an accurate row count.
+	/// Returns `(escape, estimated_cell_rows)`. Inline-graphics escapes contain
+	/// no newlines yet occupy real cell-rows on screen, so the caller appends
+	/// `rows` newlines to step past the image before the input area is drawn
+	/// again; without them the redraw lands on top of the image.
 	pub fn render_inline_escape(attachment: &ImageAttachment) -> Option<(String, u32)> {
 		let ImageData::Base64(ref data) = attachment.data else {
 			return None;
 		};
+		Self::inline_escape(data, attachment.dimensions)
+	}
+
+	/// Print a preview image into the transcript. The input box reads stdin the
+	/// whole session, so nothing here may make the terminal answer on it: the
+	/// quiet inline escape when the terminal has one, else viuer's cell drawing
+	/// with its Kitty path (which waits for replies on stdin) turned off.
+	#[cfg(feature = "tui")]
+	pub fn print_preview(img: &DynamicImage) -> Result<()> {
+		let mut png = Vec::new();
+		img.write_to(&mut std::io::Cursor::new(&mut png), ImageFormat::Png)?;
+		let b64 = general_purpose::STANDARD.encode(&png);
+		if let Some((escape, rows)) = Self::inline_escape(&b64, Some((img.width(), img.height()))) {
+			// The image fills `rows` rows from the cursor; the line breaks step past it.
+			print!("{}{}", escape, "\n".repeat(rows as usize));
+			return Ok(());
+		}
+		let config = viuer::Config {
+			width: Some(PREVIEW_COLUMNS),
+			height: Some(PREVIEW_ROWS),
+			absolute_offset: false,
+			use_kitty: false,
+			..Default::default()
+		};
+		// viuer writes to stdout itself, so the live input area steps aside.
+		crate::utils::terminal_output::with_suspended_spinner(|| viuer::print(img, &config))?;
+		Ok(())
+	}
+
+	fn inline_escape(data: &str, dimensions: Option<(u32, u32)>) -> Option<(String, u32)> {
 		let proto = Self::detect_inline_protocol()?;
 
 		// Re-encode at display resolution so the escape sequence stays small.
 		// The full-resolution base64 can be 500 KB+ which makes the terminal
-		// stutter when written through reedline's ExternalPrinter. A 40-cell
+		// stutter. A 40-cell
 		// preview only needs ~320 px wide; the terminal still scales by aspect
 		// ratio on its end. Falls back to the original base64 if re-encoding
 		// fails for any reason.
-		let preview_b64 = Self::shrink_for_preview(data).unwrap_or_else(|_| data.clone());
-		let cols = 40_u32;
+		let preview_b64 = Self::shrink_for_preview(data).unwrap_or_else(|_| data.to_string());
+		let cols = PREVIEW_COLUMNS;
 
 		// Pick rows so the image fills a `cols × rows` cell rectangle with its
 		// aspect ratio preserved. Both Kitty (`c=N,r=M`) and iTerm2
@@ -344,14 +365,14 @@ impl ImageProcessor {
 		// height matches the `rows` value we hand back to the caller, so the
 		// padding newlines line up exactly with the rendered image with no
 		// gap and no overlap. Without an explicit `r`, the terminal computes
-		// height from real cell pixel dimensions (which we cannot query while
-		// reedline owns the tty) and our estimate drifts.
+		// height from real cell pixel dimensions (which we never query) and our
+		// estimate drifts.
 		//
 		// Terminal cells are roughly 2:1 (height : width in pixels), so a
 		// `cols`-wide preview wanting square pixels needs `cols / 2 *
 		// (img_h / img_w)` cell-rows. Clamp to [1, 30] so a tall portrait
 		// screenshot does not push the prompt off-screen.
-		let rows = match attachment.dimensions {
+		let rows = match dimensions {
 			Some((w, h)) if w > 0 => {
 				let r = (cols as f32 * 0.5 * (h as f32 / w as f32)).ceil() as u32;
 				r.clamp(1, 30)

@@ -12,10 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Interactive terminal session: the line editor loop. Built only with the `tui` feature.
+// Interactive terminal session: the input box loop. Built only with the `tui` feature.
 
 use super::super::commands::{MODEL_COMMAND, ROLE_COMMAND};
-use super::super::input::{calculate_current_context_tokens, read_user_input, InputResult, ReplyInput};
 use super::super::CostTracker;
 use super::api_executor::execute_api_call_and_process_response;
 use super::api_prep::prepare_for_api_call;
@@ -33,6 +32,7 @@ use crate::config::Config;
 use crate::session::cache_keepalive::{KeepaliveHandle, WaitKind};
 use crate::session::cancellation::SessionCancellation;
 use crate::session::chat::response::tool_execution::shape_background_deliveries;
+use crate::session::chat::tui::{self, InputResult, NextInput, PendingClipboardItem, ReplyInput};
 use crate::session::output::{OutputMode, SilentSink};
 use crate::{log_debug, log_info};
 use anyhow::Result;
@@ -43,8 +43,6 @@ use std::sync::Arc;
 /// Reason sent with `session.end` when the user switches to another session.
 const SESSION_END_SWITCH: &str = "switch";
 
-/// Apply clipboard blobs auto-attached via Ctrl+V to the active session.
-/// Multiple items of the same kind: last one wins (matches `/image` and `/video` semantics).
 /// Ctrl+C rollback decision for an interrupted API call: `Some(idx)` means
 /// truncate the message list back to `idx` (first call, no tools executed —
 /// remove the user message for a clean retry); `None` means preserve
@@ -66,11 +64,9 @@ fn interrupted_call_truncation(
 	}
 }
 
-fn apply_clipboard_items(
-	chat_session: &mut ChatSession,
-	items: Vec<crate::session::chat::reedline_adapter::PendingClipboardItem>,
-) {
-	use crate::session::chat::reedline_adapter::PendingClipboardItem;
+/// Apply clipboard blobs auto-attached via Ctrl+V to the active session.
+/// Multiple items of the same kind: last one wins (matches `/image` and `/video` semantics).
+fn apply_clipboard_items(chat_session: &mut ChatSession, items: Vec<PendingClipboardItem>) {
 	for item in items {
 		match item {
 			PendingClipboardItem::Image(att) => {
@@ -91,6 +87,12 @@ fn apply_clipboard_items(
 			}
 		}
 	}
+}
+
+/// Context tokens the next request would carry: messages, system prompt and tools.
+async fn calculate_current_context_tokens(messages: &[crate::session::Message], config: &Config, model: &str) -> u64 {
+	let tools = crate::mcp::get_model_functions(config).await;
+	crate::session::estimate_sent_full_context_tokens(messages, Some(&tools), model) as u64
 }
 
 // Run an interactive session
@@ -309,6 +311,16 @@ pub async fn run_interactive_session(args: &super::params::GenericSessionArgs, c
 		// Start signal handler
 		let _signal_handler = cancellation.start_signal_handler();
 
+		// From here on the input box stays at the bottom of the terminal and
+		// everything printed scrolls above it. Ctrl+C arrives as a key there and
+		// cancels through the same handle the signal handler uses.
+		let mut tui = tui::start(
+			&config_for_role,
+			&role,
+			&chat_session.session.info.name,
+			cancellation.handle(),
+		)?;
+
 		// We need to handle configuration reloading, so keep our own copy that we can update
 		let mut current_config = config_for_role.clone();
 
@@ -461,6 +473,7 @@ pub async fn run_interactive_session(args: &super::params::GenericSessionArgs, c
 						// CRITICAL FIX: Reset cancellation state BEFORE continuing
 						// This prevents infinite loop where cancellation is always true
 						cancellation.reset();
+						tui.interrupt_handled();
 						log_debug!("Cancellation state reset - ready for new operation");
 
 						continue;
@@ -501,7 +514,7 @@ pub async fn run_interactive_session(args: &super::params::GenericSessionArgs, c
 					// skips the turn-boundary stop_current (cancel-mid-API, follow-up retry)
 					// AND sets the suspended flag so a racing/background start_animation
 					// (e.g. a dropped API future's tool_result restart) can't repaint the
-					// spinner over reedline. Resumed once input is in hand, before the
+					// activity row over the idle input box. Resumed once input is in hand, before the
 					// turn's animation legitimately starts.
 					crate::session::chat::get_animation_manager().suspend().await;
 
@@ -511,21 +524,15 @@ pub async fn run_interactive_session(args: &super::params::GenericSessionArgs, c
 						crate::session::inbox::display_injected_input(&inbox_msg, &current_config);
 						InputResult::Text(inbox_msg.content, Vec::new())
 					} else {
-						// Reedline blocks for user input. A shared slot lets the
-						// inbox-notification thread (inside read_user_input) flip
-						// `break_signal` and auto-fire scheduled / background messages
-						// without requiring the user to press Enter.
-						let inbox_pending: Arc<std::sync::Mutex<Option<String>>> =
-							Arc::new(std::sync::Mutex::new(None));
-
-						// Spawn a task that races schedule timers against inbox notifications.
-						// Whichever fires first, we flush due schedules, then publish a preview
-						// to the slot watched by the input thread. Wrapped in `with_session_id`
-						// because `tokio::spawn` does not propagate task-local context, and
-						// both `flush_due_to_inbox` and `next_schedule_sleep` need the session
-						// id to find the session-scoped schedule store.
+						// The input box waits for the user. Meanwhile a task races schedule
+						// timers against inbox notifications and reports the first message
+						// that lands, so scheduled / background work runs without an Enter
+						// press. Wrapped in `with_session_id` because `tokio::spawn` does not
+						// propagate task-local context, and both `flush_due_to_inbox` and
+						// `next_schedule_sleep` need the session id to find the
+						// session-scoped schedule store.
+						let (inbox_ready, inbox_preview) = tokio::sync::oneshot::channel();
 						let inbox_notify = crate::session::inbox::get_inbox_notify();
-						let slot_for_notify = inbox_pending.clone();
 						let session_name_for_peek = chat_session.session.info.name.clone();
 						let session_id_for_task = chat_session.session.info.name.clone();
 						let schedule_config = current_config.clone();
@@ -546,13 +553,10 @@ pub async fn run_interactive_session(args: &super::params::GenericSessionArgs, c
 									}
 									// Flush any due schedule entries into the inbox.
 									crate::mcp::orchestration::flush_due_to_inbox(&schedule_config);
-									// Publish a preview if the inbox now has a message.
 									if let Some(preview) =
 										crate::session::inbox::peek_inbox_preview(&session_name_for_peek)
 									{
-										if let Ok(mut guard) = slot_for_notify.lock() {
-											*guard = Some(preview);
-										}
+										let _ = inbox_ready.send(preview);
 										break;
 									}
 									// Stale wakeup — loop and wait for the next event.
@@ -561,41 +565,28 @@ pub async fn run_interactive_session(args: &super::params::GenericSessionArgs, c
 							.await;
 						});
 
-						let estimated_cost = chat_session.estimated_cost;
-						let config_clone = current_config.clone();
-						let role_clone = role.clone();
 						let session_name = chat_session.session.info.name.clone();
-						let inbox_pending_clone = inbox_pending.clone();
-						let reply = ReplyInput {
-							replies: assistant_replies(&chat_session),
-							prefill: reply_prefill.take(),
-						};
-
-						let result = tokio::task::spawn_blocking(move || {
-							// The input thread has no task-local of its own; completion
-							// and hints look up the session's plugin commands by it.
-							crate::session::context::with_session_id_sync(session_name.clone(), || {
-								read_user_input(
-									estimated_cost,
-									&config_clone,
-									&role_clone,
-									current_context_tokens,
-									&session_name,
-									inbox_pending_clone,
-									reply,
-								)
-							})
-						})
-						.await
-						.unwrap_or_else(|e| {
-							log_debug!("Input thread panicked: {}", e);
-							Ok(InputResult::Text(String::new(), Vec::new()))
-						})?;
+						let result = tui
+							.next_input(
+								NextInput {
+									estimated_cost: chat_session.estimated_cost,
+									context_tokens: current_context_tokens,
+									config: &current_config,
+									role: &role,
+									session_name: &session_name,
+									reply: ReplyInput {
+										replies: assistant_replies(&chat_session),
+										prefill: reply_prefill.take(),
+									},
+								},
+								inbox_preview,
+							)
+							.await;
 
 						// Clean up the notify watcher — no longer needed this iteration.
 						notify_task.abort();
 
-						result
+						result?
 					};
 
 					// Input is in hand — allow the turn's animation to start again.
@@ -800,14 +791,6 @@ pub async fn run_interactive_session(args: &super::params::GenericSessionArgs, c
 
 					// Initialize request spending tracking at the start of each request
 					chat_session.start_request_spending_tracking();
-
-					// Immediate feedback - show that we received the input
-					// This reduces perceived latency by giving instant visual feedback
-					if !input.starts_with('/') {
-						// Flush stdout to ensure prompt is cleared immediately
-						print!("\r\x1B[K");
-						std::io::Write::flush(&mut std::io::stdout()).unwrap_or(());
-					}
 
 					// Check if this is a command
 					if input.starts_with('/') {
@@ -1303,7 +1286,7 @@ pub async fn run_interactive_session(args: &super::params::GenericSessionArgs, c
 
 					// Stop the spinner at the turn boundary — user prompt is imminent.
 					// Without this, indicatif's steady-tick thread keeps redrawing the
-					// "Working …" line over reedline's prompt after a final assistant
+					// "Working …" line over the idle input box after a final assistant
 					// response (no-tools path never hits any other stop_current site).
 					// Matches the design principle in animation_manager.rs: teardown at
 					// genuine boundaries (API error, cancel, user prompt imminent).
@@ -1317,6 +1300,8 @@ pub async fn run_interactive_session(args: &super::params::GenericSessionArgs, c
 				break;
 			}
 		}
+		// Give the terminal back before the closing output.
+		drop(tui);
 		// Ctrl+D, /exit, /quit and the other commands that end the session all
 		// leave the loop above; a switch started a new session and ends only the old one.
 		crate::plugins::lifecycle::session_ended(&mut chat_session, SESSION_END_EXIT).await;

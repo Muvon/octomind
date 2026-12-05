@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """PTY driver for the interactive-mode e2e tests.
 
-Runs the given command inside a real pseudo-terminal (reedline requires
+Runs the given command inside a real pseudo-terminal (the input box requires
 one), then executes a scripted dialogue: for each (expect, prompt) pair it
 waits until the prompt is open, types, and waits until the expected text
 appears in output produced AFTER the prompt was sent. Finally types /exit
@@ -42,24 +42,14 @@ def main():
 
     transcript = b""
     deadline = time.time() + 120
-    dsr_replies = 0
     prompts_consumed = 0
 
-    # reedline turns bracketed paste on at the start of every read_line, and
-    # octomind flushes the tty input queue just before that (term_echo::
-    # drain_stdin, so keypresses from the spinner phase don't land in the next
-    # prompt). Anything typed before this marker is therefore thrown away —
-    # every write below waits for a marker it hasn't used yet.
+    # octomind switches bracketed paste on when it takes over the terminal and
+    # again each time the input box waits for the next message, so every
+    # occurrence marks a prompt. Keys typed early are not lost (a message sent
+    # while the agent works is queued), but waiting keeps each step's output
+    # after the step that caused it.
     PROMPT_READY = b"\x1b[?2004h"
-
-    def answer_dsr():
-        # reedline probes the cursor position with ESC[6n and waits for the
-        # ESC[row;colR reply — a real terminal answers, so we must too.
-        nonlocal dsr_replies
-        queries = transcript.count(b"\x1b[6n")
-        while dsr_replies < queries:
-            os.write(fd, b"\x1b[1;1R")
-            dsr_replies += 1
 
     def pump():
         """Absorb one chunk of child output. False once the pty is done."""
@@ -74,7 +64,6 @@ def main():
         if not chunk:
             return False
         transcript += chunk
-        answer_dsr()
         return True
 
     def read_until(needle, start, timeout):
@@ -87,7 +76,7 @@ def main():
         return False
 
     def wait_for_prompt(timeout):
-        """Block until reedline opens a prompt we haven't typed into yet."""
+        """Block until the input box opens a prompt we haven't typed into yet."""
         nonlocal prompts_consumed
         end = time.time() + timeout
         while time.time() < end:
@@ -160,7 +149,6 @@ def main():
                     chunk = os.read(fd, 65536)
                     if chunk:
                         transcript += chunk
-                        answer_dsr()
                 except OSError:
                     pass
 

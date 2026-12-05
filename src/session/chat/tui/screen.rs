@@ -19,7 +19,7 @@
 
 use super::completion::{Completion, Paint, Suggestion};
 use super::composer::Composer;
-use super::render::{self, Activity, Prompt, View};
+use super::render::{self, Activity, BackgroundJob, Prompt, View};
 use super::{shell_input, PendingClipboardItem};
 use crate::session::cancellation::CancelHandle;
 use crate::utils::terminal_output::{Stream, TypedMessage};
@@ -27,7 +27,7 @@ use crossterm::{cursor, queue, terminal};
 use std::collections::VecDeque;
 use std::io::Write;
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Instant;
+use std::time::{Duration, Instant, SystemTime};
 
 static SCREEN: Mutex<Option<Screen>> = Mutex::new(None);
 
@@ -35,6 +35,9 @@ static SCREEN: Mutex<Option<Screen>> = Mutex::new(None);
 static QUESTION: Mutex<()> = Mutex::new(());
 /// Between plain messages merged into one turn.
 const QUEUED_MESSAGE_SEPARATOR: &str = "\n\n";
+/// How often the background row is redrawn while nothing else moves: its
+/// running times count whole seconds.
+const BACKGROUND_CLOCK: Duration = Duration::from_secs(1);
 
 /// A message typed while the agent was working.
 pub(super) struct Queued {
@@ -95,6 +98,12 @@ pub(super) struct Screen {
 	/// Output written without its line break yet, shown on top of the area.
 	partial: Option<(Stream, String)>,
 	activity: Option<(String, Instant)>,
+	/// What the session runs in the background, as last read by the input thread.
+	pub(super) background: Vec<BackgroundJob>,
+	/// Ctrl+T: list the background jobs one per row.
+	pub(super) jobs_open: bool,
+	/// When the live area was last drawn, to keep the running times current.
+	drawn_at: Instant,
 	pub(super) composer: Composer,
 	pub(super) completion: Completion,
 	pub(super) menu: Option<Menu>,
@@ -256,6 +265,50 @@ pub(super) fn terminal_size() -> (usize, usize) {
 		.map_or(FALLBACK, |(w, h)| (usize::from(w), usize::from(h)))
 }
 
+/// The session's background work, oldest first: the jobs, agents and monitors
+/// `/status` lists. Read by session id, so the input thread needs no session
+/// context, and before taking the screen lock, so the job registries are never
+/// locked inside it.
+pub(super) fn background_jobs(session_id: &str) -> Vec<BackgroundJob> {
+	let first_line = |text: &str| text.lines().next().unwrap_or_default().trim().to_string();
+	let mut jobs: Vec<BackgroundJob> = crate::session::shell_jobs::pending_resources_for_session(session_id)
+		.into_iter()
+		.map(|job| BackgroundJob {
+			kind: "job",
+			label: first_line(&job.label),
+			detail: if job.delivering {
+				Some("finishing".to_string())
+			} else {
+				job.status.as_deref().map(first_line)
+			},
+			started_at: job.started_at,
+		})
+		.collect();
+	jobs.extend(
+		crate::session::tap_runs::list_jobs_for(session_id)
+			.into_iter()
+			.filter(|run| run.status == crate::session::tap_runs::TapJobStatus::Running)
+			.map(|run| BackgroundJob {
+				kind: "agent",
+				detail: run.live.last_action.as_deref().map(first_line),
+				label: run.role,
+				started_at: run.started_at,
+			}),
+	);
+	jobs.extend(
+		crate::mcp::orchestration::monitor::status_for_session(&session_id.to_string())
+			.into_iter()
+			.map(|monitor| BackgroundJob {
+				kind: "monitor",
+				label: first_line(&monitor.description),
+				detail: Some(first_line(&monitor.command)),
+				started_at: monitor.started_at,
+			}),
+	);
+	jobs.sort_by_key(|job| job.started_at);
+	jobs
+}
+
 fn write_stream(out: &mut impl Write, stream: Stream, text: &str) {
 	match stream {
 		Stream::Stdout => {
@@ -288,6 +341,9 @@ impl Screen {
 			cursor_col: 0,
 			partial: None,
 			activity: None,
+			background: Vec::new(),
+			jobs_open: false,
+			drawn_at: Instant::now(),
 			composer,
 			completion,
 			menu: None,
@@ -366,9 +422,17 @@ impl Screen {
 		let _ = out.flush();
 	}
 
-	/// Keep the spinner turning while the activity row shows.
-	pub(super) fn tick(&mut self) {
-		if self.activity.is_some() {
+	/// Keep the spinner turning while the activity row shows, and the
+	/// background row current: redrawn when its jobs change, and every second
+	/// for their running times.
+	pub(super) fn tick(&mut self, background: Vec<BackgroundJob>) {
+		let changed = background != self.background;
+		if changed {
+			self.background = background;
+			self.jobs_open &= !self.background.is_empty();
+		}
+		let clock_due = !self.background.is_empty() && self.drawn_at.elapsed() >= BACKGROUND_CLOCK;
+		if changed || clock_due || self.activity.is_some() {
 			self.redraw();
 		}
 	}
@@ -483,6 +547,9 @@ impl Screen {
 				message,
 				elapsed: started.elapsed(),
 			}),
+			background: &self.background,
+			jobs_open: self.jobs_open,
+			now: SystemTime::now(),
 			// The running turn takes messages only from the front of the queue,
 			// so one behind a command waits for the turn to end as well.
 			queued: self
@@ -513,6 +580,7 @@ impl Screen {
 		self.drawn_widths = frame.lines.iter().map(|line| render::output_width(line)).collect();
 		self.cursor_line = frame.cursor_line;
 		self.cursor_col = frame.cursor_col;
+		self.drawn_at = Instant::now();
 	}
 
 	/// The window changed to `width` columns and the terminal re-wrapped the

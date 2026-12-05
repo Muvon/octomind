@@ -41,7 +41,8 @@ pub(super) enum Effect {
 	Suspend,
 }
 
-/// Read keys until `stop` is set; between keys, keep the spinner turning.
+/// Read keys until `stop` is set; between keys, keep the spinner turning and
+/// the background jobs current.
 pub(super) fn input_loop(stop: Arc<AtomicBool>) {
 	while !stop.load(Ordering::SeqCst) {
 		match event::poll(SPINNER_FRAME) {
@@ -66,7 +67,11 @@ pub(super) fn input_loop(stop: Arc<AtomicBool>) {
 				return;
 			}
 		}
-		screen::with_screen(|screen| screen.tick());
+		let Some(session) = screen::with_screen(|screen| screen.session.clone()) else {
+			continue;
+		};
+		let background = screen::background_jobs(&session);
+		screen::with_screen(|screen| screen.tick(background));
 	}
 }
 
@@ -244,6 +249,7 @@ fn edit_key(screen: &mut Screen, key: KeyEvent, effects: &mut Vec<Effect>) {
 		_ if ctrl(&key, 'v') => effects.push(Effect::Clipboard(None)),
 		_ if ctrl(&key, 'l') => screen.clear_screen(),
 		_ if ctrl(&key, 'z') => effects.push(Effect::Suspend),
+		_ if ctrl(&key, 't') => screen.jobs_open = !screen.jobs_open && !screen.background.is_empty(),
 		KeyCode::Home => composer.home(),
 		_ if ctrl(&key, 'a') => composer.home(),
 		_ if ctrl(&key, 'e') => {

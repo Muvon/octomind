@@ -349,6 +349,8 @@ pub(super) fn print_shortcuts_help() {
 		"              keyboard protocol; elsewhere same as Enter)",
 		"↑           - On an empty box: edit the last queued",
 		"Esc         - Interrupt the agent / close the menu",
+		"Ctrl+T      - Show or hide the list of jobs, agents and",
+		"              monitors running in the background",
 		"Tab         - Complete command/file",
 		"Shift+Tab   - Search history",
 		"Ctrl+J      - Insert newline (also Alt+Enter)",

@@ -20,6 +20,9 @@ fn view(text: &str, cursor: usize, width: usize) -> View<'static> {
 		height: 24,
 		partial: "",
 		activity: None,
+		background: &[],
+		jobs_open: false,
+		now: SystemTime::UNIX_EPOCH,
 		queued: Vec::new(),
 		prompt: Prompt::Rail,
 		painted: vec![(Paint::Plain, text.to_string())],
@@ -120,6 +123,60 @@ fn queue_timing_is_said_once_for_the_list() {
 	assert!(plain(&frame(&v))[2].starts_with("    sent at the agent's next step · "));
 	v.queued = vec![("/help", false), ("two", false)];
 	assert!(plain(&frame(&v))[2].starts_with("    sent after this turn · "));
+}
+
+fn background_job(kind: &'static str, label: &str, detail: Option<&str>, running_secs: u64) -> BackgroundJob {
+	BackgroundJob {
+		kind,
+		label: label.to_string(),
+		detail: detail.map(str::to_string),
+		started_at: SystemTime::UNIX_EPOCH - Duration::from_secs(running_secs),
+	}
+}
+
+#[test]
+fn background_jobs_show_in_one_row_under_the_activity() {
+	let jobs = [
+		background_job("job", "cargo test", None, 192),
+		background_job("agent", "developer", Some("editing src/x.rs"), 45),
+	];
+	let mut v = view("", 0, 120);
+	v.activity = Some(Activity {
+		message: "Working …",
+		elapsed: Duration::from_secs(3),
+	});
+	v.background = &jobs;
+	let rows = plain(&frame(&v));
+	assert_eq!(rows.len(), 3);
+	assert!(rows[0].contains("Working …"));
+	assert_eq!(
+		rows[1],
+		"  ◦ 2 in background · Ctrl+T to list · cargo test 3m 12s · developer 45s"
+	);
+	assert_eq!(rows[2], "▍ 〉");
+}
+
+#[test]
+fn the_open_job_list_has_a_row_per_job_and_counts_the_rest() {
+	let jobs: Vec<BackgroundJob> = (0..7)
+		.map(|n| background_job("job", &format!("task {n}"), Some("running"), 10))
+		.collect();
+	let mut v = view("", 0, 80);
+	v.background = &jobs;
+	v.jobs_open = true;
+	let rows = plain(&frame(&v));
+	assert_eq!(rows[0], "  ◦ 7 in background · Ctrl+T to hide");
+	assert_eq!(rows[1], "    job · 10s · task 0 · running");
+	assert_eq!(rows[5], "    job · 10s · task 4 · running");
+	assert_eq!(rows[6], "    … 2 more");
+	assert_eq!(rows[7], "▍ 〉");
+}
+
+#[test]
+fn no_background_jobs_add_no_rows() {
+	let mut v = view("", 0, 80);
+	v.jobs_open = true;
+	assert_eq!(plain(&frame(&v)), ["▍ 〉"]);
 }
 
 #[test]

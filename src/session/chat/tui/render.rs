@@ -18,7 +18,7 @@
 
 use super::completion::{Paint, Suggestion};
 use crate::utils::text::strip_ansi;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 use unicode_width::UnicodeWidthChar;
 
 /// Session rail: bright blue `▍`, then `〉` on the first row of the input box.
@@ -37,6 +37,12 @@ const QUEUE_ROWS: usize = 3;
 /// Start of each queued-message row.
 const QUEUED_MARK: &str = "  ↳ ";
 const TAB_WIDTH: usize = 4;
+/// Start of the background-jobs row.
+const BACKGROUND_MARK: &str = "  ◦ ";
+/// Background jobs listed when the list is open; the rest are counted.
+const JOB_ROWS: usize = 5;
+/// Room one job's name gets in the closed list's single row.
+const SUMMARY_LABEL_WIDTH: usize = 24;
 const SPINNER_FRAMES: [char; 8] = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧'];
 /// One spinner frame, as indicatif drew it before.
 pub(super) const SPINNER_FRAME: Duration = Duration::from_millis(100);
@@ -68,12 +74,29 @@ pub(super) struct Activity<'a> {
 	pub(super) elapsed: Duration,
 }
 
+/// Work the session keeps running in the background: a detached shell job,
+/// a delegated agent, a command monitor.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct BackgroundJob {
+	/// What runs it, in plain words: "job", "agent", "monitor".
+	pub(super) kind: &'static str,
+	pub(super) label: String,
+	/// Its latest step or status, when it reports one.
+	pub(super) detail: Option<String>,
+	pub(super) started_at: SystemTime,
+}
+
 pub(super) struct View<'a> {
 	pub(super) width: usize,
 	pub(super) height: usize,
 	/// Output printed without a line break yet; shown above everything else.
 	pub(super) partial: &'a str,
 	pub(super) activity: Option<Activity<'a>>,
+	/// Background work, oldest first, and whether its list is open (Ctrl+T).
+	pub(super) background: &'a [BackgroundJob],
+	pub(super) jobs_open: bool,
+	/// The clock the background jobs' running times are read against.
+	pub(super) now: SystemTime,
 	/// Queued messages, oldest first, each with whether it joins the running
 	/// turn at its next step (else it waits for the turn to end).
 	pub(super) queued: Vec<(&'a str, bool)>,
@@ -207,6 +230,42 @@ fn activity_row(activity: &Activity, width: usize) -> String {
 	format!("{CYAN}{lead}{message} {DIM}{elapsed}{RESET}")
 }
 
+/// One dim row naming every background job with its running time, or, with
+/// the list open, a row per job. Nothing when no job runs.
+fn background_rows(view: &View, width: usize) -> Vec<String> {
+	let jobs = view.background;
+	if jobs.is_empty() {
+		return Vec::new();
+	}
+	let running_for = |job: &BackgroundJob| {
+		crate::session::chat::animation::format_elapsed_time(
+			view.now.duration_since(job.started_at).unwrap_or_default(),
+		)
+	};
+	let dim_row = |text: &str| format!("{DIM}{}{RESET}", truncate(text, width - 1));
+	let count = format!("{BACKGROUND_MARK}{} in background", jobs.len());
+	if !view.jobs_open {
+		let names: Vec<String> = jobs
+			.iter()
+			.map(|job| format!("{} {}", truncate(&job.label, SUMMARY_LABEL_WIDTH), running_for(job)))
+			.collect();
+		return vec![dim_row(&format!("{count} · Ctrl+T to list · {}", names.join(" · ")))];
+	}
+	let mut rows = vec![dim_row(&format!("{count} · Ctrl+T to hide"))];
+	for job in jobs.iter().take(JOB_ROWS) {
+		let mut row = format!("    {} · {} · {}", job.kind, running_for(job), job.label);
+		if let Some(detail) = &job.detail {
+			row.push_str(" · ");
+			row.push_str(detail);
+		}
+		rows.push(dim_row(&row));
+	}
+	if jobs.len() > JOB_ROWS {
+		rows.push(dim_row(&format!("    … {} more", jobs.len() - JOB_ROWS)));
+	}
+	rows
+}
+
 fn menu_rows(items: &[Suggestion], selected: usize, width: usize) -> Vec<String> {
 	let first = selected.saturating_sub(MENU_ROWS - 1);
 	items
@@ -282,6 +341,7 @@ pub(super) fn frame(view: &View) -> Frame {
 	if let Some(activity) = &view.activity {
 		above.push(activity_row(activity, width));
 	}
+	above.extend(background_rows(view, width));
 	for (text, _) in view.queued.iter().take(QUEUE_ROWS) {
 		let first_line = text.lines().next().unwrap_or_default();
 		let room = (width - 1).saturating_sub(text_width(QUEUED_MARK));

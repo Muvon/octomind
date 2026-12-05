@@ -243,6 +243,25 @@ fn esc_closes_an_open_menu_without_interrupting() {
 }
 
 #[test]
+fn ctrl_t_opens_the_job_list_only_while_jobs_run() {
+	let (mut screen, _submissions) = screen();
+	press(&mut screen, KeyCode::Char('t'), KeyModifiers::CONTROL);
+	assert!(!screen.jobs_open);
+
+	screen.background = vec![crate::session::chat::tui::render::BackgroundJob {
+		kind: "job",
+		label: "cargo test".to_string(),
+		detail: None,
+		started_at: std::time::SystemTime::now(),
+	}];
+	press(&mut screen, KeyCode::Char('t'), KeyModifiers::CONTROL);
+	assert!(screen.jobs_open);
+	press(&mut screen, KeyCode::Char('t'), KeyModifiers::CONTROL);
+	assert!(!screen.jobs_open);
+	assert!(screen.composer.is_empty());
+}
+
+#[test]
 fn a_leading_space_keeps_the_line_out_of_history() {
 	let (mut screen, _submissions) = screen();
 	type_text(&mut screen, " secret");

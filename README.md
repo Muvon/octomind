@@ -17,7 +17,9 @@
 
 ---
 
-Octomind is an open-source coding agent harness. It gives any LLM the tools to work in a repository — read and edit files, run shells, search code, delegate to sub-agents — through [MCP](https://modelcontextprotocol.io), and runs the result as an interactive CLI, a stdin pipe, a daemon, a WebSocket server, or an ACP agent in your editor. Most agents stop and ask a human before each risky step, which works at a keyboard and blocks everything in CI. Octomind writes that policy down as TOML guardrails, and [Besydr](https://besydr.com), a separate program it runs beside every session, plans and checks the work, so the same session can run with nobody watching. On 25 tasks taken from merged pull requests it solved 24; OpenCode solved 19 with the same model at about twice the cost ([benchmarks](#benchmarks)).
+Octomind gives any LLM the tools to work in a repository — read and edit files, run shells, search code, delegate to sub-agents — through [MCP](https://modelcontextprotocol.io). The same binary runs as an interactive CLI, a stdin pipe, a daemon, a WebSocket server, or an ACP agent in your editor. Most agents stop and ask a human before each risky step, which works at a keyboard and blocks everything in CI. Octomind keeps that policy in a TOML file, so the same session runs with nobody watching.
+
+On 25 tasks taken from merged pull requests Octomind solved 24; OpenCode solved 19 with the same model at about twice the cost ([25-task run](#four-agents-on-25-tasks)). Against Codex CLI on the same model it used about a third fewer tokens per solve on gpt-6.1-sol and half as many on gpt-6.2-astra:
 
 <p align="center">
   <a href="https://github.com/Muvon/octobench/blob/50a541822f8fe0f1cdddf4c8fdb037e8c8958979/BENCHMARK.md#gold--13-one-shots--2-long-run-sequences">
@@ -28,7 +30,7 @@ Octomind is an open-source coding agent harness. It gives any LLM the tools to w
   </a>
 </p>
 
-On the same model and the same tasks, Octomind used fewer tokens per solve than Codex CLI: 2.2M against 3.4M on gpt-6.1-sol, and 1.5M against 3.0M on gpt-6.2-astra. The solve rate was equal on the first model and showed no clear difference on the second. [Numbers and per-round records](#octomind-vs-codex-cli-on-the-same-model).
+Solve rates were equal on gpt-6.1-sol and showed no clear difference on gpt-6.2-astra. [Numbers and per-round records](#octomind-vs-codex-cli-on-the-same-model).
 
 ## How It Works
 

@@ -92,9 +92,9 @@ fn activity_and_queued_messages_sit_above_the_box() {
 	let rows = plain(&frame);
 	assert_eq!(rows.len(), 5);
 	assert!(rows[0].contains("Working …") && rows[0].contains("Esc to interrupt"));
-	assert_eq!(rows[1], "  ↳ fix the docs · at next step");
-	assert_eq!(rows[2], "  ↳ /info · after this turn");
-	assert!(rows[3].contains("edits the last queued"));
+	assert_eq!(rows[1], "  ↳ fix the docs");
+	assert_eq!(rows[2], "  ↳ /info");
+	assert!(rows[3].starts_with("    first 1 sent at the agent's next step, the rest"));
 	assert_eq!(rows[4], "▍ 〉");
 	assert_eq!(frame.cursor_row, 4);
 }
@@ -111,6 +111,15 @@ fn many_queued_messages_are_counted() {
 	];
 	let rows = plain(&frame(&v));
 	assert_eq!(rows[3], "  ↳ … 2 more");
+}
+
+#[test]
+fn queue_timing_is_said_once_for_the_list() {
+	let mut v = view("", 0, 120);
+	v.queued = vec![("one", true), ("two", true)];
+	assert!(plain(&frame(&v))[2].starts_with("    sent at the agent's next step · "));
+	v.queued = vec![("/help", false), ("two", false)];
+	assert!(plain(&frame(&v))[2].starts_with("    sent after this turn · "));
 }
 
 #[test]

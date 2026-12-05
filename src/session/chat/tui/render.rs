@@ -282,14 +282,10 @@ pub(super) fn frame(view: &View) -> Frame {
 	if let Some(activity) = &view.activity {
 		above.push(activity_row(activity, width));
 	}
-	for (text, joins_turn) in view.queued.iter().take(QUEUE_ROWS) {
+	for (text, _) in view.queued.iter().take(QUEUE_ROWS) {
 		let first_line = text.lines().next().unwrap_or_default();
-		let when = if *joins_turn { "at next step" } else { "after this turn" };
-		let room = (width - 1).saturating_sub(text_width(QUEUED_MARK) + text_width(" · ") + text_width(when));
-		above.push(format!(
-			"{DIM}{QUEUED_MARK}{} · {when}{RESET}",
-			truncate(first_line, room)
-		));
+		let room = (width - 1).saturating_sub(text_width(QUEUED_MARK));
+		above.push(format!("{DIM}{QUEUED_MARK}{}{RESET}", truncate(first_line, room)));
 	}
 	if view.queued.len() > QUEUE_ROWS {
 		above.push(format!(
@@ -300,7 +296,10 @@ pub(super) fn frame(view: &View) -> Frame {
 	if !view.queued.is_empty() {
 		above.push(format!(
 			"{DIM}{}{RESET}",
-			truncate("    ↑ on an empty box edits the last queued message", width - 1)
+			truncate(
+				&format!("    {} · ↑ on an empty box edits the last", queue_timing(&view.queued)),
+				width - 1
+			)
 		));
 	}
 
@@ -350,6 +349,19 @@ pub(super) fn frame(view: &View) -> Frame {
 	}
 }
 
+/// When the queued messages go, said once for the whole list. Plain messages
+/// at the front join the running turn together; anything from the first
+/// command on waits for the turn to end.
+fn queue_timing(queued: &[(&str, bool)]) -> String {
+	let joining = queued.iter().take_while(|(_, joins_turn)| *joins_turn).count();
+	if joining == queued.len() {
+		"sent at the agent's next step".to_string()
+	} else if joining == 0 {
+		"sent after this turn".to_string()
+	} else {
+		format!("first {joining} sent at the agent's next step, the rest after this turn")
+	}
+}
 /// The cursor's row in the live area once the terminal shows its lines at
 /// `width` columns. Terminals re-wrap printed lines when the window changes
 /// width, so a line `widths[i]` cells wide takes `widths[i] / width` rows,

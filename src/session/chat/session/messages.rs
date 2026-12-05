@@ -493,6 +493,15 @@ impl ChatSession {
 			if !crate::session::inbox::batch_starts_user_turn(pending) {
 				self.add_system_managed_turn_message(&head.content)?;
 			} else {
+				// A user turn that arrives through the inbox (`octomind send`, a webhook)
+				// selects skills like a typed one.
+				crate::mcp::runtime::skill_auto::run_activation(
+					&head.content,
+					&crate::mcp::get_thread_working_directory(),
+					self,
+					config,
+				)
+				.await;
 				match self.submit_prompt(head.content.clone(), &head.content).await {
 					Ok(prompt) => self.add_user_message(&prompt)?,
 					Err(error) => match error.downcast::<crate::plugins::PromptBlocked>() {

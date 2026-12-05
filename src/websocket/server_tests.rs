@@ -1610,6 +1610,62 @@ async fn user_message_runs_a_full_turn_and_streams_assistant_and_cost() {
 }
 
 #[tokio::test]
+#[serial_test::serial]
+async fn user_message_activates_a_skill_whose_rule_matches_the_message() {
+	let _data = TestDataDirGuard::new();
+	let _env = StubEnv::new(vec![final_response("WS-SKILL-OK")]).await;
+	let workdir = tempfile::tempdir().expect("workdir");
+	let skill_dir = workdir.path().join(".agents").join("skills").join("ws-message-skill");
+	std::fs::create_dir_all(&skill_dir).expect("skill dir");
+	std::fs::write(
+		skill_dir.join("SKILL.md"),
+		"---\nname: ws-message-skill\ndescription: WebSocket message rule fixture\ndomains: *\nrules:\n  - content(frobnicate)\n---\n\nWS-MESSAGE-SKILL-BODY\n",
+	)
+	.expect("write SKILL.md");
+
+	let previous_cwd = std::env::current_dir().expect("cwd");
+	std::env::set_current_dir(workdir.path()).expect("chdir");
+	struct CwdGuard(std::path::PathBuf);
+	impl Drop for CwdGuard {
+		fn drop(&mut self) {
+			std::env::set_current_dir(&self.0).expect("restore cwd");
+		}
+	}
+	let _cwd = CwdGuard(previous_cwd);
+
+	let server = LoopbackServer::start(Arc::new(ws_fake_config())).await;
+	let mut ws = connect_ws(server.addr).await;
+	let _welcome = read_json(&mut ws).await;
+
+	let session_id = create_session(&mut ws, None).await;
+	send_json(
+		&mut ws,
+		serde_json::json!({
+			"type": "message", "session_id": session_id, "content": "please frobnicate the widget"
+		}),
+	)
+	.await;
+	let _cost = read_until(&mut ws, |v| v["type"] == "cost").await;
+
+	let sessions = server.sessions.lock().await;
+	let session = sessions
+		.get(&session_id)
+		.expect("the session is stored back after the turn");
+	assert!(
+		session
+			.session
+			.messages
+			.iter()
+			.any(|m| m.role == "user" && m.content.contains("WS-MESSAGE-SKILL-BODY")),
+		"the matching skill is injected before the turn: {:?}",
+		session.session.messages
+	);
+	drop(sessions);
+
+	crate::session::context::cleanup_session(&session_id);
+}
+
+#[tokio::test]
 async fn attachment_failure_returns_a_request_scoped_error() {
 	let server = LoopbackServer::start(Arc::new(template_config())).await;
 	server.sessions.lock().await.insert("vision-1".to_string(), {

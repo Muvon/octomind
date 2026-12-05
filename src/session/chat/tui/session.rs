@@ -151,7 +151,7 @@ impl Tui {
 			if let Some(prefill) = &input.reply.prefill {
 				screen.composer.insert(prefill);
 			}
-			let next = screen.queue.pop_front();
+			let next = screen.pop_next_turn();
 			screen.busy = next.is_some();
 			if next.is_none() {
 				screen.mark_prompt_ready();

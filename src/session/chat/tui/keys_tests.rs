@@ -95,6 +95,31 @@ fn queued_plain_messages_merge_into_one_turn_and_commands_go_alone() {
 }
 
 #[test]
+fn ctrl_enter_while_busy_queues_and_interrupts_once() {
+	let (mut screen, mut submissions) = screen();
+	screen.busy = true;
+	type_text(&mut screen, "stop, do this instead");
+	let effects = press(&mut screen, KeyCode::Enter, KeyModifiers::CONTROL);
+	assert!(effects.iter().any(|effect| matches!(effect, Effect::Interrupt(_))));
+	assert_eq!(screen.queue.len(), 1);
+	assert!(submissions.try_recv().is_err());
+
+	type_text(&mut screen, "and this");
+	let effects = press(&mut screen, KeyCode::Enter, KeyModifiers::CONTROL);
+	assert!(!effects.iter().any(|effect| matches!(effect, Effect::Interrupt(_))));
+	assert_eq!(screen.queue.len(), 2);
+}
+
+#[test]
+fn ctrl_enter_at_an_idle_prompt_sends_like_enter() {
+	let (mut screen, mut submissions) = screen();
+	type_text(&mut screen, "hello");
+	let effects = press(&mut screen, KeyCode::Enter, KeyModifiers::CONTROL);
+	assert!(!effects.iter().any(|effect| matches!(effect, Effect::Interrupt(_))));
+	assert_eq!(sent_line(&mut submissions).text, "hello");
+}
+
+#[test]
 fn an_empty_enter_while_busy_queues_nothing() {
 	let (mut screen, _submissions) = screen();
 	screen.busy = true;

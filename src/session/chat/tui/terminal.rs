@@ -16,7 +16,10 @@
 //! event (Ctrl+C included), while output keeps the terminal's normal newline
 //! handling so all existing printing stays unchanged.
 
-use crossterm::event::{DisableBracketedPaste, EnableBracketedPaste};
+use crossterm::event::{
+	DisableBracketedPaste, EnableBracketedPaste, KeyboardEnhancementFlags, PopKeyboardEnhancementFlags,
+	PushKeyboardEnhancementFlags,
+};
 use crossterm::{execute, terminal};
 use std::io::Write;
 use std::sync::Once;
@@ -25,11 +28,20 @@ use std::sync::Once;
 pub(super) fn enter() -> std::io::Result<()> {
 	terminal::enable_raw_mode()?;
 	keep_output_processing()?;
-	execute!(std::io::stdout(), EnableBracketedPaste)
+	execute!(std::io::stdout(), EnableBracketedPaste)?;
+	// Terminals with the kitty keyboard protocol then report Ctrl+Enter and
+	// Shift+Enter apart from Enter. Others ignore the request, and the legacy
+	// Windows console rejects it; Enter keeps working in both.
+	let _ = execute!(
+		std::io::stdout(),
+		PushKeyboardEnhancementFlags(KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES)
+	);
+	Ok(())
 }
 
 /// Restore the terminal as `enter` found it.
 pub(super) fn leave() {
+	let _ = execute!(std::io::stdout(), PopKeyboardEnhancementFlags);
 	let _ = execute!(std::io::stdout(), DisableBracketedPaste);
 	let _ = terminal::disable_raw_mode();
 }

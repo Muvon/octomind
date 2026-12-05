@@ -317,12 +317,12 @@ fn image_attachment() -> Attachment {
 #[test]
 fn known_non_vision_model_refuses_websocket_image_before_file_access() {
 	let mut session = ChatSession::for_tests(Vec::new());
-	session.model = "openai:gpt-3.5-turbo".to_string();
+	session.model = "deepseek:deepseek-v4-pro".to_string();
 	let missing_root = Path::new("/definitely/missing/media/root");
 
 	let error = load_message_attachments(&session, &[image_attachment()], missing_root)
 		.expect_err("known text-only model must refuse image before resolving the file");
-	assert!(error.to_string().contains("openai:gpt-3.5-turbo"));
+	assert!(error.to_string().contains("deepseek:deepseek-v4-pro"));
 	assert!(error.to_string().contains("does not support vision"));
 	assert!(!error.to_string().contains("missing or unreadable"));
 }
@@ -468,7 +468,7 @@ fn attachment(id: &str, kind: AttachmentKind, media_type: &str) -> Attachment {
 #[test]
 fn video_attachment_on_non_video_model_is_refused_before_file_access() {
 	let mut session = ChatSession::for_tests(Vec::new());
-	session.model = "openai:gpt-3.5-turbo".to_string();
+	session.model = "deepseek:deepseek-v4-pro".to_string();
 	let missing_root = Path::new("/definitely/missing/media/root");
 
 	let error = load_message_attachments(
@@ -1670,7 +1670,7 @@ async fn attachment_failure_returns_a_request_scoped_error() {
 	let server = LoopbackServer::start(Arc::new(template_config())).await;
 	server.sessions.lock().await.insert("vision-1".to_string(), {
 		let mut session = ChatSession::for_tests(Vec::new());
-		session.model = "openai:gpt-3.5-turbo".to_string();
+		session.model = "deepseek:deepseek-v4-pro".to_string();
 		session
 	});
 	let mut ws = connect_ws(server.addr).await;

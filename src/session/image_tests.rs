@@ -94,13 +94,13 @@ async fn test_known_non_vision_model_refuses_image_attach_with_model_name() {
 	let tmp = tempfile::tempdir().expect("tempdir");
 	let png = write_test_image(tmp.path(), "known-text-only.png");
 	let mut session = crate::session::chat::session::ChatSession::for_tests(Vec::new());
-	session.model = "openai:gpt-3.5-turbo".to_string();
+	session.model = "deepseek:deepseek-v4-pro".to_string();
 
 	let error = session
 		.attach_image_from_path(png.to_str().expect("utf-8 path"))
 		.await
 		.expect_err("known text-only model must refuse image");
-	assert!(error.to_string().contains("openai:gpt-3.5-turbo"));
+	assert!(error.to_string().contains("deepseek:deepseek-v4-pro"));
 	assert!(error.to_string().contains("does not support vision"));
 	assert!(!session.has_pending_image());
 }
@@ -122,12 +122,12 @@ async fn test_unknown_proxy_model_still_attaches_image() {
 #[test]
 fn test_known_non_video_model_refuses_video_attach_with_model_name() {
 	let mut session = crate::session::chat::session::ChatSession::for_tests(Vec::new());
-	session.model = "openai:gpt-3.5-turbo".to_string();
+	session.model = "deepseek:deepseek-v4-pro".to_string();
 
 	let error = session
 		.ensure_model_supports_video()
 		.expect_err("known non-video model must refuse video");
-	assert!(error.to_string().contains("openai:gpt-3.5-turbo"));
+	assert!(error.to_string().contains("deepseek:deepseek-v4-pro"));
 	assert!(error.to_string().contains("does not support video"));
 }
 

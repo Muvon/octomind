@@ -71,7 +71,7 @@ fn test_clipboard_image_refused_for_known_non_vision_model() {
 	use crate::session::image::{ImageAttachment, ImageData, SourceType};
 
 	let mut session = ChatSession::for_tests(Vec::new());
-	session.model = "openai:gpt-3.5-turbo".to_string();
+	session.model = "deepseek:deepseek-v4-pro".to_string();
 	let attachment = ImageAttachment {
 		data: ImageData::Base64("unused".to_string()),
 		media_type: "image/png".to_string(),
@@ -107,7 +107,7 @@ fn test_clipboard_video_refused_for_known_non_video_model() {
 	use crate::session::video::{SourceType, VideoAttachment, VideoData};
 
 	let mut session = ChatSession::for_tests(Vec::new());
-	session.model = "openai:gpt-3.5-turbo".to_string();
+	session.model = "deepseek:deepseek-v4-pro".to_string();
 	let attachment = VideoAttachment {
 		data: VideoData::Base64("unused".to_string()),
 		media_type: "video/mp4".to_string(),

@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 260" width="960" height="260" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace">
+<rect x="0.5" y="0.5" width="959" height="259" rx="8" fill="#0d1117" stroke="#21262d"/>
+<text x="24" y="32" font-size="15" font-weight="600" fill="#e6edf3">Octomind vs Codex CLI on the same model</text>
+<text x="24" y="52" font-size="12" fill="#9da7b3">octobench GOLD suite: 13 one-shot tasks and 2 long-run sequences, 5 rounds per client.</text>
+<rect x="765" y="22" width="10" height="10" rx="2" fill="#6e7681"/><text x="781" y="31" font-size="12" fill="#e6edf3">Codex CLI</text>
+<rect x="862" y="22" width="10" height="10" rx="2" fill="#A855F7"/><text x="878" y="31" font-size="12" fill="#e6edf3">Octomind</text>
+<text x="226" y="84" font-size="11" letter-spacing="1" font-weight="600" fill="#e6edf3">ONE-SHOT RUNS SOLVED, OF 65</text>
+<text x="226" y="99" font-size="11" fill="#9da7b3">higher is better</text>
+<text x="478" y="84" font-size="11" letter-spacing="1" font-weight="600" fill="#e6edf3">TOKENS PER SOLVE</text>
+<text x="478" y="99" font-size="11" fill="#9da7b3">lower is better</text>
+<text x="722" y="84" font-size="11" letter-spacing="1" font-weight="600" fill="#e6edf3">COST PER SOLVE</text>
+<text x="722" y="99" font-size="11" fill="#9da7b3">lower is better</text>
+<text x="24" y="137" font-size="13" font-weight="600" fill="#e6edf3">gpt-6.1-sol</text>
+<text x="140" y="128" font-size="12" fill="#9da7b3">Codex CLI</text>
+<path d="M226 116h83.7a4 4 0 0 1 4 4v8a4 4 0 0 1 -4 4h-83.7z" fill="#6e7681"/>
+<text x="321.7" y="128" font-size="12" fill="#e6edf3">38/65</text>
+<path d="M478 116h166a4 4 0 0 1 4 4v8a4 4 0 0 1 -4 4h-166z" fill="#6e7681"/>
+<text x="656" y="128" font-size="12" fill="#e6edf3">3.4M</text>
+<path d="M722 116h47a4 4 0 0 1 4 4v8a4 4 0 0 1 -4 4h-47z" fill="#6e7681"/>
+<text x="781" y="128" font-size="12" fill="#e6edf3">$0.59</text>
+<text x="140" y="146" font-size="12" fill="#9da7b3">Octomind</text>
+<path d="M226 134h83.7a4 4 0 0 1 4 4v8a4 4 0 0 1 -4 4h-83.7z" fill="#A855F7"/>
+<text x="321.7" y="146" font-size="12" font-weight="600" fill="#e6edf3">38/65</text>
+<path d="M478 134h106a4 4 0 0 1 4 4v8a4 4 0 0 1 -4 4h-106z" fill="#A855F7"/>
+<text x="596" y="146" font-size="12" font-weight="600" fill="#e6edf3">2.2M</text>
+<path d="M722 134h34.9a4 4 0 0 1 4 4v8a4 4 0 0 1 -4 4h-34.9z" fill="#A855F7"/>
+<text x="768.9" y="146" font-size="12" font-weight="600" fill="#e6edf3">$0.45</text>
+<path d="M225.5 112V154" stroke="#484f58"/>
+<path d="M477.5 112V154" stroke="#484f58"/>
+<path d="M721.5 112V154" stroke="#484f58"/>
+<path d="M24 162H936" stroke="#21262d"/>
+<text x="24" y="195" font-size="13" font-weight="600" fill="#e6edf3">gpt-6.2-astra</text>
+<text x="140" y="186" font-size="12" fill="#9da7b3">Codex CLI</text>
+<path d="M226 174h125.2a4 4 0 0 1 4 4v8a4 4 0 0 1 -4 4h-125.2z" fill="#6e7681"/>
+<text x="363.2" y="186" font-size="12" fill="#e6edf3">56/65</text>
+<path d="M478 174h146a4 4 0 0 1 4 4v8a4 4 0 0 1 -4 4h-146z" fill="#6e7681"/>
+<text x="636" y="186" font-size="12" fill="#e6edf3">3.0M</text>
+<path d="M722 174h156a4 4 0 0 1 4 4v8a4 4 0 0 1 -4 4h-156z" fill="#6e7681"/>
+<text x="890" y="186" font-size="12" fill="#e6edf3">$1.85</text>
+<text x="140" y="204" font-size="12" fill="#9da7b3">Octomind</text>
+<path d="M226 192h118.3a4 4 0 0 1 4 4v8a4 4 0 0 1 -4 4h-118.3z" fill="#A855F7"/>
+<text x="356.3" y="204" font-size="12" font-weight="600" fill="#e6edf3">53/65</text>
+<path d="M478 192h71a4 4 0 0 1 4 4v8a4 4 0 0 1 -4 4h-71z" fill="#A855F7"/>
+<text x="561" y="204" font-size="12" font-weight="600" fill="#e6edf3">1.5M</text>
+<path d="M722 192h95.5a4 4 0 0 1 4 4v8a4 4 0 0 1 -4 4h-95.5z" fill="#A855F7"/>
+<text x="829.5" y="204" font-size="12" font-weight="600" fill="#e6edf3">$1.15</text>
+<path d="M225.5 170V212" stroke="#484f58"/>
+<path d="M477.5 170V212" stroke="#484f58"/>
+<path d="M721.5 170V212" stroke="#484f58"/>
+<text x="24" y="240" font-size="11" fill="#9da7b3">Per-round means over 5 rounds; solved runs are pooled. Tokens = fresh input + cache read + output. Source: octobench BENCHMARK.md</text>
+</svg>

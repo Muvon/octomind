@@ -1364,6 +1364,56 @@ async fn prompt_runs_a_full_turn_against_the_scripted_provider() {
 
 #[tokio::test(flavor = "current_thread")]
 #[serial_test::serial]
+async fn prompt_activates_a_skill_whose_rule_matches_the_prompt() {
+	let _data = TestDataDirGuard::new();
+	let _env = StubEnv::new(vec![final_response("SKILL-TURN-OK")]).await;
+	let agent = acp_agent();
+	let workdir = tempfile::tempdir().expect("workdir");
+	let skill_dir = workdir.path().join(".agents").join("skills").join("acp-prompt-skill");
+	std::fs::create_dir_all(&skill_dir).expect("skill dir");
+	std::fs::write(
+		skill_dir.join("SKILL.md"),
+		"---\nname: acp-prompt-skill\ndescription: ACP prompt rule fixture\ndomains: *\nrules:\n  - content(frobnicate)\n---\n\nACP-PROMPT-SKILL-BODY\n",
+	)
+	.expect("write SKILL.md");
+
+	let local = tokio::task::LocalSet::new();
+	local
+		.run_until(async {
+			let new = agent
+				.new_session(NewSessionRequest::new(workdir.path()))
+				.await
+				.expect("new session");
+			let session_id = new.session_id.to_string();
+
+			// A `tap` child receives its brief as an ACP prompt, so the rule must fire here.
+			agent
+				.prompt(PromptRequest::new(
+					session_id.clone(),
+					vec!["please frobnicate the widget".into()],
+				))
+				.await
+				.expect("prompt completes");
+
+			let sessions = agent.sessions.borrow();
+			let (session, _) = sessions.get(session_id.as_str()).expect("session returned to the map");
+			assert!(
+				session
+					.session
+					.messages
+					.iter()
+					.any(|m| m.role == "user" && m.content.contains("ACP-PROMPT-SKILL-BODY")),
+				"the matching skill is injected before the turn: {:?}",
+				session.session.messages
+			);
+			drop(sessions);
+			context::cleanup_session(&session_id);
+		})
+		.await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+#[serial_test::serial]
 async fn prompt_stores_every_acp_image_and_video_on_the_user_message() {
 	let _data = TestDataDirGuard::new();
 	let _env = StubEnv::new(vec![final_response("MEDIA-OK")]).await;

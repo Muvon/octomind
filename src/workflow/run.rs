@@ -520,6 +520,9 @@ impl Executor {
 				};
 				let max_attempts = r.seq.retries + 1;
 				let mut last_err: Option<String> = None;
+				// Attempts that ended Empty/NonZero were still billed; carry
+				// their stats out so the block's spend reaches totals/max_cost.
+				let mut failed_attempts: Vec<StepStats> = Vec::new();
 				for attempt in 1..=max_attempts {
 					let args = RunStepArgs {
 						role: r.seq.role.clone(),
@@ -544,12 +547,19 @@ impl Executor {
 								base: r.base,
 								label: r.label,
 								outcome: Ok(stats),
+								failed_attempts,
 							}
 						}
-						RunOutcome::Empty(_) => {
+						RunOutcome::Empty(stats) => {
+							failed_attempts.push(stats);
 							last_err = Some(format!("empty output (attempt {attempt}/{max_attempts})"));
 						}
-						RunOutcome::NonZero { code, stderr_tail, .. } => {
+						RunOutcome::NonZero {
+							stats,
+							code,
+							stderr_tail,
+						} => {
+							failed_attempts.push(stats);
 							last_err = Some(with_stderr(
 								format!("non-zero exit {code:?} (attempt {attempt}/{max_attempts})"),
 								&stderr_tail,
@@ -570,6 +580,7 @@ impl Executor {
 					base: r.base,
 					label: r.label,
 					outcome: Err(last_err.unwrap_or_default()),
+					failed_attempts,
 				}
 			}));
 		}
@@ -599,6 +610,9 @@ impl Executor {
 				Ok(r) => r,
 				Err(e) => bail!("parallel step '{}' panicked: {}", p.name, e),
 			};
+			for stats in &res.failed_attempts {
+				self.totals.add(stats);
+			}
 			match res.outcome {
 				Ok(stats) => {
 					box_line(&format!(
@@ -880,6 +894,8 @@ struct ParallelResult {
 	base: String,
 	label: String,
 	outcome: std::result::Result<StepStats, String>,
+	/// Stats of attempts that ended Empty/NonZero before the final outcome.
+	failed_attempts: Vec<StepStats>,
 }
 
 /// Expand a parallel sub-step into its replicas:

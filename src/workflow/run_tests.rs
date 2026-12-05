@@ -1584,6 +1584,39 @@ async fn exec_parallel_min_success_allows_partial_failure() {
 
 #[cfg(unix)]
 #[tokio::test]
+async fn exec_parallel_counts_cost_of_failed_attempts() {
+	install_step_fixture();
+	let wf: WorkflowDef = toml::from_str(
+		r#"
+		name = "wf"
+		[[steps]]
+		parallel = true
+		name = "fan"
+		min_success = 1
+		[[steps.run]]
+		name = "good"
+		role = "developer:general"
+		prompt = "SUCCEED: alpha"
+		[[steps.run]]
+		name = "empty"
+		role = "developer:general"
+		prompt = "EMPTY: beta"
+		retries = 1
+		"#,
+	)
+	.expect("workflow parses");
+	let mut ex = executor_for("wf", false);
+	ex.exec_node(&wf.steps[0], "DO")
+		.await
+		.expect("one success meets min_success");
+	// The successful branch costs $0.01; each of the two empty attempts was
+	// still billed $0.001 and must count toward the totals (and max_cost).
+	assert!((ex.totals.cost - 0.012).abs() < 1e-9, "got {}", ex.totals.cost);
+	assert_eq!(ex.totals.input_tokens, 60);
+}
+
+#[cfg(unix)]
+#[tokio::test]
 async fn exec_conditional_matched_branch_succeeds_and_skips_the_rest() {
 	install_step_fixture();
 	let wf: WorkflowDef = toml::from_str(

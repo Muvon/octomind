@@ -1485,6 +1485,7 @@ async fn the_tool_list_is_sent_again_only_when_it_changed() {
 		description: String::new(),
 		parameters: Value::Null,
 		read_only: None,
+		open_world: None,
 	};
 	let rig = rig(vec![plugin(
 		"a",

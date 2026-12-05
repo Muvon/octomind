@@ -186,6 +186,32 @@ pub fn tool_read_only_hint(tool: &str) -> Option<bool> {
 	tool_read_only_hints().read().ok()?.get(tool).copied()
 }
 
+fn tool_open_world_hints() -> &'static std::sync::RwLock<std::collections::HashMap<String, bool>> {
+	static HINTS: std::sync::OnceLock<std::sync::RwLock<std::collections::HashMap<String, bool>>> =
+		std::sync::OnceLock::new();
+	HINTS.get_or_init(|| std::sync::RwLock::new(std::collections::HashMap::new()))
+}
+
+pub(crate) fn register_tool_open_world_hint(tool: &str, open_world: Option<bool>) {
+	let mut hints = tool_open_world_hints()
+		.write()
+		.expect("tool open-world hints lock poisoned");
+	if let Some(open_world) = open_world {
+		hints.insert(tool.to_string(), open_world);
+	} else {
+		// A refreshed list can withdraw a claim that the tool stays local.
+		hints.remove(tool);
+	}
+}
+
+pub(crate) fn tool_open_world_hint(tool: &str) -> Option<bool> {
+	tool_open_world_hints()
+		.read()
+		.expect("tool open-world hints lock poisoned")
+		.get(tool)
+		.copied()
+}
+
 type ServerToolKey = (String, String);
 
 fn server_tool_read_only_hints() -> &'static std::sync::RwLock<std::collections::HashMap<ServerToolKey, bool>> {

@@ -209,6 +209,7 @@ fn tool_info(function: &McpFunction) -> ToolInfo {
 		description: function.description.clone(),
 		parameters: function.parameters.clone(),
 		read_only: tool_shape::tool_read_only_hint(&function.name),
+		open_world: tool_shape::tool_open_world_hint(&function.name),
 	}
 }
 

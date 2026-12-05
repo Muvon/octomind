@@ -19,6 +19,17 @@
 
 Octomind is an open-source coding agent harness. It gives any LLM the tools to work in a repository — read and edit files, run shells, search code, delegate to sub-agents — through [MCP](https://modelcontextprotocol.io), and runs the result as an interactive CLI, a stdin pipe, a daemon, a WebSocket server, or an ACP agent in your editor. Most agents stop and ask a human before each risky step, which works at a keyboard and blocks everything in CI. Octomind writes that policy down as TOML guardrails, and [Besydr](https://besydr.com), a separate program it runs beside every session, plans and checks the work, so the same session can run with nobody watching. On 25 tasks taken from merged pull requests it solved 24; OpenCode solved 19 with the same model at about twice the cost ([benchmarks](#benchmarks)).
 
+<p align="center">
+  <a href="https://github.com/Muvon/octobench/blob/50a541822f8fe0f1cdddf4c8fdb037e8c8958979/BENCHMARK.md#gold--13-one-shots--2-long-run-sequences">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="assets/bench-tokens-dark.svg">
+      <img src="assets/bench-tokens-light.svg" width="100%" alt="Octomind vs Codex CLI on the same model, octobench GOLD suite, 5 rounds per client. gpt-6.1-sol: one-shot runs solved 38 of 65 for both, tokens per solve 3.4M for Codex CLI and 2.2M for Octomind, cost per solve $0.59 and $0.45. gpt-6.2-astra: solved 56 of 65 for Codex CLI and 53 of 65 for Octomind, tokens per solve 3.0M and 1.5M, cost per solve $1.85 and $1.15">
+    </picture>
+  </a>
+</p>
+
+On the same model and the same tasks, Octomind used fewer tokens per solve than Codex CLI: 2.2M against 3.4M on gpt-6.1-sol, and 1.5M against 3.0M on gpt-6.2-astra. The solve rate was equal on the first model and showed no clear difference on the second. [Numbers and per-round records](#octomind-vs-codex-cli-on-the-same-model).
+
 ## How It Works
 
 One diagram, the whole turn: what is assembled before the model sees the request, the tool loop, how a turn is allowed to end, and what carries over to the next session. Octomind, on the left, runs the loop. [Besydr](https://besydr.com), on the right, is asked at five points of it.
@@ -118,11 +129,38 @@ You're now in a session with the `developer` agent. It reads your code and runs 
 
 > `developer` comes from the default tap [`muvon/tap`](https://github.com/muvon/octomind-tap), not your local config. Plain `octomind run` starts the config's `default`, `assistant`, the global assistant. A role in your config with the same name as a tap agent takes priority over the tap agent.
 
-Try the [recorded bug-fix demo](examples/fix-a-bug): two failing tests, an agent fix, and an independent test rerun.
+<p align="center">
+  <a href="examples/fix-a-bug">
+    <img src="examples/fix-a-bug/demo.gif" width="720" alt="Octomind fixes the nested-range bug, passes all seven tests, and leaves the test file unchanged">
+  </a>
+</p>
+
+The [recorded bug-fix demo](examples/fix-a-bug): two failing tests, an agent fix, and an independent test rerun.
 
 ## Benchmarks
 
-Measured on [octobench](https://github.com/Muvon/octobench) against **25 tasks harvested from merged pull requests** across Python, PHP, Rust, C++, and JavaScript. Each agent works in the pre-fix repo; held-out tests from the merged fix decide pass or fail. These are the published July 30, 2026 results, not a measurement of this checkout.
+Measured on [octobench](https://github.com/Muvon/octobench), a benchmark built from merged pull requests in open-source projects. Each agent works in the pre-fix repo; held-out tests from the merged fix decide pass or fail. These are published results, not a measurement of this checkout.
+
+### Octomind vs Codex CLI on the same model
+
+octobench's GOLD suite is 13 one-shot tasks and two 15-turn sequences that outgrow the model's context window. Each client ran the suite five times per model, with the same model, reasoning effort and context window, between November 8 and December 1, 2026.
+
+| Model | Metric | Codex CLI | Octomind |
+|---|---|---|---|
+| gpt-6.1-sol | one-shot runs solved | 38/65 | 38/65 |
+| | tokens per solve | 3.4M | 2.2M |
+| | cost per solve | $0.59 | $0.45 |
+| gpt-6.2-astra | one-shot runs solved | 56/65 | 53/65 |
+| | tokens per solve | 3.0M | 1.5M |
+| | cost per solve | $1.85 | $1.15 |
+
+- **Same solves, fewer tokens.** On gpt-6.1-sol both clients solved 38 of 65 one-shot runs and all 140 scored sequence turns. A round used 76.6M tokens with Octomind and 122.4M with Codex CLI.
+- **The gpt-6.2-astra solve gap is not a clear difference.** Codex CLI solved 56 one-shot runs and Octomind 53; octobench's paired test gives p=0.45. A round used 54.5M tokens with Octomind and 114.8M with Codex CLI.
+- **Every round is published.** Scorecards: [gpt-6.1-sol](https://github.com/Muvon/octobench/blob/50a541822f8fe0f1cdddf4c8fdb037e8c8958979/BENCHMARK.md#gpt-61-sol) · [gpt-6.2-astra](https://github.com/Muvon/octobench/blob/50a541822f8fe0f1cdddf4c8fdb037e8c8958979/BENCHMARK.md#gpt-62-astra). Per-round records: Codex CLI [gpt-6.1-sol](https://github.com/Muvon/octobench/blob/50a541822f8fe0f1cdddf4c8fdb037e8c8958979/docs/gold/results/codex-gpt-6.1-sol.md) · [gpt-6.2-astra](https://github.com/Muvon/octobench/blob/50a541822f8fe0f1cdddf4c8fdb037e8c8958979/docs/gold/results/codex-gpt-6.2-astra.md), Octomind [gpt-6.1-sol](https://github.com/Muvon/octobench/blob/50a541822f8fe0f1cdddf4c8fdb037e8c8958979/docs/gold/results/octomind-gpt-6.1-sol.md) · [gpt-6.2-astra](https://github.com/Muvon/octobench/blob/50a541822f8fe0f1cdddf4c8fdb037e8c8958979/docs/gold/results/octomind-gpt-6.2-astra.md). How the suite was chosen: [GOLD.md](https://github.com/Muvon/octobench/blob/50a541822f8fe0f1cdddf4c8fdb037e8c8958979/docs/GOLD.md).
+
+### Four agents on 25 tasks
+
+The July 30, 2026 run: **25 tasks harvested from merged pull requests** across Python, PHP, Rust, C++, and JavaScript, four agents, each with its stock invocation.
 
 | | solved | judge Σ / 2500 | cost | wall time |
 |---|---|---|---|---|

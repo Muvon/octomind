@@ -38,6 +38,10 @@
 //! 4. Elapsed time is rendered via indicatif's `with_key` so the timer is
 //!    computed inside the steady-tick thread's draw call — immune to any
 //!    mutex starvation from `suspend()` under heavy output.
+//!
+//! 5. In an interactive terminal session the input area at the bottom of the
+//!    terminal draws the activity row itself, so no indicatif bar is created:
+//!    the manager only hands it the message (see `Indicator::ActivityRow`).
 
 use crate::log_debug;
 use indicatif::{ProgressBar, ProgressState, ProgressStyle};
@@ -97,10 +101,18 @@ impl Default for AnimationState {
 	}
 }
 
+/// What is showing the activity right now.
+enum Indicator {
+	/// indicatif's spinner line.
+	Bar(ProgressBar),
+	/// The activity row of the interactive input area.
+	ActivityRow,
+}
+
 /// Global animation manager — singleton.
 pub struct AnimationManager {
-	/// The single live progress bar (None = not running).
-	spinner: Arc<Mutex<Option<ProgressBar>>>,
+	/// The live indicator (None = not running).
+	spinner: Arc<Mutex<Option<Indicator>>>,
 	/// Shared animation state (cost/context/threshold) updated by callers.
 	state: AnimationState,
 	/// Optional session-level cancellation receiver for instant Ctrl+C response.
@@ -141,12 +153,16 @@ impl AnimationManager {
 		"Working …".to_string()
 	}
 
-	/// Rebuild and push the spinner message from current state + resolved label.
-	fn refresh_message(&self, pb: &ProgressBar) {
+	/// Rebuild the message from current state + resolved label and show it.
+	fn refresh_message(&self, indicator: &Indicator) {
 		let cost_bits = self.state.cost.load(Ordering::Relaxed);
 		let ctx = self.state.context_tokens.load(Ordering::Relaxed);
 		let thresh = self.state.max_threshold.load(Ordering::Relaxed);
-		pb.set_message(build_spinner_message(cost_bits, ctx, thresh, &self.resolved_label()));
+		let message = build_spinner_message(cost_bits, ctx, thresh, &self.resolved_label());
+		match indicator {
+			Indicator::Bar(pb) => pb.set_message(message),
+			Indicator::ActivityRow => crate::utils::terminal_output::set_activity(Some(message)),
+		}
 	}
 
 	/// Get shared animation state for external updates.
@@ -205,7 +221,10 @@ impl AnimationManager {
 		// terminal BEFORE the stdout bytes do, so the spinner re-paints on
 		// the same row the caller meant to write — leaving residue like
 		// "Working … ─────" glued together.
-		let pb = self.spinner.lock().unwrap().clone();
+		let pb = match &*self.spinner.lock().unwrap() {
+			Some(Indicator::Bar(pb)) => Some(pb.clone()),
+			_ => None,
+		};
 		match pb {
 			Some(pb) => pb.suspend(|| {
 				let r = f();
@@ -277,8 +296,8 @@ impl AnimationManager {
 		self.state.update_max_threshold(max_threshold);
 
 		let guard = self.spinner.lock().unwrap();
-		if let Some(ref pb) = *guard {
-			self.refresh_message(pb);
+		if let Some(ref indicator) = *guard {
+			self.refresh_message(indicator);
 		}
 	}
 
@@ -307,8 +326,8 @@ impl AnimationManager {
 	pub fn clear_phase(&self) {
 		*self.phase.lock().unwrap() = None;
 		let guard = self.spinner.lock().unwrap();
-		if let Some(ref pb) = *guard {
-			self.refresh_message(pb);
+		if let Some(ref indicator) = *guard {
+			self.refresh_message(indicator);
 		}
 	}
 
@@ -319,9 +338,9 @@ impl AnimationManager {
 	/// MCP notification drain) use this instead. Never starts a spinner.
 	pub fn set_phase_if_running(&self, phase: &str) {
 		let guard = self.spinner.lock().unwrap();
-		if let Some(ref pb) = *guard {
+		if let Some(ref indicator) = *guard {
 			*self.phase.lock().unwrap() = Some(phase.to_string());
-			self.refresh_message(pb);
+			self.refresh_message(indicator);
 		}
 	}
 
@@ -332,8 +351,8 @@ impl AnimationManager {
 	pub fn set_label(&self, label: Option<String>) {
 		*self.label.lock().unwrap() = label;
 		let guard = self.spinner.lock().unwrap();
-		if let Some(ref pb) = *guard {
-			self.refresh_message(pb);
+		if let Some(ref indicator) = *guard {
+			self.refresh_message(indicator);
 		}
 	}
 
@@ -344,9 +363,18 @@ impl AnimationManager {
 	fn ensure_started_internal(&self) {
 		let mut guard = self.spinner.lock().unwrap();
 
-		if let Some(ref pb) = *guard {
+		if let Some(ref indicator) = *guard {
 			// Already running — just refresh the message from current state.
-			self.refresh_message(pb);
+			self.refresh_message(indicator);
+			return;
+		}
+
+		if crate::utils::terminal_output::shows_activity() {
+			let indicator = Indicator::ActivityRow;
+			self.refresh_message(&indicator);
+			*guard = Some(indicator);
+			drop(guard);
+			self.spawn_cancel_watcher();
 			return;
 		}
 
@@ -371,20 +399,21 @@ impl AnimationManager {
 				.tick_chars("⠋⠙⠹⠸⠼⠴⠦⠧"),
 		);
 
-		self.refresh_message(&pb);
+		let indicator = Indicator::Bar(pb.clone());
+		self.refresh_message(&indicator);
 		pb.enable_steady_tick(Duration::from_millis(100));
 
-		*guard = Some(pb.clone());
+		*guard = Some(indicator);
 		drop(guard);
 
 		// Spawn a small watcher for session cancellation (Ctrl+C).  It only
 		// lives as long as the spinner does; stop_current aborts it.
-		self.spawn_cancel_watcher(pb);
+		self.spawn_cancel_watcher();
 	}
 
-	/// Spawn a lightweight watcher that clears the spinner when the
+	/// Spawn a lightweight watcher that clears the indicator when the
 	/// session cancellation channel fires.  Event-driven, no busy loop.
-	fn spawn_cancel_watcher(&self, pb: ProgressBar) {
+	fn spawn_cancel_watcher(&self) {
 		let cancel_rx = self.cancel_rx.lock().unwrap().clone();
 		let Some(mut rx) = cancel_rx else {
 			return;
@@ -408,18 +437,21 @@ impl AnimationManager {
 				}
 			}
 
-			// Cancellation fired — clear the bar synchronously inside
-			// spawn_blocking so we never block the async runtime.
-			let pb_for_block = pb.clone();
-			let _ = tokio::task::spawn_blocking(move || {
-				pb_for_block.finish_and_clear();
-				pb_for_block.disable_steady_tick();
-			})
-			.await;
-
-			// Drop shared reference so subsequent print macros don't try
-			// to suspend a dead bar.
-			*spinner_ref.lock().unwrap() = None;
+			// Drop the shared reference first so subsequent print macros don't
+			// try to suspend a dead bar.
+			let indicator = spinner_ref.lock().unwrap().take();
+			match indicator {
+				// Clear the bar inside spawn_blocking so we never block the async runtime.
+				Some(Indicator::Bar(pb)) => {
+					let _ = tokio::task::spawn_blocking(move || {
+						pb.finish_and_clear();
+						pb.disable_steady_tick();
+					})
+					.await;
+				}
+				Some(Indicator::ActivityRow) => crate::utils::terminal_output::set_activity(None),
+				None => {}
+			}
 			log_debug!("Animation cancelled via session cancellation channel");
 		});
 
@@ -430,7 +462,7 @@ impl AnimationManager {
 	/// Test-only: inject/replace the live spinner so tests can observe
 	/// suspension behavior against a recording draw target.
 	pub(crate) fn install_test_spinner(&self, pb: Option<ProgressBar>) {
-		*self.spinner.lock().unwrap() = pb;
+		*self.spinner.lock().unwrap() = pb.map(Indicator::Bar);
 	}
 
 	/// Stop the current animation fully — indicatif's tick thread is joined
@@ -438,9 +470,9 @@ impl AnimationManager {
 	/// subsequent output.
 	pub async fn stop_current(&self) {
 		// Keep output coordinated with the bar until its terminal line is clear.
-		let pb = {
+		let indicator = {
 			let mut spinner = self.spinner.lock().unwrap();
-			if let Some(pb) = spinner.as_ref() {
+			if let Some(Indicator::Bar(pb)) = spinner.as_ref() {
 				pb.finish_and_clear();
 			}
 			spinner.take()
@@ -458,8 +490,13 @@ impl AnimationManager {
 		// Clear cancel receiver (clean slate for next cycle).
 		self.clear_cancel_receiver();
 
-		let Some(pb) = pb else {
-			return;
+		let pb = match indicator {
+			Some(Indicator::Bar(pb)) => pb,
+			Some(Indicator::ActivityRow) => {
+				crate::utils::terminal_output::set_activity(None);
+				return;
+			}
+			None => return,
 		};
 
 		// Teardown must finish before the caller renders an error or prompt.

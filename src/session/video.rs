@@ -230,18 +230,8 @@ impl VideoProcessor {
 			return Err(anyhow::anyhow!("ffmpeg failed to extract frame"));
 		}
 
-		// Load the image from memory
 		let img = image::load_from_memory(&output.stdout)?;
-
-		// Display using viuer
-		let config = viuer::Config {
-			width: Some(40),
-			height: Some(20),
-			absolute_offset: false,
-			..Default::default()
-		};
-
-		viuer::print(&img, &config)?;
+		crate::session::image::ImageProcessor::print_preview(&img)?;
 
 		Ok(())
 	}

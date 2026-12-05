@@ -12,30 +12,146 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Terminal output utilities with automatic spinner suspension
+//! Every line octomind prints to the terminal passes through here.
 //!
-//! This module provides the `with_suspended_spinner` function used by the
-//! spinner-aware print macros defined in `src/lib.rs`.
-//!
-//! The macros (`println!`, `print!`, `eprintln!`, `eprint!`) are defined at
-//! crate root level to properly shadow `std::println!` etc. throughout the crate.
+//! The print macros in `src/lib.rs` call [`print_out`] and [`print_err`]. In
+//! an interactive session the text goes into the scrollback above the live
+//! input area at the bottom of the terminal; otherwise it is printed with the
+//! activity spinner suspended. Core code reaches the input area only through
+//! the functions below, so builds without the `tui` feature need no `cfg` at
+//! their call sites.
 
-/// Suspend spinner and execute a closure
+use crate::session::image::ImageAttachment;
+use crate::session::video::VideoAttachment;
+
+/// Which standard stream a piece of output belongs to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Stream {
+	Stdout,
+	Stderr,
+}
+
+/// A message the user typed while the agent was working, delivered into the
+/// running turn at its next step.
+#[derive(Debug)]
+pub struct TypedMessage {
+	pub text: String,
+	pub images: Vec<ImageAttachment>,
+	pub videos: Vec<VideoAttachment>,
+}
+
+/// Print to stdout.
+pub fn print_out(text: &str) {
+	if !live_area_write(Stream::Stdout, text) {
+		with_spinner_suspended(|| std::print!("{}", text));
+	}
+}
+
+/// Print to stderr.
+pub fn print_err(text: &str) {
+	if !live_area_write(Stream::Stderr, text) {
+		with_spinner_suspended(|| std::eprint!("{}", text));
+	}
+}
+
+/// Run `f`, which writes to the terminal on its own (an image preview, for
+/// example), with the spinner and the live input area out of its way.
 ///
-/// This function checks if the global animation manager exists and suspends
-/// the spinner before executing the closure. If no spinner is active, it just
-/// executes the closure normally.
-#[inline]
+/// Must not be nested, and `f` must not print through the macros: both the
+/// spinner and the input area are locked while it runs.
 pub fn with_suspended_spinner<F, R>(f: F) -> R
 where
 	F: FnOnce() -> R,
 {
-	// Try to get the global animation manager
-	// If it exists, suspend the spinner before printing
-	if let Some(manager) = crate::session::chat::animation_manager::GLOBAL_ANIMATION_MANAGER.get() {
-		manager.with_suspended_spinner(f)
-	} else {
-		// No animation manager initialized yet - just execute normally
-		f()
+	live_area_hidden(|| with_spinner_suspended(f))
+}
+
+fn with_spinner_suspended<F, R>(f: F) -> R
+where
+	F: FnOnce() -> R,
+{
+	match crate::session::chat::animation_manager::GLOBAL_ANIMATION_MANAGER.get() {
+		Some(manager) => manager.with_suspended_spinner(f),
+		None => f(),
 	}
 }
+
+/// Ask the user one line and return the answer. In an interactive session the
+/// question is shown in the input area; otherwise it goes to stderr and the
+/// answer is read from stdin. An interrupted question answers empty.
+pub fn read_answer(question: &str) -> std::io::Result<String> {
+	if let Some(answer) = live_area_ask(question) {
+		return Ok(answer.unwrap_or_default());
+	}
+	print_err(question);
+	let mut answer = String::new();
+	std::io::stdin().read_line(&mut answer)?;
+	Ok(answer)
+}
+
+#[cfg(feature = "tui")]
+mod live_area {
+	use super::{Stream, TypedMessage};
+	use crate::session::chat::tui;
+
+	pub(super) fn write(stream: Stream, text: &str) -> bool {
+		tui::write_output(stream, text)
+	}
+
+	pub(super) fn hidden<R>(f: impl FnOnce() -> R) -> R {
+		tui::with_live_area_hidden(f)
+	}
+
+	pub(super) fn ask(question: &str) -> Option<Option<String>> {
+		tui::ask_line(question)
+	}
+
+	pub fn shows_activity() -> bool {
+		tui::is_active()
+	}
+
+	pub fn set_activity(message: Option<String>) {
+		tui::set_activity(message)
+	}
+
+	pub fn take_typed_messages() -> Vec<TypedMessage> {
+		tui::take_typed_messages()
+	}
+}
+
+/// Builds without the terminal UI have no input area: output goes straight
+/// to the streams and nothing is typed while the agent works.
+#[cfg(not(feature = "tui"))]
+mod live_area {
+	use super::{Stream, TypedMessage};
+
+	pub(super) fn write(_stream: Stream, _text: &str) -> bool {
+		false
+	}
+
+	pub(super) fn hidden<R>(f: impl FnOnce() -> R) -> R {
+		f()
+	}
+
+	pub(super) fn ask(_question: &str) -> Option<Option<String>> {
+		None
+	}
+
+	pub fn shows_activity() -> bool {
+		false
+	}
+
+	pub fn set_activity(_message: Option<String>) {}
+
+	pub fn take_typed_messages() -> Vec<TypedMessage> {
+		Vec::new()
+	}
+}
+
+/// Show (`Some`) or clear (`None`) the activity row of the input area.
+pub use live_area::set_activity;
+/// Whether the activity row of the interactive input area replaces the spinner.
+pub use live_area::shows_activity;
+/// Messages typed while the agent works that can join the running turn now.
+pub use live_area::take_typed_messages;
+use live_area::{ask as live_area_ask, hidden as live_area_hidden, write as live_area_write};

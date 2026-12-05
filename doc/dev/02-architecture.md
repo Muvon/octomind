@@ -265,7 +265,7 @@ declaration.
 - `serde`, `serde_json`, and `toml`: configuration and protocol serialization
 - `hyper`: webhook HTTP server
 - `tokio-tungstenite`: WebSocket transport
-- `reedline`: interactive terminal input
+- `crossterm`: interactive terminal input box (raw keys, bracketed paste, redraw of the live rows)
 
 ## See also
 

@@ -1,0 +1,526 @@
+// Copyright 2026 Muvon Un Limited
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+//! The live area's state and the only code that writes to the terminal while
+//! it is shown. One process has one terminal, so the state is one global
+//! behind a mutex; the lock is never held across an `.await` or while
+//! calling the print macros (they take it themselves).
+
+use super::completion::{Completion, Paint, Suggestion};
+use super::composer::Composer;
+use super::render::{self, Activity, Prompt, View};
+use super::{shell_input, PendingClipboardItem};
+use crate::session::cancellation::CancelHandle;
+use crate::utils::terminal_output::{Stream, TypedMessage};
+use crossterm::{cursor, queue, terminal};
+use std::collections::VecDeque;
+use std::io::Write;
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Instant;
+
+static SCREEN: Mutex<Option<Screen>> = Mutex::new(None);
+
+/// One question at a time: a second asker waits for the first answer.
+static QUESTION: Mutex<()> = Mutex::new(());
+
+/// A message typed while the agent was working.
+pub(super) struct Queued {
+	pub(super) text: String,
+	pub(super) attachments: Vec<PendingClipboardItem>,
+	/// Ctrl+G: add to the conversation without asking for a reply.
+	pub(super) add_only: bool,
+}
+
+impl Queued {
+	/// Plain chat text can join a running turn. Commands, shell lines and
+	/// Ctrl+G additions keep their own handling at the turn boundary.
+	fn joins_turn(&self) -> bool {
+		!self.add_only
+			&& !self.text.trim().is_empty()
+			&& !self.text.starts_with('/')
+			&& shell_input(&self.text).is_none()
+	}
+}
+
+/// What the input thread hands to the session loop.
+pub(super) enum Submission {
+	Line(Queued),
+	Cancelled,
+	Exit,
+}
+
+pub(super) struct Menu {
+	pub(super) items: Vec<Suggestion>,
+	pub(super) selected: usize,
+}
+
+pub(super) struct Question {
+	pub(super) label: String,
+	pub(super) reply: std::sync::mpsc::Sender<Option<String>>,
+	/// What was in the input box when the question came; restored after it.
+	pub(super) draft: String,
+}
+
+/// Text derived from the input box, recomputed only when the box changes.
+#[derive(Default)]
+struct Derived {
+	key: Option<(String, usize)>,
+	painted: Vec<(Paint, String)>,
+	hint: String,
+}
+
+pub(super) struct Screen {
+	/// Terminal rows the live area takes now, and the row the cursor is on.
+	drawn_rows: usize,
+	cursor_row: usize,
+	/// Output written without its line break yet, shown on top of the area.
+	partial: Option<(Stream, String)>,
+	activity: Option<(String, Instant)>,
+	pub(super) composer: Composer,
+	pub(super) completion: Completion,
+	pub(super) menu: Option<Menu>,
+	pub(super) queue: VecDeque<Queued>,
+	pub(super) question: Option<Question>,
+	/// The agent is working: Enter queues instead of sending.
+	pub(super) busy: bool,
+	/// An interrupt was sent for the current turn; a second one force-quits.
+	pub(super) interrupted: bool,
+	pub(super) cancel: CancelHandle,
+	pub(super) submit: tokio::sync::mpsc::UnboundedSender<Submission>,
+	/// Wakes the session loop when the input box changes.
+	pub(super) changed: Arc<tokio::sync::Notify>,
+	pub(super) session: String,
+	pub(super) role: String,
+	derived: Derived,
+}
+
+pub(super) fn lock() -> MutexGuard<'static, Option<Screen>> {
+	SCREEN.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+pub(super) fn with_screen<R>(f: impl FnOnce(&mut Screen) -> R) -> Option<R> {
+	lock().as_mut().map(f)
+}
+
+pub(super) fn install(screen: Screen) {
+	*lock() = Some(screen);
+}
+
+pub(super) fn uninstall() {
+	let mut guard = lock();
+	if let Some(screen) = guard.as_mut() {
+		let mut out = std::io::stdout().lock();
+		screen.erase(&mut out);
+		if let Some((stream, text)) = screen.partial.take() {
+			write_stream(&mut out, stream, &format!("{text}\n"));
+		}
+		let _ = out.flush();
+	}
+	*guard = None;
+}
+
+/// True while an interactive session shows the live area.
+pub fn is_active() -> bool {
+	lock().is_some()
+}
+
+/// Print `text` above the live area. False when there is no live area, so
+/// the caller prints it the ordinary way.
+pub fn write_output(stream: Stream, text: &str) -> bool {
+	with_screen(|screen| screen.write(stream, text)).is_some()
+}
+
+/// Run `f`, which writes to the terminal itself, with the live area erased;
+/// it is drawn again below whatever `f` printed.
+pub fn with_live_area_hidden<R>(f: impl FnOnce() -> R) -> R {
+	let mut guard = lock();
+	let Some(screen) = guard.as_mut() else {
+		drop(guard);
+		return f();
+	};
+	let mut out = std::io::stdout().lock();
+	screen.erase(&mut out);
+	screen.commit_partial(&mut out);
+	let _ = out.flush();
+	drop(out);
+	let result = f();
+	let mut out = std::io::stdout().lock();
+	screen.draw(&mut out);
+	let _ = out.flush();
+	result
+}
+
+/// Show (`Some`) or clear (`None`) the activity row. A new message keeps the
+/// running timer; the timer starts when the row appears.
+pub fn set_activity(message: Option<String>) {
+	with_screen(|screen| {
+		screen.activity = message.map(|message| {
+			let started = screen
+				.activity
+				.as_ref()
+				.map_or_else(Instant::now, |(_, started)| *started);
+			(message, started)
+		});
+		screen.redraw();
+	});
+}
+
+/// Ask one line in the input box. `None` when there is no live area;
+/// `Some(None)` when the user dismissed the question.
+pub fn ask_line(question: &str) -> Option<Option<String>> {
+	if !is_active() {
+		return None;
+	}
+	let _one_at_a_time = QUESTION.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+	let (reply, answer) = std::sync::mpsc::channel();
+	with_screen(|screen| {
+		let (draft, _) = screen.composer.take();
+		screen.menu = None;
+		screen.question = Some(Question {
+			label: crate::utils::text::strip_ansi(question).trim().to_string(),
+			reply,
+			draft,
+		});
+		screen.redraw();
+	})?;
+	Some(answer.recv().ok().flatten())
+}
+
+/// Messages typed while the agent worked, for the running turn to take now.
+/// Only plain chat at the front of the queue joins, so nothing overtakes a
+/// queued command; each one is echoed into the transcript as it is taken.
+pub fn take_typed_messages() -> Vec<TypedMessage> {
+	let session = crate::session::context::current_session_id();
+	let taken: Vec<Queued> = with_screen(|screen| {
+		if session.as_deref() != Some(screen.session.as_str()) {
+			return Vec::new();
+		}
+		let mut taken = Vec::new();
+		while screen.queue.front().is_some_and(Queued::joins_turn) {
+			taken.extend(screen.queue.pop_front());
+		}
+		if !taken.is_empty() {
+			screen.redraw();
+		}
+		taken
+	})
+	.unwrap_or_default();
+
+	taken
+		.into_iter()
+		.map(|queued| {
+			super::session::echo_user_input(&queued.text);
+			let mut message = TypedMessage {
+				text: queued.text,
+				images: Vec::new(),
+				videos: Vec::new(),
+			};
+			for item in queued.attachments {
+				match item {
+					PendingClipboardItem::Image(image) => message.images.push(image),
+					PendingClipboardItem::Video(video) => message.videos.push(video),
+				}
+			}
+			message
+		})
+		.collect()
+}
+
+/// Terminal columns and rows. A terminal that reports no size (a fresh PTY)
+/// gets the classic 80×24 rather than a one-column layout.
+pub(super) fn terminal_size() -> (usize, usize) {
+	const FALLBACK: (usize, usize) = (80, 24);
+	terminal::size()
+		.ok()
+		.filter(|(w, h)| *w > 0 && *h > 0)
+		.map_or(FALLBACK, |(w, h)| (usize::from(w), usize::from(h)))
+}
+
+fn write_stream(out: &mut impl Write, stream: Stream, text: &str) {
+	match stream {
+		Stream::Stdout => {
+			let _ = out.write_all(text.as_bytes());
+		}
+		Stream::Stderr => {
+			let _ = out.flush();
+			let mut err = std::io::stderr().lock();
+			let _ = err.write_all(text.as_bytes());
+			let _ = err.flush();
+		}
+	}
+}
+
+impl Screen {
+	pub(super) fn new(
+		composer: Composer,
+		completion: Completion,
+		cancel: CancelHandle,
+		submit: tokio::sync::mpsc::UnboundedSender<Submission>,
+		changed: Arc<tokio::sync::Notify>,
+		session: &str,
+		role: &str,
+	) -> Self {
+		Self {
+			drawn_rows: 0,
+			cursor_row: 0,
+			partial: None,
+			activity: None,
+			composer,
+			completion,
+			menu: None,
+			queue: VecDeque::new(),
+			question: None,
+			busy: false,
+			interrupted: false,
+			cancel,
+			submit,
+			changed,
+			session: session.to_string(),
+			role: role.to_string(),
+			derived: Derived::default(),
+		}
+	}
+
+	/// Print through the live area: erase it, write, draw it again below.
+	pub(super) fn write(&mut self, stream: Stream, text: &str) {
+		let mut out = std::io::stdout().lock();
+		let _ = queue!(out, terminal::BeginSynchronizedUpdate);
+		self.erase(&mut out);
+
+		let mut pending = match self.partial.take() {
+			Some((held, text)) if held == stream => text,
+			Some((held, text)) => {
+				write_stream(&mut out, held, &format!("{text}\n"));
+				String::new()
+			}
+			None => String::new(),
+		};
+		pending.push_str(text);
+		let complete = pending.rfind('\n').map_or(0, |index| index + 1);
+		let (lines, rest) = pending.split_at(complete);
+		if !lines.is_empty() {
+			write_stream(&mut out, stream, lines);
+		}
+		if !rest.is_empty() {
+			self.partial = Some((stream, rest.to_string()));
+		}
+
+		self.draw(&mut out);
+		let _ = queue!(out, terminal::EndSynchronizedUpdate);
+		let _ = out.flush();
+	}
+
+	/// Print pending output with its own line break, before something that
+	/// must start on a fresh line.
+	fn commit_partial(&mut self, out: &mut impl Write) {
+		if let Some((stream, text)) = self.partial.take() {
+			write_stream(out, stream, &format!("{text}\n"));
+		}
+	}
+
+	pub(super) fn redraw(&mut self) {
+		let mut out = std::io::stdout().lock();
+		let _ = queue!(out, terminal::BeginSynchronizedUpdate);
+		self.erase(&mut out);
+		self.draw(&mut out);
+		let _ = queue!(out, terminal::EndSynchronizedUpdate);
+		let _ = out.flush();
+	}
+
+	/// Keep the spinner turning while the activity row shows.
+	pub(super) fn tick(&mut self) {
+		if self.activity.is_some() {
+			self.redraw();
+		}
+	}
+
+	/// Erase the live area and leave it off until the next draw.
+	pub(super) fn erase_now(&mut self) {
+		let mut out = std::io::stdout().lock();
+		self.erase(&mut out);
+		let _ = out.flush();
+	}
+
+	/// Remove the live area; the cursor ends where its top row was.
+	pub(super) fn erase(&mut self, out: &mut impl Write) {
+		if self.drawn_rows == 0 {
+			return;
+		}
+		if self.cursor_row > 0 {
+			let _ = queue!(out, cursor::MoveUp(self.cursor_row as u16));
+		}
+		let _ = queue!(
+			out,
+			cursor::MoveToColumn(0),
+			terminal::Clear(terminal::ClearType::FromCursorDown)
+		);
+		self.drawn_rows = 0;
+		self.cursor_row = 0;
+	}
+
+	/// Clear the visible screen (Ctrl+L); scrollback stays.
+	pub(super) fn clear_screen(&mut self) {
+		let mut out = std::io::stdout().lock();
+		let _ = queue!(out, cursor::MoveTo(0, 0), terminal::Clear(terminal::ClearType::All));
+		self.drawn_rows = 0;
+		self.cursor_row = 0;
+		self.draw(&mut out);
+		let _ = out.flush();
+	}
+
+	/// Re-emit the paste switch: harmless when it is on, and it tells PTY test
+	/// drivers that the box is waiting for input.
+	pub(super) fn mark_prompt_ready(&mut self) {
+		let _ = queue!(std::io::stdout(), crossterm::event::EnableBracketedPaste);
+	}
+
+	fn refresh_derived(&mut self) {
+		let key = (self.composer.buffer().to_string(), self.composer.cursor());
+		if self.derived.key.as_ref() == Some(&key) {
+			return;
+		}
+		let buffer = self.composer.buffer();
+		// Completion finds the session's plugin commands through its id, and
+		// the input thread and printing tasks may carry none.
+		let (painted, hint) = crate::session::context::with_session_id_sync(self.session.clone(), || {
+			let hint = if self.composer.at_end() {
+				self.completion.hint(buffer, self.composer.history())
+			} else {
+				String::new()
+			};
+			(self.completion.highlight(buffer), hint)
+		});
+		self.derived.painted = painted;
+		self.derived.hint = hint;
+		self.derived.key = Some(key);
+	}
+
+	/// The hint after the cursor, as shown now.
+	pub(super) fn hint(&mut self) -> String {
+		self.refresh_derived();
+		self.derived.hint.clone()
+	}
+
+	pub(super) fn draw(&mut self, out: &mut impl Write) {
+		let (width, height) = terminal_size();
+		self.refresh_derived();
+
+		let buffer = self.composer.buffer();
+		let search_match = self.composer.search_match().unwrap_or_default().to_string();
+		let (prompt, painted, cursor, hint) = if let Some(search) = self.composer.search() {
+			(
+				Prompt::Search(&search.term),
+				vec![(Paint::Plain, search_match.clone())],
+				search_match.len(),
+				"",
+			)
+		} else if let Some(question) = &self.question {
+			(
+				Prompt::Question(&question.label),
+				vec![(Paint::Plain, buffer.to_string())],
+				self.composer.cursor(),
+				"",
+			)
+		} else {
+			(
+				Prompt::Rail,
+				self.derived.painted.clone(),
+				self.composer.cursor(),
+				self.derived.hint.as_str(),
+			)
+		};
+		let status = if self.menu.is_none() && self.question.is_none() && self.composer.search().is_none() {
+			self.completion
+				.shell
+				.status(buffer, self.composer.cursor(), width.saturating_sub(1))
+		} else {
+			String::new()
+		};
+		let view = View {
+			width,
+			height,
+			partial: self.partial.as_ref().map_or("", |(_, text)| text.as_str()),
+			activity: self.activity.as_ref().map(|(message, started)| Activity {
+				message,
+				elapsed: started.elapsed(),
+			}),
+			queued: self.queue.iter().map(|queued| queued.text.as_str()).collect(),
+			prompt,
+			painted,
+			cursor,
+			hint,
+			menu: self.menu.as_ref().map(|menu| (menu.items.as_slice(), menu.selected)),
+			status: &status,
+		};
+		let frame = render::frame(&view);
+
+		let _ = out.write_all(frame.lines.join("\r\n").as_bytes());
+		let up = frame.rows - 1 - frame.cursor_row;
+		if up > 0 {
+			let _ = queue!(out, cursor::MoveUp(up as u16));
+		}
+		let _ = queue!(out, cursor::MoveToColumn(frame.cursor_col as u16));
+		self.drawn_rows = frame.rows;
+		self.cursor_row = frame.cursor_row;
+	}
+
+	/// Print a line above the live area from code that holds the lock.
+	pub(super) fn print_line(&mut self, text: &str) {
+		self.write(Stream::Stdout, &format!("{text}\n"));
+	}
+
+	/// The completion menu for the text before the cursor, if it has rows.
+	pub(super) fn open_menu(&mut self) {
+		let items = crate::session::context::with_session_id_sync(self.session.clone(), || {
+			self.completion
+				.suggestions(self.composer.buffer(), self.composer.cursor())
+		});
+		self.menu = Some(Menu { items, selected: 0 });
+	}
+
+	/// Typing with the menu open filters it.
+	pub(super) fn refresh_menu(&mut self) {
+		if self.menu.is_some() {
+			self.open_menu();
+		}
+	}
+
+	/// Put the selected suggestion into the text. A directory keeps the menu
+	/// open on its contents.
+	pub(super) fn accept_menu(&mut self) {
+		let Some(menu) = self.menu.take() else {
+			return;
+		};
+		let Some(item) = menu.items.get(menu.selected) else {
+			return;
+		};
+		let mut text = self.composer.buffer().to_string();
+		let end = item.end.min(text.len());
+		let start = item.start.min(end);
+		let mut value = item.value.clone();
+		if item.append_whitespace {
+			value.push(' ');
+		}
+		text.replace_range(start..end, &value);
+		self.composer.set_at(&text, start + value.len());
+		if item.value.ends_with('/') {
+			self.open_menu();
+		}
+	}
+
+	/// The input box changed: wake anything waiting on it.
+	pub(super) fn notify_changed(&self) {
+		self.changed.notify_one();
+	}
+}

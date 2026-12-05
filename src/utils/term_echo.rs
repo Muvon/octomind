@@ -24,9 +24,9 @@
 //! clears the wrong row — leaving the actual spinner content stranded in
 //! scrollback above.
 //!
-//! We clear both `ECHO` and `ECHOCTL`. Reedline puts the tty in raw mode
-//! during `read_line` and draws every typed character itself, so disabling
-//! the tty's own echo doesn't affect what the user sees at the prompt.
+//! We clear both `ECHO` and `ECHOCTL`. The interactive input box puts the tty
+//! in raw mode and draws every typed character itself, so disabling the
+//! tty's own echo doesn't affect what the user sees at the prompt.
 
 #[cfg(unix)]
 pub struct CtrlCEchoGuard {
@@ -87,18 +87,7 @@ impl CtrlCEchoGuard {
 	}
 }
 
-/// Discard any pending bytes in stdin's input queue. Call right before a
-/// new prompt read so keypresses that piled up during animation (Enter,
-/// arrow keys, etc.) don't get consumed as the user's actual input.
-///
-/// We suppress *echoing* those keypresses via `ECHO` in `CtrlCEchoGuard`,
-/// but the bytes still buffer in the tty's input queue — without this
-/// flush, reedline would pick them up on its next read.
-pub fn drain_stdin() {
-	drain_fd(0); // STDIN_FILENO
-}
-
-/// Like [`drain_stdin`] but for an arbitrary tty fd. On non-tty fds
+/// Discard any pending bytes in a tty fd's input queue. On non-tty fds
 /// `tcflush` returns ENOTTY which we silently ignore — safe to call with
 /// any fd.
 pub fn drain_fd(_fd: i32) {

@@ -15,7 +15,7 @@
 //! Interactive-mode end-to-end: run the real binary inside a pseudo-terminal
 //! (tests/fixtures/pty_driver.py), type a prompt, read the streamed answer,
 //! and leave via /exit. This is the only way the interactive main loop,
-//! reedline input layer, and terminal rendering ever execute under test.
+//! input box, and terminal rendering ever execute under test.
 //!
 //! Unix only: the driver needs Python's `pty` module, which does not exist on
 //! Windows. It also needs the `tui` feature: other builds have no interactive session.

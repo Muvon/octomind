@@ -14,13 +14,11 @@
 
 //! Terminal prompts for MCP elicitation (`elicitation/create`, form and URL modes).
 //!
-//! The interactive session keeps tty ECHO off for its whole lifetime, so plain
-//! `stdin().read_line` would show nothing while the user types. Reedline runs in
-//! raw mode and draws the typed text itself, which is why every answer goes through it.
+//! The interactive session reads keys itself, so every answer is asked in its
+//! input box (`tui::ask_line`), one question at a time.
 
 use chrono::{DateTime, NaiveDate};
 use colored::*;
-use reedline::{DefaultPrompt, DefaultPromptSegment, Reedline, Signal};
 use rmcp::model::{ElicitRequestParams, ElicitResult, ElicitationAction, ElicitationSchema};
 use rmcp::ErrorData;
 use serde_json::{Map, Number, Value};
@@ -48,7 +46,6 @@ pub async fn ask(server_name: &str, request: ElicitRequestParams) -> Result<Elic
 	if session.resume_spinner {
 		animation.suspend().await;
 	}
-	crate::utils::term_echo::drain_stdin();
 
 	let server_name = server_name.to_string();
 	// The session moves into the blocking closure: a dropped `ask` future cannot stop the
@@ -157,9 +154,7 @@ impl Prompt {
 	}
 
 	fn run(self, server_name: &str) -> Result<ElicitResult, ErrorData> {
-		let mut terminal = Terminal {
-			editor: Reedline::create(),
-		};
+		let mut terminal = Terminal;
 		match self {
 			Self::Form { message, fields } => {
 				print_header(server_name, &message);
@@ -177,25 +172,19 @@ impl Prompt {
 
 enum Reply {
 	Line(String),
-	/// Ctrl+C, Ctrl+D or any other reedline signal.
+	/// Ctrl+C, Esc or Ctrl+D on an empty answer.
 	Interrupted,
 }
 
-struct Terminal {
-	editor: Reedline,
-}
+struct Terminal;
 
 impl Terminal {
 	fn read(&mut self, label: &str) -> Result<Reply, ErrorData> {
-		let prompt = DefaultPrompt::new(
-			DefaultPromptSegment::Basic(label.to_string()),
-			DefaultPromptSegment::Empty,
-		);
-		match self.editor.read_line(&prompt) {
-			Ok(Signal::Success(line)) => Ok(Reply::Line(line)),
-			Ok(_) => Ok(Reply::Interrupted),
-			Err(e) => Err(ErrorData::internal_error(
-				format!("failed to read elicitation answer: {}", e),
+		match crate::session::chat::tui::ask_line(label) {
+			Some(Some(line)) => Ok(Reply::Line(line)),
+			Some(None) => Ok(Reply::Interrupted),
+			None => Err(ErrorData::internal_error(
+				"no interactive terminal to ask the elicitation in",
 				None,
 			)),
 		}

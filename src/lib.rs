@@ -15,69 +15,59 @@
 #![recursion_limit = "1024"]
 
 // ============================================================================
-// SPINNER-AWARE PRINT MACROS
+// TERMINAL-AWARE PRINT MACROS
 // ============================================================================
 // These macros shadow std::println!, std::print!, std::eprintln!, std::eprint!
-// at the crate root level. They automatically suspend the animation spinner
-// before printing to prevent output interference.
+// at the crate root level. All output goes through `utils::terminal_output`,
+// which keeps it clear of the activity spinner and, in an interactive session,
+// of the live input area at the bottom of the terminal.
 //
 // IMPORTANT: These must be defined BEFORE any module declarations to ensure
 // they shadow std macros in textual scope throughout the entire crate.
 //
-// NOTE: We use `format!` outside the closure to evaluate arguments in the
-// caller's context, allowing `?` operator to work correctly.
+// NOTE: `format!` runs in the caller's context, so `?` in arguments works.
 
-/// Spinner-aware println! - suspends animation before printing
+/// Terminal-aware println!
 #[macro_export]
 macro_rules! println {
 	() => {
-		$crate::utils::terminal_output::with_suspended_spinner(|| {
-			std::println!()
-		})
+		$crate::utils::terminal_output::print_out("\n")
 	};
 	($($arg:tt)*) => {{
-		let s = ::std::format!($($arg)*);
-		$crate::utils::terminal_output::with_suspended_spinner(|| {
-			std::println!("{}", s)
-		})
+		let mut s = ::std::format!($($arg)*);
+		s.push('\n');
+		$crate::utils::terminal_output::print_out(&s)
 	}};
 }
 
-/// Spinner-aware print! - suspends animation before printing
+/// Terminal-aware print!
 #[macro_export]
 macro_rules! print {
 	($($arg:tt)*) => {{
 		let s = ::std::format!($($arg)*);
-		$crate::utils::terminal_output::with_suspended_spinner(|| {
-			std::print!("{}", s)
-		})
+		$crate::utils::terminal_output::print_out(&s)
 	}};
 }
 
-/// Spinner-aware eprintln! - suspends animation before printing
+/// Terminal-aware eprintln!
 #[macro_export]
 macro_rules! eprintln {
 	() => {
-		$crate::utils::terminal_output::with_suspended_spinner(|| {
-			std::eprintln!()
-		})
+		$crate::utils::terminal_output::print_err("\n")
 	};
 	($($arg:tt)*) => {{
-		let s = ::std::format!($($arg)*);
-		$crate::utils::terminal_output::with_suspended_spinner(|| {
-			std::eprintln!("{}", s)
-		})
+		let mut s = ::std::format!($($arg)*);
+		s.push('\n');
+		$crate::utils::terminal_output::print_err(&s)
 	}};
 }
 
-/// Spinner-aware eprint! - suspends animation before printing
+/// Terminal-aware eprint!
 #[macro_export]
 macro_rules! eprint {
 	($($arg:tt)*) => {{
 		let s = ::std::format!($($arg)*);
-		$crate::utils::terminal_output::with_suspended_spinner(|| {
-			std::eprint!("{}", s)
-		})
+		$crate::utils::terminal_output::print_err(&s)
 	}};
 }
 

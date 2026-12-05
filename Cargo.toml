@@ -56,8 +56,8 @@ overflow-checks = false # Disable overflow checks in release mode
 # child processes of the binary.
 [features]
 default = ["tui", "server"]
-# Interactive terminal session: line editor, markdown and code highlighting, image preview, clipboard.
-tui = ["dep:reedline", "dep:nu-ansi-term", "dep:fuzzy-matcher", "dep:arboard", "dep:viuer", "dep:termimad", "dep:syntect"]
+# Interactive terminal session: input box, markdown and code highlighting, image preview, clipboard.
+tui = ["dep:unicode-width", "dep:fuzzy-matcher", "dep:arboard", "dep:viuer", "dep:termimad", "dep:syntect"]
 # WebSocket server (`octomind server`).
 server = ["dep:tokio-tungstenite"]
 
@@ -93,8 +93,7 @@ toml_edit = "0.25.20"
 lazy_static = "1.5.1"
 fuzzy-matcher = { version = "0.3.7", optional = true }
 tokio-util = { version = "0.7", features = ["rt", "compat"] }
-reedline = { version = "0.53", features = ["bashisms", "external_printer"], optional = true }
-nu-ansi-term = { version = "0.50", optional = true }
+unicode-width = { version = "0.2", optional = true }
 regex = "1.13.2"
 colored = "3.1.1"
 async-trait = "0.1.92"

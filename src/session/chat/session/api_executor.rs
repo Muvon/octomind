@@ -31,6 +31,9 @@ use crate::session::output::{OutputMode, OutputSink};
 /// `TurnEnd::stopped` after octomind ended the turn on repeated tool rounds.
 const LOOP_STOP: &str = "loop";
 
+/// Activity row text while plugins judge a finished turn.
+const PLUGIN_CHECK_PHASE: &str = "Checking the turn …";
+
 /// `turn.end`: tell the plugins the agent stopped with no tool call left and
 /// apply their answer. Returns true when a plugin kept the turn going: its text
 /// is written as the next input and the caller runs the request again.
@@ -79,7 +82,12 @@ async fn end_turn_with_plugins(chat_session: &mut ChatSession, config: &Config) 
 			})
 			.collect(),
 	};
+	// A plugin can take a while to judge the turn (the supervisor reviews the
+	// work); keep the activity row up so the session does not look stalled.
+	let animation = crate::session::chat::get_animation_manager();
+	animation.set_phase(PLUGIN_CHECK_PHASE).await;
 	let outcome = crate::plugins::turn_end(&parts.context(&chat_session.session.messages, None), payload).await;
+	animation.stop_current().await;
 	crate::plugins::apply::apply(chat_session, outcome.effects).await?;
 	// A note at the end of a turn must be written now: an inbox item at a turn
 	// boundary would start a new turn.

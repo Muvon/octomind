@@ -34,6 +34,8 @@ const CYAN: &str = "\x1b[36m";
 pub(super) const MENU_ROWS: usize = 8;
 /// Queued messages listed by name; the rest are counted.
 const QUEUE_ROWS: usize = 3;
+/// Start of each queued-message row.
+const QUEUED_MARK: &str = "  ↳ ";
 const TAB_WIDTH: usize = 4;
 const SPINNER_FRAMES: [char; 8] = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧'];
 /// One spinner frame, as indicatif drew it before.
@@ -72,7 +74,9 @@ pub(super) struct View<'a> {
 	/// Output printed without a line break yet; shown above everything else.
 	pub(super) partial: &'a str,
 	pub(super) activity: Option<Activity<'a>>,
-	pub(super) queued: Vec<&'a str>,
+	/// Queued messages, oldest first, each with whether it joins the running
+	/// turn at its next step (else it waits for the turn to end).
+	pub(super) queued: Vec<(&'a str, bool)>,
 	pub(super) prompt: Prompt<'a>,
 	pub(super) painted: Vec<(Paint, String)>,
 	/// Byte offset into the painted text.
@@ -278,23 +282,25 @@ pub(super) fn frame(view: &View) -> Frame {
 	if let Some(activity) = &view.activity {
 		above.push(activity_row(activity, width));
 	}
-	for text in view.queued.iter().take(QUEUE_ROWS) {
+	for (text, joins_turn) in view.queued.iter().take(QUEUE_ROWS) {
 		let first_line = text.lines().next().unwrap_or_default();
+		let when = if *joins_turn { "at next step" } else { "after this turn" };
+		let room = (width - 1).saturating_sub(text_width(QUEUED_MARK) + text_width(" · ") + text_width(when));
 		above.push(format!(
-			"{DIM}{}{RESET}",
-			truncate(&format!("  ↳ {first_line}"), width - 1)
+			"{DIM}{QUEUED_MARK}{} · {when}{RESET}",
+			truncate(first_line, room)
 		));
 	}
 	if view.queued.len() > QUEUE_ROWS {
-		above.push(format!("{DIM}  ↳ … {} more{RESET}", view.queued.len() - QUEUE_ROWS));
+		above.push(format!(
+			"{DIM}{QUEUED_MARK}… {} more{RESET}",
+			view.queued.len() - QUEUE_ROWS
+		));
 	}
 	if !view.queued.is_empty() {
 		above.push(format!(
 			"{DIM}{}{RESET}",
-			truncate(
-				"    sent to the agent at its next step · ↑ on an empty box edits the last",
-				width - 1
-			)
+			truncate("    ↑ on an empty box edits the last queued message", width - 1)
 		));
 	}
 

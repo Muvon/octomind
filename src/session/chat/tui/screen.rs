@@ -465,7 +465,16 @@ impl Screen {
 				message,
 				elapsed: started.elapsed(),
 			}),
-			queued: self.queue.iter().map(|queued| queued.text.as_str()).collect(),
+			// The running turn takes messages only from the front of the queue,
+			// so one behind a command waits for the turn to end as well.
+			queued: self
+				.queue
+				.iter()
+				.scan(true, |front, queued| {
+					*front = *front && queued.joins_turn();
+					Some((queued.text.as_str(), *front))
+				})
+				.collect(),
 			prompt,
 			painted,
 			cursor,

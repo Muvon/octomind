@@ -87,21 +87,28 @@ fn activity_and_queued_messages_sit_above_the_box() {
 		message: "Working …",
 		elapsed: Duration::from_secs(3),
 	});
-	v.queued = vec!["fix the docs\nand the tests"];
+	v.queued = vec![("fix the docs\nand the tests", true), ("/info", false)];
 	let frame = frame(&v);
 	let rows = plain(&frame);
-	assert_eq!(rows.len(), 4);
+	assert_eq!(rows.len(), 5);
 	assert!(rows[0].contains("Working …") && rows[0].contains("Esc to interrupt"));
-	assert_eq!(rows[1], "  ↳ fix the docs");
-	assert!(rows[2].contains("next step"));
-	assert_eq!(rows[3], "▍ 〉");
-	assert_eq!(frame.cursor_row, 3);
+	assert_eq!(rows[1], "  ↳ fix the docs · at next step");
+	assert_eq!(rows[2], "  ↳ /info · after this turn");
+	assert!(rows[3].contains("edits the last queued"));
+	assert_eq!(rows[4], "▍ 〉");
+	assert_eq!(frame.cursor_row, 4);
 }
 
 #[test]
 fn many_queued_messages_are_counted() {
 	let mut v = view("", 0, 60);
-	v.queued = vec!["one", "two", "three", "four", "five"];
+	v.queued = vec![
+		("one", true),
+		("two", true),
+		("three", true),
+		("four", true),
+		("five", true),
+	];
 	let rows = plain(&frame(&v));
 	assert_eq!(rows[3], "  ↳ … 2 more");
 }
@@ -184,7 +191,7 @@ fn truncation_marks_the_cut() {
 fn the_cursor_row_matches_the_frame_at_the_drawing_width() {
 	let mut v = view("hello", 5, 20);
 	v.partial = "0123456789012345678901234";
-	v.queued = vec!["queued"];
+	v.queued = vec![("queued", true)];
 	let drawn = frame(&v);
 	let widths: Vec<usize> = drawn.lines.iter().map(|line| output_width(line)).collect();
 	assert_eq!(

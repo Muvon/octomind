@@ -258,7 +258,9 @@ fn push_remainder(painted: &mut Vec<(Paint, String)>, command: &str, remainder: 
 	}
 	if !argument.is_empty() {
 		let argument_lower = argument.to_lowercase();
-		let paint = if accepted.iter().any(|candidate| candidate.starts_with(&argument_lower)) {
+		let paint = if accepted.iter().any(|candidate| candidate.starts_with(&argument_lower))
+			|| command == "/schedule" && argument.contains('=')
+		{
 			Paint::Green
 		} else {
 			Paint::Red

@@ -131,6 +131,20 @@ fn highlighting_checks_the_first_argument() {
 	let partial = completion.highlight("/co last");
 	assert_eq!(text(&partial), "/co last");
 	assert_eq!(paint_of(&partial, " last"), Paint::Plain);
+
+	// schedule bogus is not valid and should be in red
+	let schedule_bogus = completion.highlight("/schedule bogus");
+	assert_eq!(paint_of(&schedule_bogus, "bogus"), Paint::Red);
+
+	// schedule with the first input having an equal sign is valid and should be green
+	let schedule_when = completion.highlight("/schedule when=\"in 5m\" message=hi");
+	assert_eq!(text(&schedule_when), "/schedule when=\"in 5m\" message=hi");
+	assert_eq!(paint_of(&schedule_when, "when=\"in"), Paint::Green);
+
+	// schedule with a valid word from the list should be green
+	let schedule_list = completion.highlight("/schedule list");
+	assert_eq!(text(&schedule_list), "/schedule list");
+	assert_eq!(paint_of(&schedule_list, "list"), Paint::Green);
 }
 
 #[test]

@@ -903,6 +903,11 @@ pub struct Block {
 	/// `pin`: lines the host keeps as separate items when it folds history.
 	#[serde(default, skip_serializing_if = "Vec::is_empty")]
 	pub items: Vec<PinItem>,
+	/// `pin`: standing context, not part of the task recitation. The host sends
+	/// it as its own message when it changes and after a compaction removed it,
+	/// and never repeats it by volume.
+	#[serde(default, skip_serializing_if = "is_false")]
+	pub standing: bool,
 }
 
 /// One line of a pinned block that survives a fold of the history on its own.

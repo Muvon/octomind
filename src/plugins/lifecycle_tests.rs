@@ -106,6 +106,7 @@ async fn resume_restores_the_pins_and_sends_the_full_message_list() {
 		name: "goal".into(),
 		text: "Ship it.".into(),
 		items: Vec::new(),
+		standing: false,
 	};
 	chat.session.info.plugin_pins = vec![pin.clone()];
 

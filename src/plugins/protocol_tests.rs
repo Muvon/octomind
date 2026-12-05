@@ -332,11 +332,13 @@ fn every_answer_field_is_named_like_its_effect() {
 			name: "a".into(),
 			text: None,
 			items: Vec::new(),
+			standing: false,
 		}],
 		pin: vec![Block {
 			name: "a".into(),
 			text: None,
 			items: Vec::new(),
+			standing: false,
 		}],
 		usage: vec![Usage::default()],
 		report: Some(Report::default()),
@@ -552,4 +554,22 @@ fn a_judge_event_and_its_judgements_round_trip() {
 	.unwrap();
 	assert_eq!(answer.judgements["p1"], Judgement::YesNo { yes: 0.2 });
 	assert!(matches!(&answer.judgements["skill"], Judgement::Choice { choice, .. } if choice == "rust"));
+}
+
+#[test]
+fn a_block_without_the_standing_field_is_not_standing_and_false_is_not_written() {
+	let block: Block = serde_json::from_value(json!({"name": "a", "text": "t"})).expect("an old plugin's block");
+	assert!(!block.standing);
+	assert_eq!(
+		serde_json::to_value(&block).expect("serializes"),
+		json!({"name": "a", "text": "t"})
+	);
+
+	let standing: Block =
+		serde_json::from_value(json!({"name": "a", "text": "t", "standing": true})).expect("a standing block");
+	assert!(standing.standing);
+	assert_eq!(
+		serde_json::to_value(&standing).expect("serializes")["standing"],
+		json!(true)
+	);
 }

@@ -47,6 +47,12 @@ const RECITE_CLOSER: &str = "</pay-attention>";
 /// much has landed on top, the copy has left the recency slot and earns a
 /// fresh one at the tail.
 const RECITE_REFRESH_TOKENS: usize = 8_000;
+/// Start of every standing-block message; also how one is recognised in history.
+pub const STANDING_BLOCK_PREFIX: &str = "<standing_block ";
+/// Closing of every standing-block message.
+const STANDING_BLOCK_CLOSE: &str = "</standing_block>";
+/// Body of the last copy of a standing block its plugin has cleared.
+const STANDING_BLOCK_CLEARED: &str = "(cleared)";
 
 /// Deterministically extract the request's binding requirements — both explicit
 /// prohibitions ("do not X", "never Y", "must not Z") and explicit acceptance
@@ -420,7 +426,9 @@ pub fn inject_before_request(
 ) -> anyhow::Result<()> {
 	// Without a plugin nothing is pinned and nothing is recited.
 	if config.has_plugins() {
-		return inject_pinned_recital(chat_session, refresh);
+		inject_pinned_recital(chat_session, refresh)?;
+		// After the recital, so the ceiling check that follows counts both.
+		inject_standing_blocks(chat_session, config)?;
 	}
 	Ok(())
 }
@@ -436,7 +444,11 @@ fn inject_pinned_recital(
 		crate::session::latest_task_timestamp(&chat_session.session.messages),
 	);
 	let live_task = crate::session::latest_real_user_task_content(&chat_session.session.messages);
-	let pins = crate::plugins::pinned_blocks(&chat_session.session.info.name);
+	// Standing blocks travel as their own messages, never inside the note.
+	let pins: Vec<crate::plugins::PluginBlock> = crate::plugins::pinned_blocks(&chat_session.session.info.name)
+		.into_iter()
+		.filter(|pin| !pin.standing)
+		.collect();
 	let Some(note) = recite_note_with_pins(
 		&chat_session.session.info.anchor,
 		plan_checklist.as_deref(),
@@ -454,6 +466,80 @@ fn inject_pinned_recital(
 		crate::log_debug!("Plugin recitation injected ({refresh:?})");
 	}
 	Ok(())
+}
+
+/// The message that carries one standing block: its open tag, the text, the close tag.
+fn standing_message(open_tag: &str, text: &str) -> String {
+	format!("{open_tag}\n{text}\n{STANDING_BLOCK_CLOSE}")
+}
+
+/// Append each standing pinned block as its own message when its latest copy in
+/// history differs from what the plugin holds now or no copy is left (a
+/// compaction removed it), and a cleared form for a block the plugin cleared.
+/// Unlike the recitation note it is never repeated by volume: the rules it
+/// carries do not go stale, and a copy per few thousand tokens would only
+/// stack. Idempotent, so every point that may follow a compaction can call it.
+pub fn inject_standing_blocks(
+	chat_session: &mut crate::session::chat::session::ChatSession,
+	config: &crate::config::Config,
+) -> anyhow::Result<()> {
+	if !config.has_plugins() {
+		return Ok(());
+	}
+	// Same gate as the recital: a block landing while the model waits for jobs
+	// reads as an instruction to stop waiting.
+	if waiting_on_background_jobs(
+		&chat_session.session.messages,
+		crate::session::shell_jobs::has_pending(),
+	) {
+		return Ok(());
+	}
+	let blocks = crate::plugins::pinned_blocks(&chat_session.session.info.name);
+	for (open_tag, message) in standing_messages_due(&chat_session.session.messages, &blocks) {
+		chat_session.add_system_managed_user_message(&message)?;
+		crate::log_debug!("Standing block injected: {}", open_tag);
+	}
+	Ok(())
+}
+
+/// The standing-block messages to append, as (open tag, message): one for each
+/// standing block whose latest copy in `messages` differs or is missing, and the
+/// cleared form for each block with a copy that is no longer standing.
+fn standing_messages_due(
+	messages: &[crate::session::Message],
+	blocks: &[crate::plugins::PluginBlock],
+) -> Vec<(String, String)> {
+	// Latest copy per open tag.
+	let mut latest: std::collections::BTreeMap<String, String> = std::collections::BTreeMap::new();
+	for message in messages {
+		if message.role == "user" && message.content.starts_with(STANDING_BLOCK_PREFIX) {
+			let open_tag = message.content.lines().next().unwrap_or_default();
+			latest.insert(open_tag.to_string(), message.content.clone());
+		}
+	}
+	let mut to_send: Vec<(String, String)> = Vec::new();
+	let mut standing_tags: Vec<String> = Vec::new();
+	for block in blocks {
+		if !block.standing || block.text.is_empty() {
+			continue;
+		}
+		let open_tag = format!("{STANDING_BLOCK_PREFIX}name=\"{}:{}\">", block.plugin, block.name);
+		let message = standing_message(&open_tag, &block.text);
+		if latest.get(&open_tag) != Some(&message) {
+			to_send.push((open_tag.clone(), message));
+		}
+		standing_tags.push(open_tag);
+	}
+	for (open_tag, copy) in &latest {
+		if standing_tags.contains(open_tag) {
+			continue;
+		}
+		let cleared = standing_message(open_tag, STANDING_BLOCK_CLEARED);
+		if *copy != cleared {
+			to_send.push((open_tag.clone(), cleared));
+		}
+	}
+	to_send
 }
 
 /// Whether the model ended its last reply to wait for background jobs that are

@@ -117,6 +117,9 @@ pub async fn process_tool_results(
 		crate::session::recite::RecitalRefresh::OnChangeOnly,
 	)?;
 	crate::session::chat::conversation_compression::ensure_context_within_ceiling(chat_session, config).await?;
+	// A compaction that just ran may have folded the standing block away, and the request about to be sent must still
+	// carry it. Idempotent: it appends nothing while the copy is still there.
+	crate::session::recite::inject_standing_blocks(chat_session, config)?;
 
 	// CRITICAL FIX: Check cache threshold AFTER all tool results are processed
 	// This ensures cache markers are set at the correct boundary - after all parallel

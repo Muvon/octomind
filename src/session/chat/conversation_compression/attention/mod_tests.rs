@@ -1829,6 +1829,7 @@ async fn plugin_pin_items_replace_the_supervisor_state_in_the_fold() {
 			name: "rules".to_string(),
 			text: "section text".to_string(),
 			items: vec!["pinned rule".into(), "pinned policy".into()],
+			standing: false,
 		}],
 	);
 
@@ -2112,6 +2113,7 @@ async fn fold_with_pins(name: &str, items: Vec<PinItem>) -> PactContext {
 				name: "rules".to_string(),
 				text: "section text".to_string(),
 				items,
+				standing: false,
 			}],
 		);
 	}
@@ -2511,4 +2513,35 @@ async fn prune_leaves_archive_verification_and_validation_intact() {
 	if let Ok(sessions) = crate::directories::get_sessions_dir() {
 		let _ = std::fs::remove_dir_all(sessions.join("archive").join(sid));
 	}
+}
+
+/// A standing block is re-sent verbatim after a fold, so the fold does not copy its items.
+#[tokio::test]
+async fn plugin_pin_items_skip_standing_blocks() {
+	let name = "pins-standing-unit";
+	let mut session = ChatSession::for_tests(vec![message("user", "write the briefing")]);
+	session.session.info.name = name.to_string();
+	let stub = crate::plugins::test_support::StubPlugin::new(&[]);
+	crate::plugins::test_support::connect_stub(name, "developer", std::path::Path::new("/tmp"), &stub).await;
+	let block = |block_name: &str, item: &str, standing: bool| crate::plugins::PluginBlock {
+		plugin: stub.name().to_string(),
+		name: block_name.to_string(),
+		text: "section text".to_string(),
+		items: vec![item.into()],
+		standing,
+	};
+	crate::plugins::restore_pinned_blocks(
+		name,
+		vec![
+			block("rules", "ordinary rule", false),
+			block("protocol", "standing rule", true),
+		],
+	);
+
+	let items: Vec<String> = plugin_pinned_items(&session)
+		.into_iter()
+		.map(|item| item.text)
+		.collect();
+	crate::plugins::end_session(name);
+	assert_eq!(items, vec!["ordinary rule".to_string()]);
 }

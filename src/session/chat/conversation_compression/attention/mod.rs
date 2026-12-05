@@ -529,6 +529,8 @@ fn link_dependencies(packets: &mut [EvidencePacket]) {
 fn plugin_pinned_items(session: &ChatSession) -> Vec<PinItem> {
 	crate::plugins::pinned_blocks(&session.session.info.name)
 		.into_iter()
+		// A standing block is re-sent verbatim after a fold; its items in the summary would state it twice.
+		.filter(|block| !block.standing)
 		.flat_map(|block| block.items)
 		.collect()
 }

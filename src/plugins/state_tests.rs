@@ -223,6 +223,7 @@ fn set_block_keeps_the_order_the_plugin_first_set_them_in() {
 		name: name.into(),
 		text: text.map(str::to_string),
 		items: Vec::new(),
+		standing: false,
 	};
 	let mut blocks = Vec::new();
 	for (name, text) in [("zeta", "1"), ("alpha", "2"), ("mid", "3")] {
@@ -387,4 +388,27 @@ fn taking_the_time_while_an_event_is_awaited_counts_what_has_passed_and_goes_on(
 	clock.leave(at(100));
 
 	assert_eq!(clock.take_ms(at(200)), 30);
+}
+
+#[test]
+fn set_block_keeps_the_standing_flag() {
+	let mut blocks = Vec::new();
+	let block = |text: &str, standing: bool| Block {
+		name: "rules".into(),
+		text: Some(text.to_string()),
+		items: Vec::new(),
+		standing,
+	};
+	set_block(&mut blocks, block("one", true));
+	assert!(blocks[0].standing);
+	set_block(&mut blocks, block("two", false));
+	assert!(!blocks[0].standing, "a replaced block takes the new flag");
+}
+
+#[test]
+fn a_stored_pin_without_the_standing_field_parses_as_not_standing() {
+	let block: PluginBlock =
+		serde_json::from_str(r#"{"plugin":"a","name":"p","text":"t"}"#).expect("an old session file");
+	assert!(!block.standing);
+	assert!(block.items.is_empty());
 }

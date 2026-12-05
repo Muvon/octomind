@@ -2917,6 +2917,7 @@ pub fn display_plugin(output: &CommandOutput) {
 		&& match command.as_str() {
 			LEARNING_COMMAND => display_learning(command, data),
 			BOARD_COMMAND => display_board(command, data),
+			PROTOCOL_COMMAND => display_protocol(command, data),
 			_ => false,
 		};
 	if laid_out {
@@ -3101,6 +3102,110 @@ fn display_board(command: &str, data: &serde_json::Value) -> bool {
 			block_open(command, Some(&format!("{project}/{board}")));
 			block_line(&"No such board, or nothing on it.".yellow().to_string());
 			block_close_ok(command, Some("empty"));
+			println!();
+		}
+		"error" => {
+			let message = data.get("message").and_then(|v| v.as_str()).unwrap_or("unknown error");
+			block_open(command, None);
+			block_close_err(command, message);
+			println!();
+		}
+		_ => return false,
+	}
+	true
+}
+
+/// The plugin command whose answers `display_protocol` lays out.
+const PROTOCOL_COMMAND: &str = "/protocol";
+
+/// The line shown when the session has no protocol notes.
+const NO_PROTOCOL_LINE: &str = "The session has no protocol yet.";
+
+/// `/protocol` as Besydr answers it, laid out like `/board`. `false` (printing
+/// nothing) for a subcommand not known here.
+fn display_protocol(command: &str, data: &serde_json::Value) -> bool {
+	let subcommand = data.get("subcommand").and_then(|v| v.as_str()).unwrap_or("");
+	let count = |key| data.get(key).and_then(|v| v.as_u64()).unwrap_or(0);
+	match subcommand {
+		"show" => {
+			let notes = data
+				.get("notes")
+				.and_then(|v| v.as_array())
+				.cloned()
+				.unwrap_or_default();
+			block_open(
+				command,
+				Some(&format!("{} of {} characters", count("used"), count("budget"))),
+			);
+			if notes.is_empty() {
+				block_line(&NO_PROTOCOL_LINE.yellow().to_string());
+				block_line(&"/protocol load <file>".dimmed().to_string());
+				block_close_ok(command, Some("empty"));
+				println!();
+				return true;
+			}
+			for note in &notes {
+				let text = |key| note.get(key).and_then(|v| v.as_str()).unwrap_or("");
+				let mark = if text("author") == "user" {
+					"user".bright_cyan()
+				} else {
+					"you".bright_green()
+				};
+				block_section(&format!("[{mark}] {}", text("id").dimmed()));
+				for line in text("content").lines() {
+					block_row_text(&line.bright_white().to_string());
+				}
+			}
+			block_line(&"/protocol remove <id> · /protocol load <file>".dimmed().to_string());
+			block_close_ok(command, Some(&format!("{} note(s)", notes.len())));
+			println!();
+		}
+		"remove" => {
+			let results = data
+				.get("results")
+				.and_then(|v| v.as_array())
+				.cloned()
+				.unwrap_or_default();
+			block_open(command, None);
+			let mut removed = 0;
+			for result in &results {
+				let id = result.get("id").and_then(|v| v.as_str()).unwrap_or("?");
+				if result.get("removed").and_then(|v| v.as_bool()).unwrap_or(false) {
+					removed += 1;
+					block_row_text(&format!("removed {id}"));
+				} else {
+					let error = result.get("error").and_then(|v| v.as_str()).unwrap_or("not removed");
+					block_row_text(&format!("{id}: {error}").yellow().to_string());
+				}
+			}
+			if removed == 0 {
+				block_close_err(command, "nothing removed");
+			} else {
+				block_close_ok(command, Some(&format!("removed {removed}")));
+			}
+			println!();
+		}
+		"clear" => {
+			let removed = count("removed");
+			block_open(command, None);
+			if removed == 0 {
+				block_line(&NO_PROTOCOL_LINE.yellow().to_string());
+				block_close_ok(command, Some("empty"));
+			} else {
+				block_row_text(&format!("removed {removed} note(s)"));
+				block_close_ok(command, Some(&format!("cleared {removed}")));
+			}
+			println!();
+		}
+		"load" => {
+			let loaded = count("loaded");
+			let already_stored = count("already_stored");
+			block_open(command, None);
+			block_row_text(&format!("loaded {loaded} note(s)"));
+			if already_stored > 0 {
+				block_row_text(&format!("{already_stored} already there"));
+			}
+			block_close_ok(command, Some(&format!("loaded {loaded}")));
 			println!();
 		}
 		"error" => {

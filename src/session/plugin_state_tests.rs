@@ -21,6 +21,7 @@ fn pin() -> PluginBlock {
 		name: "goal".into(),
 		text: "keep the API stable".into(),
 		items: vec!["no breaking changes".into()],
+		standing: false,
 	}
 }
 

@@ -66,6 +66,9 @@ pub struct PluginBlock {
 	/// `pin`: lines the host keeps as separate items when it folds history.
 	#[serde(default)]
 	pub items: Vec<PinItem>,
+	/// `pin`: sent as its own message, outside the task recitation.
+	#[serde(default)]
+	pub standing: bool,
 }
 
 /// A status-line field a plugin added at its handshake.
@@ -93,6 +96,7 @@ pub struct StoredBlock {
 	pub name: String,
 	pub text: String,
 	pub items: Vec<PinItem>,
+	pub standing: bool,
 }
 
 /// Set a block, replacing one of the same name in place; no text removes it.
@@ -104,12 +108,14 @@ pub fn set_block(blocks: &mut Vec<StoredBlock>, block: Block) {
 				name: block.name,
 				text,
 				items: block.items,
+				standing: block.standing,
 			}
 		}
 		(Some(text), None) => blocks.push(StoredBlock {
 			name: block.name,
 			text,
 			items: block.items,
+			standing: block.standing,
 		}),
 		(None, Some(at)) => {
 			blocks.remove(at);

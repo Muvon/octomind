@@ -182,6 +182,7 @@ pub fn is_system_managed_user_content(content: &str) -> bool {
 		|| trimmed.starts_with(CONTINUATION_TAG_OPEN)
 		|| trimmed.starts_with("<system-note>")
 		|| trimmed.starts_with("<background_job ")
+		|| trimmed.starts_with(recite::STANDING_BLOCK_PREFIX)
 		|| crate::mcp::runtime::skill::is_skill_message(content)
 		|| is_supervisor_injection(content)
 }

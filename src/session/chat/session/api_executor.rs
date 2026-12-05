@@ -219,6 +219,9 @@ async fn run_request_round<S: OutputSink>(
 	)?;
 
 	crate::session::chat::conversation_compression::ensure_context_within_ceiling(chat_session, config).await?;
+	// A compaction that just ran may have folded the standing block away, and the request about to be sent must still
+	// carry it. Idempotent: it appends nothing while the copy is still there.
+	crate::session::recite::inject_standing_blocks(chat_session, config)?;
 
 	// Advance Anthropic-style content cache markers after persistent pre-call
 	// injections (plugin context and notes, inbox hints, steers, etc.). This

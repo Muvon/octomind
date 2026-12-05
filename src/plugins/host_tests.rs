@@ -571,6 +571,7 @@ async fn context_pin_usage_notice_and_register_are_kept() {
 		name: name.into(),
 		text: text.into(),
 		items: Vec::new(),
+		standing: false,
 	};
 	assert_eq!(
 		rig.host.context_blocks(SESSION),
@@ -693,12 +694,14 @@ async fn pinned_blocks_and_status_fields_are_restored_only_for_connected_plugins
 				name: "p".into(),
 				text: "stored".into(),
 				items: vec!["one".into()],
+				standing: false,
 			},
 			PluginBlock {
 				plugin: "gone".into(),
 				name: "p".into(),
 				text: "dropped".into(),
 				items: Vec::new(),
+				standing: false,
 			},
 		],
 	);

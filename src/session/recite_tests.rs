@@ -21,6 +21,7 @@ fn pin(text: &str) -> crate::plugins::PluginBlock {
 		name: "pin".to_string(),
 		text: text.to_string(),
 		items: Vec::new(),
+		standing: false,
 	}
 }
 
@@ -502,4 +503,109 @@ fn a_changed_pin_makes_the_recital_due_again() {
 	let history = vec![user(&first)];
 	assert!(!needs_recital(&history, &first, RecitalRefresh::OnChangeOnly));
 	assert!(needs_recital(&history, &second, RecitalRefresh::OnChangeOnly));
+}
+
+/// A standing pinned block of the stub plugin, named `rules`.
+fn standing_pin(text: &str) -> crate::plugins::PluginBlock {
+	crate::plugins::PluginBlock {
+		name: "rules".to_string(),
+		standing: true,
+		..pin(text)
+	}
+}
+
+/// What `inject_standing_blocks` does to the history: append the due messages and count them.
+fn deliver(messages: &mut Vec<crate::session::Message>, blocks: &[crate::plugins::PluginBlock]) -> usize {
+	let due = standing_messages_due(messages, blocks);
+	let count = due.len();
+	messages.extend(due.iter().map(|(_, message)| user(message)));
+	count
+}
+
+#[test]
+fn a_standing_block_is_appended_once_as_its_own_message() {
+	let mut messages = vec![user("Fix it.")];
+	let blocks = [standing_pin("Work in small steps.")];
+	assert_eq!(deliver(&mut messages, &blocks), 1);
+	assert_eq!(
+		messages[1].content,
+		"<standing_block name=\"stub:rules\">\nWork in small steps.\n</standing_block>"
+	);
+	assert_eq!(deliver(&mut messages, &blocks), 0, "an unchanged copy is not repeated");
+	// Volume never repeats it: a long stretch of new context adds nothing.
+	messages.push(user(&"word ".repeat(RECITE_REFRESH_TOKENS * 2)));
+	assert_eq!(deliver(&mut messages, &blocks), 0);
+}
+
+#[test]
+fn a_changed_standing_block_appends_a_new_copy() {
+	let mut messages = vec![user("Fix it.")];
+	assert_eq!(deliver(&mut messages, &[standing_pin("Rule one.")]), 1);
+	assert_eq!(deliver(&mut messages, &[standing_pin("Rule two.")]), 1);
+	assert!(messages[2].content.contains("Rule two."));
+	assert_eq!(deliver(&mut messages, &[standing_pin("Rule two.")]), 0);
+}
+
+#[test]
+fn a_standing_block_removed_by_a_compaction_is_appended_again() {
+	let mut messages = vec![user("Fix it.")];
+	let blocks = [standing_pin("Work in small steps.")];
+	assert_eq!(deliver(&mut messages, &blocks), 1);
+	messages.retain(|message| !message.content.starts_with(STANDING_BLOCK_PREFIX));
+	assert_eq!(deliver(&mut messages, &blocks), 1);
+}
+
+#[test]
+fn a_cleared_standing_block_gets_the_cleared_form_once() {
+	let mut messages = vec![user("Fix it.")];
+	assert_eq!(deliver(&mut messages, &[standing_pin("Work in small steps.")]), 1);
+	assert_eq!(deliver(&mut messages, &[]), 1);
+	assert_eq!(
+		messages[2].content,
+		"<standing_block name=\"stub:rules\">\n(cleared)\n</standing_block>"
+	);
+	assert_eq!(deliver(&mut messages, &[]), 0);
+	// A block that was never sent has nothing to clear.
+	assert_eq!(deliver(&mut vec![user("Fix it.")], &[]), 0);
+}
+
+#[test]
+fn a_standing_block_with_no_text_is_not_sent() {
+	assert_eq!(deliver(&mut vec![user("Fix it.")], &[standing_pin("")]), 0);
+}
+
+#[tokio::test]
+async fn the_recitation_note_leaves_out_standing_blocks() {
+	let name = "standing-recital-unit";
+	let mut session = crate::session::chat::session::ChatSession::for_tests(vec![user("Fix it.")]);
+	session.session.info.name = name.to_string();
+	let stub = crate::plugins::test_support::StubPlugin::new(&[]);
+	crate::plugins::test_support::connect_stub(name, "developer", std::path::Path::new("/tmp"), &stub).await;
+	let ordinary = crate::plugins::PluginBlock {
+		plugin: stub.name().to_string(),
+		name: "goal".to_string(),
+		text: "ordinary pinned text\n".to_string(),
+		items: Vec::new(),
+		standing: false,
+	};
+	let standing = crate::plugins::PluginBlock {
+		plugin: stub.name().to_string(),
+		name: "rules".to_string(),
+		text: "standing rule text\n".to_string(),
+		items: Vec::new(),
+		standing: true,
+	};
+	crate::plugins::restore_pinned_blocks(name, vec![ordinary, standing]);
+
+	inject_pinned_recital(&mut session, RecitalRefresh::ByVolume).expect("the recital is injected");
+	crate::plugins::end_session(name);
+
+	let note = session
+		.session
+		.messages
+		.iter()
+		.find(|message| message.content.starts_with(RECITE_HEADER))
+		.expect("the note was appended");
+	assert!(note.content.contains("ordinary pinned text"));
+	assert!(!note.content.contains("standing rule text"));
 }

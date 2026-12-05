@@ -384,6 +384,7 @@ impl Host {
 					name: held.name.clone(),
 					text: held.text.clone(),
 					items: held.items.clone(),
+					standing: held.standing,
 				})
 			})
 			.collect()
@@ -405,6 +406,7 @@ impl Host {
 					name: block.name,
 					text: block.text,
 					items: block.items,
+					standing: block.standing,
 				});
 			}
 		}

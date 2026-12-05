@@ -33,6 +33,8 @@ static SCREEN: Mutex<Option<Screen>> = Mutex::new(None);
 
 /// One question at a time: a second asker waits for the first answer.
 static QUESTION: Mutex<()> = Mutex::new(());
+/// Between plain messages merged into one turn.
+const QUEUED_MESSAGE_SEPARATOR: &str = "\n\n";
 
 /// A message typed while the agent was working.
 pub(super) struct Queued {
@@ -300,6 +302,22 @@ impl Screen {
 			role: role.to_string(),
 			derived: Derived::default(),
 		}
+	}
+
+	/// The next queued item for the turn boundary. Plain messages queued one
+	/// after another merge into one message, so pipes, skills, plugin checks
+	/// and retry treat them as one request; a command still goes alone.
+	pub(super) fn pop_next_turn(&mut self) -> Option<Queued> {
+		let mut next = self.queue.pop_front()?;
+		if next.joins_turn() {
+			while self.queue.front().is_some_and(Queued::joins_turn) {
+				let more = self.queue.pop_front().expect("front checked above");
+				next.text.push_str(QUEUED_MESSAGE_SEPARATOR);
+				next.text.push_str(&more.text);
+				next.attachments.extend(more.attachments);
+			}
+		}
+		Some(next)
 	}
 
 	/// Print through the live area: erase it, write, draw it again below.

@@ -2477,6 +2477,14 @@ async fn handle_user_message(msg: UserMessage, ws_sender: &WsSender, server: &Se
 
 	// Run pipe pre-processing if a matching [[pipe]] is configured.
 	let first_message_processed = !chat_session.session.messages.is_empty();
+	// Skill rules match every user message, as in the CLI loops and the ACP prompt path.
+	crate::mcp::runtime::skill_auto::run_activation(
+		&input,
+		&crate::mcp::get_thread_working_directory(),
+		&mut chat_session,
+		&config_for_role,
+	)
+	.await;
 
 	let processed_input = match run_pipe_if_enabled(&input, &server.role, first_message_processed).await {
 		Ok(input) => input,

@@ -83,6 +83,18 @@ fn enter_while_busy_queues_and_up_pulls_the_last_back() {
 }
 
 #[test]
+fn queued_plain_messages_merge_into_one_turn_and_commands_go_alone() {
+	let (mut screen, _submissions) = screen();
+	screen.busy = true;
+	for line in ["/help", "what is it about?", "are you good?", "/info", "last"] {
+		type_text(&mut screen, line);
+		press(&mut screen, KeyCode::Enter, KeyModifiers::NONE);
+	}
+	let turns: Vec<String> = std::iter::from_fn(|| screen.pop_next_turn().map(|q| q.text)).collect();
+	assert_eq!(turns, ["/help", "what is it about?\n\nare you good?", "/info", "last"]);
+}
+
+#[test]
 fn an_empty_enter_while_busy_queues_nothing() {
 	let (mut screen, _submissions) = screen();
 	screen.busy = true;

@@ -550,6 +550,52 @@ async fn inbox_head_that_becomes_a_user_turn_is_submitted_to_plugins() {
 }
 
 #[tokio::test]
+#[serial_test::serial]
+async fn inbox_head_that_becomes_a_user_turn_activates_a_matching_skill() {
+	use crate::session::inbox::{InboxMessage, InboxSource};
+
+	let _data = crate::session::chat::test_support::DataDirGuard::new();
+	let workdir = tempfile::tempdir().unwrap();
+	let skill_dir = workdir.path().join(".agents").join("skills").join("inbox-turn-skill");
+	std::fs::create_dir_all(&skill_dir).unwrap();
+	std::fs::write(
+		skill_dir.join("SKILL.md"),
+		"---\nname: inbox-turn-skill\ndescription: Inbox turn rule fixture\ndomains: *\nrules:\n  - content(frobnicate)\n---\n\nINBOX-TURN-SKILL-BODY\n",
+	)
+	.unwrap();
+
+	let sid = "inbox-turn-skill-activation".to_string();
+	let mut session = ChatSession::for_tests(Vec::new());
+	let config = crate::session::chat::test_support::fake_provider_config();
+	let (_tx, rx) = tokio::sync::watch::channel(false);
+	let batch = vec![InboxMessage {
+		source: InboxSource::Inject,
+		content: "please frobnicate the widget".to_string(),
+	}];
+
+	crate::session::context::with_session_id(sid.clone(), async {
+		crate::session::context::set_session_workdir(&sid, workdir.path().to_path_buf());
+		crate::mcp::runtime::skill_auto::init_pool("assistant");
+		session.add_inbox_batch(batch, &config, rx).await.unwrap();
+	})
+	.await;
+
+	assert!(
+		session
+			.session
+			.messages
+			.iter()
+			.any(|m| m.content.contains("INBOX-TURN-SKILL-BODY")),
+		"the matching skill is injected: {:?}",
+		session.session.messages
+	);
+	let last = session.session.messages.last().unwrap();
+	assert_eq!(last.content, "please frobnicate the widget");
+
+	crate::session::context::cleanup_session(&sid);
+}
+
+#[tokio::test]
 async fn inbox_item_a_plugin_blocks_is_dropped_and_the_rest_of_the_batch_goes_on() {
 	use crate::session::inbox::{InboxMessage, InboxSource};
 

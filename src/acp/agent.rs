@@ -1696,6 +1696,8 @@ impl OctomindAgent {
 			let first_message_processed = !chat_session.session.messages.is_empty();
 			// Skill rules match every prompt, as in the CLI loops. The brief of a `tap` child
 			// arrives here: without this a delegated agent works without its own skills.
+			crate::mcp::runtime::skill_auto::run_activation(&input, &session_cwd, &mut chat_session, &config_for_role)
+				.await;
 			let pipe_result = run_pipe_if_enabled(&input, &self.role, first_message_processed).await;
 			let processed_input = match pipe_result {
 				Ok(v) => v,

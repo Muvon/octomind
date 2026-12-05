@@ -493,6 +493,58 @@ fn a_tool_function_becomes_a_tool_info_with_its_read_only_hint() {
 	assert_eq!(info.read_only, Some(true));
 }
 
+fn tool_info_from_server(name: &str, annotations: Value) -> ToolInfo {
+	let tool: rmcp::model::Tool = serde_json::from_value(json!({
+		"name": name,
+		"inputSchema": {"type": "object"},
+		"annotations": annotations,
+	}))
+	.expect("deserialize the server tool");
+	let functions = crate::mcp::server::tools_to_functions("payload-tests", &[tool]);
+	tool_info(&functions[0])
+}
+
+#[test]
+fn tool_info_carries_a_false_open_world_hint() {
+	let info = tool_info_from_server(
+		"payload_stays_local",
+		json!({"readOnlyHint": true, "openWorldHint": false}),
+	);
+
+	assert_eq!(info.open_world, Some(false));
+	assert_eq!(serde_json::to_value(info).unwrap()["open_world"], json!(false));
+}
+
+#[test]
+fn tool_info_carries_a_true_open_world_hint() {
+	let info = tool_info_from_server("payload_reaches_outside", json!({"openWorldHint": true}));
+
+	assert_eq!(info.open_world, Some(true));
+	assert_eq!(serde_json::to_value(info).unwrap()["open_world"], json!(true));
+}
+
+#[test]
+fn tool_info_omits_an_undeclared_open_world_hint() {
+	let info = tool_info_from_server("payload_no_open_world_hint", json!({"readOnlyHint": true}));
+
+	assert_eq!(info.open_world, None);
+	assert!(serde_json::to_value(info).unwrap().get("open_world").is_none());
+}
+
+#[test]
+fn a_refreshed_tool_list_clears_a_withdrawn_open_world_hint() {
+	let name = "payload_withdrawn_open_world_hint";
+	assert_eq!(
+		tool_info_from_server(name, json!({"readOnlyHint": true, "openWorldHint": false})).open_world,
+		Some(false)
+	);
+
+	let refreshed = tool_info_from_server(name, json!({"readOnlyHint": true}));
+
+	assert_eq!(refreshed.open_world, None);
+	assert_eq!(refreshed.read_only, Some(true));
+}
+
 // ---------------------------------------------------------------------------
 // Hash
 // ---------------------------------------------------------------------------

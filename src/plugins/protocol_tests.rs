@@ -150,6 +150,7 @@ fn tool_info() -> ToolInfo {
 		description: "d".into(),
 		parameters: json!({"type": "object"}),
 		read_only: Some(true),
+		open_world: Some(false),
 	}
 }
 

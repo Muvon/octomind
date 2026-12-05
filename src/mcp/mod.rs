@@ -619,7 +619,7 @@ pub(crate) async fn sourced_functions(config: &crate::config::Config) -> Vec<(Op
 	let mut functions = Vec::new();
 	if context && config.authored_grants.is_none() {
 		let definition = core::context::definition();
-		register_read_only_hints("core", std::slice::from_ref(&definition));
+		register_tool_hints("core", std::slice::from_ref(&definition));
 		functions.push((None, definition));
 	}
 	let session_id = crate::session::context::current_session_id();
@@ -640,7 +640,7 @@ pub(crate) async fn sourced_functions(config: &crate::config::Config) -> Vec<(Op
 		if let Some(grants) = &config.authored_grants {
 			found.retain(|f| grants.get(&f.name).is_some_and(|owner| owner == server.name()));
 		}
-		register_read_only_hints(server.name(), &found);
+		register_tool_hints(server.name(), &found);
 		functions.extend(found.into_iter().map(|function| (source.clone(), function)));
 	}
 
@@ -653,7 +653,7 @@ pub(crate) async fn sourced_functions(config: &crate::config::Config) -> Vec<(Op
 		for function in crate::mcp::runtime::dynamic::get_all_functions() {
 			let server = crate::mcp::runtime::dynamic::get_dynamic_server_name_by_tool(&function.name);
 			if let Some(server) = &server {
-				register_read_only_hints(server, std::slice::from_ref(&function));
+				register_tool_hints(server, std::slice::from_ref(&function));
 			}
 			functions.push((server, function));
 		}
@@ -661,7 +661,7 @@ pub(crate) async fn sourced_functions(config: &crate::config::Config) -> Vec<(Op
 		// Project-local tools (`<workdir>/.agents/tools/<name>`) — always-on,
 		// role-agnostic. Same shape as OCTOMIND_SKILLS but driven by disk presence.
 		let local = crate::mcp::core::local_tool::get_all_functions();
-		register_read_only_hints(core::local_tool::SERVER_NAME, &local);
+		register_tool_hints(core::local_tool::SERVER_NAME, &local);
 		functions.extend(local.into_iter().map(|function| (None, function)));
 	}
 
@@ -679,13 +679,18 @@ pub(crate) async fn sourced_functions(config: &crate::config::Config) -> Vec<(Op
 	functions
 }
 
-/// Record what `server` says about each tool: by tool name for how a call is classified, and
-/// by server and tool name for read-only sessions (see `tool_shape::server_tool_is_read_only`).
-pub(crate) fn register_read_only_hints(server: &str, functions: &[McpFunction]) {
+/// Plugins and call classification look up hints by tool name.
+/// Read-only sessions need the read-only hint from the server that runs the tool.
+pub(crate) fn register_tool_hints(server: &str, functions: &[McpFunction]) {
 	for function in functions {
 		let hint = function.read_only_hint();
 		tool_shape::register_tool_read_only_hint(&function.name, hint);
 		tool_shape::register_server_tool_read_only_hint(server, &function.name, hint);
+		let open_world = function
+			.annotations
+			.as_ref()
+			.and_then(|annotations| annotations.open_world_hint);
+		tool_shape::register_tool_open_world_hint(&function.name, open_world);
 	}
 }
 

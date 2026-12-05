@@ -79,7 +79,7 @@ pub fn tools_to_functions(server: &str, tools: &[rmcp::model::Tool]) -> Vec<McpF
 				description: tool.description.as_deref().unwrap_or("").to_string(),
 				parameters: parameters.clone(),
 			};
-			crate::mcp::register_read_only_hints(server, std::slice::from_ref(&function));
+			crate::mcp::register_tool_hints(server, std::slice::from_ref(&function));
 			// Whether this tool's `command` executes or selects — the schema
 			// distinction that separates a runner's check from an editor's edit,
 			// both of which arrive as a string under the same parameter name.

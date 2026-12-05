@@ -268,6 +268,7 @@ fn the_tool_list_hash_changes_with_the_list() {
 		description: String::new(),
 		parameters: Value::Null,
 		read_only: None,
+		open_world: None,
 	};
 	let one = [tool("a")];
 	assert_eq!(tools_hash(&one), tools_hash(&[tool("a")]));

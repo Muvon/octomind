@@ -453,6 +453,9 @@ pub struct ToolInfo {
 	/// The tool declares that it changes nothing.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub read_only: Option<bool>,
+	/// Whether the server says the tool can reach outside its own environment.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub open_world: Option<bool>,
 }
 
 /// `prompt.submit`: the user sent a prompt, before the model sees it.

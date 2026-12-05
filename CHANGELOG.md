@@ -1,5 +1,64 @@
 # Changelog
 
+## [0.77.0] - 2026-12-05
+
+Chat adds background-job visibility and shell commands; skills activate across more turn types, with qualified references and direct handoffs to named roles.
+
+### 🚨 Breaking Changes
+
+- **tap-skills**: scope tap skills to their owning namespace `064794e9`
+
+### ✨ New Features & Enhancements
+
+- **tui**: show background jobs in the chat tui `aef0356e`
+- **tools**: propagate open-world tool hints `3793625d`
+- **tui**: support Ctrl+Enter to send messages now `d5adbae9`
+- activate skills on ACP, inbox, and WS turns `1f308ab2`
+- **mcp**: allow direct handoffs to named roles `00571893`
+- **compression**: use plan advances as early compression hints `2c6e3f03`
+- **tap**: route taps with header-first skill rescue `37e2418a`
+- **skills**: support qualified cross-namespace skill references `34892220`
+- **session**: show live previews for shell drafts `e9faf715`
+- **chat**: run shell commands from chat input `f2507ffa`
+- **tap**: allow model overrides for tap runs `71b5be8e`
+- **display**: render board command responses `2a1ae24b`
+
+### 🔧 Improvements & Optimizations
+
+- **ci**: fix scheduled CI matrix parsing `ec496ca4`
+- **workflows**: limit CI work by event and changed paths `3f2d8518`
+- **acp**: verify skill activation in ACP prompts `1cae5344`
+- **tui**: replace reedline with persistent chat TUI `8bf8888d`
+- **release**: build release binaries for each feature variant `6c835503`
+- **features**: support feature-specific build variants `7830e9fa`
+- **workflow**: cover non-empty condition patterns `716aa359`
+- **mcp**: isolate tool maps in skill grant tests `77d1c2ce`
+- **tests**: stabilize async server and oauth tests `f7f17589`
+- **tests**: isolate tests and cover role-switch keepalive `b4d1a14b`
+
+### 🐛 Bug Fixes & Stability
+
+- **session**: show activity while plugins check turns `987ad746`
+- **tui**: show queued-message execution timing `0166bdb6`
+- **terminal**: handle resize reflow and restore question drafts `9317a6dc`
+- **workflow**: count resumed session cost once in the spinner `1ff28c1d`
+- **tap**: resolve relative local tap paths against the current directory `dc6b6e40`
+- **schema**: handle non-boolean step flags and improve flag validation `860cf138`
+- **schedule**: describe idle entries correctly after an edit `f2942c30`
+- **workflow**: reject empty condition patterns `dc093d65`
+- **markdown**: fix markdown link discovery and rendering `e32e7ba4`
+- **monitor**: preserve terminal notices in coalesced deliveries `04319aec`
+- **session**: cancel in-flight session work on Ctrl-C `e0c27f3b`
+- skip activation for externally listed code tools `ffc6395d`
+- **persistence**: match project names in session IDs `a6142d99`
+- **oauth**: synchronize OAuth token updates across processes `327ec05d`
+- **mcp**: restrict capability LRU to direct mode `86c4dd82`
+- **inbox**: render injected messages without runtime envelopes `555b0696`
+
+### 🔄 Other Changes
+
+4 maintenance, dependency, and tooling updates not listed individually.
+
 ## [0.76.7] - 2026-11-30
 
 MCP tool hints are preserved in model output, unanswered OAuth sign-ins are reported once, renewed tokens survive concurrent refreshes, and tap routing rules clarified.

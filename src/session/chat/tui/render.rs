@@ -47,6 +47,8 @@ pub(super) struct Frame {
 	pub(super) rows: usize,
 	pub(super) cursor_row: usize,
 	pub(super) cursor_col: usize,
+	/// Index into `lines` of the line holding the cursor.
+	pub(super) cursor_line: usize,
 }
 
 /// What the input box starts its first row with.
@@ -320,6 +322,7 @@ pub(super) fn frame(view: &View) -> Frame {
 	}
 
 	let mut lines = above;
+	let input_start = lines.len();
 	let top_rows = if partial_rows > 0 {
 		partial_rows + lines.len() - 1
 	} else {
@@ -337,7 +340,18 @@ pub(super) fn frame(view: &View) -> Frame {
 		rows: top_rows + input_rows + below_rows,
 		cursor_row: top_rows + cursor_line - first_input,
 		cursor_col: prefix_width + cursor_col,
+		cursor_line: input_start + cursor_line - first_input,
 	}
+}
+
+/// The cursor's row in the live area once the terminal shows its lines at
+/// `width` columns. Terminals re-wrap printed lines when the window changes
+/// width, so a line `widths[i]` cells wide takes `widths[i] / width` rows,
+/// rounded up, and the cursor moves with its cell.
+pub(super) fn cursor_row_at(widths: &[usize], cursor_line: usize, cursor_col: usize, width: usize) -> usize {
+	let width = width.max(1);
+	let rows_above: usize = widths[..cursor_line].iter().map(|w| w.div_ceil(width).max(1)).sum();
+	rows_above + cursor_col / width
 }
 
 #[cfg(test)]

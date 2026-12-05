@@ -63,7 +63,10 @@ pub fn with_suspended_spinner<F, R>(f: F) -> R
 where
 	F: FnOnce() -> R,
 {
-	live_area_hidden(|| with_spinner_suspended(f))
+	// Spinner first, then the input area: the activity row is updated while the
+	// spinner lock is held and takes the input area's lock, so the reverse order
+	// here could deadlock.
+	with_spinner_suspended(|| live_area_hidden(f))
 }
 
 fn with_spinner_suspended<F, R>(f: F) -> R

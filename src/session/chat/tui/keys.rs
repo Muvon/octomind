@@ -74,6 +74,7 @@ pub(super) fn handle(screen: &mut Screen, event: Event) -> Vec<Effect> {
 	let mut effects = Vec::new();
 	match event {
 		Event::Paste(text) => effects.push(Effect::Clipboard(Some(text))),
+		Event::Resize(columns, _) => screen.reflow(usize::from(columns)),
 		Event::Key(key) if key.kind != KeyEventKind::Release => {
 			if screen.question.is_some() {
 				question_key(screen, key);
@@ -116,6 +117,7 @@ fn question_key(screen: &mut Screen, key: KeyEvent) {
 		};
 		let (answer, _) = screen.composer.take();
 		screen.composer.set(&question.draft);
+		screen.composer.attachments = question.draft_attachments;
 		let shown = if dismissed {
 			"\x1b[2m(dismissed)\x1b[0m"
 		} else {

@@ -13,6 +13,7 @@
 // limitations under the License.
 
 use super::*;
+#[cfg(feature = "server")]
 use octomind::config::McpServerConfig;
 
 fn template_config() -> Config {
@@ -77,6 +78,7 @@ async fn startup_interactive_malformed_tap_tag_errors() {
 	assert!(result.is_err());
 }
 
+#[cfg(feature = "server")]
 #[tokio::test]
 #[serial_test::serial]
 async fn startup_mcp_only_non_interactive_initializes_role() {
@@ -86,6 +88,7 @@ async fn startup_mcp_only_non_interactive_initializes_role() {
 		.expect("MCP init is tolerant of per-server failures and returns Ok");
 }
 
+#[cfg(feature = "server")]
 #[tokio::test]
 #[serial_test::serial]
 async fn startup_mcp_only_interactive_tracks_external_server_progress() {

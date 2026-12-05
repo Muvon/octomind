@@ -12,7 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use anyhow::Result;
+use crate::protocol::RunEvent;
+use anyhow::{Context, Result};
 use serde_json::{json, Value};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::Command;
@@ -161,7 +162,7 @@ pub async fn run_acp_command(
 			events.emit(
 				parent,
 				run_id,
-				crate::websocket::protocol::RunEvent::Prompt {
+				crate::protocol::RunEvent::Prompt {
 					content: task.to_string(),
 				},
 			)
@@ -207,7 +208,7 @@ pub async fn run_acp_command(
 					events.emit(
 						parent,
 						run_id,
-						crate::websocket::protocol::RunEvent::Prompt { content: prompt },
+						crate::protocol::RunEvent::Prompt { content: prompt },
 					)
 				})?;
 			}
@@ -385,7 +386,7 @@ pub(crate) fn route_child_update(msg: &Value, tap_run_id: Option<&str>, websocke
 	if let Some(run_id) = tap_run_id {
 		record_tap_live(run_id, msg);
 		if websocket_tap {
-			let updates = match crate::websocket::run_events::acp_events(msg) {
+			let updates = match acp_events(msg) {
 				Ok(updates) => updates,
 				Err(error) => {
 					crate::log_error!("Tap run {}: skipping unmappable child update: {}", run_id, error);
@@ -408,6 +409,77 @@ pub(crate) fn route_child_update(msg: &Value, tap_run_id: Option<&str>, websocke
 	}
 }
 
+fn required_string(value: &Value, key: &str) -> Result<String> {
+	Ok(value
+		.get(key)
+		.and_then(Value::as_str)
+		.with_context(|| format!("{key}: string required"))?
+		.to_string())
+}
+
+pub(crate) fn acp_events(msg: &Value) -> Result<Vec<RunEvent>> {
+	let mut events = Vec::new();
+	if let Some(usage) = msg.pointer("/params/_meta/octomind.usage") {
+		events.push(RunEvent::Usage {
+			cost: usage
+				.get("session_cost")
+				.and_then(Value::as_f64)
+				.context("octomind.usage.session_cost missing")?,
+			input_tokens: usage
+				.get("input_tokens")
+				.and_then(Value::as_u64)
+				.context("octomind.usage.input_tokens missing")?,
+			output_tokens: usage
+				.get("output_tokens")
+				.and_then(Value::as_u64)
+				.context("octomind.usage.output_tokens missing")?,
+		});
+	}
+	if let Some(update) = msg.pointer("/params/update") {
+		let event = match update.get("sessionUpdate").and_then(Value::as_str) {
+			Some(kind @ ("agent_message_chunk" | "agent_thought_chunk")) => {
+				// ACP chunks may contain media rather than text.
+				update
+					.pointer("/content/text")
+					.and_then(Value::as_str)
+					.filter(|s| !s.is_empty())
+					.map(|text| {
+						let content = text.to_string();
+						if kind == "agent_message_chunk" {
+							RunEvent::Assistant { content }
+						} else {
+							RunEvent::Thinking { content }
+						}
+					})
+			}
+			Some("tool_call") => Some(RunEvent::ToolUse {
+				tool: required_string(update, "title")?,
+				tool_id: required_string(update, "toolCallId")?,
+				// ACP allows absent rawInput for calls without exposed parameters.
+				params: update.get("rawInput").cloned().unwrap_or(Value::Null),
+			}),
+			Some("tool_call_update") => match update.get("status").and_then(Value::as_str) {
+				Some(status @ ("completed" | "failed")) => Some(RunEvent::ToolResult {
+					tool_id: required_string(update, "toolCallId")?,
+					// ACP permits a terminal status without rawOutput.
+					content: match update.get("rawOutput") {
+						Some(Value::String(text)) => text.clone(),
+						Some(value) => value.to_string(),
+						None => String::new(),
+					},
+					success: Some(status == "completed"),
+				}),
+				_ => None,
+			},
+			_ => None,
+		};
+		if let Some(event) = event {
+			events.push(event);
+		}
+	}
+	Ok(events)
+}
+
 /// Convert an ACP `session/update` notification into a `ServerMessage` and
 /// push it through the parent's notification sender. Lets tap
 /// and layer subprocess events render on the parent's output sink (CLI
@@ -425,7 +497,7 @@ fn forward_session_update_to_parent(update: &Value) {
 			if text.is_empty() {
 				return;
 			}
-			crate::websocket::ServerMessage::Assistant(crate::websocket::AssistantPayload {
+			crate::protocol::ServerMessage::Assistant(crate::protocol::AssistantPayload {
 				content: text.to_string(),
 				session_id,
 				step: None,
@@ -436,7 +508,7 @@ fn forward_session_update_to_parent(update: &Value) {
 			if text.is_empty() {
 				return;
 			}
-			crate::websocket::ServerMessage::Thinking(crate::websocket::ThinkingPayload {
+			crate::protocol::ServerMessage::Thinking(crate::protocol::ThinkingPayload {
 				content: text.to_string(),
 				session_id,
 			})
@@ -449,7 +521,7 @@ fn forward_session_update_to_parent(update: &Value) {
 				.to_string();
 			let title = update.get("title").and_then(|s| s.as_str()).unwrap_or("").to_string();
 			let raw_input = update.get("rawInput").cloned().unwrap_or(serde_json::Value::Null);
-			crate::websocket::ServerMessage::ToolUse(crate::websocket::ToolUsePayload {
+			crate::protocol::ServerMessage::ToolUse(crate::protocol::ToolUsePayload {
 				tool: title,
 				tool_id,
 				server: String::new(),
@@ -478,7 +550,7 @@ fn forward_session_update_to_parent(update: &Value) {
 					other => other.to_string(),
 				})
 				.unwrap_or_default();
-			crate::websocket::ServerMessage::ToolResult(crate::websocket::ToolResultPayload {
+			crate::protocol::ServerMessage::ToolResult(crate::protocol::ToolResultPayload {
 				tool: String::new(),
 				tool_id,
 				server: String::new(),

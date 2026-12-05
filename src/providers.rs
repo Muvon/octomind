@@ -319,7 +319,7 @@ impl<'a> ChatCompletionParams<'a> {
 				event.delay
 			);
 			crate::mcp::process::send_notification_message_for(
-				crate::websocket::ServerMessage::retry(
+				crate::protocol::ServerMessage::retry(
 					event,
 					&retry_provider,
 					&retry_model,

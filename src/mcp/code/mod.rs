@@ -45,7 +45,7 @@ mod fixtures;
 
 use crate::config::Config;
 use crate::mcp::{McpFunction, McpToolCall, McpToolResult, ScriptCall};
-use crate::websocket::{ServerMessage, ToolResultPayload, ToolUsePayload};
+use crate::protocol::{ServerMessage, ToolResultPayload, ToolUsePayload};
 use catalog::Catalog;
 use engine::{CallFuture, Host, Run};
 use parking_lot::Mutex;

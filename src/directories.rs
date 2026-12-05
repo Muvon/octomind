@@ -284,6 +284,19 @@ pub fn print_directory_info() -> Result<()> {
 	Ok(())
 }
 
+/// Expand a leading `~` to the home directory.
+pub fn expand_tilde(path: &str, home: Option<&Path>) -> PathBuf {
+	if let Some(home) = home {
+		if let Some(stripped) = path.strip_prefix("~/") {
+			return home.join(stripped);
+		}
+		if path == "~" {
+			return home.to_path_buf();
+		}
+	}
+	PathBuf::from(path)
+}
+
 #[cfg(test)]
 #[path = "directories_tests.rs"]
 mod tests;

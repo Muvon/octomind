@@ -58,6 +58,7 @@ enum Commands {
 	Login(commands::LoginArgs),
 
 	/// Start WebSocket server for remote AI sessions
+	#[cfg(feature = "server")]
 	Server(commands::ServerArgs),
 
 	/// Run as an ACP (Agent Client Protocol) agent over stdio
@@ -139,7 +140,9 @@ async fn main() -> Result<(), anyhow::Error> {
 
 	// Prompt before load_with_overrides reaches the missing-config save paths in loading.rs.
 	// Configure also bypasses migrations so only the chosen model names are edited.
-	let interactive_run = matches!(&command, Commands::Run(_))
+	// Builds without the terminal UI never start an interactive session, so they skip the wizard.
+	let interactive_run = cfg!(feature = "tui")
+		&& matches!(&command, Commands::Run(_))
 		&& should_configure_first_run(
 			&command,
 			true,
@@ -177,6 +180,7 @@ async fn main() -> Result<(), anyhow::Error> {
 			// The ACP client may answer MCP elicitations for its sessions.
 			octomind::mcp::elicitation::accept_elicitations();
 		}
+		#[cfg(feature = "server")]
 		Commands::Server(_) => {
 			octomind::proctitle::set_process_title("octomind-server");
 			octomind::proctitle::set_terminal_title("octomind-server");
@@ -244,6 +248,7 @@ fn command_name(command: &Commands) -> &'static str {
 		Commands::Configure => "configure",
 		Commands::Run(_) => "run",
 		Commands::Login(_) => "login",
+		#[cfg(feature = "server")]
 		Commands::Server(_) => "server",
 		Commands::Acp(_) => "acp",
 		Commands::Tap(_) => "tap",
@@ -292,6 +297,7 @@ async fn run_with_cleanup(command: Commands, config: Config) -> Result<(), anyho
 
 	let sandbox_enabled = match &command {
 		Commands::Run(a) => config.sandbox || a.sandbox,
+		#[cfg(feature = "server")]
 		Commands::Server(a) => config.sandbox || a.sandbox,
 		Commands::Acp(a) => config.sandbox || a.sandbox,
 		_ => false,
@@ -306,6 +312,7 @@ async fn run_with_cleanup(command: Commands, config: Config) -> Result<(), anyho
 		Commands::Configure => unreachable!("configure runs before configuration loading"),
 		Commands::Run(run_args) => commands::run::execute(&run_args, &config).await?,
 		Commands::Login(login_args) => commands::login::execute(&login_args).await?,
+		#[cfg(feature = "server")]
 		Commands::Server(server_args) => commands::server::execute(&server_args, &config).await?,
 		Commands::Acp(acp_args) => commands::acp::execute(&acp_args, &config).await?,
 		Commands::Tap(tap_args) => commands::tap::execute(&tap_args)?,

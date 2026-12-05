@@ -21,10 +21,3 @@ fn test_markdown_detection() {
 	assert!(is_markdown_content("[link](url)"));
 	assert!(!is_markdown_content("plain text"));
 }
-
-#[test]
-fn test_renderer_creation() {
-	let renderer = MarkdownRenderer::new();
-	// Just test that it doesn't panic
-	assert!(!renderer.skin.headers.is_empty());
-}

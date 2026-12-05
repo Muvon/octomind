@@ -14,10 +14,12 @@
 
 use super::*;
 
+#[cfg(feature = "tui")]
 fn filled_cells(bar: &str) -> usize {
 	bar.chars().filter(|c| *c == '▰').count()
 }
 
+#[cfg(feature = "tui")]
 #[test]
 fn test_build_context_bar_fill_levels() {
 	assert_eq!(filled_cells(&build_context_bar(0.0)), 0);
@@ -31,6 +33,7 @@ fn test_build_context_bar_fill_levels() {
 	assert_eq!(bar.chars().filter(|c| *c == '▱').count(), 2);
 }
 
+#[cfg(feature = "tui")]
 #[test]
 fn test_build_status_line() {
 	// Nothing to show → empty, caller skips printing

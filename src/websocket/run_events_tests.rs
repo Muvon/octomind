@@ -170,11 +170,7 @@ fn a_full_log_of_escaped_text_still_fits_one_message() {
 	let reply = events.snapshot(&request).unwrap();
 	assert!(reply.truncated);
 	let wire = serde_json::to_string(&ServerMessage::RunLog(reply)).unwrap();
-	assert!(
-		wire.len() <= crate::websocket::protocol::MAX_MESSAGE_BYTES,
-		"{} bytes",
-		wire.len()
-	);
+	assert!(wire.len() <= crate::protocol::MAX_MESSAGE_BYTES, "{} bytes", wire.len());
 }
 
 fn usage(cost: f64, input_tokens: u64, output_tokens: u64) -> RunEvent {
@@ -342,36 +338,6 @@ fn disk_replay_uses_real_session_writer_and_preserves_tool_pairing() {
 	assert!(answer.content.contains("<system>private context</system>"));
 	assert!(answer.content.contains("<sub>"));
 	assert!(disk_events(dir.path(), "tap-missing-000000").unwrap().is_none());
-}
-
-#[test]
-fn acp_events_preserve_terminal_results_and_usage() {
-	for (status, success) in [("completed", true), ("failed", false)] {
-		let events = acp_events(&json!({"params":{"update":{"sessionUpdate":"tool_call_update", "toolCallId":"call", "status":status, "rawOutput":{"ok":success}}}})).unwrap();
-		assert_eq!(
-			events,
-			vec![RunEvent::ToolResult {
-				tool_id: "call".into(),
-				content: json!({"ok":success}).to_string(),
-				success: Some(success)
-			}]
-		);
-	}
-	assert!(acp_events(
-		&json!({"params":{"update":{"sessionUpdate":"tool_call_update", "toolCallId":"call", "status":"in_progress"}}})
-	)
-	.unwrap()
-	.is_empty());
-	let events = acp_events(&json!({"params":{"_meta":{"octomind.usage":{"session_cost":0.12,"input_tokens":12,"output_tokens":3}}, "update":{"sessionUpdate":"session_info_update"}}})).unwrap();
-	assert_eq!(
-		events,
-		vec![RunEvent::Usage {
-			cost: 0.12,
-			input_tokens: 12,
-			output_tokens: 3
-		}]
-	);
-	assert!(acp_events(&json!({"params":{"_meta":{"octomind.usage":{}}}})).is_err());
 }
 
 #[test]

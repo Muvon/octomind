@@ -3525,8 +3525,8 @@ fn text_result(uri: &str, text: &str) -> ServerResult {
 #[tokio::test]
 async fn remote_skill_loads_verified_files_only_after_approval() {
 	use crate::mcp::elicitation::{self, Answerer};
+	use crate::protocol::ServerMessage;
 	use crate::session::context;
-	use crate::websocket::ServerMessage;
 	use rmcp::model::{
 		ElicitResult, ElicitationAction, GetSkillResult, ListSkillsResult, ServerCapabilities, Skill, SkillFrontmatter,
 		SkillResource, SkillResources, SKILLS_EXTENSION_ID,

@@ -233,6 +233,7 @@ fn test_format_to_media_type_rejects_unsupported() {
 	assert!(ImageProcessor::media_type_to_format("image/gif").is_ok());
 }
 
+#[cfg(feature = "tui")]
 #[test]
 fn test_convert_clipboard_image_encodes_png() {
 	// 2x2 RGBA clipboard buffer

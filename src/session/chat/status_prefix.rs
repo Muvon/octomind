@@ -29,10 +29,12 @@
 //! body — animation messages append their own label ("Working …",
 //! "Validating …", etc.) after it.
 
+#[cfg(feature = "tui")]
 use colored::Colorize;
 
 /// Render the 5-cell context-usage bar. Filled cells bright blue, empty cells
 /// dim. Glyphs: `▰` (filled) / `▱` (empty).
+#[cfg(feature = "tui")]
 fn build_context_bar(pct: f64) -> String {
 	const CELLS: usize = 5;
 	let filled = ((pct / 100.0) * CELLS as f64).ceil() as usize;
@@ -60,6 +62,7 @@ fn build_context_bar(pct: f64) -> String {
 /// told apart without competing with the numbers.
 /// When there's no cost and no max threshold to show, returns an empty
 /// string — caller should skip printing.
+#[cfg(feature = "tui")]
 pub fn build_status_line(
 	cost: f64,
 	context_tokens: u64,

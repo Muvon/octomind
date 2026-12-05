@@ -81,7 +81,8 @@ jobs:
         mkdir onnxruntime
         tar -xzf "$asset" -C onnxruntime
 
-    - name: Build binary
+    # Builds the full, headless and server variants (see the script) into variants/<name>/.
+    - name: Build binaries
       shell: sh
       run: |
         if [ "${{ runner.os }}" = "Linux" ]; then
@@ -108,7 +109,7 @@ jobs:
               # ORT'\''s cpuid_info.cc.o references it; musl static link needs
               # libgcc.a explicitly or the symbol is undefined at link time.
               export RUSTFLAGS="-C link-arg=-lgcc"
-              cargo build --release --target ${{ matrix.target }}
+              sh .github/scripts/build-release-variants.sh ${{ matrix.target }}
             '
         elif [ "${{ runner.os }}" = "Windows" ]; then
           # Windows: Pyke ships prebuilts for MSVC targets.
@@ -121,40 +122,48 @@ jobs:
           # -crt-static (/MD). cc appends env flags last → force /MD on all
           # C++ objects so link.exe sees one RuntimeLibrary (avoids LNK2038).
           export CXXFLAGS="-MD"
-          cargo build --release --target ${{ matrix.target }}
+          sh .github/scripts/build-release-variants.sh ${{ matrix.target }}
         else
           # Native build for other macOS targets (aarch64) — Pyke ships prebuilts.
           # Pyke's ort-sys 2.0.0-rc.15 prebuilt calls ___isPlatformVersionAtLeast
           # (CoreML @available checks). It lives only in clang's compiler-rt
           # archive, which rustc does not link on macOS, so pass it explicitly.
           export RUSTFLAGS="-C link-arg=$(xcrun clang --print-resource-dir)/lib/darwin/libclang_rt.osx.a"
-          cargo build --release --target ${{ matrix.target }}
+          sh .github/scripts/build-release-variants.sh ${{ matrix.target }}
         fi
 
     - name: Create archive directory
       shell: sh
       run: mkdir -p dist
 
-    - name: Create archive (Unix)
+    # The full build keeps the plain asset name (installers and binstall fetch it);
+    # the others add their variant: octomind-headless-<tag>-<target>, octomind-server-<tag>-<target>.
+    # Every archive holds a binary named octomind.
+    - name: Create archives (Unix)
       if: matrix.archive == 'tar.gz'
       shell: sh
       run: |
-        cd target/${{ matrix.target }}/release
-        case "${{ matrix.target }}" in
-          *windows*)
-            tar czf ../../../dist/octomind-${{ inputs.tag || github.ref_name }}-${{ matrix.target }}.tar.gz octomind.exe
-            ;;
-          *)
-            tar czf ../../../dist/octomind-${{ inputs.tag || github.ref_name }}-${{ matrix.target }}.tar.gz octomind
-            ;;
-        esac
+        for dir in variants/*/; do
+          variant=$(basename "$dir")
+          case "$variant" in
+            full) name=octomind ;;
+            *) name=octomind-$variant ;;
+          esac
+          tar czf "dist/$name-${{ inputs.tag || github.ref_name }}-${{ matrix.target }}.tar.gz" -C "$dir" octomind
+        done
 
-    - name: Create archive (Windows)
+    - name: Create archives (Windows)
       if: matrix.archive == 'zip'
       shell: sh
       run: |
-        cd target/${{ matrix.target }}/release
-        7z a ../../../dist/octomind-${{ inputs.tag || github.ref_name }}-${{ matrix.target }}.zip octomind.exe
+        for dir in variants/*/; do
+          variant=$(basename "$dir")
+          case "$variant" in
+            full) name=octomind ;;
+            *) name=octomind-$variant ;;
+          esac
+          (cd "$dir" && 7z a "../../dist/$name-${{ inputs.tag || github.ref_name }}-${{ matrix.target }}.zip" octomind.exe)
+        done
 
     - name: Write sha256 sidecars
       shell: bash

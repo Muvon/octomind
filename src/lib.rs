@@ -104,12 +104,15 @@ pub(crate) mod process_tree;
 #[path = "process_tree/process_tree_tests.rs"]
 mod process_tree_tests;
 pub mod proctitle;
+// Session event frames: JSONL output, WebSocket server and ACP forwarding all speak them.
+pub mod protocol;
 pub mod providers;
 pub mod sandbox;
 pub mod session;
 pub mod state;
 pub mod telemetry;
 pub mod utils;
+#[cfg(feature = "server")]
 pub mod websocket;
 pub mod workflow;
 

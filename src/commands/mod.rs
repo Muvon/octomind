@@ -21,6 +21,7 @@ pub mod configure;
 pub mod login;
 pub mod run;
 pub mod send;
+#[cfg(feature = "server")]
 pub mod server;
 pub mod tap;
 #[cfg(test)]
@@ -39,6 +40,7 @@ pub use config::ConfigArgs;
 pub use login::LoginArgs;
 pub use run::RunArgs;
 pub use send::SendArgs;
+#[cfg(feature = "server")]
 pub use server::ServerArgs;
 pub use tap::TapArgs;
 pub use untap::UntapArgs;

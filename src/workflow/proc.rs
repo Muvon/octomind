@@ -24,7 +24,7 @@ use std::time::{Duration, Instant};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::Command;
 
-use crate::websocket::ServerMessage;
+use crate::protocol::ServerMessage;
 
 /// Result of one `octomind run` invocation.
 ///

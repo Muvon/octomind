@@ -166,7 +166,7 @@ fn test_server_capabilities_round_trip() {
 #[serial]
 #[tokio::test]
 async fn test_emit_notification_buffers_until_sender_registered() {
-	use crate::websocket::{McpNotificationPayload, ServerMessage};
+	use crate::protocol::{McpNotificationPayload, ServerMessage};
 
 	clear_notification_sender(None);
 
@@ -252,7 +252,7 @@ async fn test_pending_notifications_keep_only_the_newest() {
 	let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
 	set_notification_sender(None, tx);
 	let mut flushed = Vec::new();
-	while let Ok(crate::websocket::ServerMessage::McpNotification(p)) = rx.try_recv() {
+	while let Ok(crate::protocol::ServerMessage::McpNotification(p)) = rx.try_recv() {
 		flushed.push(p.params);
 	}
 	clear_notification_sender(None);
@@ -476,20 +476,20 @@ async fn test_notification_sender_session_scoped_round_trip() {
 		let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
 		set_notification_sender(Some(sid.clone()), tx);
 
-		send_notification_message(crate::websocket::ServerMessage::Thinking(
-			crate::websocket::ThinkingPayload {
+		send_notification_message(crate::protocol::ServerMessage::Thinking(
+			crate::protocol::ThinkingPayload {
 				content: "live".to_string(),
 				session_id: sid.clone(),
 			},
 		));
 		match rx.try_recv().expect("session sender must receive") {
-			crate::websocket::ServerMessage::Thinking(p) => assert_eq!(p.content, "live"),
+			crate::protocol::ServerMessage::Thinking(p) => assert_eq!(p.content, "live"),
 			_ => panic!("expected Thinking"),
 		}
 
 		clear_notification_sender(Some(sid.clone()));
-		send_notification_message(crate::websocket::ServerMessage::Thinking(
-			crate::websocket::ThinkingPayload {
+		send_notification_message(crate::protocol::ServerMessage::Thinking(
+			crate::protocol::ThinkingPayload {
 				content: "dropped".to_string(),
 				session_id: sid.clone(),
 			},
@@ -662,7 +662,7 @@ async fn test_emit_notification_with_explicit_session_id_routes_to_session_sende
 			None,
 		);
 		match rx.try_recv().expect("explicit session sender must receive") {
-			crate::websocket::ServerMessage::McpNotification(p) => {
+			crate::protocol::ServerMessage::McpNotification(p) => {
 				assert_eq!(p.server, "proc-add-emit");
 				assert_eq!(p.method, "notifications/message");
 				assert_eq!(p.params, serde_json::json!({"level": "warning"}));

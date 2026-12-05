@@ -142,6 +142,8 @@ async fn test_skill_discovery_and_list() {
 	crate::session::context::cleanup_session(&sid);
 }
 
+// Exercises the terminal command completer too, which only the `tui` build has.
+#[cfg(feature = "tui")]
 #[tokio::test]
 #[serial]
 async fn tap_skill_tool_list_use_and_resources_follow_namespace_ownership() {
@@ -1586,6 +1588,7 @@ async fn test_skill_use_capabilities_sharing_a_server_add_up_their_tools() {
 
 /// The default tap's on-disk directory inside the current data dir.
 /// `get_taps()` never clones — creating the directory is enough, no network.
+#[cfg(feature = "tui")]
 fn default_tap_dir() -> std::path::PathBuf {
 	crate::directories::get_octomind_data_dir()
 		.expect("data dir")
@@ -1616,12 +1619,14 @@ fn install_tap_skill(
 	skill_dir
 }
 
+#[cfg(feature = "tui")]
 async fn skill_action(action: &str, name: &str) -> McpToolResult {
 	execute_skill_tool(&skill_call(serde_json::json!({"action": action, "name": name})))
 		.await
 		.expect("dispatch")
 }
 
+#[cfg(feature = "tui")]
 async fn skill_list(pattern: &str) -> String {
 	let result = execute_skill_tool(&skill_call(serde_json::json!({"action": "list", "pattern": pattern})))
 		.await
@@ -1631,6 +1636,7 @@ async fn skill_list(pattern: &str) -> String {
 }
 
 /// Run `/skill <arg>` as the developer role and return the typed output's data.
+#[cfg(feature = "tui")]
 async fn command_skill(
 	session: &mut crate::session::chat::session::ChatSession,
 	config: &mut crate::config::Config,
@@ -1651,6 +1657,8 @@ async fn command_skill(
 	data
 }
 
+// Exercises the terminal command completer too, which only the `tui` build has.
+#[cfg(feature = "tui")]
 #[tokio::test]
 #[serial]
 async fn foreign_tap_skills_list_load_and_forget_by_reference_in_both_surfaces() {

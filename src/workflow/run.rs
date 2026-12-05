@@ -32,9 +32,9 @@ use super::schema::{
 };
 use super::validate;
 use crate::config::Config;
-use crate::session::chat::markdown::{is_markdown_content, MarkdownRenderer};
+use crate::protocol::{AssistantPayload, CostPayload, ServerMessage};
+use crate::session::chat::markdown::{is_markdown_content, render_markdown};
 use crate::session::{JsonlSink, OutputSink};
-use crate::websocket::{AssistantPayload, CostPayload, ServerMessage};
 
 /// Final summed totals printed once at the end.
 #[derive(Debug, Default, Clone, Copy)]
@@ -1044,9 +1044,9 @@ fn with_stderr(msg: String, stderr_tail: &str) -> String {
 /// Emit a step's assistant response so the user can see what each step
 /// actually produced. Goes to stderr — stdout is reserved for the
 /// workflow's final result. When `markdown_enabled` and the content
-/// looks like markdown, render through the same `MarkdownRenderer` the
-/// interactive chat session uses (with the configured theme); falls
-/// back to plain text on render failure. Trailing blank line provides
+/// looks like markdown, render it the way the interactive chat session
+/// does (with the configured theme); plain text when this build has no
+/// renderer or rendering fails. Trailing blank line provides
 /// visual separation before the next step block.
 fn print_response(output: &str, markdown_enabled: bool, markdown_theme: &str) {
 	let t = output.trim();
@@ -1055,16 +1055,15 @@ fn print_response(output: &str, markdown_enabled: bool, markdown_theme: &str) {
 		return;
 	}
 	eprintln!();
-	if markdown_enabled && is_markdown_content(t) {
-		let theme = markdown_theme.parse().unwrap_or_default();
-		let renderer = MarkdownRenderer::with_theme(theme);
-		// stderr, not stdout: `--format jsonl` reserves stdout for JSON events.
-		match renderer.render_and_eprint(t) {
-			Ok(_) => {}
-			Err(_) => eprintln!("{t}"),
-		}
+	let rendered = if markdown_enabled && is_markdown_content(t) {
+		render_markdown(t, markdown_theme)
 	} else {
-		eprintln!("{t}");
+		None
+	};
+	// stderr, not stdout: `--format jsonl` reserves stdout for JSON events.
+	match rendered {
+		Some(text) => eprint!("{text}"),
+		None => eprintln!("{t}"),
 	}
 	eprintln!();
 }

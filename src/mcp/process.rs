@@ -117,7 +117,7 @@ lazy_static::lazy_static! {
 	// CLI-mode pending notifications (buffered before sender is registered).
 	// Daemons never register a CLI sender, so session-less notifications would
 	// pile up here for the process lifetime: keep only the newest.
-	static ref CLI_PENDING_NOTIFICATIONS: RwLock<std::collections::VecDeque<crate::websocket::ServerMessage>> =
+	static ref CLI_PENDING_NOTIFICATIONS: RwLock<std::collections::VecDeque<crate::protocol::ServerMessage>> =
 		RwLock::new(std::collections::VecDeque::new());
 }
 
@@ -243,13 +243,13 @@ pub fn clear_notification_sender(session_id: Option<String>) {
 
 /// Send any ServerMessage directly through the notification channel.
 /// Uses session-scoped sender if in a session context, otherwise CLI global.
-pub fn send_notification_message(msg: crate::websocket::ServerMessage) {
+pub fn send_notification_message(msg: crate::protocol::ServerMessage) {
 	send_notification_message_for(msg, crate::session::context::current_session_id().as_ref());
 }
 
 /// [`send_notification_message`] for a session captured earlier — for callers
 /// that may run outside the task-local `CURRENT_SESSION_ID` scope.
-pub fn send_notification_message_for(msg: crate::websocket::ServerMessage, session_id: Option<&String>) {
+pub fn send_notification_message_for(msg: crate::protocol::ServerMessage, session_id: Option<&String>) {
 	// Try session-scoped sender first
 	if let Some(session_id) = session_id {
 		if let Some(sender) = crate::session::context::get_notification_sender_by_id(session_id) {
@@ -277,7 +277,7 @@ pub(crate) fn emit_notification(
 	session_id: Option<&str>,
 	tool_id: Option<String>,
 ) {
-	let msg = crate::websocket::ServerMessage::McpNotification(crate::websocket::McpNotificationPayload {
+	let msg = crate::protocol::ServerMessage::McpNotification(crate::protocol::McpNotificationPayload {
 		server: server_name.to_string(),
 		method: method.to_string(),
 		params: params.clone(),

@@ -20,6 +20,7 @@ pub mod cache;
 pub mod cache_keepalive; // Idle-time prompt cache keepalive pings
 pub mod cancellation; // Cancellation management
 pub mod chat; // Chat session logic
+#[cfg(feature = "tui")]
 pub(crate) mod chat_helper; // Chat command completion
 pub mod context; // Session-scoped context for multi-session concurrency
 pub mod dedup; // Tool result deduplication
@@ -722,6 +723,7 @@ impl Session {
 
 pub mod persistence;
 
+#[cfg(feature = "tui")]
 pub mod picker; // Interactive fuzzy session picker (bare `octomind` in a terminal)
 pub use persistence::{
 	append_to_session_file, clean_interrupted_tool_calls, extract_runtime_state_from_log,

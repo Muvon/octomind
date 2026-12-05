@@ -145,7 +145,7 @@ fn configure_lists_hub_first_providers_then_skip() {
 	let plain = |labels: Vec<String>| -> Vec<String> {
 		labels
 			.iter()
-			.map(|label| octomind::session::chat::strip_ansi(label))
+			.map(|label| octomind::utils::text::strip_ansi(label))
 			.collect()
 	};
 	assert_eq!(

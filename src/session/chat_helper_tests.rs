@@ -64,17 +64,6 @@ fn test_is_media_file() {
 	assert!(!CC::is_media_file("photo.png", MediaKind::Video));
 }
 
-#[test]
-fn test_expand_tilde() {
-	let home = dirs::home_dir().expect("home dir in test env");
-	assert_eq!(CC::expand_tilde("~/x", Some(&home)), home.join("x"));
-	assert_eq!(CC::expand_tilde("~", Some(&home)), home);
-	assert_eq!(CC::expand_tilde("/abs/path", Some(&home)), PathBuf::from("/abs/path"));
-	assert_eq!(CC::expand_tilde("rel/path", Some(&home)), PathBuf::from("rel/path"));
-	assert_eq!(CC::expand_tilde("~/x", None), PathBuf::from("~/x"));
-	assert_eq!(CC::expand_tilde("~", None), PathBuf::from("~"));
-}
-
 fn pair(s: &str) -> Pair {
 	Pair {
 		display: s.to_string(),
@@ -742,8 +731,8 @@ async fn plugin_commands_are_found_on_an_input_thread_that_is_given_the_session(
 	let thread_sid = sid.clone();
 	let (without_scope, with_scope) = tokio::task::spawn_blocking(move || {
 		(
-			plugin_command_names(),
-			crate::session::context::with_session_id_sync(thread_sid, plugin_command_names),
+			crate::session::chat::plugin_command_names(),
+			crate::session::context::with_session_id_sync(thread_sid, crate::session::chat::plugin_command_names),
 		)
 	})
 	.await

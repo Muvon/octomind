@@ -32,6 +32,30 @@ use tokio::sync::{mpsc, watch};
 
 use crate::session::context::{SessionId, SessionMode};
 
+#[cfg(feature = "server")]
+pub(crate) use crate::websocket::run_events::RunEvents;
+
+/// Builds without the WebSocket server have nobody to stream run events to. This type has no
+/// values, so every registry slot stays `None` and the code that would publish an event is
+/// provably unreachable: callers need no build-specific branches.
+#[cfg(not(feature = "server"))]
+pub(crate) enum RunEvents {}
+
+#[cfg(not(feature = "server"))]
+impl RunEvents {
+	pub(crate) fn begin(&mut self, _session_id: &str, _run_id: &str, _role: &str) -> Result<()> {
+		match *self {}
+	}
+
+	pub(crate) fn emit(&mut self, _session_id: &str, _run_id: &str, _event: crate::protocol::RunEvent) -> Result<()> {
+		match *self {}
+	}
+
+	pub(crate) fn is_running(&self, _run_id: &str) -> bool {
+		match *self {}
+	}
+}
+
 const MAX_PENDING_PROMPTS: usize = 32;
 
 /// Why a run saved as running comes back failed when its session is read from
@@ -231,7 +255,7 @@ pub(crate) fn recover_job(message: &crate::session::Message) -> Option<TapJobInf
 struct Registry {
 	jobs: HashMap<SessionId, Vec<TapJob>>,
 	prompts: HashMap<SessionId, HashMap<String, mpsc::Sender<String>>>,
-	websocket: HashMap<SessionId, Option<crate::websocket::run_events::RunEvents>>,
+	websocket: HashMap<SessionId, Option<RunEvents>>,
 	/// Runs found cut off when the session was read from disk, waiting for
 	/// `init_for_session` to queue their handbacks once the inbox exists.
 	interrupted: HashMap<SessionId, Vec<TapJobInfo>>,
@@ -640,7 +664,7 @@ pub(crate) fn finish_run(
 				events.emit(
 					&parent,
 					id,
-					crate::websocket::protocol::RunEvent::Status { status: *status, error },
+					crate::protocol::RunEvent::Status { status: *status, error },
 				)?;
 			}
 		}
@@ -648,10 +672,9 @@ pub(crate) fn finish_run(
 	Ok(())
 }
 
-pub(crate) fn snapshot_run_log(
-	request: &crate::websocket::protocol::RunLogMessage,
-) -> Result<crate::websocket::protocol::RunLogPayload> {
-	use crate::websocket::protocol::{RunEvent, RunLogPayload};
+#[cfg(feature = "server")]
+pub(crate) fn snapshot_run_log(request: &crate::protocol::RunLogMessage) -> Result<crate::protocol::RunLogPayload> {
+	use crate::protocol::{RunEvent, RunLogPayload};
 	let guard = REGISTRY.read().map_err(|_| anyhow::anyhow!("tap registry poisoned"))?;
 	let reg = guard.as_ref();
 	let job = reg
@@ -716,6 +739,7 @@ pub fn validate_run_id(id: &str) -> Result<(), String> {
 	}
 }
 
+#[cfg(feature = "server")]
 pub(crate) fn enable_run_events(sender: Option<crate::websocket::server::WsSender>) -> Result<()> {
 	let session_id = crate::session::context::current_session_id().context("bound session context missing")?;
 	let mut guard = REGISTRY.write().map_err(|_| anyhow::anyhow!("tap registry poisoned"))?;
@@ -732,6 +756,7 @@ pub(crate) fn enable_run_events(sender: Option<crate::websocket::server::WsSende
 	Ok(())
 }
 
+#[cfg(feature = "server")]
 pub(crate) fn unbind_run_events(sender: &crate::websocket::server::WsSender) -> Result<()> {
 	let mut guard = REGISTRY.write().map_err(|_| anyhow::anyhow!("tap registry poisoned"))?;
 	if let Some(reg) = guard.as_mut() {
@@ -743,9 +768,7 @@ pub(crate) fn unbind_run_events(sender: &crate::websocket::server::WsSender) -> 
 }
 
 /// Returns None on other transports, including ACP's channel-based output.
-pub(crate) fn with_run_events<R>(
-	f: impl FnOnce(&mut crate::websocket::run_events::RunEvents, &str) -> Result<R>,
-) -> Result<Option<R>> {
+pub(crate) fn with_run_events<R>(f: impl FnOnce(&mut RunEvents, &str) -> Result<R>) -> Result<Option<R>> {
 	let Some(session_id) = crate::session::context::current_session_id() else {
 		return Ok(None);
 	};

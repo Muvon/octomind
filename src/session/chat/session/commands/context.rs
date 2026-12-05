@@ -27,7 +27,7 @@ pub fn handle_context(session: &ChatSession, params: &[&str]) -> Result<CommandR
 	};
 
 	// Same list completion offers, so an accepted filter is always one the CLI can render.
-	let filters = crate::session::chat_helper::CommandCompleter::get_context_filters();
+	let filters = crate::session::chat::context_filters();
 	if !filters.contains(&filter.as_str()) {
 		return Ok(CommandResult::HandledWithOutput(Box::new(CommandOutput::Error {
 			error: format!("Unknown /context filter '{}'", filter),

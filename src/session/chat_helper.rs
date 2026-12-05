@@ -55,19 +55,6 @@ impl MediaKind {
 	}
 }
 
-/// Names, with the leading slash, of the commands plugins provide for the
-/// session in scope. Empty outside a session scope; the terminal reads its line
-/// on a blocking thread, which has a scope only when the caller sets one.
-pub(crate) fn plugin_command_names() -> Vec<String> {
-	let Some(session_id) = crate::session::context::current_session_id() else {
-		return Vec::new();
-	};
-	crate::plugins::commands(&session_id)
-		.into_iter()
-		.map(|command| format!("/{}", command.spec.name))
-		.collect()
-}
-
 pub(crate) struct CommandCompleter<'a> {
 	commands: Vec<String>,
 	config: &'a crate::config::Config,
@@ -77,13 +64,8 @@ pub(crate) struct CommandCompleter<'a> {
 impl<'a> CommandCompleter<'a> {
 	pub(crate) fn new(config: &'a crate::config::Config, role: &'a str) -> Self {
 		let mut commands: Vec<String> = crate::session::chat::COMMANDS.iter().map(|&s| s.to_string()).collect();
-		commands.extend(plugin_command_names());
+		commands.extend(crate::session::chat::plugin_command_names());
 		Self { commands, config, role }
-	}
-
-	/// Get available context filters for /context command — also the set `handle_context` accepts
-	pub(crate) fn get_context_filters() -> Vec<&'static str> {
-		vec!["all", "assistant", "user", "tool", "large"]
 	}
 
 	/// Get available MCP subcommands for /mcp command
@@ -136,7 +118,7 @@ impl<'a> CommandCompleter<'a> {
 	/// Shares the sources `complete`/`hint` use so highlighting cannot drift.
 	pub(crate) fn argument_candidates(command: &str) -> Option<Vec<&'static str>> {
 		let candidates: Vec<&'static str> = match command {
-			"/context" => Self::get_context_filters(),
+			"/context" => crate::session::chat::context_filters(),
 			"/mcp" => Self::get_mcp_subcommands(),
 			"/loglevel" => Self::get_log_levels(),
 			"/status" => Self::get_status_filters(),
@@ -161,19 +143,6 @@ impl<'a> CommandCompleter<'a> {
 		};
 		let extension = extension.to_lowercase();
 		media.extensions().iter().any(|supported| *supported == extension)
-	}
-
-	/// Expand tilde (~) to home directory
-	pub(crate) fn expand_tilde(path: &str, home: Option<&Path>) -> PathBuf {
-		if let Some(home) = home {
-			if let Some(stripped) = path.strip_prefix("~/") {
-				return home.join(stripped);
-			}
-			if path == "~" {
-				return home.to_path_buf();
-			}
-		}
-		PathBuf::from(path)
 	}
 
 	fn find_at_query(line: &str, pos: usize) -> Option<(usize, &str)> {
@@ -231,7 +200,7 @@ impl<'a> CommandCompleter<'a> {
 		let dir = if prefix.is_empty() {
 			PathBuf::from(".")
 		} else {
-			Self::expand_tilde(prefix, dirs::home_dir().as_deref())
+			crate::directories::expand_tilde(prefix, dirs::home_dir().as_deref())
 		};
 
 		let name_lower = name.to_lowercase();
@@ -292,7 +261,7 @@ impl<'a> CommandCompleter<'a> {
 		}
 
 		// Expand tilde if present
-		let expanded_path = Self::expand_tilde(file_part, home);
+		let expanded_path = crate::directories::expand_tilde(file_part, home);
 		let expanded_str = expanded_path.to_string_lossy();
 
 		// If the path ends with a separator, list contents of that directory
@@ -636,7 +605,7 @@ impl<'a> CommandCompleter<'a> {
 			// Extract the filter part up to cursor position
 			let filter_part = if pos > prefix_len { &line[prefix_len..pos] } else { "" };
 
-			let candidates: Vec<Pair> = Self::get_context_filters()
+			let candidates: Vec<Pair> = crate::session::chat::context_filters()
 				.iter()
 				.filter(|filter| filter.starts_with(filter_part))
 				.map(|filter| Pair {

@@ -125,16 +125,18 @@ pub fn expect_session_id() -> SessionId {
 /// Notification sender for WebSocket/JSONL output.
 #[derive(Clone)]
 pub enum NotificationSender {
-	Channel(tokio::sync::mpsc::UnboundedSender<crate::websocket::ServerMessage>),
+	Channel(tokio::sync::mpsc::UnboundedSender<crate::protocol::ServerMessage>),
+	#[cfg(feature = "server")]
 	Stream(crate::websocket::stream::StreamSink),
 }
 
-impl From<tokio::sync::mpsc::UnboundedSender<crate::websocket::ServerMessage>> for NotificationSender {
-	fn from(sender: tokio::sync::mpsc::UnboundedSender<crate::websocket::ServerMessage>) -> Self {
+impl From<tokio::sync::mpsc::UnboundedSender<crate::protocol::ServerMessage>> for NotificationSender {
+	fn from(sender: tokio::sync::mpsc::UnboundedSender<crate::protocol::ServerMessage>) -> Self {
 		Self::Channel(sender)
 	}
 }
 
+#[cfg(feature = "server")]
 impl From<crate::websocket::stream::StreamSink> for NotificationSender {
 	fn from(sink: crate::websocket::stream::StreamSink) -> Self {
 		Self::Stream(sink)
@@ -142,11 +144,12 @@ impl From<crate::websocket::stream::StreamSink> for NotificationSender {
 }
 
 impl NotificationSender {
-	pub fn send(&self, msg: crate::websocket::ServerMessage) -> anyhow::Result<()> {
+	pub fn send(&self, msg: crate::protocol::ServerMessage) -> anyhow::Result<()> {
 		match self {
 			Self::Channel(sender) => sender
 				.send(msg)
 				.map_err(|error| anyhow::anyhow!("Notification channel closed: {}", error)),
+			#[cfg(feature = "server")]
 			Self::Stream(sink) => sink.send(msg),
 		}
 	}
@@ -189,7 +192,7 @@ pub fn get_notification_sender() -> Option<NotificationSender> {
 }
 
 /// Send a notification through the current session's channel.
-pub fn send_notification(msg: crate::websocket::ServerMessage) {
+pub fn send_notification(msg: crate::protocol::ServerMessage) {
 	if let Some(tx) = get_notification_sender() {
 		let _ = tx.send(msg);
 	}

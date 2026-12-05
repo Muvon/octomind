@@ -92,3 +92,14 @@ fn test_session_socket_path_fits_sun_path() {
 	assert_eq!(long, session_socket_path(&long_name).unwrap());
 	assert_ne!(long, session_socket_path(&format!("{long_name}y")).unwrap());
 }
+
+#[test]
+fn test_expand_tilde() {
+	let home = dirs::home_dir().expect("home dir in test env");
+	assert_eq!(expand_tilde("~/x", Some(&home)), home.join("x"));
+	assert_eq!(expand_tilde("~", Some(&home)), home);
+	assert_eq!(expand_tilde("/abs/path", Some(&home)), PathBuf::from("/abs/path"));
+	assert_eq!(expand_tilde("rel/path", Some(&home)), PathBuf::from("rel/path"));
+	assert_eq!(expand_tilde("~/x", None), PathBuf::from("~/x"));
+	assert_eq!(expand_tilde("~", None), PathBuf::from("~"));
+}

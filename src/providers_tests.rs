@@ -792,7 +792,7 @@ async fn test_octolib_params_retry_observer_reaches_the_session_that_built_the_c
 		});
 
 		match rx.try_recv().expect("the session's sender receives the notice") {
-			crate::websocket::ServerMessage::Retry(p) => {
+			crate::protocol::ServerMessage::Retry(p) => {
 				assert_eq!(p.session_id.as_deref(), Some(sid.as_str()));
 				assert_eq!(p.purpose, purpose);
 				assert_eq!(p.provider, provider);

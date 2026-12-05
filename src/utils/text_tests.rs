@@ -62,3 +62,12 @@ fn truncate_counts_multibyte_and_emoji_as_single_chars() {
 fn truncate_zero_cap_gives_ellipsis_only() {
 	assert_eq!(truncate("anything", 0), "…");
 }
+
+#[test]
+fn test_strip_ansi() {
+	assert_eq!(strip_ansi("plain"), "plain");
+	assert_eq!(strip_ansi("\x1b[94m▍\x1b[0m x"), "▍ x");
+	assert_eq!(strip_ansi("a\x1b[2Kb"), "ab");
+	// Unterminated escape swallows the rest — never panics
+	assert_eq!(strip_ansi("a\x1b[12;34"), "a");
+}

@@ -107,7 +107,7 @@ cat >/dev/null
 			let send_later = async {
 				if background {
 					loop {
-						if let Some(crate::websocket::ServerMessage::Assistant(message)) = notifications.recv().await {
+						if let Some(crate::protocol::ServerMessage::Assistant(message)) = notifications.recv().await {
 							if message.content == "background-ready" { break; }
 						}
 					}

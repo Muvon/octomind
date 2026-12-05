@@ -834,6 +834,7 @@ fn observe_parses_with_or_without_marks_and_needs_complete_marks() {
 	);
 }
 
+#[cfg(feature = "server")]
 #[test]
 fn an_observed_frame_embeds_the_session_frame_untouched() {
 	// Spacing and key order a re-serialization would normalize away.

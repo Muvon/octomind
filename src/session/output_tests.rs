@@ -13,7 +13,7 @@
 // limitations under the License.
 
 use super::*;
-use crate::websocket::AssistantPayload;
+use crate::protocol::AssistantPayload;
 #[test]
 fn test_output_mode_from_cli_arg() {
 	// JSONL mode always returns Jsonl

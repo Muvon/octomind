@@ -17,7 +17,6 @@
 use super::super::core::ChatSession;
 use super::{CommandOutput, CommandResult};
 use anyhow::Result;
-use arboard::Clipboard;
 
 /// Which slice of the session `/copy` puts on the clipboard.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -113,15 +112,26 @@ pub fn handle_copy(session: &ChatSession, params: &[&str]) -> Result<CommandResu
 		})));
 	};
 
-	let copied = Clipboard::new()
-		.and_then(|mut clipboard| clipboard.set_text(&payload))
-		.is_ok();
+	let copied = copy_to_clipboard(&payload);
 
 	Ok(CommandResult::HandledWithOutput(Box::new(CommandOutput::Copy {
 		copied,
 		length: copied.then_some(payload.len()),
 		scope: scope.name().to_string(),
 	})))
+}
+
+#[cfg(feature = "tui")]
+fn copy_to_clipboard(text: &str) -> bool {
+	arboard::Clipboard::new()
+		.and_then(|mut clipboard| clipboard.set_text(text))
+		.is_ok()
+}
+
+/// Builds without the `tui` feature have no clipboard access, so nothing is copied.
+#[cfg(not(feature = "tui"))]
+fn copy_to_clipboard(_text: &str) -> bool {
+	false
 }
 
 #[cfg(test)]

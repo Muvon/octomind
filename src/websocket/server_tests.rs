@@ -4813,7 +4813,7 @@ async fn elicitation_response_for_an_unknown_id_is_an_error() {
 	assert_eq!(error["request_id"], "r1");
 	assert_eq!(
 		error["code"],
-		crate::websocket::protocol::ELICITATION_GONE_ERROR,
+		crate::protocol::ELICITATION_GONE_ERROR,
 		"clients match the code: relays may rewrite the message"
 	);
 	assert!(
@@ -5348,7 +5348,7 @@ async fn disconnected_run_subscribers_are_pruned_without_restoring_parent_forwar
 		drop(rx);
 		crate::acp::driver::route_child_update(&child_text("no client"), Some(run_id), true);
 		assert!(notify_rx.try_recv().is_err());
-		let request = super::super::protocol::RunLogMessage {
+		let request = crate::protocol::RunLogMessage {
 			session_id: parent.clone(),
 			run_id: run_id.into(),
 			request_id: None,
@@ -5371,7 +5371,7 @@ async fn disconnected_run_subscribers_are_pruned_without_restoring_parent_forwar
 #[tokio::test]
 #[serial_test::serial]
 async fn run_log_disk_reply_and_missing_run_echo_request_id() {
-	use crate::websocket::protocol::RunLogMessage;
+	use crate::protocol::RunLogMessage;
 	let _data = TestDataDirGuard::new();
 	let run_id = "tap-developer-cto-abcdef";
 	let path = crate::session::get_sessions_dir()

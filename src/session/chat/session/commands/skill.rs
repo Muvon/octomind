@@ -235,7 +235,7 @@ async fn handle_use(session: &mut ChatSession, name: &str, config: &Config) -> R
 			}
 			// Emit structured lifecycle event for JSONL/WebSocket consumers
 			if let Some(sid) = crate::session::context::current_session_id() {
-				crate::mcp::process::send_notification_message(crate::websocket::ServerMessage::skill(
+				crate::mcp::process::send_notification_message(crate::protocol::ServerMessage::skill(
 					"use", name, None, sid,
 				));
 			}

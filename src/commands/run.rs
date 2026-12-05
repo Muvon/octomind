@@ -76,6 +76,11 @@ pub async fn execute(args: &RunArgs, config: &Config) -> Result<()> {
 	// Daemon mode: no spinner, but still use readline if terminal input available.
 	// --format=jsonl always uses non-interactive mode (piped input).
 	let is_interactive_session = args.format.is_none() && std::io::stdin().is_terminal();
+	if is_interactive_session && !cfg!(feature = "tui") {
+		anyhow::bail!(
+			"this octomind build has no interactive terminal UI; pass --format plain or --format jsonl and pipe the prompt on stdin"
+		);
+	}
 
 	// Read piped stdin immediately — before any async init that may spawn subprocesses
 	// which inherit (and can drain) the pipe fd on some platforms (macOS).
@@ -101,11 +106,14 @@ pub async fn execute(args: &RunArgs, config: &Config) -> Result<()> {
 	// Esc starts a fresh session. Bare `octomind run` still starts a new
 	// session directly — the picker is opt-in via `--resume`. Non-interactive
 	// mode is untouched.
+	#[cfg(feature = "tui")]
 	let picker_resume = if is_interactive_session && args.resume.as_deref() == Some("") {
 		session::picker::pick_session()?
 	} else {
 		None
 	};
+	#[cfg(not(feature = "tui"))]
+	let picker_resume: Option<String> = None;
 
 	// Bare `--resume` has nothing to resume from without a terminal picker.
 	if !is_interactive_session && args.resume.as_deref() == Some("") {
@@ -140,11 +148,12 @@ pub async fn execute(args: &RunArgs, config: &Config) -> Result<()> {
 		..Default::default()
 	};
 
+	#[cfg(feature = "tui")]
 	if is_interactive_session {
-		session::chat::run_interactive_session(&session_args, &run_config).await
-	} else {
-		session::chat::run_interactive_session_with_input(&session_args, &run_config, &piped_input.unwrap()).await
+		return session::chat::run_interactive_session(&session_args, &run_config).await;
 	}
+	let piped_input = piped_input.expect("a session that is not interactive read its input from stdin");
+	session::chat::run_interactive_session_with_input(&session_args, &run_config, &piped_input).await
 }
 
 /// Which existing session this invocation will resume, if any.

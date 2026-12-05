@@ -126,6 +126,7 @@ Separate systems — wiring a metric into one does NOT make it appear in the oth
 - Log macros live in `src/config/mod.rs`; `src/lib.rs` only shadows the print macros
 - Builtin servers (each its own arm in `route_builtin_tool()` + `tool_map`): `core` (`code`, incl. conditional `recall`), `orchestration` (`tap`, `schedule`, `monitor`), `runtime` (`mcp`, `skill`, `capability`), `local` (`.agents/tools/` scripts)
 - `get_available_functions` is every callable tool; `get_model_functions` is what the model is sent — pick by purpose (routing/display vs request size)
+- Besydr (`../besydr/src/embeddings/`) carries a copy of `src/embeddings/` and pins the same `MODEL_REVISION`. A change to the revision, the service protocol or the module's tests goes into Besydr in the same piece of work (its AGENTS.md, "Embedding model"); Besydr's test `the_embedding_model_is_the_one_octomind_loads` fails while the two revisions differ
 - Dynamic tools are session-owned — a tool registered in one session is rejected when called from another (intentional isolation)
 
 ## Never

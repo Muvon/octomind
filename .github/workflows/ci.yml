@@ -12,7 +12,7 @@ on:
   # Weekly: the beta and nightly toolchains and the musl build, which do not run on
   # every push. A manual run does the same, for example before a release.
   schedule:
-    - cron: '0 4 * * 1'
+    - cron: '17 4 * * 1' # not minute 0: GitHub delays runs scheduled on the hour
   workflow_dispatch:
 
 # A new push supersedes whatever is still running for the same branch or PR —
@@ -106,7 +106,8 @@ jobs:
         # repository's CI minutes in November 2026.
         os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest"]' || '["ubuntu-latest", "windows-latest", "macos-latest"]') }}
         rust: [1.99.1]
-        include: ${{ fromJSON(contains(fromJSON('["schedule", "workflow_dispatch"]'), github.event_name) && '[{"os": "ubuntu-latest", "rust": "beta"}, {"os": "ubuntu-latest", "rust": "nightly"}]' || '[]') }}
+        # The JSON has no space after a colon: ": " inside an unquoted YAML value starts a mapping.
+        include: ${{ fromJSON(contains(fromJSON('["schedule", "workflow_dispatch"]'), github.event_name) && '[{"os":"ubuntu-latest","rust":"beta"},{"os":"ubuntu-latest","rust":"nightly"}]' || '[]') }}
     continue-on-error: ${{ matrix.rust == 'nightly' }}
 
     steps:

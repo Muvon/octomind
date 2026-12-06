@@ -1,5 +1,33 @@
 # Changelog
 
+## [0.78.0] - 2026-12-06
+
+Terminal plugins now render typed views and standing blocks; benchmark comparisons include charts, while workflow totals include failed attempts and timed-out step costs.
+
+### ✨ New Features & Enhancements
+
+- **plugins**: render typed plugin views in terminal `407da264`
+- **plugins**: support standing plugin blocks `003481d7`
+- **assets**: add token benchmark comparison charts `696e35e2`
+
+### 🔧 Improvements & Optimizations
+
+- **acp**: measure private-tap shutdown behavior `de3fae03`
+- **tests**: format long test expressions `be83ea81`
+- **tests**: use DeepSeek model in non-vision tests `393db336`
+
+### 🐛 Bug Fixes & Stability
+
+- **local-inference**: make election lock acquisition cancellable `bdb648e1`
+- **session**: /schedule color when using correct input `c9fa07cb`
+- **workflow**: count failed parallel attempts toward totals `d9e52b22`
+- **workflow**: count spent cost of timed-out steps toward totals `a35fd974`
+
+### 📚 Documentation & Examples
+
+- **readme**: revise overview and benchmark summary `a90a6239`
+- **readme**: document benchmark comparisons and demo `4705e18e`
+
 ## [0.77.0] - 2026-12-05
 
 Chat adds background-job visibility and shell commands; skills activate across more turn types, with qualified references and direct handoffs to named roles.

@@ -796,3 +796,209 @@ async fn private_tap_runs_its_own_prompt_without_publishing_agent_tools() {
 		.unwrap()
 		.success());
 }
+
+// DIAG (temporary): replicate the private-tap sequence and measure what the
+// agent writes after the last response and how long stdin EOF → exit takes.
+async fn diag_private_tap_shutdown(drain_stdout: bool, label: &str) {
+	use serde_json::json;
+	const TAG: &str = "personal:review";
+	const SYSTEM: &str = "Use only the supplied notes (PRIVATE_ROLE_MARKER).";
+	const BRIEF: &str = "PRIVATE_CHILD_BRIEF";
+	let (url, captured) = spawn_openai_stub(Some(vec![
+		(
+			Some("DEFINE_REVIEW"),
+			tool_call_message(
+				"create",
+				"tap",
+				json!({"action":"create","name":"review","system":SYSTEM,"description":"Review supplied notes"}),
+			),
+		),
+		(Some("DEFINE_REVIEW"), text_message("Role created")),
+		(
+			Some("LAUNCH_REVIEW"),
+			tool_call_message(
+				"run",
+				"tap",
+				json!({"action":"run","role":TAG,"prompt":BRIEF,"model":"ollama:review-model"}),
+			),
+		),
+		(Some(BRIEF), text_message("Notes reviewed")),
+		(Some("LAUNCH_REVIEW"), text_message("Launched")),
+		(None, text_message("Review received")),
+	]))
+	.await;
+	let home = tempfile::tempdir().unwrap();
+	write_sandbox_config(home.path());
+	{
+		let path = home.path().join(".local/share/octomind/config/config.toml");
+		let mut config: octomind::config::Config = toml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+		config.log_level = octomind::config::LogLevel::Debug;
+		std::fs::write(&path, toml::to_string(&config).unwrap()).unwrap();
+	}
+	let data = home.path().join(".local/share/octomind");
+	std::fs::create_dir_all(data.join("taps/muvon/octomind-tap/agents")).unwrap();
+	let started = std::time::Instant::now();
+	macro_rules! mark {
+		($what:expr) => {
+			eprintln!("DIAG[{label}] t={:?} {}", started.elapsed(), $what)
+		};
+	}
+	mark!("spawn");
+	let mut client = AcpClient::spawn(home.path(), &url).await;
+	client
+		.request("initialize", json!({"protocolVersion":1,"clientCapabilities":{}}))
+		.await;
+	mark!("initialize answered");
+	let (session, _) = client
+		.request("session/new", json!({"cwd":home.path(),"mcpServers":[]}))
+		.await;
+	mark!("session/new answered");
+	for task in ["DEFINE_REVIEW", "LAUNCH_REVIEW"] {
+		if task == "LAUNCH_REVIEW" {
+			std::fs::write(
+				data.join("config/shadow.toml"),
+				"[[roles]]\nname='personal:review'\nsystem='WRONG_LOCAL_ROLE'\nwelcome=''\n",
+			)
+			.unwrap();
+		}
+		let (response, _) = client
+			.request(
+				"session/prompt",
+				json!({"sessionId":session["sessionId"],"prompt":[{"type":"text","text":task}]}),
+			)
+			.await;
+		assert_eq!(response["stopReason"], "end_turn");
+		mark!(format!("prompt {task} answered"));
+	}
+	tokio::time::timeout(Duration::from_secs(30), async {
+		loop {
+			{
+				let requests = captured.lock().unwrap();
+				if requests.iter().any(|r| {
+					r["messages"]
+						.as_array()
+						.unwrap()
+						.iter()
+						.any(|m| m["role"] == "system" && m.to_string().contains(SYSTEM))
+				}) {
+					break;
+				}
+			}
+			tokio::time::sleep(Duration::from_millis(20)).await;
+		}
+	})
+	.await
+	.unwrap();
+	mark!("child request seen by stub");
+	eprintln!(
+		"DIAG[{label}] stub requests so far: {:?}",
+		captured
+			.lock()
+			.unwrap()
+			.iter()
+			.map(|r| (r["model"].to_string(), r.to_string().len()))
+			.collect::<Vec<_>>()
+	);
+
+	let AcpClient {
+		mut child,
+		stdin,
+		reader,
+		stderr_tail,
+		..
+	} = client;
+	drop(stdin);
+	let eof = std::time::Instant::now();
+	mark!("stdin dropped");
+
+	async fn drain_remaining(
+		mut reader: BufReader<tokio::process::ChildStdout>,
+		eof: std::time::Instant,
+	) -> (usize, Vec<String>) {
+		let mut total = 0usize;
+		let mut lines = Vec::new();
+		loop {
+			let mut buf = String::new();
+			match reader.read_line(&mut buf).await {
+				Ok(0) | Err(_) => break,
+				Ok(_) => {
+					total += buf.len();
+					let msg: serde_json::Value = serde_json::from_str(buf.trim()).unwrap_or(serde_json::Value::Null);
+					let kind = msg
+						.pointer("/params/update/sessionUpdate")
+						.and_then(|v| v.as_str())
+						.or_else(|| msg.get("method").and_then(|m| m.as_str()))
+						.unwrap_or("response")
+						.to_string();
+					let meta: Vec<String> = msg
+						.pointer("/params/_meta")
+						.and_then(|m| m.as_object())
+						.map(|o| o.keys().map(String::from).collect())
+						.unwrap_or_default();
+					lines.push(format!("  +{:?} {}b {kind} {meta:?}", eof.elapsed(), buf.len()));
+				}
+			}
+		}
+		(total, lines)
+	}
+
+	let (drainer, unread) = if drain_stdout {
+		(
+			Some(tokio::spawn(async move { drain_remaining(reader, eof).await })),
+			None,
+		)
+	} else {
+		(None, Some(reader))
+	};
+	let status = tokio::time::timeout(Duration::from_secs(60), child.wait()).await;
+	mark!(format!(
+		"wait -> {:?}",
+		status.as_ref().map(|r| r.as_ref().map(|s| s.to_string()))
+	));
+	let (total, lines) = match drainer {
+		Some(task) => task.await.unwrap(),
+		None => drain_remaining(unread.unwrap(), eof).await,
+	};
+	mark!(format!("stdout after EOF: {total} bytes, {} lines", lines.len()));
+	for line in lines {
+		eprintln!("DIAG[{label}]{line}");
+	}
+	let log = std::fs::read_to_string(data.join("logs/acp-debug.log")).unwrap_or_default();
+	let kept: Vec<String> = log
+		.lines()
+		.filter(|l| {
+			l.contains("ACP:")
+				|| l.contains("Tap run")
+				|| l.contains("idle")
+				|| l.contains("connection")
+				|| l.contains("ERROR")
+				|| l.contains("WARN")
+		})
+		.map(|l| l.chars().rev().take(230).collect::<String>().chars().rev().collect())
+		.collect();
+	eprintln!(
+		"DIAG[{label}] acp-debug.log: {} lines total, {} kept",
+		log.lines().count(),
+		kept.len()
+	);
+	for line in kept.iter().rev().take(150).rev() {
+		eprintln!("DIAG[{label}] LOG {line}");
+	}
+	let tail = stderr_tail
+		.lock()
+		.map(|t| String::from_utf8_lossy(&t).to_string())
+		.unwrap_or_default();
+	if !tail.is_empty() {
+		eprintln!("DIAG[{label}] STDERR TAIL:\n{tail}");
+	}
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn diag_a_private_tap_shutdown_draining() {
+	diag_private_tap_shutdown(true, "drain").await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn diag_b_private_tap_shutdown_unread() {
+	diag_private_tap_shutdown(false, "unread").await;
+}

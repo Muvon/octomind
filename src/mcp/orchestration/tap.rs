@@ -738,9 +738,7 @@ async fn handle_run(call: &McpToolCall, config: &Config) -> Result<McpToolResult
 				),
 				Err(e) => (
 					TapJobStatus::Failed,
-					format!(
-						"[Tap-run '{id_owned}' ({role_owned}) failed]\n\n{e:#}\n\nDo not relaunch this delegation unchanged: complete the task with the tools you have, or report the blocker."
-					),
+					format!("[Tap-run '{id_owned}' ({role_owned}) failed]\n\n{e:#}"),
 				),
 			};
 			crate::session::inbox::push_inbox_message(crate::session::inbox::InboxMessage {

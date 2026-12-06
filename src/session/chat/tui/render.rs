@@ -17,6 +17,7 @@
 //! needs no cursor-position query.
 
 use super::completion::{Paint, Suggestion};
+use crate::session::chat::session::utils::format_number;
 use crate::utils::text::strip_ansi;
 use std::time::{Duration, SystemTime};
 use unicode_width::UnicodeWidthChar;
@@ -43,6 +44,8 @@ const BACKGROUND_MARK: &str = "  ◦ ";
 const JOB_ROWS: usize = 5;
 /// Room one job's name gets in the closed list's single row.
 const SUMMARY_LABEL_WIDTH: usize = 24;
+/// Spenders listed when the spend list is open; the rest are summed.
+const SPEND_ROWS: usize = 8;
 const SPINNER_FRAMES: [char; 8] = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧'];
 /// One spinner frame, as indicatif drew it before.
 pub(super) const SPINNER_FRAME: Duration = Duration::from_millis(100);
@@ -86,6 +89,26 @@ pub(super) struct BackgroundJob {
 	pub(super) started_at: SystemTime,
 }
 
+/// One thing that spent money in the session: the main agent, a subagent run,
+/// a layer, compaction, the built-in helpers or a plugin.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct UsageRow {
+	pub(super) kind: &'static str,
+	pub(super) name: String,
+	pub(super) model: Option<String>,
+	/// `None` when the provider did not price every call.
+	pub(super) cost: Option<f64>,
+	pub(super) input_tokens: u64,
+	pub(super) output_tokens: u64,
+	pub(super) cache_read_tokens: u64,
+}
+
+impl UsageRow {
+	pub(super) fn tokens(&self) -> u64 {
+		self.input_tokens + self.output_tokens + self.cache_read_tokens
+	}
+}
+
 pub(super) struct View<'a> {
 	pub(super) width: usize,
 	pub(super) height: usize,
@@ -95,6 +118,8 @@ pub(super) struct View<'a> {
 	/// Background work, oldest first, and whether its list is open (Ctrl+T).
 	pub(super) background: &'a [BackgroundJob],
 	pub(super) jobs_open: bool,
+	/// What the session spent, by spender, while that list is open (Ctrl+S).
+	pub(super) spend: &'a [UsageRow],
 	/// The clock the background jobs' running times are read against.
 	pub(super) now: SystemTime,
 	/// Queued messages, oldest first, each with whether it joins the running
@@ -218,11 +243,11 @@ fn activity_row(activity: &Activity, width: usize) -> String {
 	let frame = (activity.elapsed.as_millis() / SPINNER_FRAME.as_millis()) as usize % SPINNER_FRAMES.len();
 	let elapsed = if activity.elapsed.as_secs() > 0 {
 		format!(
-			"({} • Esc to interrupt)",
+			"({} • Esc to interrupt • Ctrl+S cost)",
 			crate::session::chat::animation::format_elapsed_time(activity.elapsed)
 		)
 	} else {
-		"(Esc to interrupt)".to_string()
+		"(Esc to interrupt • Ctrl+S cost)".to_string()
 	};
 	let lead = format!(" {} ", SPINNER_FRAMES[frame]);
 	let room = width.saturating_sub(text_width(&lead) + text_width(&elapsed) + 1);
@@ -262,6 +287,99 @@ fn background_rows(view: &View, width: usize) -> Vec<String> {
 	}
 	if jobs.len() > JOB_ROWS {
 		rows.push(dim_row(&format!("    … {} more", jobs.len() - JOB_ROWS)));
+	}
+	rows
+}
+
+fn dollars(cost: f64) -> String {
+	format!("${cost:.2}")
+}
+
+/// `text` followed by spaces up to `width` cells.
+fn pad(text: &str, width: usize) -> String {
+	format!("{text}{}", " ".repeat(width.saturating_sub(text_width(text))))
+}
+
+/// What the session spent, one dim row per spender, most expensive first, and
+/// a closing row of spend by model. Nothing when the list is closed.
+fn spend_rows(spend: &[UsageRow], width: usize) -> Vec<String> {
+	if spend.is_empty() {
+		return Vec::new();
+	}
+	let mut spenders: Vec<&UsageRow> = spend.iter().collect();
+	spenders.sort_by(|a, b| b.cost.unwrap_or(0.0).total_cmp(&a.cost.unwrap_or(0.0)));
+	let total: f64 = spenders.iter().filter_map(|row| row.cost).sum();
+	let tokens: u64 = spenders.iter().map(|row| row.tokens()).sum();
+	let dim_row = |text: &str| format!("{DIM}{}{RESET}", truncate(text.trim_end(), width - 1));
+	let mut rows = vec![dim_row(&format!(
+		"{BACKGROUND_MARK}{} spent · {} tokens · Ctrl+S to hide",
+		dollars(total),
+		format_number(tokens)
+	))];
+
+	let shown = &spenders[..spenders.len().min(SPEND_ROWS)];
+	let cost_cell = |row: &UsageRow| match row.cost {
+		Some(cost) => {
+			let share = if total > 0.0 {
+				(cost / total * 100.0).round()
+			} else {
+				0.0
+			};
+			format!("{} {share:>3}%", dollars(cost))
+		}
+		None => "unpriced".to_string(),
+	};
+	let column =
+		|cell: &dyn Fn(&UsageRow) -> String| shown.iter().map(|&row| text_width(&cell(row))).max().unwrap_or(0);
+	let kind_width = column(&|row| row.kind.to_string());
+	let name_width = column(&|row| row.name.clone());
+	let model_width = column(&|row| row.model.clone().unwrap_or_default());
+	let cost_width = column(&cost_cell);
+	for &row in shown {
+		let mut cells = vec![pad(row.kind, kind_width), pad(&row.name, name_width)];
+		if model_width > 0 {
+			cells.push(pad(row.model.as_deref().unwrap_or_default(), model_width));
+		}
+		let cost = cost_cell(row);
+		cells.push(format!("{}{cost}", " ".repeat(cost_width - text_width(&cost))));
+		cells.push(format!(
+			"{} in · {} out",
+			format_number(row.input_tokens),
+			format_number(row.output_tokens)
+		));
+		if row.cache_read_tokens > 0 {
+			cells.push(format!("{} cached", format_number(row.cache_read_tokens)));
+		}
+		rows.push(dim_row(&format!("    {}", cells.join(" · "))));
+	}
+	let rest = &spenders[shown.len()..];
+	if !rest.is_empty() {
+		let rest_cost: f64 = rest.iter().filter_map(|row| row.cost).sum();
+		rows.push(dim_row(&format!("    … {} more · {}", rest.len(), dollars(rest_cost))));
+	}
+
+	let mut by_model: Vec<(&str, f64)> = Vec::new();
+	let mut no_model = 0.0;
+	for row in &spenders {
+		let cost = row.cost.unwrap_or(0.0);
+		match row.model.as_deref() {
+			Some(model) => match by_model.iter_mut().find(|(name, _)| *name == model) {
+				Some((_, sum)) => *sum += cost,
+				None => by_model.push((model, cost)),
+			},
+			None => no_model += cost,
+		}
+	}
+	if !by_model.is_empty() {
+		by_model.sort_by(|a, b| b.1.total_cmp(&a.1));
+		if no_model > 0.0 {
+			by_model.push(("other", no_model));
+		}
+		let models: Vec<String> = by_model
+			.iter()
+			.map(|(model, cost)| format!("{model} {}", dollars(*cost)))
+			.collect();
+		rows.push(dim_row(&format!("    by model · {}", models.join(" · "))));
 	}
 	rows
 }
@@ -342,6 +460,7 @@ pub(super) fn frame(view: &View) -> Frame {
 		above.push(activity_row(activity, width));
 	}
 	above.extend(background_rows(view, width));
+	above.extend(spend_rows(view.spend, width));
 	for (text, _) in view.queued.iter().take(QUEUE_ROWS) {
 		let first_line = text.lines().next().unwrap_or_default();
 		let room = (width - 1).saturating_sub(text_width(QUEUED_MARK));

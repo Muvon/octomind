@@ -98,6 +98,8 @@ pub struct TapLiveState {
 	pub last_action: Option<String>,
 	/// Cumulative usage from the child's latest `octomind.usage` notification.
 	pub usage: Option<TapLiveUsage>,
+	/// Model the child runs on, from the same notification.
+	pub model: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -165,6 +167,9 @@ pub(crate) fn merge_history(history: &mut Vec<TapJobInfo>, runs: impl IntoIterat
 			}
 			if run.live.last_action.is_none() {
 				run.live.last_action = previous.live.last_action.clone();
+			}
+			if run.live.model.is_none() {
+				run.live.model = previous.live.model.clone();
 			}
 			*previous = run;
 		} else {
@@ -542,9 +547,12 @@ pub fn record_live_action(id: &str, action: String) {
 	with_live(id, |l| l.last_action = Some(action));
 }
 
-/// Record cumulative usage pushed by the run's `octomind.usage` notification.
-pub fn record_live_usage(id: &str, usage: TapLiveUsage) {
-	with_live(id, |l| l.usage = Some(usage));
+/// Record cumulative usage and the model pushed by the run's `octomind.usage` notification.
+pub fn record_live_usage(id: &str, usage: TapLiveUsage, model: Option<String>) {
+	with_live(id, |l| {
+		l.usage = Some(usage);
+		l.model = model;
+	});
 }
 
 fn with_live(id: &str, f: impl FnOnce(&mut TapLiveState)) {

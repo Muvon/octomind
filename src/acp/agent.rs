@@ -435,6 +435,7 @@ fn build_config_with_injected_servers(base_config: &Config, role: &str, servers:
 
 fn usage_notification(session: &mut ChatSession, session_id: &str) -> SessionNotification {
 	let usage = crate::session::chat::response::session_cost_payload(session, session_id.to_owned());
+	let model = session.session.info.model.clone();
 	let mut meta = serde_json::Map::new();
 	meta.insert(
 		"octomind.usage".to_owned(),
@@ -447,6 +448,7 @@ fn usage_notification(session: &mut ChatSession, session_id: &str) -> SessionNot
 			"cache_write_tokens": usage.cache_write_tokens,
 			"reasoning_tokens": usage.reasoning_tokens,
 			"supervisor_accounting": usage.supervisor_accounting,
+			"model": model,
 		}),
 	);
 	SessionNotification::new(

@@ -579,6 +579,7 @@ fn record_tap_live(run_id: &str, msg: &Value) {
 				cache_read_tokens: n("cache_read_tokens"),
 				cost: usage.get("session_cost").and_then(|v| v.as_f64()).unwrap_or(0.0),
 			},
+			usage.get("model").and_then(|v| v.as_str()).map(str::to_owned),
 		);
 		return;
 	}

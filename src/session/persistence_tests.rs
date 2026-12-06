@@ -773,6 +773,7 @@ fn snapshot_run(id: &str, status: crate::session::tap_runs::TapJobStatus) -> cra
 		live: crate::session::tap_runs::TapLiveState {
 			last_action: None,
 			usage: None,
+			model: None,
 		},
 	}
 }

@@ -351,6 +351,8 @@ pub(super) fn print_shortcuts_help() {
 		"Esc         - Interrupt the agent / close the menu",
 		"Ctrl+T      - Show or hide the list of jobs, agents and",
 		"              monitors running in the background",
+		"Ctrl+S      - Show or hide what the session spent, by",
+		"              agent, subagent, helper and model",
 		"Tab         - Complete command/file",
 		"Shift+Tab   - Search history",
 		"Ctrl+J      - Insert newline (also Alt+Enter)",

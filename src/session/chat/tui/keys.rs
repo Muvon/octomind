@@ -70,8 +70,9 @@ pub(super) fn input_loop(stop: Arc<AtomicBool>) {
 		let Some(session) = screen::with_screen(|screen| screen.session.clone()) else {
 			continue;
 		};
-		let background = screen::background_jobs(&session);
-		screen::with_screen(|screen| screen.tick(background));
+		let runs = crate::session::tap_runs::list_jobs_for(&session);
+		let background = screen::background_jobs(&session, &runs);
+		screen::with_screen(|screen| screen.tick(background, runs));
 	}
 }
 
@@ -250,6 +251,7 @@ fn edit_key(screen: &mut Screen, key: KeyEvent, effects: &mut Vec<Effect>) {
 		_ if ctrl(&key, 'l') => screen.clear_screen(),
 		_ if ctrl(&key, 'z') => effects.push(Effect::Suspend),
 		_ if ctrl(&key, 't') => screen.jobs_open = !screen.jobs_open && !screen.background.is_empty(),
+		_ if ctrl(&key, 's') => screen.spend_open = !screen.spend_open && !screen.spenders().is_empty(),
 		KeyCode::Home => composer.home(),
 		_ if ctrl(&key, 'a') => composer.home(),
 		_ if ctrl(&key, 'e') => {

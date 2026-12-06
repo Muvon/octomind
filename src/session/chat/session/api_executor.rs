@@ -282,6 +282,7 @@ async fn run_request_round<S: OutputSink>(
 			// track_exchange_cost() just updated total_cost; push it now so the
 			// animation (and next turn's start) shows the correct post-call value.
 			anim_state.update_cost(chat_session.session.info.total_cost);
+			crate::utils::terminal_output::set_usage(&chat_session.session.info);
 
 			// Display rate limit information if available
 			display_rate_limit_info(&response.exchange);

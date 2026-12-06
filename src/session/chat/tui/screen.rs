@@ -19,9 +19,11 @@
 
 use super::completion::{Completion, Paint, Suggestion};
 use super::composer::Composer;
-use super::render::{self, Activity, BackgroundJob, Prompt, View};
+use super::render::{self, Activity, BackgroundJob, Prompt, UsageRow, View};
 use super::{shell_input, PendingClipboardItem};
 use crate::session::cancellation::CancelHandle;
+use crate::session::tap_runs::{self, TapJobInfo};
+use crate::session::SessionInfo;
 use crate::utils::terminal_output::{Stream, TypedMessage};
 use crossterm::{cursor, queue, terminal};
 use std::collections::VecDeque;
@@ -78,6 +80,16 @@ pub(super) struct Question {
 	pub(super) draft_attachments: Vec<PendingClipboardItem>,
 }
 
+/// What the session spent, as the session loop last published it.
+#[derive(Default)]
+pub(super) struct Spend {
+	/// Main agent, layers, compaction, built-in helpers and plugins.
+	pub(super) rows: Vec<UsageRow>,
+	/// Subagent runs from the session record, so runs of an earlier process
+	/// count too; this process's runs are read live instead.
+	pub(super) runs: Vec<TapJobInfo>,
+}
+
 /// Text derived from the input box, recomputed only when the box changes.
 #[derive(Default)]
 struct Derived {
@@ -102,6 +114,12 @@ pub(super) struct Screen {
 	pub(super) background: Vec<BackgroundJob>,
 	/// Ctrl+T: list the background jobs one per row.
 	pub(super) jobs_open: bool,
+	pub(super) spend: Spend,
+	/// This process's subagent runs, as last read by the input thread, so the
+	/// spend list follows a running subagent's cost.
+	live_runs: Vec<TapJobInfo>,
+	/// Ctrl+S: list what the session spent, by spender and by model.
+	pub(super) spend_open: bool,
 	/// When the live area was last drawn, to keep the running times current.
 	drawn_at: Instant,
 	pub(super) composer: Composer,
@@ -193,6 +211,120 @@ pub fn set_activity(message: Option<String>) {
 	});
 }
 
+/// Publish what the session spent so far for the spend list (Ctrl+S).
+pub fn set_usage(info: &SessionInfo) {
+	let spend = Spend {
+		rows: usage_rows(info),
+		runs: info.agent_runs.clone(),
+	};
+	with_screen(|screen| {
+		if screen.session != info.name {
+			return;
+		}
+		screen.spend = spend;
+		if screen.spend_open {
+			screen.redraw();
+		}
+	});
+}
+
+/// The session's own spenders. Layer calls also count in the session's token
+/// totals, so the main agent's tokens are what is left after them.
+fn usage_rows(info: &SessionInfo) -> Vec<UsageRow> {
+	let row = |kind, name: &str, model: Option<&str>, cost, input_tokens, output_tokens| UsageRow {
+		kind,
+		name: name.to_string(),
+		model: model.map(str::to_string),
+		cost: Some(cost),
+		input_tokens,
+		output_tokens,
+		cache_read_tokens: 0,
+	};
+	let mut layers: Vec<UsageRow> = Vec::new();
+	for layer in &info.layer_stats {
+		let found = layers
+			.iter_mut()
+			.find(|row| row.name == layer.layer_type && row.model.as_deref() == Some(layer.model.as_str()));
+		match found {
+			Some(row) => {
+				row.cost = row.cost.map(|cost| cost + layer.cost);
+				row.input_tokens += layer.input_tokens;
+				row.output_tokens += layer.output_tokens;
+			}
+			None => layers.push(row(
+				"layer",
+				&layer.layer_type,
+				Some(layer.model.as_str()),
+				layer.cost,
+				layer.input_tokens,
+				layer.output_tokens,
+			)),
+		}
+	}
+	let layer_input: u64 = layers.iter().map(|row| row.input_tokens).sum();
+	let layer_output: u64 = layers.iter().map(|row| row.output_tokens).sum();
+	let mut rows = vec![UsageRow {
+		kind: "main",
+		name: info.role.clone(),
+		model: Some(info.model.clone()),
+		cost: info.main_cost,
+		input_tokens: info.input_tokens.saturating_sub(layer_input),
+		output_tokens: info.output_tokens.saturating_sub(layer_output),
+		cache_read_tokens: info.cache_read_tokens,
+	}];
+	rows.extend(layers);
+
+	let compression = &info.compression_stats;
+	rows.push(row(
+		"helper",
+		"compaction",
+		None,
+		compression.cost,
+		compression.input_tokens,
+		compression.output_tokens + compression.reasoning_tokens,
+	));
+	// The report's totals hold the built-in helpers and the plugins together;
+	// the plugins are taken out by the same rule the report adds them in.
+	let accounting = &info.supervisor_accounting;
+	let mut plugins: Vec<UsageRow> = Vec::new();
+	if accounting.plugin_reports.is_empty() {
+		plugins.extend(accounting.plugin_usage.iter().map(|(label, usage)| {
+			row(
+				"plugin",
+				label,
+				None,
+				usage.cost,
+				usage.input_tokens,
+				usage.output_tokens + usage.reasoning_tokens,
+			)
+		}));
+	}
+	plugins.extend(accounting.plugin_reports.iter().map(|(plugin, report)| {
+		row(
+			"plugin",
+			plugin,
+			None,
+			report.totals.cost,
+			report.totals.input_tokens,
+			report.totals.output_tokens + report.totals.reasoning_tokens,
+		)
+	}));
+	let totals = crate::session::accounting::report::SupervisorReport::for_session(info).totals;
+	let plugin_cost: f64 = plugins.iter().filter_map(|row| row.cost).sum();
+	let plugin_input: u64 = plugins.iter().map(|row| row.input_tokens).sum();
+	let plugin_output: u64 = plugins.iter().map(|row| row.output_tokens).sum();
+	rows.push(row(
+		"helper",
+		"built-in",
+		None,
+		(totals.cost - plugin_cost).max(0.0),
+		totals.input_tokens.saturating_sub(plugin_input),
+		(totals.output_tokens + totals.reasoning_tokens).saturating_sub(plugin_output),
+	));
+	rows.extend(plugins);
+	rows
+}
+
 /// Ask one line in the input box. `None` when there is no live area;
 /// `Some(None)` when the user dismissed the question.
 pub fn ask_line(question: &str) -> Option<Option<String>> {
@@ -269,7 +401,7 @@ pub(super) fn terminal_size() -> (usize, usize) {
 /// `/status` lists. Read by session id, so the input thread needs no session
 /// context, and before taking the screen lock, so the job registries are never
 /// locked inside it.
-pub(super) fn background_jobs(session_id: &str) -> Vec<BackgroundJob> {
+pub(super) fn background_jobs(session_id: &str, runs: &[TapJobInfo]) -> Vec<BackgroundJob> {
 	let first_line = |text: &str| text.lines().next().unwrap_or_default().trim().to_string();
 	let mut jobs: Vec<BackgroundJob> = crate::session::shell_jobs::pending_resources_for_session(session_id)
 		.into_iter()
@@ -285,13 +417,12 @@ pub(super) fn background_jobs(session_id: &str) -> Vec<BackgroundJob> {
 		})
 		.collect();
 	jobs.extend(
-		crate::session::tap_runs::list_jobs_for(session_id)
-			.into_iter()
-			.filter(|run| run.status == crate::session::tap_runs::TapJobStatus::Running)
+		runs.iter()
+			.filter(|run| run.status == tap_runs::TapJobStatus::Running)
 			.map(|run| BackgroundJob {
 				kind: "agent",
 				detail: run.live.last_action.as_deref().map(first_line),
-				label: run.role,
+				label: run.role.clone(),
 				started_at: run.started_at,
 			}),
 	);
@@ -343,6 +474,9 @@ impl Screen {
 			activity: None,
 			background: Vec::new(),
 			jobs_open: false,
+			spend: Spend::default(),
+			live_runs: Vec::new(),
+			spend_open: false,
 			drawn_at: Instant::now(),
 			composer,
 			completion,
@@ -425,16 +559,42 @@ impl Screen {
 	/// Keep the spinner turning while the activity row shows, and the
 	/// background row current: redrawn when its jobs change, and every second
 	/// for their running times.
-	pub(super) fn tick(&mut self, background: Vec<BackgroundJob>) {
+	pub(super) fn tick(&mut self, background: Vec<BackgroundJob>, runs: Vec<TapJobInfo>) {
 		let changed = background != self.background;
 		if changed {
 			self.background = background;
 			self.jobs_open &= !self.background.is_empty();
 		}
+		let spend_changed = runs != self.live_runs;
+		if spend_changed {
+			self.live_runs = runs;
+		}
 		let clock_due = !self.background.is_empty() && self.drawn_at.elapsed() >= BACKGROUND_CLOCK;
-		if changed || clock_due || self.activity.is_some() {
+		if changed || (spend_changed && self.spend_open) || clock_due || self.activity.is_some() {
 			self.redraw();
 		}
+	}
+
+	/// Every spender with something to show: the published rows, then one row
+	/// per subagent run, with this process's runs read live.
+	pub(super) fn spenders(&self) -> Vec<UsageRow> {
+		let mut runs = self.spend.runs.clone();
+		tap_runs::merge_history(&mut runs, self.live_runs.clone());
+		let mut rows = self.spend.rows.clone();
+		rows.extend(runs.into_iter().filter_map(|run| {
+			let usage = run.live.usage?;
+			Some(UsageRow {
+				kind: "agent",
+				name: run.role,
+				model: run.live.model,
+				cost: Some(usage.cost),
+				input_tokens: usage.input_tokens,
+				output_tokens: usage.output_tokens,
+				cache_read_tokens: usage.cache_read_tokens,
+			})
+		}));
+		rows.retain(|row| row.cost.is_some_and(|cost| cost > 0.0) || row.tokens() > 0);
+		rows
 	}
 
 	/// Erase the live area and leave it off until the next draw.
@@ -539,6 +699,7 @@ impl Screen {
 		} else {
 			String::new()
 		};
+		let spend = if self.spend_open { self.spenders() } else { Vec::new() };
 		let view = View {
 			width,
 			height,
@@ -549,6 +710,7 @@ impl Screen {
 			}),
 			background: &self.background,
 			jobs_open: self.jobs_open,
+			spend: &spend,
 			now: SystemTime::now(),
 			// The running turn takes messages only from the front of the queue,
 			// so one behind a command waits for the turn to end as well.

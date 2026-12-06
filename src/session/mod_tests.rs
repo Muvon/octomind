@@ -837,6 +837,7 @@ fn agent_run(id: &str, status: tap_runs::TapJobStatus, cost: Option<f64>) -> tap
 				cache_read_tokens: 1,
 				cost,
 			}),
+			model: None,
 		},
 	}
 }

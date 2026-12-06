@@ -223,6 +223,7 @@ async fn find_job_and_live_updates_return_a_snapshot() {
 				cache_read_tokens: 2,
 				cost: 0.25,
 			},
+			Some("sonnet-5-5".to_string()),
 		);
 		// Updates for an unknown id must neither create a job nor touch "live".
 		record_live_action("missing", "ignored".to_string());
@@ -234,6 +235,7 @@ async fn find_job_and_live_updates_return_a_snapshot() {
 				cache_read_tokens: 99,
 				cost: 9.0,
 			},
+			Some("ignored".to_string()),
 		);
 		(find_job("live"), find_job("missing"), list_jobs().len())
 	})
@@ -251,6 +253,7 @@ async fn find_job_and_live_updates_return_a_snapshot() {
 	assert_eq!(usage.output_tokens, 5);
 	assert_eq!(usage.cache_read_tokens, 2);
 	assert_eq!(usage.cost, 0.25);
+	assert_eq!(snapshot.live.model.as_deref(), Some("sonnet-5-5"));
 }
 
 #[tokio::test]
@@ -620,6 +623,7 @@ fn run_info(id: &str, status: TapJobStatus, usage_cost: Option<f64>, last_action
 				cache_read_tokens: cost as u64,
 				cost,
 			}),
+			model: None,
 		},
 	}
 }

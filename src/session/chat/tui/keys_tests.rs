@@ -262,6 +262,28 @@ fn ctrl_t_opens_the_job_list_only_while_jobs_run() {
 }
 
 #[test]
+fn ctrl_s_opens_the_spend_list_only_once_something_was_spent() {
+	let (mut screen, _submissions) = screen();
+	press(&mut screen, KeyCode::Char('s'), KeyModifiers::CONTROL);
+	assert!(!screen.spend_open);
+
+	screen.spend.rows = vec![crate::session::chat::tui::render::UsageRow {
+		kind: "main",
+		name: "developer".to_string(),
+		model: Some("opus".to_string()),
+		cost: Some(0.5),
+		input_tokens: 10,
+		output_tokens: 5,
+		cache_read_tokens: 0,
+	}];
+	press(&mut screen, KeyCode::Char('s'), KeyModifiers::CONTROL);
+	assert!(screen.spend_open);
+	press(&mut screen, KeyCode::Char('s'), KeyModifiers::CONTROL);
+	assert!(!screen.spend_open);
+	assert!(screen.composer.is_empty());
+}
+
+#[test]
 fn a_leading_space_keeps_the_line_out_of_history() {
 	let (mut screen, _submissions) = screen();
 	type_text(&mut screen, " secret");

@@ -117,6 +117,10 @@ mod live_area {
 		tui::set_activity(message)
 	}
 
+	pub fn set_usage(info: &crate::session::SessionInfo) {
+		tui::set_usage(info)
+	}
+
 	pub fn take_typed_messages() -> Vec<TypedMessage> {
 		tui::take_typed_messages()
 	}
@@ -146,6 +150,8 @@ mod live_area {
 
 	pub fn set_activity(_message: Option<String>) {}
 
+	pub fn set_usage(_info: &crate::session::SessionInfo) {}
+
 	pub fn take_typed_messages() -> Vec<TypedMessage> {
 		Vec::new()
 	}
@@ -153,6 +159,8 @@ mod live_area {
 
 /// Show (`Some`) or clear (`None`) the activity row of the input area.
 pub use live_area::set_activity;
+/// Publish what the session spent for the input area's spend list (Ctrl+S).
+pub use live_area::set_usage;
 /// Whether the activity row of the interactive input area replaces the spinner.
 pub use live_area::shows_activity;
 /// Messages typed while the agent works that can join the running turn now.

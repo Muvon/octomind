@@ -22,6 +22,7 @@ fn view(text: &str, cursor: usize, width: usize) -> View<'static> {
 		activity: None,
 		background: &[],
 		jobs_open: false,
+		spend: &[],
 		now: SystemTime::UNIX_EPOCH,
 		queued: Vec::new(),
 		prompt: Prompt::Rail,
@@ -154,6 +155,54 @@ fn background_jobs_show_in_one_row_under_the_activity() {
 		"  ◦ 2 in background · Ctrl+T to list · cargo test 3m 12s · developer 45s"
 	);
 	assert_eq!(rows[2], "▍ 〉");
+}
+
+fn spender(kind: &'static str, name: &str, model: Option<&str>, cost: f64, tokens: [u64; 3]) -> UsageRow {
+	UsageRow {
+		kind,
+		name: name.to_string(),
+		model: model.map(str::to_string),
+		cost: Some(cost),
+		input_tokens: tokens[0],
+		output_tokens: tokens[1],
+		cache_read_tokens: tokens[2],
+	}
+}
+
+#[test]
+fn the_spend_list_ranks_spenders_and_sums_spend_by_model() {
+	let spend = [
+		spender("helper", "compaction", None, 0.07, [5_000, 1_000, 0]),
+		spender("main", "developer", Some("opus"), 0.52, [1_200_000, 18_000, 940_000]),
+		spender("agent", "writer", Some("sonnet"), 0.21, [310_000, 9_000, 0]),
+	];
+	let mut v = view("", 0, 120);
+	v.spend = &spend;
+	let rows = plain(&frame(&v));
+	assert_eq!(
+		rows,
+		[
+			"  ◦ $0.80 spent · 2.5M tokens · Ctrl+S to hide",
+			"    main   · developer  · opus   · $0.52  65% · 1.2M in · 18K out · 940K cached",
+			"    agent  · writer     · sonnet · $0.21  26% · 310K in · 9K out",
+			"    helper · compaction ·        · $0.07   9% · 5K in · 1K out",
+			"    by model · opus $0.52 · sonnet $0.21 · other $0.07",
+			"▍ 〉",
+		]
+	);
+}
+
+#[test]
+fn the_spend_list_sums_spenders_past_its_rows() {
+	let spend: Vec<UsageRow> = (1..=10)
+		.map(|n| spender("agent", &format!("tester {n}"), None, n as f64, [n, 0, 0]))
+		.collect();
+	let mut v = view("", 0, 120);
+	v.spend = &spend;
+	let rows = plain(&frame(&v));
+	assert_eq!(rows[1], "    agent · tester 10 · $10.00  18% · 10 in · 0 out");
+	assert_eq!(rows[9], "    … 2 more · $3.00");
+	assert_eq!(rows[10], "▍ 〉");
 }
 
 #[test]

@@ -1617,6 +1617,40 @@ async fn exec_parallel_counts_cost_of_failed_attempts() {
 
 #[cfg(unix)]
 #[tokio::test]
+async fn exec_parallel_counts_cost_of_timed_out_attempts() {
+	install_step_fixture();
+	let wf: WorkflowDef = toml::from_str(
+		r#"
+		name = "wf"
+		[[steps]]
+		parallel = true
+		name = "fan"
+		min_success = 1
+		[[steps.run]]
+		name = "good"
+		role = "developer:general"
+		prompt = "SUCCEED: alpha"
+		[[steps.run]]
+		name = "slow"
+		role = "developer:general"
+		prompt = "TIMEOUT: beta"
+		timeout = 1
+		retries = 1
+		"#,
+	)
+	.expect("workflow parses");
+	let mut ex = executor_for("wf", false);
+	ex.exec_node(&wf.steps[0], "DO")
+		.await
+		.expect("one success meets min_success");
+	// The successful branch costs $0.01; each of the two timed-out attempts
+	// already spent $0.002 before the deadline and must count toward the totals.
+	assert!((ex.totals.cost - 0.014).abs() < 1e-9, "got {}", ex.totals.cost);
+	assert_eq!(ex.totals.input_tokens, 60);
+}
+
+#[cfg(unix)]
+#[tokio::test]
 async fn exec_conditional_matched_branch_succeeds_and_skips_the_rest() {
 	install_step_fixture();
 	let wf: WorkflowDef = toml::from_str(

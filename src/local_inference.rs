@@ -21,24 +21,35 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 
 pub(crate) const MAX_SERVICE_LINE_BYTES: usize = 8 * 1024 * 1024;
 
+/// How often a waiter re-tries the election lock. A file lock has nothing to
+/// await, and taking it blocking on a pool thread cannot be cancelled: the
+/// runtime waits for that thread at shutdown, which pinned every process that
+/// reached this wait to the owner's whole model download.
+const ELECTION_RETRY_DELAY: std::time::Duration = std::time::Duration::from_millis(50);
+
+/// Take the exclusive election lock on `path`, waiting for its holder in
+/// cancellable steps: dropping this future stops waiting at once.
 pub(crate) async fn election_lock(path: &Path) -> Result<File> {
 	let path = path.with_extension("lock");
-	tokio::task::spawn_blocking(move || {
-		let mut options = std::fs::OpenOptions::new();
-		options.read(true).write(true).create(true).truncate(false);
-		#[cfg(unix)]
-		{
-			use std::os::unix::fs::OpenOptionsExt;
-			options.mode(0o600);
+	let mut options = std::fs::OpenOptions::new();
+	options.read(true).write(true).create(true).truncate(false);
+	#[cfg(unix)]
+	{
+		use std::os::unix::fs::OpenOptionsExt;
+		options.mode(0o600);
+	}
+	let file = options
+		.open(&path)
+		.with_context(|| format!("failed to open {}", path.display()))?;
+	loop {
+		match file.try_lock() {
+			Ok(()) => return Ok(file),
+			Err(std::fs::TryLockError::WouldBlock) => tokio::time::sleep(ELECTION_RETRY_DELAY).await,
+			Err(std::fs::TryLockError::Error(error)) => {
+				return Err(error).with_context(|| format!("failed to lock {}", path.display()));
+			}
 		}
-		let file = options
-			.open(&path)
-			.with_context(|| format!("failed to open {}", path.display()))?;
-		file.lock()
-			.with_context(|| format!("failed to lock {}", path.display()))?;
-		Ok(file)
-	})
-	.await?
+	}
 }
 
 pub(crate) fn publish(path: &Path, endpoint: &impl Serialize) -> Result<()> {
@@ -92,3 +103,7 @@ pub(crate) async fn write_line<W: tokio::io::AsyncWrite + Unpin>(stream: &mut W,
 	stream.write_all(b"\n").await?;
 	Ok(())
 }
+
+#[cfg(test)]
+#[path = "local_inference_tests.rs"]
+mod tests;

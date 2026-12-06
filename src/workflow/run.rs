@@ -566,10 +566,9 @@ impl Executor {
 							));
 						}
 						RunOutcome::Timeout(stats) => {
-							last_err = Some(format!(
-								"timed out after {}s (attempt {attempt}/{max_attempts})",
-								stats.duration.as_secs()
-							));
+							let secs = stats.duration.as_secs();
+							failed_attempts.push(stats);
+							last_err = Some(format!("timed out after {secs}s (attempt {attempt}/{max_attempts})"));
 						}
 						RunOutcome::SpawnError { source: e, stderr_tail } => {
 							last_err = Some(with_stderr(format!("spawn error: {e}"), &stderr_tail));

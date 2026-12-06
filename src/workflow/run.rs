@@ -404,7 +404,10 @@ impl Executor {
 						&stderr_tail,
 					));
 				}
-				RunOutcome::Timeout(elapsed) => {
+				RunOutcome::Timeout(stats) => {
+					let elapsed = stats.duration;
+					let stats = self.fold_stats(&s.name, s.session, &stats);
+					self.totals.add(&stats);
 					last_err = Some(format!(
 						"timed out after {}s (attempt {attempt}/{max_attempts})",
 						elapsed.as_secs()
@@ -552,10 +555,10 @@ impl Executor {
 								&stderr_tail,
 							));
 						}
-						RunOutcome::Timeout(e) => {
+						RunOutcome::Timeout(stats) => {
 							last_err = Some(format!(
 								"timed out after {}s (attempt {attempt}/{max_attempts})",
-								e.as_secs()
+								stats.duration.as_secs()
 							));
 						}
 						RunOutcome::SpawnError { source: e, stderr_tail } => {
@@ -938,7 +941,12 @@ fn continue_delta(base: &mut StepStats, current: &StepStats) -> StepStats {
 		tool_count: current.tool_count,
 		tool_failed: current.tool_failed,
 	};
-	*base = current.clone();
+	// Cumulative figures only grow, so a drop means this run reported nothing
+	// (e.g. it timed out before its first cost frame). Keeping the old baseline
+	// stops the next resume from counting the whole session again.
+	if current.total_tokens() >= base.total_tokens() {
+		*base = current.clone();
+	}
 	folded
 }
 

@@ -125,6 +125,19 @@ fn continue_delta_clamps_nonmonotonic_drop() {
 }
 
 #[test]
+fn continue_delta_keeps_baseline_when_a_run_reports_nothing() {
+	// A resumed step that times out before its first cost frame reports zeros;
+	// the retry must count only its own turn, not the whole session again.
+	let mut base = StepStats::default();
+	let _ = continue_delta(&mut base, &cumulative(0.45, 450));
+	let silent = continue_delta(&mut base, &StepStats::default());
+	assert_eq!(silent.cost, 0.0);
+	let retry = continue_delta(&mut base, &cumulative(0.50, 500));
+	assert!((retry.cost - 0.05).abs() < 1e-9, "got {}", retry.cost);
+	assert_eq!(retry.total_tokens(), 50);
+}
+
+#[test]
 fn graph_edge_selects_condition_then_default() {
 	let edges = vec![
 		Edge {
@@ -1225,7 +1238,8 @@ fn continued_steps_preserve_five_category_totals() {
 const FIXTURE_SCRIPT: &str = r#"#!/bin/sh
 # Behavior is selected by the prompt on stdin:
 #   *EMPTY*   → emits a cost frame but no assistant text (RunOutcome::Empty)
-#   *TIMEOUT* → sleeps past any step timeout (RunOutcome::Timeout)
+#   *TIMEOUT* → emits a cost frame, then sleeps past any step timeout
+#               (RunOutcome::Timeout)
 #   *FAIL*    → writes to stderr and exits 3 (RunOutcome::NonZero)
 #   otherwise → echoes the prompt as an assistant frame plus a cost frame
 prompt=$(cat)
@@ -1234,6 +1248,7 @@ case "$prompt" in
 		printf '%s\n' '{"type":"cost","session_tokens":10,"session_cost":0.001,"input_tokens":10,"output_tokens":0,"cache_read_tokens":0,"cache_write_tokens":0,"reasoning_tokens":0,"session_id":"s"}'
 		;;
 	*TIMEOUT*)
+		printf '%s\n' '{"type":"cost","session_tokens":10,"session_cost":0.002,"input_tokens":10,"output_tokens":0,"cache_read_tokens":0,"cache_write_tokens":0,"reasoning_tokens":0,"session_id":"s"}'
 		sleep 30
 		;;
 	*FAIL*)
@@ -1377,6 +1392,34 @@ async fn exec_sequential_timeout_reports_elapsed_seconds() {
 		.expect_err("timeout must fail the step");
 	let msg = err.to_string();
 	assert!(msg.contains("timed out after 1s (attempt 1/1)"), "got: {msg}");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn exec_sequential_timeout_folds_spent_cost_into_totals() {
+	install_step_fixture();
+	let wf: WorkflowDef = toml::from_str(
+		r#"
+		name = "wf"
+		[[steps]]
+		name = "slow"
+		role = "developer:general"
+		prompt = "TIMEOUT: sleep forever"
+		timeout = 1
+		retries = 1
+		"#,
+	)
+	.expect("workflow parses");
+	let Step::Sequential(s) = &wf.steps[0] else {
+		panic!("expected a sequential step");
+	};
+	let mut ex = executor_for("wf", false);
+	ex.exec_sequential(s, "DO", "")
+		.await
+		.expect_err("timeout must fail the step");
+	// Each timed-out attempt already spent its streamed cost; both count.
+	assert!((ex.totals.cost - 0.004).abs() < 1e-9, "got: {}", ex.totals.cost);
+	assert_eq!(ex.totals.input_tokens, 20);
 }
 
 #[cfg(unix)]

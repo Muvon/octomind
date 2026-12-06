@@ -41,13 +41,15 @@ pub struct SessionReport {
 }
 
 /// Project of a generated session name `YYMMDD-<project>-HHMM-<id>` (see
-/// `generate_session_name`); a custom `--name` is its own project.
+/// `generate_session_name`); a custom `--name` is its own project. The id is two words
+/// (`quiet-lark`), or one dash-free part in older names.
 pub fn project_of(name: &str) -> &str {
 	let digits = |part: &str, len: usize| part.len() == len && part.bytes().all(|b| b.is_ascii_digit());
-	let parts = name
-		.split_once('-')
-		.and_then(|(date, rest)| rest.rsplit_once('-').map(|(rest, _id)| (date, rest)))
-		.and_then(|(date, rest)| rest.rsplit_once('-').map(|(project, time)| (date, project, time)));
+	let parts = name.split_once('-').and_then(|(date, rest)| {
+		let body = octolib::utils::scoped_id::strip_handle(rest)
+			.or_else(|| rest.rsplit_once('-').map(|(body, _id)| body))?;
+		body.rsplit_once('-').map(|(project, time)| (date, project, time))
+	});
 	match parts {
 		Some((date, project, time)) if digits(date, 6) && digits(time, 4) && !project.is_empty() => project,
 		_ => name,

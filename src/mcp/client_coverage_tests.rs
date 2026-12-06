@@ -3641,7 +3641,7 @@ async fn remote_skill_loads_verified_files_only_after_approval() {
 		assert!(content.contains("Follow the checklist."));
 		assert!(content.contains(REFERENCE));
 		let manifest = content.lines().find_map(|line| line.strip_prefix("Manifest ")).unwrap();
-		assert!(manifest.strip_prefix("manifest").unwrap().parse::<u64>().unwrap() > 0);
+		assert_eq!(octolib::utils::scoped_id::strip_handle(manifest), Some("manifest"), "{manifest}");
 		assert_eq!(reads.load(Ordering::SeqCst), 1);
 
 		let supporting =
@@ -3757,10 +3757,12 @@ fn launched_job(result: &rmcp::model::CallToolResult) -> String {
 		.split_once('`')
 		.unwrap()
 		.0;
-	assert!(id
-		.strip_prefix("job")
-		.and_then(|n| n.split_once('-'))
-		.is_some_and(|(run, seq)| run.parse::<u64>().is_ok() && seq.parse::<u64>().is_ok()));
+	assert!(
+		id.rsplit_once('-').is_some_and(|(namespace, seq)| {
+			octolib::utils::scoped_id::strip_handle(namespace) == Some("job") && seq.parse::<u64>().is_ok()
+		}),
+		"{id}"
+	);
 	assert_eq!(notice.matches(id).count(), 1);
 	id.to_owned()
 }

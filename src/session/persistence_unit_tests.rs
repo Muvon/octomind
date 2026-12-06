@@ -737,13 +737,14 @@ fn resume_recent_uses_the_whole_project_name_across_generated_id_formats() {
 	let _guard = DataDirGuard::new();
 	let project = Path::new("/work/cointrapper");
 	let old = "261129-cointrapper-1257-0188";
-	let new = "261201-cointrapper-1845-session114";
+	let new = "261201-cointrapper-1845-quiet-lark";
 	let lines = [summary_json_line(&test_session_info("x"), 1)];
 	let old_path = write_named_session(old, &lines);
 	set_mtime(&old_path, 1_000);
 	set_mtime(&write_named_session(new, &lines), 2_000);
 	for unrelated in [
 		"261201-cointrapper-web-2355-session128",
+		"261201-cointrapper-web-2355-vast-goat",
 		"261129-125700-web-cointrapper-abcd1234",
 	] {
 		set_mtime(&write_named_session(unrelated, &lines), 3_000);

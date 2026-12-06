@@ -544,13 +544,13 @@ These are JSON argument objects for separate MCP calls:
 Use the actual `id` returned by `run` in place of the illustrative ID below:
 
 ```json
-{"action": "stop", "session": "tap-my-agents-run3"}
+{"action": "stop", "session": "tap-my-agents-quiet-lark"}
 ```
 
 After a run has stopped or finished, resume it within the same parent session:
 
 ```json
-{"action": "run", "session": "tap-my-agents-run3", "prompt": "Summarize your conclusions"}
+{"action": "run", "session": "tap-my-agents-quiet-lark", "prompt": "Summarize your conclusions"}
 ```
 
 `model` optionally overrides the child model without changing the role. When omitted, a new run uses the configured model and a resumed run keeps its saved model.
@@ -564,8 +564,9 @@ To activate capabilities matching an intent in the current session, use the addi
 {"action": "capability", "prompt": "Search the codebase for authentication handlers"}
 ```
 
-Each `run` returns a run id of the form `tap-<role-with-dashes>-runN` (e.g. `tap-my-agents-run3` for
-`my-agents`). Use that id to `stop` a run or to resume it (pass it back as `session` on a subsequent `run`).
+Each `run` returns a run id of the form `tap-<role-with-dashes>-<adjective>-<noun>` (e.g.
+`tap-my-agents-quiet-lark` for `my-agents`). No two runs get the same pair of words, and neighbouring runs share
+neither word. Use that id to `stop` a run or to resume it (pass it back as `session` on a subsequent `run`).
 
 Without `role`, `run` [matches the brief](../usage/07-mcp-tools.md#agent-matching) first against reachable
 agent headers, then against a blend of headers and owned-skill metadata across the catalog. Only a reachable agent

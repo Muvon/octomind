@@ -98,7 +98,7 @@ Actions:
 				},
 				"session": {
 					"type": "string",
-					"description": "Run id (e.g. 'tap-developer-run3'). Required for stop or send. For run, supply this to resume an existing run instead of starting fresh."
+					"description": "Run id (e.g. 'tap-developer-quiet-lark'). Required for stop or send. For run, supply this to resume an existing run instead of starting fresh."
 				},
 				"readonly": {
 					"type": "boolean",

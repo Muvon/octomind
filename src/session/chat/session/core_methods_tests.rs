@@ -242,7 +242,8 @@ async fn initialize_resume_puts_the_logged_plan_and_schedule_into_the_session_st
 	};
 	let schedule = crate::session::context::get_schedule_storage(&name);
 	let first_id = schedule.lock().unwrap().next_id().unwrap();
-	assert_eq!(first_id, "schedule1-1");
+	let namespace = first_id.strip_suffix("-1").expect("first schedule in its namespace");
+	assert_eq!(octolib::utils::scoped_id::strip_handle(namespace), Some("schedule"), "{first_id}");
 	let entry = ScheduleEntry::new(
 		first_id.clone(),
 		"logged entry".to_string(),
@@ -288,7 +289,11 @@ async fn initialize_resume_puts_the_logged_plan_and_schedule_into_the_session_st
 	{
 		let mut store = schedule_store.lock().unwrap();
 		assert_eq!(store.entries()[0].id, first_id);
-		assert_eq!(store.next_id().unwrap(), "schedule2-1");
+		// The lost counter hands out the saved namespace again; the store skips it for the next one.
+		let next = store.next_id().unwrap();
+		let next_namespace = next.strip_suffix("-1").expect("first schedule in its namespace");
+		assert_eq!(octolib::utils::scoped_id::strip_handle(next_namespace), Some("schedule"), "{next}");
+		assert_ne!(next, first_id);
 	}
 	let descriptions: Vec<String> = schedule_store
 		.lock()
@@ -1091,19 +1096,24 @@ async fn a_read_only_session_stays_read_only_on_resume_with_or_without_the_flag(
 #[tokio::test]
 async fn fresh_bound_tap_cannot_claim_an_existing_named_transcript() {
 	let _data = DataDirGuard::new();
-	let first = initialized_named_session("tap-developer-run1").await;
+	let taken = crate::session::tap_runs::generate_id("developer").unwrap();
+	let first = initialized_named_session(&taken).await;
 	let file = first.session.session_file.unwrap();
 	let before = std::fs::read(&file).unwrap();
 	let mut config = test_config();
 	config.bound_tap_run = true;
-	assert!(ChatSession::initialize(
-		SessionInitParams::new(&config, "assistant").with_name("tap-developer-run1".into())
-	)
-	.await
-	.is_err());
+	assert!(
+		ChatSession::initialize(SessionInitParams::new(&config, "assistant").with_name(taken.clone()))
+			.await
+			.is_err()
+	);
 	assert_eq!(std::fs::read(file).unwrap(), before);
+	// A lost counter starts over; the generator skips the transcript already named so.
+	let counter = crate::directories::get_sessions_dir().unwrap().join("handles").join("global").join("run");
+	std::fs::remove_file(counter).unwrap();
 	let id = crate::session::tap_runs::generate_id("developer").unwrap();
-	assert_eq!(id, "tap-developer-run2");
+	assert_ne!(id, taken);
+	assert_eq!(octolib::utils::scoped_id::strip_handle(&id), Some("tap-developer"), "{id}");
 	let fresh = ChatSession::initialize(SessionInitParams::new(&config, "assistant").with_name(id.clone()))
 		.await
 		.unwrap();

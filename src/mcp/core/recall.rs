@@ -48,7 +48,7 @@ pub fn get_recall_function() -> McpFunction {
 		annotations: Some(rmcp::model::ToolAnnotations::new().read_only(true).open_world(false)),
 		description: "Retrieve the verbatim archived messages behind compressed-context block IDs.
 
-After conversation compression, the summary's <folded_state> units cite block IDs like block17 (refs attribute), and archived tool packets are listed with the same IDs. The raw messages are archived losslessly; this tool returns them exactly as they were.
+After conversation compression, the summary's <folded_state> units cite block IDs like block-civil-dove (refs attribute), and archived tool packets are listed with the same IDs. The raw messages are archived losslessly; this tool returns them exactly as they were.
 
 Use when the summary elided something you now need — exact code, error text, tool output, or user wording. Do not guess elided content; recall it. Max 2 block IDs per call; call again for more."
 			.to_string(),
@@ -60,7 +60,7 @@ Use when the summary elided something you now need — exact code, error text, t
 					"items": { "type": "string" },
 					"minItems": 1,
 					"maxItems": MAX_BLOCKS_PER_CALL,
-					"description": "Block IDs to dereference (as cited in <folded_state> refs, e.g. \"block17\")"
+					"description": "Block IDs to dereference (as cited in <folded_state> refs, e.g. \"block-civil-dove\")"
 				}
 			},
 			"required": ["ids"],

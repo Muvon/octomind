@@ -108,7 +108,7 @@ async fn test_monitor_start_list_stop_lifecycle() {
 			.and_then(|s| s.split_once("]."))
 			.unwrap()
 			.0;
-		assert!(id.strip_prefix("monitor").unwrap().parse::<u64>().unwrap() > 0);
+		assert_eq!(octolib::utils::scoped_id::strip_handle(id), Some("monitor"), "{id}");
 		// A short-lived command may already be finished when stop reaches it.
 		let _ = execute_monitor_tool(&monitor_call(serde_json::json!({"action":"stop","id":id})))
 			.await

@@ -191,13 +191,13 @@ checklist:
 ### `recall` — Retrieve Archived Compression Blocks
 
 `recall` is advertised only when compression attention or its governance layer is enabled. It accepts `ids`, an array of
-one or two session handles such as `block17` (or legacy `b:<hex>` IDs) cited by compressed `<folded_state>` units, verifies them against the current session's
+one or two session handles such as `block-civil-dove` (or legacy `b:<hex>` IDs) cited by compressed `<folded_state>` units, verifies them against the current session's
 sidecar registry, and returns their role labels and original text (with surrounding whitespace trimmed). Unknown IDs and
 sessions without an archive return errors; larger recalls require another call. Copy an actual ID from your summary into
 this payload:
 
 ```json
-{"ids": ["block17"]}
+{"ids": ["block-civil-dove"]}
 ```
 
 The ID shown illustrates the format; it must be replaced with a block ID cited in your own session.
@@ -233,7 +233,7 @@ An agent that declares the `orchestration` capability can also start copies of i
 | `prompt` | string | Task for `run` (the runtime matches it to an agent), user message for `send`, or capability intent for `capability`. Required for those actions. |
 | `role` | string | Agent to start for a new `run` without matching: an agent name (`developer`), among the agents the caller may reach. Optional. Ignored when resuming with `session`. For `persist` and `unpersist`: the tag `create` returned. |
 | `readonly` | boolean | With `run`, `true` starts the child in a read-only session: only tools whose MCP `readOnlyHint` annotation is true are offered and can run, so the child has no shell and cannot delegate. Optional, default `false`. A run keeps the mode it started with: `true` together with `session` on a run that was started writable is an error. |
-| `session` | string | Run id (e.g. `tap-developer-run3`). Required for `stop` and `send`. For `run`, supply this to resume an existing run instead of starting a new one. |
+| `session` | string | Run id (e.g. `tap-developer-quiet-lark`). Required for `stop` and `send`. For `run`, supply this to resume an existing run instead of starting a new one. |
 | `workdir` | string | Working directory the role operates in. Optional — defaults to the parent session's current cwd. |
 | `name` | string | Lowercase slug naming the role for `create`; workflow name for `workflow`. |
 | `description`, `system` | strings | Required for `create`: a one-line description and the system prompt. |
@@ -257,9 +257,9 @@ An agent that declares the `orchestration` capability can also start copies of i
 {"action": "run", "prompt": "Review src/main.rs and report concrete bugs."}
 {"action": "run", "prompt": "Audit this auth module", "role": "developer"}
 {"action": "list"}
-{"action": "send", "session": "tap-developer-run3", "prompt": "Also check cancellation before you finish."}
-{"action": "stop", "session": "tap-developer-run3"}
-{"action": "run", "session": "tap-developer-run3", "prompt": "Check the error handling too."}
+{"action": "send", "session": "tap-developer-quiet-lark", "prompt": "Also check cancellation before you finish."}
+{"action": "stop", "session": "tap-developer-quiet-lark"}
+{"action": "run", "session": "tap-developer-quiet-lark", "prompt": "Check the error handling too."}
 ```
 
 Replace the sample session IDs with IDs returned by `run` or `list`.
@@ -291,10 +291,12 @@ octomind run developer
 The other orchestration tools are [`schedule`](#schedule-tool-scheduled-messages-and-tool-calls) and `monitor`. `monitor` runs an
 event-stream command, bounds and coalesces output injections, and is inspected through `/status monitors`.
 
-Schedules (`schedule1-2`), monitors (`monitor2`), and approved skill manifests (`manifest3`) are named within their
-session. A saved session reserves a schedule namespace when opened: its second schedule might be `schedule1-2`.
+Schedules (`schedule-vast-goat-2`), monitors (`monitor-brisk-heron`), and approved skill manifests
+(`manifest-lucid-crow`) are named within their session. Each generated name ends in two words that no earlier name in
+the same scope used, and neighbouring names share neither word. A saved session reserves a schedule namespace when
+opened: its second schedule might be `schedule-vast-goat-2`.
 Resuming keeps existing schedule IDs and starts a new namespace for new entries. A native background MCP task such as
-`job1-2` uses a process number and a task number; stop it from the session that launched it. Server-provided resource
+`job-quiet-lark-2` uses a process name and a task number; stop it from the session that launched it. Server-provided resource
 links keep their original URIs.
 
 ### `schedule` tool: Scheduled Messages and Tool Calls

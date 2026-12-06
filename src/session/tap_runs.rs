@@ -726,19 +726,25 @@ pub(crate) fn snapshot_run_log(request: &crate::protocol::RunLogMessage) -> Resu
 
 /// Generated run IDs are filenames, unlike package tap IDs (`owner/repo`).
 pub fn validate_run_id(id: &str) -> Result<(), String> {
+	let role_valid = |role: &str| {
+		!role.is_empty()
+			&& role
+				.bytes()
+				.all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+	};
+	// Runs started before word handles end in `runN` or six hex digits and can still be resumed.
+	let old_suffix_valid = |hash: &str| {
+		hash.strip_prefix("run").is_some_and(|n| {
+			!n.starts_with('0') && !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) && n.parse::<u64>().is_ok()
+		}) || hash.len() == 6 && hash.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+	};
 	let valid = id
 		.strip_prefix("tap-")
-		.and_then(|rest| rest.rsplit_once('-'))
-		.is_some_and(|(role, hash)| {
-			!role.is_empty()
-				&& role
-					.bytes()
-					.all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
-				&& (hash.strip_prefix("run").is_some_and(|n| {
-					!n.starts_with('0')
-						&& !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())
-						&& n.parse::<u64>().is_ok()
-				}) || hash.len() == 6 && hash.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
+		.is_some_and(|rest| match octolib::utils::scoped_id::strip_handle(rest) {
+			Some(role) => role_valid(role),
+			None => rest
+				.rsplit_once('-')
+				.is_some_and(|(role, hash)| role_valid(role) && old_suffix_valid(hash)),
 		});
 	if valid {
 		Ok(())

@@ -1153,6 +1153,99 @@ pub struct CommandOutput {
 	/// Structured result for clients that render it themselves.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub data: Option<Value>,
+	/// What to show, for a host that draws it in its own style. `text` is the same answer drawn plain.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub view: Option<View>,
+}
+
+/// What a `command` answer shows, described by meaning so that the host draws
+/// it in its own style: a titled block of rows and a closing line.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct View {
+	/// Shown in the opening and the closing line. The command as typed when absent.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub title: Option<String>,
+	/// Shown after the title in the opening line.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub subtitle: Option<String>,
+	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	pub rows: Vec<ViewRow>,
+	#[serde(default)]
+	pub status: ViewStatus,
+	/// Shown after the title in the closing line. With `error` it says what failed.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub summary: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ViewStatus {
+	#[default]
+	Ok,
+	Error,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ViewRow {
+	pub kind: RowKind,
+	/// `pair` only: the label the value is aligned after.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub key: Option<String>,
+	/// The row's text, in pieces that each carry their own tone.
+	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	pub spans: Vec<Span>,
+}
+
+/// Where a row sits in the block. A kind this host does not know is drawn as `text`.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum RowKind {
+	/// A heading at the block's edge that the rows below belong to.
+	Section,
+	/// A label and its value, indented under a section; labels of one view share a column.
+	Pair,
+	/// A line at the block's edge: a note, a hint, an empty-state message.
+	Line,
+	/// An empty line.
+	Blank,
+	/// A line indented under a section.
+	#[serde(other)]
+	Text,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Span {
+	pub text: String,
+	#[serde(default, skip_serializing_if = "Tone::is_plain")]
+	pub tone: Tone,
+}
+
+/// What a piece of text means. The host picks the colour; a tone it does not
+/// know is drawn as `plain`.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Tone {
+	/// Secondary detail: metadata, hints.
+	Muted,
+	/// The main content of a row.
+	Strong,
+	/// A name or state to tell apart from its neighbours.
+	Accent,
+	/// Success, or a finished state.
+	Good,
+	/// Needs a look: an empty result, a warning, an open state.
+	Warn,
+	/// The most important item of its kind.
+	Highlight,
+	#[default]
+	#[serde(other)]
+	Plain,
+}
+
+impl Tone {
+	fn is_plain(&self) -> bool {
+		*self == Tone::Plain
+	}
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

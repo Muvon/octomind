@@ -22,6 +22,7 @@
 
 use super::CommandOutput;
 use crate::config::{Config, ReasoningEffortConfig};
+use crate::plugins::protocol::{RowKind, Span, Tone, View, ViewStatus};
 use crate::session::chat::commands::{alias_of, BUILTIN_COMMANDS};
 use crate::session::chat::formatting::format_duration;
 use crate::session::chat::tool_display::{
@@ -2896,31 +2897,22 @@ fn display_skill_list(data: &serde_json::Value) {
 	block_close_ok("/skill", Some(&format!("{} skill(s) · {} active", total, active_count)));
 	println!();
 }
-/// Print a plugin's answer as one block. Besydr answers `/learning` with the
-/// block to show as plain `text` plus the `data` it was laid out from: framing
-/// that text nests a block in a block without the colours, so a known answer
-/// is shown from its `data`. Anything else is the plugin's `text` in a frame.
+
+/// Print a plugin's answer as one block. A `view` from any plugin is drawn in the block style of
+/// the built-in commands. An answer without one shows the plugin's `text` in a frame.
 pub fn display_plugin(output: &CommandOutput) {
 	let CommandOutput::Plugin {
 		plugin,
 		command,
 		text,
-		data,
+		view,
 		..
 	} = output
 	else {
 		return;
 	};
-	// Only Besydr answers `/learning` with this payload shape; another plugin's
-	// answer keeps its own text, and so does an answer with no data to lay out.
-	let laid_out = plugin == crate::config::plugins::DEFAULT_PLUGIN_NAME
-		&& match command.as_str() {
-			LEARNING_COMMAND => display_learning(command, data),
-			BOARD_COMMAND => display_board(command, data),
-			PROTOCOL_COMMAND => display_protocol(command, data),
-			_ => false,
-		};
-	if laid_out {
+	if let Some(view) = view {
+		display_view(command, view);
 		return;
 	}
 	block_open(command, Some(plugin));
@@ -2931,611 +2923,48 @@ pub fn display_plugin(output: &CommandOutput) {
 	println!();
 }
 
-/// The plugin command whose answers `display_learning` lays out.
-const LEARNING_COMMAND: &str = "/learning";
+/// Closing summary of a view that failed without saying why.
+const UNKNOWN_VIEW_ERROR: &str = "unknown error";
 
-/// The plugin command whose answers `display_board` lays out.
-const BOARD_COMMAND: &str = "/board";
-
-/// Who wrote or took a board entry, as `role/client`; empty for none.
-fn board_author(author: Option<&serde_json::Value>) -> String {
-	let Some(author) = author.filter(|value| value.is_object()) else {
-		return String::new();
-	};
-	let field = |key| author.get(key).and_then(|v| v.as_str()).unwrap_or("");
-	match (field("role"), field("client")) {
-		(role, "") => role.to_string(),
-		("", client) => client.to_string(),
-		(role, client) => format!("{role}/{client}"),
+/// Draw what a plugin described: its rows between an opening and a closing line.
+fn display_view(command: &str, view: &View) {
+	let title = view.title.as_deref().unwrap_or(command);
+	block_open(title, view.subtitle.as_deref());
+	let width = key_width(
+		view.rows
+			.iter()
+			.filter(|row| row.kind == RowKind::Pair)
+			.map(|row| row.key.as_deref().unwrap_or("")),
+	);
+	for row in &view.rows {
+		let text: String = row.spans.iter().map(toned).collect();
+		match row.kind {
+			RowKind::Section => block_section(&text),
+			RowKind::Text => block_row_text(&text),
+			RowKind::Pair => block_row(row.key.as_deref().unwrap_or(""), &text, width),
+			RowKind::Line => block_line(&text),
+			RowKind::Blank => block_blank(),
+		}
 	}
+	match view.status {
+		ViewStatus::Ok => block_close_ok(title, view.summary.as_deref()),
+		ViewStatus::Error => block_close_err(title, view.summary.as_deref().unwrap_or(UNKNOWN_VIEW_ERROR)),
+	}
+	println!();
 }
 
-/// A board status in its colour: open yellow, taken cyan, done green.
-fn board_status(status: &str) -> String {
-	match status {
-		"open" => status.yellow().to_string(),
-		"taken" => status.bright_cyan().to_string(),
-		"done" => status.bright_green().to_string(),
-		_ => status.dimmed().to_string(),
+/// A span's text in the colour of its tone.
+fn toned(span: &Span) -> String {
+	let text = span.text.as_str();
+	match span.tone {
+		Tone::Plain => text.to_string(),
+		Tone::Muted => text.dimmed().to_string(),
+		Tone::Strong => text.bright_white().to_string(),
+		Tone::Accent => text.bright_cyan().to_string(),
+		Tone::Good => text.bright_green().to_string(),
+		Tone::Warn => text.yellow().to_string(),
+		Tone::Highlight => text.bright_yellow().to_string(),
 	}
-}
-
-/// `1 entry`, `2 entries`: worded as Besydr's own text for the same answer.
-fn board_count(count: u64, one: &str, many: &str) -> String {
-	format!("{count} {}", if count == 1 { one } else { many })
-}
-
-/// `/board` as Besydr answers it, laid out like `/learning`. `false` (printing
-/// nothing) for a subcommand not known here.
-fn display_board(command: &str, data: &serde_json::Value) -> bool {
-	let subcommand = data.get("subcommand").and_then(|v| v.as_str()).unwrap_or("");
-	let project = data.get("project").and_then(|v| v.as_str()).unwrap_or("?");
-	let board = data.get("board").and_then(|v| v.as_str()).unwrap_or("?");
-	let entries = data
-		.get("entries")
-		.and_then(|v| v.as_array())
-		.cloned()
-		.unwrap_or_default();
-	match subcommand {
-		"boards" => {
-			let boards = data
-				.get("boards")
-				.and_then(|v| v.as_array())
-				.cloned()
-				.unwrap_or_default();
-			block_open(command, Some(project));
-			if boards.is_empty() {
-				block_line(&"No boards on this project.".yellow().to_string());
-			}
-			for summary in &boards {
-				let name = summary.get("name").and_then(|v| v.as_str()).unwrap_or("?");
-				block_section(name);
-				if let Some(reason) = summary.get("unreadable").and_then(|v| v.as_str()) {
-					block_row_text(&format!("unreadable: {reason}").yellow().to_string());
-					continue;
-				}
-				let number = |key| summary.get(key).and_then(|v| v.as_u64()).unwrap_or(0);
-				block_row_text(&format!(
-					"{} · {} · {} · {} · {} taken · {} done",
-					board_count(number("entries"), "entry", "entries"),
-					board_count(number("open_tasks"), "open task", "open tasks"),
-					board_count(number("open_questions"), "open question", "open questions"),
-					board_count(number("open_notes"), "open note", "open notes"),
-					number("taken"),
-					number("done")
-				));
-				if let Some(updated) = summary.get("updated").and_then(|v| v.as_str()) {
-					let date: String = updated.chars().take(10).collect();
-					let by = board_author(summary.get("updated_by"));
-					let last = if by.is_empty() {
-						format!("last change: {date}")
-					} else {
-						format!("last change: {date} by {by}")
-					};
-					block_row_text(&last.dimmed().to_string());
-				}
-			}
-			block_line(&"/board <board> · /board <board> <id>".dimmed().to_string());
-			block_close_ok(command, Some(&format!("{} board(s)", boards.len())));
-			println!();
-		}
-		"entries" => {
-			let total = data.get("total").and_then(|v| v.as_u64()).unwrap_or(0);
-			let removed = data.get("removed").and_then(|v| v.as_u64()).unwrap_or(0);
-			let page = data.get("page").and_then(|v| v.as_u64()).unwrap_or(1);
-			let total_pages = data.get("total_pages").and_then(|v| v.as_u64()).unwrap_or(0);
-			block_open(command, Some(&format!("{project}/{board}")));
-			for entry in &entries {
-				let id = entry.get("id").and_then(|v| v.as_u64()).unwrap_or(0);
-				let text = |key| entry.get(key).and_then(|v| v.as_str()).unwrap_or("");
-				let mut head = format!(
-					"#{id} {} {} {}",
-					text("kind"),
-					board_status(text("status")),
-					text("title")
-				);
-				let taken = board_author(entry.get("taken_by"));
-				if !taken.is_empty() {
-					head.push_str(&format!(" {}", format!("(taken by {taken})").dimmed()));
-				}
-				block_section(&head);
-				let preview = text("preview");
-				if !preview.is_empty() {
-					block_row_text(&preview.replace('\n', " ").dimmed().to_string());
-				}
-			}
-			if total_pages > 1 {
-				let mut nav = Vec::new();
-				if page > 1 {
-					nav.push(format!("/board {board} page {}", page - 1));
-				}
-				if page < total_pages {
-					nav.push(format!("/board {board} page {}", page + 1));
-				}
-				block_line(
-					&format!("Page {}/{}  {}", page, total_pages, nav.join("  "))
-						.dimmed()
-						.to_string(),
-				);
-			}
-			block_line(
-				&format!("/board {board} <id> shows entries in full")
-					.dimmed()
-					.to_string(),
-			);
-			let mut summary = board_count(total, "entry", "entries");
-			if removed > 0 {
-				summary.push_str(&format!(" · {removed} removed"));
-			}
-			block_close_ok(command, Some(&summary));
-			println!();
-		}
-		"show" => {
-			block_open(command, Some(&format!("{project}/{board}")));
-			for entry in &entries {
-				let id = entry.get("id").and_then(|v| v.as_u64()).unwrap_or(0);
-				let text = |key| entry.get(key).and_then(|v| v.as_str()).unwrap_or("");
-				block_section(&format!(
-					"#{id} {} {} {}",
-					text("kind"),
-					board_status(text("status")),
-					text("title")
-				));
-				for line in text("content").lines() {
-					block_row_text(&line.bright_white().to_string());
-				}
-				let mut meta = vec![format!("posted by {}", board_author(entry.get("posted_by")))];
-				let taken = board_author(entry.get("taken_by"));
-				if !taken.is_empty() {
-					meta.push(format!("taken by {taken}"));
-				}
-				let updated: String = text("updated").chars().take(10).collect();
-				if !updated.is_empty() {
-					meta.push(format!("updated {updated}"));
-				}
-				block_row_text(&meta.join(" | ").dimmed().to_string());
-			}
-			block_close_ok(command, Some(&format!("{} shown", entries.len())));
-			println!();
-		}
-		"missing" => {
-			block_open(command, Some(&format!("{project}/{board}")));
-			block_line(&"No such board, or nothing on it.".yellow().to_string());
-			block_close_ok(command, Some("empty"));
-			println!();
-		}
-		"error" => {
-			let message = data.get("message").and_then(|v| v.as_str()).unwrap_or("unknown error");
-			block_open(command, None);
-			block_close_err(command, message);
-			println!();
-		}
-		_ => return false,
-	}
-	true
-}
-
-/// The plugin command whose answers `display_protocol` lays out.
-const PROTOCOL_COMMAND: &str = "/protocol";
-
-/// The line shown when the session has no protocol notes.
-const NO_PROTOCOL_LINE: &str = "The session has no protocol yet.";
-
-/// `/protocol` as Besydr answers it, laid out like `/board`. `false` (printing
-/// nothing) for a subcommand not known here.
-fn display_protocol(command: &str, data: &serde_json::Value) -> bool {
-	let subcommand = data.get("subcommand").and_then(|v| v.as_str()).unwrap_or("");
-	let count = |key| data.get(key).and_then(|v| v.as_u64()).unwrap_or(0);
-	match subcommand {
-		"show" => {
-			let notes = data
-				.get("notes")
-				.and_then(|v| v.as_array())
-				.cloned()
-				.unwrap_or_default();
-			block_open(
-				command,
-				Some(&format!("{} of {} characters", count("used"), count("budget"))),
-			);
-			if notes.is_empty() {
-				block_line(&NO_PROTOCOL_LINE.yellow().to_string());
-				block_line(&"/protocol load <file>".dimmed().to_string());
-				block_close_ok(command, Some("empty"));
-				println!();
-				return true;
-			}
-			for note in &notes {
-				let text = |key| note.get(key).and_then(|v| v.as_str()).unwrap_or("");
-				let mark = if text("author") == "user" {
-					"user".bright_cyan()
-				} else {
-					"you".bright_green()
-				};
-				block_section(&format!("[{mark}] {}", text("id").dimmed()));
-				for line in text("content").lines() {
-					block_row_text(&line.bright_white().to_string());
-				}
-			}
-			block_line(&"/protocol remove <id> · /protocol load <file>".dimmed().to_string());
-			block_close_ok(command, Some(&format!("{} note(s)", notes.len())));
-			println!();
-		}
-		"remove" => {
-			let results = data
-				.get("results")
-				.and_then(|v| v.as_array())
-				.cloned()
-				.unwrap_or_default();
-			block_open(command, None);
-			let mut removed = 0;
-			for result in &results {
-				let id = result.get("id").and_then(|v| v.as_str()).unwrap_or("?");
-				if result.get("removed").and_then(|v| v.as_bool()).unwrap_or(false) {
-					removed += 1;
-					block_row_text(&format!("removed {id}"));
-				} else {
-					let error = result.get("error").and_then(|v| v.as_str()).unwrap_or("not removed");
-					block_row_text(&format!("{id}: {error}").yellow().to_string());
-				}
-			}
-			if removed == 0 {
-				block_close_err(command, "nothing removed");
-			} else {
-				block_close_ok(command, Some(&format!("removed {removed}")));
-			}
-			println!();
-		}
-		"clear" => {
-			let removed = count("removed");
-			block_open(command, None);
-			if removed == 0 {
-				block_line(&NO_PROTOCOL_LINE.yellow().to_string());
-				block_close_ok(command, Some("empty"));
-			} else {
-				block_row_text(&format!("removed {removed} note(s)"));
-				block_close_ok(command, Some(&format!("cleared {removed}")));
-			}
-			println!();
-		}
-		"load" => {
-			let loaded = count("loaded");
-			let already_stored = count("already_stored");
-			block_open(command, None);
-			block_row_text(&format!("loaded {loaded} note(s)"));
-			if already_stored > 0 {
-				block_row_text(&format!("{already_stored} already there"));
-			}
-			block_close_ok(command, Some(&format!("loaded {loaded}")));
-			println!();
-		}
-		"error" => {
-			let message = data.get("message").and_then(|v| v.as_str()).unwrap_or("unknown error");
-			block_open(command, None);
-			block_close_err(command, message);
-			println!();
-		}
-		_ => return false,
-	}
-	true
-}
-
-/// `/learning` as Besydr answers it, laid out and coloured as the built-in
-/// command was. `false` (printing nothing) for a subcommand not known here.
-fn display_learning(command: &str, data: &serde_json::Value) -> bool {
-	let subcommand = data.get("subcommand").and_then(|v| v.as_str()).unwrap_or("");
-	match subcommand {
-		"list" => {
-			let role = data.get("role").and_then(|v| v.as_str()).unwrap_or("?");
-			let project = data.get("project").and_then(|v| v.as_str()).unwrap_or("?");
-			let total = data.get("total").and_then(|v| v.as_u64()).unwrap_or(0);
-			let page = data.get("page").and_then(|v| v.as_u64()).unwrap_or(1);
-			let total_pages = data.get("total_pages").and_then(|v| v.as_u64()).unwrap_or(0);
-			let pattern = data.get("pattern").and_then(|v| v.as_str());
-
-			let subtitle = if let Some(pat) = pattern {
-				format!("{}/{} · filter '{}'", role, project, pat)
-			} else {
-				format!("{}/{}", role, project)
-			};
-			block_open(command, Some(&subtitle));
-			if let Some(storage) = data.get("storage") {
-				let number = |key| storage.get(key).and_then(|value| value.as_u64()).unwrap_or(0);
-				block_row_text(
-					&format!(
-						"hot: {} item(s) / {} tok · cold: {} item(s) / {} tok · scope: {} local + {} global",
-						number("hot_items"),
-						number("hot_tokens"),
-						number("cold_items"),
-						number("cold_tokens"),
-						number("scoped_hot") + number("scoped_cold"),
-						number("global_hot") + number("global_cold")
-					)
-					.dimmed()
-					.to_string(),
-				);
-				if let Some(types) = storage.get("by_type").and_then(|value| value.as_object()) {
-					let summary = types
-						.iter()
-						.map(|(name, counts)| {
-							format!(
-								"{} {}/{}",
-								name,
-								counts.get("hot").and_then(|value| value.as_u64()).unwrap_or(0),
-								counts.get("cold").and_then(|value| value.as_u64()).unwrap_or(0)
-							)
-						})
-						.collect::<Vec<_>>()
-						.join(" · ");
-					if !summary.is_empty() {
-						block_row_text(&format!("types hot/cold: {summary}").dimmed().to_string());
-					}
-				}
-			}
-
-			let lessons = match data.get("lessons").and_then(|v| v.as_array()) {
-				Some(l) if !l.is_empty() => l,
-				_ => {
-					block_line(&"No lessons found.".yellow().to_string());
-					block_close_ok(command, Some("empty"));
-					println!();
-					return true;
-				}
-			};
-
-			for lesson in lessons {
-				let index = lesson.get("index").and_then(|v| v.as_u64()).unwrap_or(0);
-				let content = lesson.get("content").and_then(|v| v.as_str()).unwrap_or("");
-				let title = lesson.get("title").and_then(|v| v.as_str()).unwrap_or("");
-				let memory_type = lesson.get("memory_type").and_then(|v| v.as_str()).unwrap_or("learning");
-				let importance = lesson.get("importance").and_then(|v| v.as_f64()).unwrap_or(0.5);
-				let confidence = lesson.get("confidence").and_then(|v| v.as_str()).unwrap_or("");
-				let scope = lesson.get("scope").and_then(|v| v.as_str()).unwrap_or("scoped");
-				let tags = lesson
-					.get("tags")
-					.and_then(|v| v.as_array())
-					.map(|a| a.iter().filter_map(|v| v.as_str()).collect::<Vec<_>>().join(", "))
-					.unwrap_or_default();
-				let created = lesson.get("created").and_then(|v| v.as_str()).unwrap_or("");
-				let outcome = lesson.get("outcome").and_then(|v| v.as_str()).unwrap_or("");
-				let related = lesson.get("related").and_then(|v| v.as_array()).map_or(0, Vec::len);
-				let evidence = lesson.get("evidence").and_then(|v| v.as_array()).map_or(0, Vec::len);
-
-				let imp_indicator = if importance >= 0.7 {
-					"[high]".bright_yellow().to_string()
-				} else if importance >= 0.4 {
-					"[med] ".dimmed().to_string()
-				} else {
-					"[low] ".dimmed().to_string()
-				};
-
-				let display_source = if memory_type == "experience" && !title.is_empty() {
-					title
-				} else {
-					content
-				};
-				let content_display = if display_source.chars().count() > 80 {
-					format!("{}…", display_source.chars().take(79).collect::<String>())
-				} else {
-					display_source.to_string()
-				};
-
-				let scope_tag = if scope == "global" {
-					" (global)".bright_cyan().to_string()
-				} else {
-					String::new()
-				};
-				block_section(&format!("#{} {}{} ({})", index, imp_indicator, scope_tag, memory_type));
-				block_row_text(&content_display.bright_white().to_string());
-
-				let mut meta = Vec::new();
-				if !confidence.is_empty() {
-					meta.push(format!("confidence: {}", confidence));
-				}
-				if !tags.is_empty() {
-					meta.push(format!("tags: {}", tags));
-				}
-				if !created.is_empty() {
-					let date: String = created.chars().take(10).collect();
-					meta.push(format!("created: {}", date));
-				}
-				if !outcome.is_empty() && outcome != "unknown" {
-					meta.push(format!("outcome: {}", outcome));
-				}
-				if related > 0 {
-					meta.push(format!("links: {}", related));
-				}
-				if evidence > 0 {
-					meta.push(format!("evidence: {}", evidence));
-				}
-				if !meta.is_empty() {
-					block_row_text(&meta.join(" | ").dimmed().to_string());
-				}
-			}
-
-			if total_pages > 1 {
-				let mut nav = Vec::new();
-				if page > 1 {
-					nav.push(format!("/learning list {}", page - 1));
-				}
-				if page < total_pages {
-					nav.push(format!("/learning list {}", page + 1));
-				}
-				block_line(
-					&format!("Page {}/{}  {}", page, total_pages, nav.join("  "))
-						.dimmed()
-						.to_string(),
-				);
-			}
-			block_line(
-				&"/learning show <n> · /learning delete <n> · /learning clear"
-					.dimmed()
-					.to_string(),
-			);
-			block_close_ok(command, Some(&format!("{} lesson(s)", total)));
-			println!();
-		}
-		"show" => {
-			let index = data.get("index").and_then(|v| v.as_u64()).unwrap_or(0);
-			let memory_type = data.get("memory_type").and_then(|v| v.as_str()).unwrap_or("learning");
-			let title = data.get("title").and_then(|v| v.as_str()).unwrap_or("");
-			let content = data.get("content").and_then(|v| v.as_str()).unwrap_or("");
-			block_open(command, Some(&format!("#{} · {} · {}", index, memory_type, title)));
-			for line in content.lines() {
-				block_row_text(line);
-			}
-			let mut meta = Vec::new();
-			for (key, label) in [
-				("outcome", "outcome"),
-				("confidence", "confidence"),
-				("scope", "scope"),
-				("path", "file"),
-			] {
-				if let Some(value) = data.get(key).and_then(|v| v.as_str()) {
-					if !value.is_empty() {
-						meta.push(format!("{label}: {value}"));
-					}
-				}
-			}
-			let related = data
-				.get("related")
-				.and_then(|v| v.as_array())
-				.map(|items| {
-					items
-						.iter()
-						.filter_map(|item| item.as_str())
-						.collect::<Vec<_>>()
-						.join(", ")
-				})
-				.unwrap_or_default();
-			if !related.is_empty() {
-				meta.push(format!("related: {related}"));
-			}
-			let evidence = data
-				.get("evidence")
-				.and_then(|v| v.as_array())
-				.map(|items| {
-					items
-						.iter()
-						.filter_map(|item| item.as_str())
-						.collect::<Vec<_>>()
-						.join(", ")
-				})
-				.unwrap_or_default();
-			if !evidence.is_empty() {
-				meta.push(format!("evidence: {evidence}"));
-			}
-			if !meta.is_empty() {
-				block_section("provenance");
-				for line in meta {
-					block_row_text(&line.dimmed().to_string());
-				}
-			}
-			block_close_ok(command, Some("memory inspected"));
-			println!();
-		}
-		"delete" => {
-			let index = data.get("index").and_then(|v| v.as_u64()).unwrap_or(0);
-			let preview = data.get("content_preview").and_then(|v| v.as_str()).unwrap_or("");
-			block_open(command, None);
-			let kw = key_width(["deleted"]);
-			block_row(
-				"deleted",
-				&format!("#{}: {}…", index, preview).bright_green().to_string(),
-				kw,
-			);
-			block_close_ok(command, Some(&format!("deleted #{}", index)));
-			println!();
-		}
-		"clear" => {
-			let deleted = data.get("deleted").and_then(|v| v.as_u64()).unwrap_or(0);
-			let errors = data
-				.get("errors")
-				.and_then(|v| v.as_array())
-				.map(|a| a.len())
-				.unwrap_or(0);
-			block_open(command, None);
-			if deleted == 0 {
-				block_line(&"No lessons to clear.".yellow().to_string());
-				block_close_ok(command, Some("empty"));
-			} else {
-				let kw = key_width(["cleared", "warnings"]);
-				block_row(
-					"cleared",
-					&format!("{} lesson(s)", deleted).bright_green().to_string(),
-					kw,
-				);
-				if errors > 0 {
-					block_row(
-						"warnings",
-						&format!("{} file(s) could not be removed", errors).yellow().to_string(),
-						kw,
-					);
-				}
-				block_close_ok(command, Some(&format!("cleared {}", deleted)));
-			}
-			println!();
-		}
-		"evolution_list" => {
-			let records = data
-				.get("records")
-				.and_then(|value| value.as_array())
-				.cloned()
-				.unwrap_or_default();
-			let project = data.get("project").and_then(|v| v.as_str()).unwrap_or("?");
-			let domain = data.get("domain").and_then(|v| v.as_str()).unwrap_or("?");
-			block_open("/learning evolution", Some(&format!("{project}/{domain}")));
-			if records.is_empty() {
-				block_line(&"No matching evolved behavior.".yellow().to_string());
-			} else {
-				for record in &records {
-					let id = record.get("id").and_then(|v| v.as_str()).unwrap_or("?");
-					let name = record.get("name").and_then(|v| v.as_str()).unwrap_or("?");
-					let kind = record.get("kind").and_then(|v| v.as_str()).unwrap_or("?");
-					let state = record.get("state").and_then(|v| v.as_str()).unwrap_or("?");
-					block_section(&format!("{name} · {kind} · {state}"));
-					block_row_text(&id.dimmed().to_string());
-				}
-			}
-			block_line(
-				&"/learning evolution show <id> · approve · reject · rollback"
-					.dimmed()
-					.to_string(),
-			);
-			block_close_ok("/learning evolution", Some(&format!("{} artifact(s)", records.len())));
-			println!();
-		}
-		"evolution_show" => {
-			let record = data.get("record").cloned().unwrap_or_default();
-			let name = record.get("name").and_then(|v| v.as_str()).unwrap_or("?");
-			let state = record.get("state").and_then(|v| v.as_str()).unwrap_or("?");
-			block_open("/learning evolution", Some(&format!("{name} · {state}")));
-			if let Some(native) = data.get("native_artifact").and_then(|v| v.as_str()) {
-				for line in native.lines() {
-					block_row_text(line);
-				}
-			}
-			block_close_ok("/learning evolution", Some("artifact inspected"));
-			println!();
-		}
-		"evolution_action" => {
-			let action = data.get("action").and_then(|v| v.as_str()).unwrap_or("updated");
-			let record = data.get("record").cloned().unwrap_or_default();
-			let name = record.get("name").and_then(|v| v.as_str()).unwrap_or("?");
-			let state = record.get("state").and_then(|v| v.as_str()).unwrap_or("?");
-			block_open("/learning evolution", None);
-			block_row_text(&format!("{action}: {name} -> {state}").bright_green().to_string());
-			block_close_ok("/learning evolution", Some(action));
-			println!();
-		}
-		"error" => {
-			let msg = data.get("message").and_then(|v| v.as_str()).unwrap_or("unknown error");
-			block_open(command, None);
-			block_close_err(command, msg);
-			println!();
-		}
-		_ => return false,
-	}
-	true
 }
 
 /// Width of the usage bars. Short enough to sit inside a narrow terminal.

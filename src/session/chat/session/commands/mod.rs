@@ -263,6 +263,9 @@ pub enum CommandOutput {
 		command: String,
 		text: String,
 		data: serde_json::Value,
+		/// `view` is what the plugin asked to be drawn, when it sent one.
+		#[serde(default, skip_serializing_if = "Option::is_none")]
+		view: Option<crate::plugins::protocol::View>,
 	},
 	Share {
 		id: String,
@@ -448,6 +451,7 @@ async fn run_plugin_command(session: &mut ChatSession, command: &str, input: &st
 				command: command.to_string(),
 				text,
 				data,
+				view: answer.view,
 			}
 		}
 		None => CommandOutput::Error {

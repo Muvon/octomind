@@ -96,7 +96,28 @@ async fn a_command_without_data_is_serialised_as_its_text() {
 	let output = dispatch(&mut session, "/recall").await;
 
 	assert_eq!(output.to_json()["data"], json!({"text": "plain words"}));
+	assert!(output.to_json().get("view").is_none());
 	assert_eq!(stub.sent(event::COMMAND)[0]["arguments"], "");
+	crate::plugins::end_session(&session.session.info.name);
+}
+
+#[tokio::test]
+async fn a_view_the_plugin_sends_is_carried_in_the_output() {
+	let stub = stub_with_commands(
+		json!([{"name": "recall", "hint": "", "description": "Recall"}]),
+		json!({"output": {"text": "plain words", "view": {
+			"title": "/recall",
+			"rows": [{"kind": "line", "spans": [{"text": "hi", "tone": "muted"}]}]
+		}}}),
+	);
+	let mut session = session_with(&stub).await;
+
+	let output = dispatch(&mut session, "/recall").await;
+
+	let view = output.to_json()["view"].clone();
+	assert_eq!(view["title"], "/recall");
+	assert_eq!(view["rows"][0]["kind"], "line");
+	assert_eq!(view["rows"][0]["spans"][0]["tone"], "muted");
 	crate::plugins::end_session(&session.session.info.name);
 }
 

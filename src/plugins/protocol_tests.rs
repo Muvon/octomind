@@ -573,3 +573,64 @@ fn a_block_without_the_standing_field_is_not_standing_and_false_is_not_written()
 		json!(true)
 	);
 }
+
+#[test]
+fn a_view_round_trips_with_its_field_names_and_snake_case_values() {
+	let wire = json!({
+		"title": "/learning",
+		"subtitle": "developer/project",
+		"rows": [
+			{"kind": "section", "spans": [{"text": "#1", "tone": "accent"}, {"text": " (global)", "tone": "muted"}]},
+			{"kind": "pair", "key": "tags", "spans": [{"text": "display"}]},
+			{"kind": "blank"}
+		],
+		"status": "error",
+		"summary": "no such lesson"
+	});
+
+	let view: View = serde_json::from_value(wire.clone()).expect("a view");
+
+	assert_eq!(view.title.as_deref(), Some("/learning"));
+	assert_eq!(view.subtitle.as_deref(), Some("developer/project"));
+	assert_eq!(view.rows[0].kind, RowKind::Section);
+	assert_eq!(view.rows[0].spans[0].tone, Tone::Accent);
+	assert_eq!(view.rows[0].spans[1].tone, Tone::Muted);
+	assert_eq!(view.rows[1].kind, RowKind::Pair);
+	assert_eq!(view.rows[1].key.as_deref(), Some("tags"));
+	assert_eq!(view.rows[1].spans[0].tone, Tone::Plain);
+	assert_eq!(view.rows[2].kind, RowKind::Blank);
+	assert_eq!(view.status, ViewStatus::Error);
+	assert_eq!(view.summary.as_deref(), Some("no such lesson"));
+	assert_eq!(serde_json::to_value(&view).expect("serializes"), wire);
+}
+
+#[test]
+fn a_view_with_nothing_but_defaults_is_an_empty_object() {
+	let view: View = serde_json::from_value(json!({})).expect("an empty view");
+
+	assert_eq!(view, View::default());
+	assert_eq!(view.status, ViewStatus::Ok);
+	assert_eq!(serde_json::to_value(&view).expect("serializes"), json!({"status": "ok"}));
+}
+
+#[test]
+fn a_tone_this_host_does_not_know_is_plain() {
+	let span: Span = serde_json::from_value(json!({"text": "x", "tone": "sparkly"})).expect("a span");
+
+	assert_eq!(span.tone, Tone::Plain);
+}
+
+#[test]
+fn a_row_kind_this_host_does_not_know_is_text() {
+	let row: ViewRow = serde_json::from_value(json!({"kind": "gauge", "spans": []})).expect("a row");
+
+	assert_eq!(row.kind, RowKind::Text);
+}
+
+#[test]
+fn an_output_without_a_view_has_none_and_does_not_write_the_key() {
+	let output: CommandOutput = serde_json::from_value(json!({"text": "hi"})).expect("an output");
+
+	assert_eq!(output.view, None);
+	assert!(serde_json::to_value(&output).expect("serializes").get("view").is_none());
+}

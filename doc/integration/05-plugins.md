@@ -465,6 +465,53 @@ The user ran a slash command the plugin declared in `commands`. Only the plugin 
 
 Extra effects: `output`.
 
+#### The view of a command's answer
+
+`output` may carry a `view`: the answer described by meaning, so that Octomind draws it in its own style, as a titled block of rows with a closing line. The plugin states what each piece of text is, and the host picks layout and colours. `text` stays the same answer in plain words, for a host or client that does not draw a view. A view from any plugin is drawn; without one, the terminal shows `text` in a frame named after the plugin.
+
+| Field of `view` | Type | Meaning |
+|-------|------|---------|
+| `title` | string | Shown in the opening and the closing line. The command as typed when absent. |
+| `subtitle` | string | Shown after the title in the opening line. |
+| `rows` | list of rows | The body of the block, in order. |
+| `status` | `ok` or `error` | How the closing line is drawn. `ok` when absent. |
+| `summary` | string | Shown after the title in the closing line. With `error` it says what failed. |
+
+| Field of a row | Type | Meaning |
+|-------|------|---------|
+| `kind` | string | Where the row sits in the block. See below. |
+| `key` | string | `pair` only: the label the value is aligned after. |
+| `spans` | list of spans | The text of the row, in pieces that each carry their own tone. |
+
+| Field of a span | Type | Meaning |
+|-------|------|---------|
+| `text` | string | The piece of text. |
+| `tone` | string | What the text means. `plain` when absent. |
+
+Row kinds:
+
+| `kind` | Meaning |
+|------|---------|
+| `section` | A heading at the block's edge that the rows below belong to. |
+| `pair` | A label and its value, indented under a section. The labels of one view share a column. |
+| `line` | A line at the block's edge: a note, a hint, an empty-state message. |
+| `blank` | An empty line. |
+| `text` | A line indented under a section. |
+
+Tones:
+
+| `tone` | Meaning |
+|------|---------|
+| `plain` | No special meaning. |
+| `muted` | Secondary detail: metadata, hints. |
+| `strong` | The main content of a row. |
+| `accent` | A name or state to tell apart from its neighbours. |
+| `good` | Success, or a finished state. |
+| `warn` | Needs a look: an empty result, a warning, an open state. |
+| `highlight` | The most important item of its kind. |
+
+A `kind` that the host does not know is drawn as `text`, and a `tone` that it does not know is drawn as `plain`. This lets a newer plugin send kinds and tones that an older Octomind does not draw.
+
 ### status
 
 `/info` or a connected client asks for the plugin's state. The payload is empty.
@@ -550,7 +597,7 @@ then extends the one before it, so providers that cache by prompt prefix reuse t
 | `continue` | string | Keeps the turn going with this text as the next input. |
 | `verified` | bool | The plugin checked the turn's work and found it complete. The host passes it to a parent session as the subagent's verdict. |
 | `inherit` | any JSON | A value handed to the subagent's `session.start`. |
-| `output` | `{text, data}` | The result of a command. `text` is shown to the user; `data` is a structured result for clients that render it themselves. |
+| `output` | `{text, data, view}` | The result of a command. `text` is shown to the user; `data` is a structured result for clients that render it themselves; `view` describes the answer so that Octomind draws it in its own style. See [The view of a command's answer](#the-view-of-a-commands-answer). |
 | `rows` | list of `{label, value}` | Label and value pairs for `/info`. |
 | `judgements` | table of id to `{type, ...}` | The answers to a `judge` event. See [judge](#judge). |
 

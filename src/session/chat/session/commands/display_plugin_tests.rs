@@ -115,7 +115,12 @@ fn case_output(case: &str) -> CommandOutput {
 			},
 		),
 		"text-only" => plugin_output("besydr", "/learning", "one lesson", json!({"text": "one lesson"})),
-		"with-data" => plugin_output("acme", "/learning", "acme: 1 lesson\nrun /learning show 1", json!({"total": 1})),
+		"with-data" => plugin_output(
+			"acme",
+			"/learning",
+			"acme: 1 lesson\nrun /learning show 1",
+			json!({"total": 1}),
+		),
 		_ => panic!("unknown render case: {case}"),
 	}
 }
@@ -187,12 +192,18 @@ fn a_view_is_one_frame_with_a_colour_per_tone() {
 	let plain = visible(&frame);
 	assert_eq!(plain.matches('╭').count(), 1, "{plain}");
 	assert_eq!(plain.matches('╰').count(), 1, "{plain}");
-	assert!(!plain.contains("the view drawn plain"), "the text is not shown beside the view: {plain}");
+	assert!(
+		!plain.contains("the view drawn plain"),
+		"the text is not shown beside the view: {plain}"
+	);
 	assert!(plain.contains("╭ /learning · developer/project"), "{plain}");
 	assert!(plain.contains("│ #1 [high] (global) (learning)"), "{plain}");
 	assert!(plain.contains("│   Reuse the captured answer"), "{plain}");
 	assert!(plain.contains("│   cleared   3 lesson(s)"), "{plain}");
-	assert!(plain.contains("│   warnings  1 file(s) could not be removed"), "{plain}");
+	assert!(
+		plain.contains("│   warnings  1 file(s) could not be removed"),
+		"{plain}"
+	);
 	assert!(plain.contains("│ /learning show <n>"), "{plain}");
 	assert!(plain.contains("╰ ✓ /learning · 1 lesson(s)"), "{plain}");
 
@@ -205,9 +216,15 @@ fn a_view_is_one_frame_with_a_colour_per_tone() {
 	assert!(frame.contains("\x1b[93m[high]\x1b[0m"), "{frame:?}");
 	assert!(frame.contains("\x1b[96m (global)\x1b[0m"), "{frame:?}");
 	assert!(frame.contains("\x1b[97mReuse the captured answer\x1b[0m"), "{frame:?}");
-	assert!(frame.contains("\x1b[2mconfidence: high | tags: display\x1b[0m"), "{frame:?}");
+	assert!(
+		frame.contains("\x1b[2mconfidence: high | tags: display\x1b[0m"),
+		"{frame:?}"
+	);
 	assert!(frame.contains("\x1b[92m3 lesson(s)\x1b[0m"), "{frame:?}");
-	assert!(frame.contains("\x1b[33m1 file(s) could not be removed\x1b[0m"), "{frame:?}");
+	assert!(
+		frame.contains("\x1b[33m1 file(s) could not be removed\x1b[0m"),
+		"{frame:?}"
+	);
 	// Close line: cyan corner, green tick, cyan title, dim separator.
 	assert!(
 		frame.contains("\x1b[96m╰\x1b[0m \x1b[92m✓\x1b[0m \x1b[96m/learning\x1b[0m \x1b[90m·\x1b[0m 1 lesson(s)"),

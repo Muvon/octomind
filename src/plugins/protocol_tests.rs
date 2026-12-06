@@ -610,7 +610,10 @@ fn a_view_with_nothing_but_defaults_is_an_empty_object() {
 
 	assert_eq!(view, View::default());
 	assert_eq!(view.status, ViewStatus::Ok);
-	assert_eq!(serde_json::to_value(&view).expect("serializes"), json!({"status": "ok"}));
+	assert_eq!(
+		serde_json::to_value(&view).expect("serializes"),
+		json!({"status": "ok"})
+	);
 }
 
 #[test]

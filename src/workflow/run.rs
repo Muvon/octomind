@@ -520,7 +520,7 @@ impl Executor {
 				};
 				let max_attempts = r.seq.retries + 1;
 				let mut last_err: Option<String> = None;
-				// Attempts that ended Empty/NonZero were still billed; carry
+				// Attempts that ended Empty/NonZero/Timeout were still billed; carry
 				// their stats out so the block's spend reaches totals/max_cost.
 				let mut failed_attempts: Vec<StepStats> = Vec::new();
 				for attempt in 1..=max_attempts {

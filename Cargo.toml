@@ -62,8 +62,8 @@ tui = ["dep:unicode-width", "dep:fuzzy-matcher", "dep:arboard", "dep:viuer", "de
 server = ["dep:tokio-tungstenite"]
 
 [dependencies]
-octolib = { version = "0.58.1", default-features = false, features = ["llm", "websockets", "embeddings", "huggingface", "onnx", "terminal"] }
-rmcp = { version = "3.11.0", default-features = false, features = [
+octolib = { version = "0.58.9", default-features = false, features = ["llm", "websockets", "embeddings", "huggingface", "onnx", "terminal"] }
+rmcp = { version = "3.12.1", default-features = false, features = [
 	"client",                                  # MCP client service (2026-07-28 + legacy lifecycle)
 	"transport-child-process",                 # stdio servers via tokio child process
 	"transport-streamable-http-client-reqwest", # Streamable HTTP client transport
@@ -83,13 +83,13 @@ reqwest = { version = "0.13.5", features = ["json", "rustls", "gzip"], default-f
 rustls-webpki = ">=0.103.12"
 flate2 = "1.1"
 zstd = "0.14"
-anyhow = "1.0.104"
+anyhow = "1.0.105"
 serde_json = "1.0.154"
 serde_ignored = "0.1"
-clap = { version = "4.6.9", features = ["derive"] }
+clap = { version = "4.6.10", features = ["derive"] }
 clap_complete = "4.6.12"
 toml = "1.2"
-toml_edit = "0.25.20"
+toml_edit = "0.25.21"
 lazy_static = "1.5.1"
 fuzzy-matcher = { version = "0.3.7", optional = true }
 tokio-util = { version = "0.7", features = ["rt", "compat"] }
@@ -106,7 +106,7 @@ yaml_serde = "0.10"
 url = "2.5.9"
 dirs = "7.0.0"
 glob = "0.3.4"
-ignore = "0.4.34"
+ignore = "0.4.35"
 futures = "0.3.34"
 dotenvy = "0.15.7"
 arboard = { version = "3.7.0", optional = true }
@@ -120,7 +120,7 @@ futures-util = "0.3"
 
 # OAuth 2.1 + PKCE authentication
 oauth2 = { version = "5.0", features = ["reqwest", "rustls-tls"] }
-sha2 = "0.11.1"
+sha2 = "0.11.3"
 hex = "0.4"
 serde_urlencoded = "0.7"
 thiserror = "2.0"
@@ -130,9 +130,9 @@ hyper = { version = "1", features = ["http1", "server"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 http-body-util = "0.1"
 bytes = "1"
-agent-client-protocol = "5.5.1"
+agent-client-protocol = "5.6.1"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
-which = "8.0.6"
+which = "8.0.7"
 tempfile = "3.27.0"
 ed25519-dalek = "3" # Verifies the signature of a plugin release manifest
 # QuickJS, compiled in: runs the scripts of the `code` tool and the TypeScript

@@ -520,7 +520,7 @@ impl Executor {
 				};
 				let max_attempts = r.seq.retries + 1;
 				let mut last_err: Option<String> = None;
-				// Attempts that ended Empty/NonZero were still billed; carry
+				// Attempts that ended Empty/NonZero/Timeout were still billed; carry
 				// their stats out so the block's spend reaches totals/max_cost.
 				let mut failed_attempts: Vec<StepStats> = Vec::new();
 				for attempt in 1..=max_attempts {
@@ -566,10 +566,9 @@ impl Executor {
 							));
 						}
 						RunOutcome::Timeout(stats) => {
-							last_err = Some(format!(
-								"timed out after {}s (attempt {attempt}/{max_attempts})",
-								stats.duration.as_secs()
-							));
+							let secs = stats.duration.as_secs();
+							failed_attempts.push(stats);
+							last_err = Some(format!("timed out after {secs}s (attempt {attempt}/{max_attempts})"));
 						}
 						RunOutcome::SpawnError { source: e, stderr_tail } => {
 							last_err = Some(with_stderr(format!("spawn error: {e}"), &stderr_tail));

@@ -567,7 +567,7 @@ pub async fn run_interactive_session(args: &super::params::GenericSessionArgs, c
 
 						// Helpers and subagents bill the session between model calls.
 						chat_session.session.fold_external_spend();
-						tui::set_usage(&chat_session.session.info);
+						tui::set_usage(&chat_session.session.info, &current_config);
 						let session_name = chat_session.session.info.name.clone();
 						let result = tui
 							.next_input(

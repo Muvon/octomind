@@ -117,8 +117,8 @@ mod live_area {
 		tui::set_activity(message)
 	}
 
-	pub fn set_usage(info: &crate::session::SessionInfo) {
-		tui::set_usage(info)
+	pub fn set_usage(info: &crate::session::SessionInfo, config: &crate::config::Config) {
+		tui::set_usage(info, config)
 	}
 
 	pub fn take_typed_messages() -> Vec<TypedMessage> {
@@ -150,7 +150,7 @@ mod live_area {
 
 	pub fn set_activity(_message: Option<String>) {}
 
-	pub fn set_usage(_info: &crate::session::SessionInfo) {}
+	pub fn set_usage(_info: &crate::session::SessionInfo, _config: &crate::config::Config) {}
 
 	pub fn take_typed_messages() -> Vec<TypedMessage> {
 		Vec::new()

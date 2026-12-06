@@ -57,6 +57,8 @@ fn structured_output_is_not_empty() {
 #[test]
 fn length_cut_is_consumed_by_reasoning() {
 	assert!(reasoning_consumed_reply(Some("length"), None));
+	// The Messages API names the same cut max_tokens (seen from isoquant).
+	assert!(reasoning_consumed_reply(Some("max_tokens"), None));
 }
 
 #[test]

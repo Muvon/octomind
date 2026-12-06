@@ -207,12 +207,14 @@ fn is_empty_completion(
 }
 
 /// An empty completion that reasoning used up: cut at the output budget
-/// (`finish_reason=length`), or ended after thinking alone. Re-sending the same
+/// (`length` on Chat Completions, `max_tokens` on the Messages API that
+/// anthropic and isoquant speak), or ended after thinking alone. Re-sending the same
 /// request tends to repeat it — isoquant's deepseek-v4.1-flash stopped mid-thought
 /// on both attempts of one request — while the request with reasoning off gets
 /// an answer out.
 fn reasoning_consumed_reply(finish_reason: Option<&str>, thinking: Option<&crate::providers::ThinkingBlock>) -> bool {
-	finish_reason == Some("length") || thinking.is_some_and(|thinking| !thinking.content.trim().is_empty())
+	matches!(finish_reason, Some("length") | Some("max_tokens"))
+		|| thinking.is_some_and(|thinking| !thinking.content.trim().is_empty())
 }
 
 /// A successful HTTP response that carried no content, tool calls or structured

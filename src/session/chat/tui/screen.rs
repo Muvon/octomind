@@ -212,9 +212,9 @@ pub fn set_activity(message: Option<String>) {
 }
 
 /// Publish what the session spent so far for the spend list (Ctrl+S).
-pub fn set_usage(info: &SessionInfo) {
+pub fn set_usage(info: &SessionInfo, config: &crate::config::Config) {
 	let spend = Spend {
-		rows: usage_rows(info),
+		rows: usage_rows(info, &config.get_compression_model_profile().model),
 		runs: info.agent_runs.clone(),
 	};
 	with_screen(|screen| {
@@ -230,7 +230,7 @@ pub fn set_usage(info: &SessionInfo) {
 
 /// The session's own spenders. Layer calls also count in the session's token
 /// totals, so the main agent's tokens are what is left after them.
-fn usage_rows(info: &SessionInfo) -> Vec<UsageRow> {
+fn usage_rows(info: &SessionInfo, compression_model: &str) -> Vec<UsageRow> {
 	let row = |kind, name: &str, model: Option<&str>, cost, input_tokens, output_tokens| UsageRow {
 		kind,
 		name: name.to_string(),
@@ -278,7 +278,7 @@ fn usage_rows(info: &SessionInfo) -> Vec<UsageRow> {
 	rows.push(row(
 		"helper",
 		"compaction",
-		None,
+		Some(compression_model),
 		compression.cost,
 		compression.input_tokens,
 		compression.output_tokens + compression.reasoning_tokens,

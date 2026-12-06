@@ -12,8 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use super::is_empty_completion;
+use super::{is_empty_completion, reasoning_consumed_reply};
 use crate::mcp::McpToolCall;
+use crate::providers::ThinkingBlock;
 use serde_json::json;
 
 fn call() -> McpToolCall {
@@ -51,4 +52,26 @@ fn tool_only_response_is_not_empty() {
 fn structured_output_is_not_empty() {
 	// Structured-output replies carry empty content by design — not empty.
 	assert!(!is_empty_completion("", None, Some(&json!({"ok": true}))));
+}
+
+#[test]
+fn length_cut_is_consumed_by_reasoning() {
+	assert!(reasoning_consumed_reply(Some("length"), None));
+}
+
+#[test]
+fn reply_that_ended_after_thinking_alone_is_consumed_by_reasoning() {
+	let thinking = ThinkingBlock::new("DeepSeek-R1 emits `");
+	assert!(reasoning_consumed_reply(Some("end_turn"), Some(&thinking)));
+}
+
+#[test]
+fn empty_reply_without_thinking_is_a_plain_flake() {
+	// Nothing was reasoned, so switching reasoning off changes nothing.
+	assert!(!reasoning_consumed_reply(Some("end_turn"), None));
+	assert!(!reasoning_consumed_reply(
+		Some("stop"),
+		Some(&ThinkingBlock::new("  \n"))
+	));
+	assert!(!reasoning_consumed_reply(None, None));
 }

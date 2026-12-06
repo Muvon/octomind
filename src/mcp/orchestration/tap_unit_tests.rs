@@ -341,7 +341,7 @@ fn generate_id_formats_role_slug_with_scoped_sequence() {
 	let _data = crate::session::chat::test_support::DataDirGuard::new();
 	let id = tap_runs::generate_id("Developer:General").unwrap();
 	assert!(id.starts_with("tap-developer-"), "id: {id}");
-	assert!(octolib::utils::scoped_id::strip_handle(&id).is_some(), "id: {id}");
+	assert!(octolib::utils::scoped_id::strip_name(&id).is_some(), "id: {id}");
 	assert_ne!(
 		tap_runs::generate_id("developer:general").unwrap(),
 		tap_runs::generate_id("developer:general").unwrap()

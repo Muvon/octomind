@@ -367,8 +367,8 @@ fn turns_since_keeps_only_interactive_sessions_and_turns_after_the_cutoff() {
 fn project_of_reads_generated_names_and_keeps_custom_ones_whole() {
 	assert_eq!(project_of("260926-backend-1407-29c0"), "backend");
 	assert_eq!(project_of("260926-octomind-web-1345-ba55"), "octomind-web");
-	assert_eq!(project_of("261206-octomind-web-1345-quiet-lark"), "octomind-web");
-	assert_eq!(project_of("261206-octomind-web-1345-quiet-lark-2"), "octomind-web");
+	assert_eq!(project_of("261206-octomind-web-1345-red-door"), "octomind-web");
+	assert_eq!(project_of("261206-octomind-web-1345-red-door-2"), "octomind-web");
 	assert_eq!(project_of("261206-backend-1407-session311"), "backend");
 	assert_eq!(project_of("tap-content-social-326a0b"), "tap-content-social-326a0b");
 	assert_eq!(project_of("release-notes"), "release-notes");

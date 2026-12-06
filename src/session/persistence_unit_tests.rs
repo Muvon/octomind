@@ -737,14 +737,14 @@ fn resume_recent_uses_the_whole_project_name_across_generated_id_formats() {
 	let _guard = DataDirGuard::new();
 	let project = Path::new("/work/cointrapper");
 	let old = "261129-cointrapper-1257-0188";
-	let new = "261201-cointrapper-1845-quiet-lark";
+	let new = "261201-cointrapper-1845-session114";
 	let lines = [summary_json_line(&test_session_info("x"), 1)];
 	let old_path = write_named_session(old, &lines);
 	set_mtime(&old_path, 1_000);
 	set_mtime(&write_named_session(new, &lines), 2_000);
 	for unrelated in [
 		"261201-cointrapper-web-2355-session128",
-		"261201-cointrapper-web-2355-vast-goat",
+		"261201-cointrapper-web-2355-old-house",
 		"261129-125700-web-cointrapper-abcd1234",
 	] {
 		set_mtime(&write_named_session(unrelated, &lines), 3_000);
@@ -763,6 +763,13 @@ fn resume_recent_uses_the_whole_project_name_across_generated_id_formats() {
 	assert_eq!(
 		find_most_recent_session_for_project(project).unwrap().as_deref(),
 		Some(old)
+	);
+	// Names that end in two words are found too.
+	let worded = "261202-cointrapper-0900-red-door";
+	set_mtime(&write_named_session(worded, &lines), 4_000);
+	assert_eq!(
+		find_most_recent_session_for_project(project).unwrap().as_deref(),
+		Some(worded)
 	);
 }
 

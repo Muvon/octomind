@@ -242,8 +242,7 @@ async fn initialize_resume_puts_the_logged_plan_and_schedule_into_the_session_st
 	};
 	let schedule = crate::session::context::get_schedule_storage(&name);
 	let first_id = schedule.lock().unwrap().next_id().unwrap();
-	let namespace = first_id.strip_suffix("-1").expect("first schedule in its namespace");
-	assert_eq!(octolib::utils::scoped_id::strip_handle(namespace), Some("schedule"), "{first_id}");
+	assert_eq!(first_id, "schedule1-1");
 	let entry = ScheduleEntry::new(
 		first_id.clone(),
 		"logged entry".to_string(),
@@ -289,11 +288,7 @@ async fn initialize_resume_puts_the_logged_plan_and_schedule_into_the_session_st
 	{
 		let mut store = schedule_store.lock().unwrap();
 		assert_eq!(store.entries()[0].id, first_id);
-		// The lost counter hands out the saved namespace again; the store skips it for the next one.
-		let next = store.next_id().unwrap();
-		let next_namespace = next.strip_suffix("-1").expect("first schedule in its namespace");
-		assert_eq!(octolib::utils::scoped_id::strip_handle(next_namespace), Some("schedule"), "{next}");
-		assert_ne!(next, first_id);
+		assert_eq!(store.next_id().unwrap(), "schedule2-1");
 	}
 	let descriptions: Vec<String> = schedule_store
 		.lock()
@@ -1109,11 +1104,19 @@ async fn fresh_bound_tap_cannot_claim_an_existing_named_transcript() {
 	);
 	assert_eq!(std::fs::read(file).unwrap(), before);
 	// A lost counter starts over; the generator skips the transcript already named so.
-	let counter = crate::directories::get_sessions_dir().unwrap().join("handles").join("global").join("run");
+	let counter = crate::directories::get_sessions_dir()
+		.unwrap()
+		.join("handles")
+		.join("global")
+		.join("run");
 	std::fs::remove_file(counter).unwrap();
 	let id = crate::session::tap_runs::generate_id("developer").unwrap();
 	assert_ne!(id, taken);
-	assert_eq!(octolib::utils::scoped_id::strip_handle(&id), Some("tap-developer"), "{id}");
+	assert_eq!(
+		octolib::utils::scoped_id::strip_name(&id),
+		Some("tap-developer"),
+		"{id}"
+	);
 	let fresh = ChatSession::initialize(SessionInitParams::new(&config, "assistant").with_name(id.clone()))
 		.await
 		.unwrap();

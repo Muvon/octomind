@@ -252,17 +252,16 @@ fn live_handles_resolve_after_reopen_without_rewriting_quoted_evidence() {
 		let archive =
 			super::super::super::archive::write_archive_with_index_to(tmp.path(), cycle, &messages, &pact.packets)
 				.unwrap();
-		let handle = archive.entries[0].handle.clone().unwrap();
 		let body = format!(r#"<unit id="old" kind="decision" status="established" refs="{id}">literal {id}</unit>"#);
 		let stored = render(&pact, &body, "", cycle, Some(&archive), None);
-		assert!(stored.contains(&format!("refs=\"{id}\" handles=\"{handle}\"")));
+		assert!(stored.contains(&format!("refs=\"{id}\" handles=\"block1\"")));
 		let fold_input = super::super::super::knowledge::strip_regrown_sections(&stored);
 		assert!(fold_input.contains(&format!("refs=\"{id}\">literal {id}</unit>")));
 		assert!(!fold_input.contains("handles="));
 		let live = view(&stored);
-		assert!(live.contains(&format!("refs=\"{handle}\">literal {id}</unit>")));
+		assert!(live.contains(&format!("refs=\"block1\">literal {id}</unit>")));
 		assert!(!live.contains("handles="));
-		assert!(live.contains(&format!("{handle} L1-1")));
+		assert!(live.contains("block1 L1-1"));
 		let mut governed = pact.clone();
 		governed.enabled = false;
 		let unbounded = super::super::super::knowledge::format_compressed_entry_with_pact(
@@ -273,12 +272,12 @@ fn live_handles_resolve_after_reopen_without_rewriting_quoted_evidence() {
 			&governed,
 			None,
 		);
-		assert!(view(&unbounded).contains(&format!("refs=\"{handle}\">literal {id}</unit>")));
+		assert!(view(&unbounded).contains(&format!("refs=\"block1\">literal {id}</unit>")));
 		assert_eq!(archive.entries[0].id, id);
-		assert_eq!(octolib::utils::scoped_id::strip_handle(&handle), Some("block"), "{handle}");
+		assert_eq!(archive.entries[0].handle.as_deref(), Some("block1"));
 		let tokens = tiktoken_rs::cl100k_base().unwrap();
 		let named = tokens.encode_ordinary(&live).len();
-		let legacy = tokens.encode_ordinary(&live.replace(&handle, &id)).len();
+		let legacy = tokens.encode_ordinary(&live.replace("block1", &id)).len();
 		assert!(named < legacy, "named {named}, canonical {legacy}");
 		println!("same projected summary, cl100k_base: {legacy} canonical vs {named} named tokens");
 	}

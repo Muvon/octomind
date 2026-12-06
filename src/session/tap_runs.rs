@@ -740,7 +740,7 @@ pub fn validate_run_id(id: &str) -> Result<(), String> {
 	};
 	let valid = id
 		.strip_prefix("tap-")
-		.is_some_and(|rest| match octolib::utils::scoped_id::strip_handle(rest) {
+		.is_some_and(|rest| match octolib::utils::scoped_id::strip_name(rest) {
 			Some(role) => role_valid(role),
 			None => rest
 				.rsplit_once('-')

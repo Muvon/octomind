@@ -81,7 +81,7 @@ pub fn list_available_sessions() -> Result<Vec<(String, SessionInfo)>, anyhow::E
 	Ok(sessions)
 }
 
-// Generated names use YYMMDD-project-HHMM-<adjective>-<noun> (see scoped_id::strip_handle).
+// Generated names use YYMMDD-project-HHMM-<word>-<word> (see scoped_id::strip_name).
 // Older logs end in one dash-free suffix, or use
 // YYMMDD-HHMMSS-project-suffix. The project itself can contain dashes.
 fn transcript_project(name: &str) -> Option<&str> {
@@ -90,7 +90,7 @@ fn transcript_project(name: &str) -> Option<&str> {
 	if !digits(date, 6) {
 		return None;
 	}
-	if let Some(body) = octolib::utils::scoped_id::strip_handle(rest) {
+	if let Some(body) = octolib::utils::scoped_id::strip_name(rest) {
 		let (project, time) = body.rsplit_once('-')?;
 		return digits(time, 4).then_some(project);
 	}

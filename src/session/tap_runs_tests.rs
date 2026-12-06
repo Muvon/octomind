@@ -39,7 +39,11 @@ fn id_format_is_stable() {
 	let id = generate_id("developer:general").unwrap();
 	assert!(id.starts_with("tap-developer-general-"));
 	assert!(validate_run_id(&id).is_ok());
-	assert_eq!(octolib::utils::scoped_id::strip_handle(&id), Some("tap-developer-general"), "{id}");
+	assert_eq!(
+		octolib::utils::scoped_id::strip_name(&id),
+		Some("tap-developer-general"),
+		"{id}"
+	);
 }
 
 #[tokio::test]

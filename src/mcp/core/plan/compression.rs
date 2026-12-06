@@ -21,14 +21,19 @@
 
 use serde::{Deserialize, Serialize};
 
-/// Get the current compression ID for logging/tracking
-/// Uses full nanosecond timestamp for uniqueness
-pub fn get_compression_id() -> String {
-	let now = std::time::SystemTime::now()
-		.duration_since(std::time::UNIX_EPOCH)
-		.unwrap_or_default();
-
-	format!("comp_{}", now.as_nanos())
+/// Next compression ID of a session: `comp_1`, `comp_2`, … It names the session's archive files,
+/// so an ID whose archive already exists (a counter lost while its archives stayed) is skipped.
+pub fn get_compression_id(session_name: &str) -> anyhow::Result<String> {
+	let counter = crate::directories::handle_counter("compression", Some(session_name))?;
+	let archive = crate::directories::get_sessions_dir()?
+		.join("archive")
+		.join(session_name);
+	loop {
+		let id = octolib::utils::scoped_id::next(&counter, "comp_")?;
+		if !archive.join(format!("{id}.jsonl")).try_exists()? {
+			return Ok(id);
+		}
+	}
 }
 
 /// Metrics tracking compression effectiveness
@@ -54,3 +59,7 @@ impl CompressionMetrics {
 		}
 	}
 }
+
+#[cfg(test)]
+#[path = "compression_tests.rs"]
+mod tests;

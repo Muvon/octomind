@@ -354,7 +354,7 @@ folds (including `/done` and ceiling folds) require three.
 
 Compression is not one-way. Drained messages are written to per-session JSONL archives, and (when the PACT
 attention/governance machinery is on — governance is on by default) each drain also writes a sidecar index of
-content-addressed **block IDs** (`b:<hex>`). The live summary cites stable session handles such as `block-civil-dove` instead. Repeated
+content-addressed **block IDs** (`b:<hex>`). The live summary cites stable session handles such as `block17` instead. Repeated
 folds reuse the same handle for the same block; recall still verifies the underlying block and accepts canonical IDs
 from older summaries. The archive and its session-local name map stay on disk.
 
@@ -366,7 +366,7 @@ registry yet, or an ID is unknown, the tool returns an error instead of guessing
 For example, the model calls `recall` with a real block ID copied from the current summary:
 
 ```json
-{"ids": ["block-civil-dove"]}
+{"ids": ["block17"]}
 ```
 
 The sample ID shows the format and must be replaced. Archives live under `sessions/archive/<session-name>/`, with

@@ -79,7 +79,7 @@ pub fn get_config_dir() -> Result<PathBuf> {
 }
 
 /// A named sequence lives as long as its owner, including across process restarts.
-fn handle_counter(kind: &str, session: Option<&str>) -> Result<PathBuf> {
+pub(crate) fn handle_counter(kind: &str, session: Option<&str>) -> Result<PathBuf> {
 	use sha2::{Digest, Sha256};
 	let root = get_sessions_dir()?.join("handles");
 	let scope = session.map_or_else(|| root.join("global"), |id| root.join(hex::encode(Sha256::digest(id))));
@@ -96,7 +96,7 @@ pub(crate) fn next_transcript_name(stem: &str, kind: &str) -> Result<String> {
 	let dir = get_sessions_dir()?;
 	let counter = handle_counter(kind, None)?;
 	loop {
-		let name = octolib::utils::scoped_id::next(&counter, stem)?;
+		let name = octolib::utils::scoped_id::next_name(&counter, stem)?;
 		if !dir.join(format!("{name}.jsonl.zst")).try_exists()? {
 			return Ok(name);
 		}

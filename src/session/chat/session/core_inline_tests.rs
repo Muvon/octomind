@@ -537,7 +537,7 @@ fn generate_session_name_format() {
 	// the working directory name and may itself contain dashes, so parse from the
 	// ends instead of by dash position.
 	let name = generate_session_name().unwrap();
-	let stem = octolib::utils::scoped_id::strip_handle(&name).expect("ends in two handle words");
+	let stem = octolib::utils::scoped_id::strip_name(&name).expect("ends in two handle words");
 	let parts: Vec<&str> = stem.split('-').collect();
 	assert!(
 		parts.len() >= 3,

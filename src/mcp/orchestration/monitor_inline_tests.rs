@@ -71,11 +71,11 @@ async fn monitor_batches_streamed_output_and_stops_with_session() {
 			crate::session::inbox::InboxSource::Monitor { id: ref source_id, .. }
 				if source_id == &id
 		));
-		assert!(has_running_monitors());
+		assert_eq!(running_monitor_count(&session_id), 1);
 
 		clear_for_session(&session_id);
 		let stopped = tokio::time::timeout(Duration::from_secs(2), async {
-			while has_running_monitors() {
+			while running_monitor_count(&session_id) > 0 {
 				tokio::time::sleep(Duration::from_millis(5)).await;
 			}
 		})
@@ -141,7 +141,7 @@ async fn monitor_stops_descendants_on_cancel_and_deadline() {
 			}
 
 			tokio::time::timeout(WAIT_LIMIT, async {
-				while has_running_monitors() {
+				while running_monitor_count(&session_id) > 0 {
 					tokio::time::sleep(POLL_INTERVAL).await;
 				}
 				loop {
@@ -210,7 +210,7 @@ async fn failed_command_injects_one_terminal_diagnostic() {
 		.expect("monitor failure was not injected");
 		assert!(message.content.contains("unsuccessfully (7)"));
 		assert!(message.content.contains("watch failed"));
-		assert!(!has_running_monitors());
+		assert_eq!(running_monitor_count(&session_id), 0);
 		assert!(crate::session::inbox::try_pop_inbox_message().is_none());
 		clear_for_session(&session_id);
 		crate::session::inbox::clear_inbox_for_session(&session_id);

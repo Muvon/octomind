@@ -112,8 +112,10 @@ pub fn clear_for_session(session_id: &SessionId) {
 	}
 }
 
-/// True when the current session owns at least one running monitor.
-pub fn has_running_monitors() -> bool {
+/// True when the current session owns a monitor that ends on its own (one with a
+/// deadline). A persistent monitor never ends by itself, so a headless run that
+/// waited for it would stay open, its reply undelivered, until someone killed it.
+pub fn has_deadline_monitors() -> bool {
 	let Some(session_id) = crate::session::context::current_session_id() else {
 		return false;
 	};
@@ -124,7 +126,7 @@ pub fn has_running_monitors() -> bool {
 			guard
 				.as_ref()
 				.and_then(|registry| registry.get(&session_id))
-				.map(|jobs| !jobs.is_empty())
+				.map(|jobs| jobs.values().any(|job| job.timeout_ms.is_some()))
 		})
 		.unwrap_or(false)
 }
@@ -134,7 +136,7 @@ pub fn get_monitor_function() -> McpFunction {
 		name: "monitor".to_string(),
 		freeform: None,
 		annotations: None,
-		description: r#"Watch a source that keeps producing events (a log file, a directory, a polled API or job status) and get each new event delivered into this session without polling. Not for running work: run commands that do work (builds, tests, scripts, downloads) with the shell tool, which moves a long command to the background after about 10 s, with no deadline, and reports its exit code and output once when it finishes. To follow such a command's progress, have it write to a log file and watch that file here, e.g. `tail -f build.log | grep --line-buffered -E 'error|FAILED|passed'`.
+		description: r#"Watch a source that keeps producing events (a log file, a directory, a polled API or job status) and get each new event delivered into this session without polling. Not for running work: run commands that do work (builds, tests, scripts, downloads) with the shell tool, which moves a long command to the background after about 10 s, with no deadline, and reports its exit code and output once when it finishes. To follow such a command's progress, have it write to a log file and watch that file here, e.g. `tail -f build.log | grep --line-buffered -E 'error|FAILED|passed'`. Not for serving anything either (a dev or preview server, a port for someone to open): monitors stop when the session ends.
 
 The runtime starts the watcher once, accumulates its stdout, and injects bounded batches into this session at a guarded interval.
 
@@ -145,7 +147,7 @@ Actions:
 
 The command runs through `sh -c` in the session working directory. It should remain running, write event text to stdout as events arrive, and use stderr for diagnostics. Empty intervals produce no turn. Output is capped per batch; excess bytes are reported as omitted rather than growing memory. A pending delivery from the same monitor is coalesced and bounded. Non-zero exit, I/O failure, or an unexpected clean exit is injected once as terminal status; monitors are never auto-restarted, preventing broken-command failure loops.
 
-flush_interval_seconds defaults to 30 and must be within 5..3600 seconds. max_batch_bytes defaults to 65536 and must be within 1024..1048576 bytes. Out-of-range values are rejected, not clamped. timeout_ms defaults to 600000; at the deadline you get one notice and can start a new monitor if still needed. Set persistent=true for no deadline. Monitors are owned by the current session and stop when it is cleaned up.
+flush_interval_seconds defaults to 30 and must be within 5..3600 seconds. max_batch_bytes defaults to 65536 and must be within 1024..1048576 bytes. Out-of-range values are rejected, not clamped. timeout_ms defaults to 600000; at the deadline you get one notice and can start a new monitor if still needed. Set persistent=true for no deadline; a piped, workflow or delegated run does not wait for a persistent monitor and stops it after your final reply. Monitors are owned by the current session and stop when it is cleaned up.
 
 On Unix, the deadline kills the watcher and every process it started."#.to_string(),
 		parameters: json!({

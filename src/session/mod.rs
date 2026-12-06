@@ -76,7 +76,7 @@ pub use token_counter::{
 pub fn has_pending_async_work() -> bool {
 	has_pending_handback()
 		|| crate::mcp::orchestration::has_pending_schedules()
-		|| crate::mcp::orchestration::has_running_monitors()
+		|| crate::mcp::orchestration::has_deadline_monitors()
 		|| shell_jobs::has_pending()
 }
 

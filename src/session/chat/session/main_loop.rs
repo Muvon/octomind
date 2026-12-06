@@ -670,7 +670,7 @@ pub async fn run_interactive_session_with_input(
 
 			// Check if there's anything left to wait for.
 			let has_schedules = crate::mcp::orchestration::has_pending_schedules();
-			let has_monitors = crate::mcp::orchestration::has_running_monitors();
+			let has_monitors = crate::mcp::orchestration::has_deadline_monitors();
 			// A detached shell job (a build, a test suite) is still running: its
 			// completion arrives as an inbox message that wakes the model with the
 			// output, so the run must not end here or it would orphan the job and

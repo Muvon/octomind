@@ -95,7 +95,7 @@ pub fn parse_tag(tag: &str) -> Result<(String, Option<String>)> {
 
 	let mut parts = name.split(':');
 	let valid = parts.by_ref().take(2).all(is_valid_agent_name) && parts.next().is_none();
-	if !valid {
+	if !valid || version.as_deref().is_some_and(str::is_empty) {
 		anyhow::bail!(
 			"Invalid agent tag '{tag}': a tag is '<namespace>' or '<namespace>:<variant>', each lowercase letters, digits and hyphens, starting with a letter"
 		);

@@ -94,6 +94,8 @@ fn parse_tag_rejects_names_with_other_characters_and_more_than_one_colon() {
 		"1dev",
 		"dev:1x",
 		"dev:Rust",
+		"developer@",
+		"developer:rust@",
 	] {
 		assert!(parse_tag(bad).is_err(), "should reject {bad:?}");
 	}

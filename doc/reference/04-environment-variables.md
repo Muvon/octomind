@@ -222,7 +222,7 @@ prints nothing** — turn it off with `DO_NOT_TRACK=1`, `OCTOMIND_TELEMETRY=0`, 
 Opting out is local and instant: no request is made to announce it, and nothing is buffered.
 
 **What is sent** — a `start` row per invocation, a `session` row from instrumented session/workflow exit paths, and an
-`error` row when a command fails:
+`error` row when a command fails or the program panics:
 
 - subcommand name and the long flag **names** used (never their values)
 - CLI version, OS, architecture, install source (brew/cargo/docker/source/binary)
@@ -239,19 +239,22 @@ Opting out is local and instant: no request is made to announce it, and nothing 
   provider's message
 - for `octomind workflow`: the workflow's declared `name` (the label inside the
   file, never the path it was loaded from), step count and totals
+- for a panic: the place in Octomind's own source where it was raised, as a source file and line such as
+  `src/acp/hosted.rs:332` (for a dependency, `tokio-1.54.1/src/runtime/park.rs:7`), with the subcommand and the
+  time since start. The panic message is not sent
 - a random local install id, generated on your machine, tied to no identity. If
   you are signed in, the event is attributed to your account.
 
 **What is never sent** — your code, prompts, model responses, file paths, tool arguments, shell commands, environment
 values, repository names or remotes, and error messages. Failures are reported only as a fixed slug (`network`,
-`timeout`, `io`, `parse`, `other`).
+`timeout`, `io`, `parse`, `panic`, `other`); a panic adds the source location described above.
 
 The exact wire keys are:
 
 | Object | Keys |
 |---|---|
 | Batch | `v`, `machine_id`, `version`, `os`, `arch`, `install`, `events` |
-| Event identity | `name`, `ts`, `command`, `flags`, `kind`, `agent`, `provider`, `model`, `outcome`, `error_kind` |
+| Event identity | `name`, `ts`, `command`, `flags`, `kind`, `agent`, `provider`, `model`, `outcome`, `error_kind`, `location` |
 | Event measurements | `duration_ms`, `turns`, `tool_calls`, `tokens_in`, `tokens_out`, `tokens_cached`, `tokens_reasoning`, `cost_micro`, `compressions`, `mcp_servers`, `cancels` |
 | Event counts | `tools`, `tool_errors`, `commands`, `api_errors` |
 | Event state | `resumed`, `sandbox`, `tty`, `ci`, `signed_in`, `first_run` |
@@ -262,6 +265,10 @@ Everything transmitted is a named field on a struct in `src/telemetry.rs`; the d
 are strings. Local accounting is not part of that wire schema. Events are
 buffered in memory and sent once at exit behind a 2-second timeout — flush can add up to that timeout to exit, and
 failures are only debug-logged.
+
+A panic ends the program before anything can be sent, so its row is written to `telemetry-crashes.jsonl` in the data
+directory and sent by the next run. At most the 10 newest wait there. A run with telemetry turned off sends nothing
+and deletes the file.
 
 `complete` and `compact` skip telemetry initialization. WebSocket has no dedicated session-exit event. Start rows also
 read `CI` (truthy by the same rule as `DO_NOT_TRACK`) and `GITHUB_ACTIONS` (any present Unicode value, including empty);

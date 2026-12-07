@@ -140,6 +140,74 @@ fn enabled_recorders_fold_counters_into_session_events() {
 }
 
 #[test]
+fn a_panic_site_never_carries_a_directory_of_the_machine_it_was_built_on() {
+	let site = |file: &str| panic_site(file, 7);
+	assert_eq!(site("src/acp/hosted.rs"), "src/acp/hosted.rs:7");
+	assert_eq!(
+		site("/home/dev/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tokio-1.54.1/src/runtime/park.rs"),
+		"tokio-1.54.1/src/runtime/park.rs:7"
+	);
+	assert_eq!(
+		site("/rustc/0123abcd/library/core/src/option.rs"),
+		"library/core/src/option.rs:7"
+	);
+	assert_eq!(
+		site(r"C:\Users\dev\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serde-1.0.0\src\de.rs"),
+		"serde-1.0.0/src/de.rs:7"
+	);
+	// A build from a checkout somewhere else: only the file name is safe to send.
+	assert_eq!(site("/home/dev/work/octolib/src/lib.rs"), "lib.rs:7");
+	assert_eq!(site(r"D:\work\octolib\src\lib.rs"), "lib.rs:7");
+	assert_eq!(site("../octolib/src/lib.rs"), "lib.rs:7");
+}
+
+#[test]
+fn kept_panics_are_taken_once_newest_last_and_only_so_many() {
+	let dir = tempfile::tempdir().expect("tempdir");
+	let crash_file = dir.path().join(CRASH_FILE);
+	assert!(take_crashes(&crash_file).is_empty(), "no file, no panics");
+
+	let crash = |ts: u64| Crash {
+		ts,
+		command: "run".into(),
+		location: "src/main.rs:1".into(),
+		duration_ms: 5,
+	};
+	let kept = MAX_CRASHES as u64 + 2;
+	for ts in 0..kept {
+		keep_crash(&crash_file, &crash(ts));
+	}
+	std::fs::OpenOptions::new()
+		.append(true)
+		.open(&crash_file)
+		.and_then(|mut file| writeln!(file, "not a panic record"))
+		.expect("append a damaged line");
+
+	let taken = take_crashes(&crash_file);
+	assert_eq!(taken.len(), MAX_CRASHES);
+	assert_eq!(taken.first(), Some(&crash(2)), "the oldest are the ones left out");
+	assert_eq!(taken.last(), Some(&crash(kept - 1)));
+	assert!(!crash_file.exists(), "each panic is reported once");
+	assert!(take_crashes(&crash_file).is_empty());
+}
+
+#[test]
+fn a_panic_row_names_its_site_on_the_wire() {
+	let json = serde_json::to_string(&Event {
+		name: "error",
+		ts: 1,
+		error_kind: "panic",
+		location: "src/main.rs:1".into(),
+		..Default::default()
+	})
+	.unwrap();
+	assert_eq!(
+		json,
+		r#"{"name":"error","ts":1,"error_kind":"panic","location":"src/main.rs:1"}"#
+	);
+}
+
+#[test]
 #[serial_test::serial]
 fn a_hosted_session_row_leaves_the_process_counters_to_its_host() {
 	ENABLED.store(true, Ordering::Relaxed);

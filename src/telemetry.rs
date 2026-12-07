@@ -28,6 +28,10 @@
 //!    exit behind a 2s timeout; every failure is silent. Telemetry that can
 //!    delay or break the CLI is worse than no telemetry.
 //!
+//! A panic is the one event that cannot wait in memory: release builds abort on
+//! it. Its site (a source file and line of this program, see [`panic_site`]) is
+//! written to [`CRASH_FILE`] and sent by the next run.
+//!
 //! Off via `DO_NOT_TRACK=1` ([consoledonottrack.com]), `OCTOMIND_TELEMETRY=0`,
 //! or `telemetry = false` in the config. Opting out is purely local — no
 //! request is made to announce it, and nothing is buffered.
@@ -35,11 +39,12 @@
 //! [consoledonottrack.com]: https://consoledonottrack.com
 
 use parking_lot::Mutex;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use std::io::IsTerminal;
+use std::io::{IsTerminal, Write};
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::LazyLock;
+use std::sync::{LazyLock, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::account;
@@ -60,6 +65,11 @@ const MAX_EVENTS: usize = 50;
 /// Per-map cap (tools, slash commands). A runaway agent loop must not turn one
 /// session into a megabyte of counters.
 const MAX_KEYS: usize = 64;
+/// Where panics wait for the next run, one JSON line each, in the data directory.
+const CRASH_FILE: &str = "telemetry-crashes.jsonl";
+/// How many waiting panics one run reports, newest first to be kept. A program
+/// that panics on every start says the same thing each time.
+const MAX_CRASHES: usize = 10;
 
 /// Tools that ship with Octomind. Their names are ours, so they are safe to
 /// send verbatim; everything else is an MCP tool named by user config and is
@@ -90,6 +100,9 @@ static FIRST_RUN: AtomicBool = AtomicBool::new(false);
 /// Ctrl+C path, which must not take a lock that anything else can hold.
 static CANCELS: AtomicU32 = AtomicU32::new(0);
 static STARTED: LazyLock<Instant> = LazyLock::new(Instant::now);
+/// The subcommand of this process, for a panic's row: the `start` row that names
+/// it is lost with the process.
+static COMMAND: OnceLock<String> = OnceLock::new();
 static STATE: LazyLock<Mutex<State>> = LazyLock::new(|| Mutex::new(State::default()));
 
 #[derive(Default)]
@@ -133,6 +146,10 @@ pub struct Event {
 	/// Static classification only — never the error message.
 	#[serde(skip_serializing_if = "str::is_empty")]
 	error_kind: &'static str,
+	/// Where a panic was raised: a source file of this program or of a crate it is
+	/// built from, and the line. Never a path on the user's machine.
+	#[serde(skip_serializing_if = "String::is_empty")]
+	location: String,
 
 	#[serde(skip_serializing_if = "is_zero_u64")]
 	duration_ms: u64,
@@ -236,7 +253,12 @@ pub struct SessionEnd<'a> {
 /// 04-environment-variables.md#telemetry`) and in the commented `telemetry` key
 /// the default config writes out. Nothing here touches the network.
 pub fn init(config: &crate::config::Config) {
+	let crash_file = crate::directories::get_octomind_data_dir().map(|dir| dir.join(CRASH_FILE));
 	if opted_out(config) {
+		// Nothing waits to be sent while telemetry is off, a panic of an earlier run included.
+		if let Ok(crash_file) = &crash_file {
+			let _ = std::fs::remove_file(crash_file);
+		}
 		return;
 	}
 	// Whether this install already had an identity, checked BEFORE machine_id()
@@ -252,6 +274,104 @@ pub fn init(config: &crate::config::Config) {
 	ENABLED.store(true, Ordering::Relaxed);
 	LazyLock::force(&STARTED);
 	FIRST_RUN.store(!known, Ordering::Relaxed);
+	if let Ok(crash_file) = crash_file {
+		for crash in take_crashes(&crash_file) {
+			push(Event {
+				name: "error",
+				ts: crash.ts,
+				command: crash.command,
+				outcome: "error",
+				error_kind: "panic",
+				location: crash.location,
+				duration_ms: crash.duration_ms,
+				..Default::default()
+			});
+		}
+		report_panics(crash_file);
+	}
+}
+
+/// A panic as it waits in [`CRASH_FILE`] for the next run.
+#[derive(Serialize, Deserialize, Debug, PartialEq)]
+struct Crash {
+	ts: u64,
+	command: String,
+	location: String,
+	duration_ms: u64,
+}
+
+/// Write every panic of this process to `crash_file` before the hook already in
+/// place handles it. Nothing can be sent at that point: a release build aborts
+/// as soon as the hooks return.
+fn report_panics(crash_file: std::path::PathBuf) {
+	static INSTALL: std::sync::Once = std::sync::Once::new();
+	INSTALL.call_once(|| {
+		let previous = std::panic::take_hook();
+		std::panic::set_hook(Box::new(move |info| {
+			if let Some(at) = info.location() {
+				keep_crash(
+					&crash_file,
+					&Crash {
+						ts: now(),
+						command: COMMAND.get().cloned().unwrap_or_default(),
+						location: panic_site(at.file(), at.line()),
+						duration_ms: STARTED.elapsed().as_millis() as u64,
+					},
+				);
+			}
+			previous(info);
+		}));
+	});
+}
+
+/// Where a panic was raised, as it may be sent: `src/acp/hosted.rs:332`.
+///
+/// The compiler records the path it compiled. For this program that is a path
+/// inside the repository. For a dependency or the standard library it starts with
+/// a directory of whoever built the binary, which is cut off; any other path that
+/// is absolute or leaves the repository keeps its file name only.
+fn panic_site(file: &str, line: u32) -> String {
+	let file = file.replace('\\', "/");
+	let after_first_directory = |rest: &str| rest.split_once('/').map(|(_, path)| path.to_string());
+	let path = if let Some((_, rest)) = file.split_once("/registry/src/") {
+		// `<index>/<crate>-<version>/src/...`
+		after_first_directory(rest)
+	} else if let Some((_, rest)) = file.split_once("/rustc/") {
+		// `<commit>/library/...`
+		after_first_directory(rest)
+	} else if file.starts_with('/') || file.starts_with("..") || file.contains(':') {
+		file.rsplit('/').next().map(str::to_string)
+	} else {
+		Some(file.clone())
+	};
+	format!("{}:{}", path.unwrap_or_default(), line)
+}
+
+/// Append `crash` to `crash_file`. Called from the panic hook, so every failure
+/// is dropped: there is nobody left to report it to.
+fn keep_crash(crash_file: &Path, crash: &Crash) {
+	let Ok(line) = serde_json::to_string(crash) else {
+		return;
+	};
+	if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(crash_file) {
+		// One write per record: two threads panicking together must not interleave theirs.
+		let _ = file.write_all(format!("{line}\n").as_bytes());
+	}
+}
+
+/// The panics earlier runs left in `crash_file`, at most [`MAX_CRASHES`] of the
+/// newest. The file is removed: each panic is reported once.
+fn take_crashes(crash_file: &Path) -> Vec<Crash> {
+	let Ok(lines) = std::fs::read_to_string(crash_file) else {
+		return Vec::new();
+	};
+	let _ = std::fs::remove_file(crash_file);
+	let mut crashes: Vec<Crash> = lines
+		.lines()
+		.filter_map(|line| serde_json::from_str(line).ok())
+		.collect();
+	crashes.drain(..crashes.len().saturating_sub(MAX_CRASHES));
+	crashes
 }
 
 fn opted_out(config: &crate::config::Config) -> bool {
@@ -307,6 +427,7 @@ pub fn record_start(command: &str, flags: Vec<String>) {
 	if !enabled() {
 		return;
 	}
+	let _ = COMMAND.set(command.to_string());
 	push(Event {
 		name: "start",
 		ts: now(),

@@ -34,6 +34,34 @@ const PLUGIN_CONTEXT_PREFIX: &str = "plugin_context:";
 /// computed from it, so the model's clock is off by at most this much.
 const TIME_NOTE_INTERVAL_SECS: i64 = 5 * 60;
 
+/// The meter line the model reads before a turn:
+/// `Session so far: context 48K tokens : input 1.2M tokens (86% cached) : output 14K tokens : cost $0.42 : working time 12m05s`.
+/// Context is absent until the tool definitions are cached, cost for an unpriced model.
+fn session_meter(info: &crate::session::SessionInfo, context_tokens: Option<usize>) -> String {
+	use super::utils::format_number;
+	let mut parts = Vec::new();
+	if let Some(tokens) = context_tokens {
+		parts.push(format!("context {} tokens", format_number(tokens as u64)));
+	}
+	let input_tokens = info.input_tokens + info.cache_read_tokens + info.cache_write_tokens;
+	let cached_percent = (info.cache_read_tokens * 100).checked_div(input_tokens).unwrap_or(0);
+	parts.push(format!(
+		"input {} tokens ({}% cached)",
+		format_number(input_tokens),
+		cached_percent
+	));
+	parts.push(format!("output {} tokens", format_number(info.output_tokens)));
+	if info.total_cost > 0.0 {
+		parts.push(format!("cost ${:.2}", info.total_cost));
+	}
+	let working_secs = (info.total_api_time_ms + info.total_tool_time_ms) / 1000;
+	parts.push(format!(
+		"working time {}",
+		crate::utils::time::format_duration_short(working_secs)
+	));
+	format!("Session so far: {}", parts.join(" : "))
+}
+
 impl ChatSession {
 	/// `request.before`: tell the plugins a model request is about to be made
 	/// and apply their answer. Notes stay queued; the caller writes them at its
@@ -313,6 +341,7 @@ impl ChatSession {
 		videos: Vec<crate::session::video::VideoAttachment>,
 	) -> Result<()> {
 		self.note_current_time()?;
+		self.note_session_meter()?;
 		// Build the message in full WITHOUT pushing, attach image/video media,
 		// persist it, and only THEN push to the in-memory Vec. This keeps memory
 		// and disk strictly in sync — a persist failure leaves no orphan message.
@@ -421,6 +450,20 @@ impl ChatSession {
 		Ok(())
 	}
 
+	/// Tell the model what the session has used so far before a turn's message:
+	/// context size, tokens, cost and working time. It can pace its work (shorter
+	/// reads, delegation, stopping) only by numbers it sees. A note of its own
+	/// keeps the numbers out of the cached system prompt, like the time note.
+	fn note_session_meter(&mut self) -> Result<()> {
+		// Nothing is spent before the first API call.
+		if self.session.info.total_api_calls == 0 {
+			return Ok(());
+		}
+		let context_tokens = self.raw_context_estimate().map(|raw| self.calibrated(raw));
+		let meter = session_meter(&self.session.info, context_tokens);
+		self.add_system_managed_user_message(&meter)
+	}
+
 	// Add a system-managed user-role message. Provider APIs still see role=user,
 	// but task/compression/learning logic must not treat it as a user request —
 	// enforced here: unmarked content is wrapped so it always classifies as
@@ -467,6 +510,7 @@ impl ChatSession {
 	/// this message does not own the latest human task and cannot complete it.
 	pub fn add_system_managed_turn_message(&mut self, content: &str) -> Result<()> {
 		self.note_current_time()?;
+		self.note_session_meter()?;
 		self.add_system_managed_user_message(content)?;
 		self.abandon_turn_timing();
 		// A turn that ended with session-owned work in flight hands its open task

@@ -153,6 +153,40 @@ fn stale_time_note_is_renewed_before_a_system_managed_turn() {
 }
 
 #[test]
+fn turn_after_the_first_api_call_carries_the_session_meter() {
+	let mut session = ChatSession::for_tests(Vec::new());
+	session.add_user_message("first").unwrap();
+	assert_eq!(
+		session.session.messages.len(),
+		1,
+		"nothing is spent before the first API call"
+	);
+
+	let info = &mut session.session.info;
+	info.total_api_calls = 3;
+	info.input_tokens = 1_000;
+	info.cache_read_tokens = 8_000;
+	info.cache_write_tokens = 1_000;
+	info.output_tokens = 500;
+	info.total_cost = 0.4242;
+	info.total_api_time_ms = 60_000;
+	info.total_tool_time_ms = 15_000;
+	session.add_user_message("second").unwrap();
+
+	let messages = &session.session.messages;
+	assert_eq!(
+		messages.len(),
+		3,
+		"the first request, the meter, then the second request"
+	);
+	assert!(crate::session::is_system_managed_user_content(&messages[1].content));
+	assert!(messages[1].content.contains(
+		"Session so far: input 10K tokens (80% cached) : output 500 tokens : cost $0.42 : working time 1m15s"
+	));
+	assert_eq!(messages[2].content, "second");
+}
+
+#[test]
 fn assistant_message_tracks_usage_and_cost_from_exchange() {
 	let mut session = ChatSession::for_tests(Vec::new());
 	let config = crate::session::chat::test_support::fake_provider_config();

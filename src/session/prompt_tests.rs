@@ -141,6 +141,23 @@ async fn autonomy_block_only_in_unattended_runs() {
 }
 
 #[tokio::test]
+async fn spending_section_states_the_limits_or_that_cost_is_no_reason_to_stop() {
+	let dir = tempfile::tempdir().expect("tempdir");
+	let mut config = template_config();
+	config.max_session_spending_threshold = 0.0;
+	config.max_request_spending_threshold = 0.0;
+	let prompt = create_system_prompt(dir.path(), &config, "task_refiner").await;
+	assert!(prompt
+		.contains("No spending limit is set: work efficiently, and never stop or cut a task short because of cost."));
+
+	config.max_session_spending_threshold = 5.0;
+	config.max_request_spending_threshold = 1.0;
+	let prompt = create_system_prompt(dir.path(), &config, "task_refiner").await;
+	assert!(prompt.contains("Spending limits: $5.00 for the session, $1.00 for one turn."));
+	assert!(!prompt.contains("No spending limit is set"));
+}
+
+#[tokio::test]
 async fn scheduling_guidance_matches_enabled_tools_and_focuses_on_tap() {
 	let dir = tempfile::tempdir().expect("tempdir");
 	for tools in [vec![], vec!["tap"], vec!["schedule"], vec!["schedule", "tap"]] {

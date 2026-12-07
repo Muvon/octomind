@@ -203,6 +203,7 @@ async fn run_request_round<S: OutputSink>(
 	// CRITICAL: Connect session cancellation to animation for INSTANT Ctrl+C response
 	animation_manager.set_cancel_receiver(operation_rx.clone());
 
+	chat_session.note_session_meter(config)?;
 	chat_session.send_request_before(config, phase).await?;
 
 	// Context blocks and notes plugins set for this request land here, before

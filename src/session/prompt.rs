@@ -107,6 +107,7 @@ pub async fn create_system_prompt(project_dir: &Path, config: &crate::config::Co
 	if let Some(section) = no_reply_section(config) {
 		prompt.push_str(&section);
 	}
+	prompt.push_str(&spending_section(config));
 
 	let commit_attribution = config.commit_attribution.trim();
 	if !commit_attribution.is_empty() {
@@ -144,6 +145,33 @@ fn no_reply_section(config: &crate::config::Config) -> Option<String> {
 	}
 	matches!(config.output_mode(), OutputMode::NonInteractive | OutputMode::Jsonl)
 		.then(|| format!("\n<autonomy>\nNo one can reply before this run ends. {NO_REPLY_RULES}\n</autonomy>"))
+}
+
+/// What the model is told about money before any work starts: the limits it
+/// has to finish inside, or that there are none and cost is no reason to stop.
+/// It is part of the cached prompt; the `[meter]` lines that follow in the
+/// conversation (`note_session_meter`) carry numbers only.
+fn spending_section(config: &crate::config::Config) -> String {
+	let limits: Vec<String> = [
+		(config.max_session_spending_threshold, "for the session"),
+		(config.max_request_spending_threshold, "for one turn"),
+	]
+	.into_iter()
+	.filter(|(limit, _)| *limit > 0.0)
+	.map(|(limit, scope)| format!("${:.2} {}", limit, scope))
+	.collect();
+	let rule = if limits.is_empty() {
+		"No spending limit is set: work efficiently, and never stop or cut a task short because of cost.".to_string()
+	} else {
+		format!(
+			"Spending limits: {}. Plan the work to finish inside them: the run stops when one is reached.",
+			limits.join(", ")
+		)
+	};
+	format!(
+		"\n<spending>\n{} A `[meter]` line in the conversation reports cost, context size and working time as the cost grows.\n</spending>",
+		rule
+	)
 }
 
 /// Tells the model where its reply lands so it can pick a shape the reader can

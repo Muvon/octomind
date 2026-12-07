@@ -211,6 +211,8 @@ pub struct ChatSession {
 	pub spending_threshold_checkpoint: f64, // Track spending at last threshold check
 	pub request_spending_checkpoint: f64,   // Track spending at start of current request
 	pub spending_stop: Option<SpendingStop>,
+	/// Session cost when the model last got a meter line (`note_session_meter`).
+	pub meter_noted_cost: f64,
 	pub pending_image: Option<crate::session::image::ImageAttachment>, // Pending image attachment
 	pub pending_video: Option<crate::session::video::VideoAttachment>, // Pending video attachment
 	pub max_retries: u32,                                              // Maximum number of retries for provider errors
@@ -382,6 +384,7 @@ impl ChatSession {
 			spending_threshold_checkpoint: 0.0, // Initialize spending checkpoint
 			request_spending_checkpoint: 0.0,   // Initialize request spending checkpoint
 			spending_stop: None,
+			meter_noted_cost: 0.0,
 			pending_image: None, // Initialize pending image
 			pending_video: None, // Initialize pending video
 			max_retries: profile.max_retries,
@@ -591,8 +594,9 @@ impl ChatSession {
 						spending_threshold_checkpoint: spending_checkpoint, // Restore from session.info
 						request_spending_checkpoint: 0.0, // Initialize request spending checkpoint
 						spending_stop: None,
-						pending_image: None, // Initialize pending image
-						pending_video: None, // Initialize pending video
+						meter_noted_cost: 0.0, // A resumed session gets a line on its first request
+						pending_image: None,   // Initialize pending image
+						pending_video: None,   // Initialize pending video
 						max_retries: effective_profile.max_retries,
 						retry_timeout: effective_profile.retry_timeout,
 						request_timeout_seconds: effective_profile.request_timeout_seconds,
@@ -1486,6 +1490,7 @@ impl ChatSession {
 			spending_threshold_checkpoint: 0.0,
 			request_spending_checkpoint: 0.0,
 			spending_stop: None,
+			meter_noted_cost: 0.0,
 			pending_image: None,
 			pending_video: None,
 			max_retries: 0,

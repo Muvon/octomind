@@ -34,32 +34,49 @@ const PLUGIN_CONTEXT_PREFIX: &str = "plugin_context:";
 /// computed from it, so the model's clock is off by at most this much.
 const TIME_NOTE_INTERVAL_SECS: i64 = 5 * 60;
 
-/// The meter line the model reads before a turn:
-/// `Session so far: context 48K tokens : input 1.2M tokens (86% cached) : output 14K tokens : cost $0.42 : working time 12m05s`.
-/// Context is absent until the tool definitions are cached, cost for an unpriced model.
-fn session_meter(info: &crate::session::SessionInfo, context_tokens: Option<usize>) -> String {
-	use super::utils::format_number;
-	let mut parts = Vec::new();
-	if let Some(tokens) = context_tokens {
-		parts.push(format!("context {} tokens", format_number(tokens as u64)));
+/// How many meter lines a spending limit is cut into: the model hears about its
+/// spend once per tenth of the tightest limit, never on every request.
+const METER_LINES_PER_LIMIT: f64 = 10.0;
+
+/// Without a limit the next meter line comes when the cost has doubled; this
+/// cost earns the first one.
+const METER_FIRST_LINE_USD: f64 = 0.25;
+
+/// Cost growth since the last meter line that earns the next one.
+fn meter_step(noted_cost: f64, session_limit: Option<f64>, request_limit: Option<f64>) -> f64 {
+	match [session_limit, request_limit].into_iter().flatten().reduce(f64::min) {
+		Some(tightest_limit) => tightest_limit / METER_LINES_PER_LIMIT,
+		None => noted_cost.max(METER_FIRST_LINE_USD),
 	}
-	let input_tokens = info.input_tokens + info.cache_read_tokens + info.cache_write_tokens;
-	let cached_percent = (info.cache_read_tokens * 100).checked_div(input_tokens).unwrap_or(0);
-	parts.push(format!(
-		"input {} tokens ({}% cached)",
-		format_number(input_tokens),
-		cached_percent
-	));
-	parts.push(format!("output {} tokens", format_number(info.output_tokens)));
-	if info.total_cost > 0.0 {
-		parts.push(format!("cost ${:.2}", info.total_cost));
+}
+
+/// The meter line: numbers only. The rules about them are in the system prompt
+/// (`spending_section` in `src/session/prompt.rs`), where they are cached.
+/// `[meter] cost $1.50 : $3.50 left of the $5.00 session limit : $0.70 left of the $1.00 turn limit : context 48K tokens : working time 12m05s`
+/// Each limit is `(left, limit)` and absent when not set; context is absent
+/// until the tool definitions are cached.
+fn session_meter(
+	info: &crate::session::SessionInfo,
+	context_tokens: Option<usize>,
+	session_limit: Option<(f64, f64)>,
+	request_limit: Option<(f64, f64)>,
+) -> String {
+	let mut parts = vec![format!("cost ${:.2}", info.total_cost)];
+	if let Some((left, limit)) = session_limit {
+		parts.push(format!("${:.2} left of the ${:.2} session limit", left, limit));
+	}
+	if let Some((left, limit)) = request_limit {
+		parts.push(format!("${:.2} left of the ${:.2} turn limit", left, limit));
+	}
+	if let Some(tokens) = context_tokens {
+		parts.push(format!("context {} tokens", super::utils::format_number(tokens as u64)));
 	}
 	let working_secs = (info.total_api_time_ms + info.total_tool_time_ms) / 1000;
 	parts.push(format!(
 		"working time {}",
 		crate::utils::time::format_duration_short(working_secs)
 	));
-	format!("Session so far: {}", parts.join(" : "))
+	format!("[meter] {}", parts.join(" : "))
 }
 
 impl ChatSession {
@@ -341,7 +358,6 @@ impl ChatSession {
 		videos: Vec<crate::session::video::VideoAttachment>,
 	) -> Result<()> {
 		self.note_current_time()?;
-		self.note_session_meter()?;
 		// Build the message in full WITHOUT pushing, attach image/video media,
 		// persist it, and only THEN push to the in-memory Vec. This keeps memory
 		// and disk strictly in sync — a persist failure leaves no orphan message.
@@ -450,18 +466,26 @@ impl ChatSession {
 		Ok(())
 	}
 
-	/// Tell the model what the session has used so far before a turn's message:
-	/// context size, tokens, cost and working time. It can pace its work (shorter
-	/// reads, delegation, stopping) only by numbers it sees. A note of its own
-	/// keeps the numbers out of the cached system prompt, like the time note.
-	fn note_session_meter(&mut self) -> Result<()> {
-		// Nothing is spent before the first API call.
-		if self.session.info.total_api_calls == 0 {
+	/// Add a meter line before a model request when the session cost has grown
+	/// by a step since the last line (`meter_step`): a long turn hears about its
+	/// spend a few times, and no request pays for a line that says nothing new.
+	/// The line is appended, so the provider's prompt cache stays valid.
+	pub fn note_session_meter(&mut self, config: &Config) -> Result<()> {
+		let cost = self.session.info.total_cost;
+		let session_limit = Some(config.max_session_spending_threshold).filter(|limit| *limit > 0.0);
+		let request_limit = Some(config.max_request_spending_threshold).filter(|limit| *limit > 0.0);
+		if cost - self.meter_noted_cost < meter_step(self.meter_noted_cost, session_limit, request_limit) {
 			return Ok(());
 		}
+		let session_spent = cost - self.spending_threshold_checkpoint;
+		let request_spent = cost - self.request_spending_checkpoint;
+		let session_limit = session_limit.map(|limit| ((limit - session_spent).max(0.0), limit));
+		let request_limit = request_limit.map(|limit| ((limit - request_spent).max(0.0), limit));
 		let context_tokens = self.raw_context_estimate().map(|raw| self.calibrated(raw));
-		let meter = session_meter(&self.session.info, context_tokens);
-		self.add_system_managed_user_message(&meter)
+		let meter = session_meter(&self.session.info, context_tokens, session_limit, request_limit);
+		self.add_system_managed_user_message(&meter)?;
+		self.meter_noted_cost = cost;
+		Ok(())
 	}
 
 	// Add a system-managed user-role message. Provider APIs still see role=user,
@@ -510,7 +534,6 @@ impl ChatSession {
 	/// this message does not own the latest human task and cannot complete it.
 	pub fn add_system_managed_turn_message(&mut self, content: &str) -> Result<()> {
 		self.note_current_time()?;
-		self.note_session_meter()?;
 		self.add_system_managed_user_message(content)?;
 		self.abandon_turn_timing();
 		// A turn that ended with session-owned work in flight hands its open task

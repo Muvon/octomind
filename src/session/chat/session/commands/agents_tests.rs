@@ -101,6 +101,7 @@ async fn list_detail_and_stats_cover_every_job_status() {
 					cache_read_tokens: 50,
 					cost: 0.25,
 				}),
+				model: None,
 			},
 		));
 		crate::session::tap_runs::register_job(job("done-agent", TapJobStatus::Done, TapLiveState::default()));
@@ -380,6 +381,7 @@ async fn saved_agent_history_and_main_cost_survive_a_fresh_runtime() {
 					cache_read_tokens: 50,
 					cost: 1.57457,
 				}),
+				model: None,
 			},
 		));
 		let mut session = crate::session::chat::session::ChatSession::for_tests(Vec::new());
@@ -451,6 +453,7 @@ async fn historical_running_jobs_are_unattached_and_live_runs_are_not_counted_tw
 					cache_read_tokens: 0,
 					cost: 0.25,
 				}),
+				model: None,
 			},
 		));
 		let history = tap_runs::list_jobs();
@@ -471,6 +474,7 @@ async fn historical_running_jobs_are_unattached_and_live_runs_are_not_counted_tw
 					cache_read_tokens: 0,
 					cost: 0.75,
 				}),
+				model: None,
 			},
 		));
 		let stats = get_agents_stats(&history).unwrap();

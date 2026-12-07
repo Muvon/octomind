@@ -107,6 +107,7 @@ pub async fn process_tool_results(
 		}
 	}
 	// Plugins hear about the follow-up request before the built-in steps below.
+	chat_session.note_session_meter(config)?;
 	chat_session.send_request_before(config, RequestPhase::FollowUp).await?;
 	chat_session.deliver_plugin_context()?;
 	// Tool-loop follow-ups bypass the turn-entry executor, so recite here as well —

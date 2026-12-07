@@ -185,6 +185,7 @@ pub(super) fn record_session_telemetry(
 		sandbox,
 		mcp_servers,
 		info: &chat_session.session.info,
+		hosted_since: None,
 	});
 }
 

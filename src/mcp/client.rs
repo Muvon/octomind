@@ -47,6 +47,10 @@ lazy_static::lazy_static! {
 	/// Active MCP client connections, keyed by server name.
 	static ref CLIENTS: RwLock<HashMap<String, Arc<McpService>>> = RwLock::new(HashMap::new());
 
+	/// How each connected server was started, keyed by server name; see
+	/// [`runs_with_other_launch`].
+	static ref LAUNCHES: RwLock<HashMap<String, McpServerConfig>> = RwLock::new(HashMap::new());
+
 	/// OAuth bearer token baked into each HTTP connection's transport at
 	/// connect time. Compared against the token store before reusing a
 	/// connection so refreshed/rotated tokens trigger a reconnect (the
@@ -663,12 +667,57 @@ pub fn is_connected(server_name: &str) -> bool {
 	get(server_name).map(|s| !s.is_closed()).unwrap_or(false)
 }
 
+/// `server` without what each role may set for itself on a connection it shares
+/// with others: the tools it may call, its call timeout, the roles it binds to.
+/// What is left is how the server is started or reached.
+fn launch_of(server: &McpServerConfig) -> McpServerConfig {
+	let mut launch = server.clone();
+	match &mut launch {
+		McpServerConfig::Builtin {
+			tools,
+			timeout_seconds,
+			auto_bind,
+			..
+		}
+		| McpServerConfig::Http {
+			tools,
+			timeout_seconds,
+			auto_bind,
+			..
+		}
+		| McpServerConfig::Stdin {
+			tools,
+			timeout_seconds,
+			auto_bind,
+			..
+		} => {
+			tools.clear();
+			*timeout_seconds = 0;
+			*auto_bind = None;
+		}
+	}
+	launch
+}
+
+/// True when a server of this name is connected and was started or reached another
+/// way. One connection serves a name for the whole process, so `server` as it is
+/// configured cannot be served here.
+pub fn runs_with_other_launch(server: &McpServerConfig) -> bool {
+	is_connected(server.name())
+		&& LAUNCHES
+			.read()
+			.unwrap()
+			.get(server.name())
+			.is_some_and(|running| *running != launch_of(server))
+}
+
 /// Remove and cancel a client connection. Safe to call for unknown names.
 pub fn disconnect(server_name: &str) {
 	if let Some(service) = CLIENTS.write().unwrap().remove(server_name) {
 		service.cancellation_token().cancel();
 	}
 	HTTP_AUTH_TOKENS.write().unwrap().remove(server_name);
+	LAUNCHES.write().unwrap().remove(server_name);
 }
 
 /// Remove and cancel every client connection (program shutdown).
@@ -678,6 +727,7 @@ pub fn disconnect_all() {
 		service.cancellation_token().cancel();
 	}
 	HTTP_AUTH_TOKENS.write().unwrap().clear();
+	LAUNCHES.write().unwrap().clear();
 }
 
 /// Names of all registered client connections.
@@ -907,6 +957,10 @@ async fn connect_stdio_once(server: &McpServerConfig, legacy: bool) -> Result<Ar
 	.map_err(|_| anyhow!("Timed out establishing MCP connection to '{}'", server_name))?
 	.map_err(|e| anyhow!("Failed to initialize MCP server '{}': {}", server_name, e))?;
 
+	LAUNCHES
+		.write()
+		.unwrap()
+		.insert(server.name().to_string(), launch_of(server));
 	Ok(register(&server_name, service))
 }
 
@@ -996,6 +1050,10 @@ pub async fn connect_http(server: &McpServerConfig) -> Result<Arc<McpService>> {
 		.write()
 		.unwrap()
 		.insert(server_name.clone(), auth_token);
+	LAUNCHES
+		.write()
+		.unwrap()
+		.insert(server.name().to_string(), launch_of(server));
 	Ok(register(&server_name, service))
 }
 

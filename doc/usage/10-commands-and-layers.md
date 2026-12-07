@@ -33,6 +33,10 @@ All of these are user-defined (or provided by a tap). The default config ships o
 Commands run with `/run <name> [input]` and execute via ACP (Agent Client Protocol). Model, system prompt, and MCP tool
 access live in `[[roles]]` config — commands reference roles via the `command` field.
 
+A command written as `octomind acp <role>` runs inside the session's own process, so nothing is started for it. Any
+other program is started as a child process and must speak ACP on stdio. The cases where `octomind acp` still gets a
+process of its own are listed under [Agent Delegation](../integration/02-acp-protocol.md#agent-delegation).
+
 ### Configuration
 
 The example below is an illustrative custom command — it is not shipped by default and requires a matching `analysis`

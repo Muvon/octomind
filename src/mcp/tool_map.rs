@@ -54,7 +54,8 @@ fn active_tool_map() -> Option<SharedToolMap> {
 }
 
 /// The map an initialization writes: the process map on first build and outside
-/// sessions, the session's own map once it diverges from the process config.
+/// sessions, the session's own map once it diverges from the process config, and
+/// always for a session of an agent hosted in this process.
 fn target_tool_map(process_map: &SharedToolMap, config_hash: u64) -> SharedToolMap {
 	let Some(session_id) = crate::session::context::current_session_id() else {
 		return Arc::clone(process_map);
@@ -62,7 +63,9 @@ fn target_tool_map(process_map: &SharedToolMap, config_hash: u64) -> SharedToolM
 	if let Some(own) = session_tool_maps().read().unwrap().get(&session_id) {
 		return Arc::clone(own);
 	}
-	{
+	// A hosted agent's session never shares the process map, whatever its config:
+	// tools it registers later would stay in its host's map after it ends.
+	if !crate::acp::hosted::is_hosted() {
 		let process = process_map.read().unwrap();
 		if !process.initialized || process.config_hash == config_hash {
 			return Arc::clone(process_map);
@@ -74,6 +77,12 @@ fn target_tool_map(process_map: &SharedToolMap, config_hash: u64) -> SharedToolM
 /// Drop the tool map a session owns, if any, when the session ends.
 pub fn clear_session_tool_map(session_id: &str) {
 	session_tool_maps().write().unwrap().remove(session_id);
+}
+
+/// Whether `session_id` routes through a map of its own.
+#[cfg(test)]
+pub(crate) fn session_owns_tool_map(session_id: &str) -> bool {
+	session_tool_maps().read().unwrap().contains_key(session_id)
 }
 
 /// Give `session_id` an empty map of its own before it initializes, so a

@@ -115,6 +115,7 @@ fn enabled_recorders_fold_counters_into_session_events() {
 		sandbox: true,
 		mcp_servers: 3,
 		info: &session.session.info,
+		hosted_since: None,
 	});
 	record_error("config", "parse");
 
@@ -133,6 +134,45 @@ fn enabled_recorders_fold_counters_into_session_events() {
 	assert_eq!(session.commands.get("/info"), Some(&1));
 	assert_eq!(session.api_errors.get("rate_limit"), Some(&1));
 	drop(state);
+
+	ENABLED.store(false, Ordering::Relaxed);
+	*STATE.lock() = State::default();
+}
+
+#[test]
+#[serial_test::serial]
+fn a_hosted_session_row_leaves_the_process_counters_to_its_host() {
+	ENABLED.store(true, Ordering::Relaxed);
+	FIRST_RUN.store(true, Ordering::Relaxed);
+	CANCELS.store(0, Ordering::Relaxed);
+	*STATE.lock() = State::default();
+
+	record_tool("shell");
+	record_cancel();
+	let session = crate::session::chat::session::ChatSession::for_tests(Vec::new());
+	record_session(SessionEnd {
+		kind: "acp",
+		outcome: "ok",
+		error_kind: "",
+		resumed: false,
+		sandbox: false,
+		mcp_servers: 0,
+		info: &session.session.info,
+		hosted_since: Some(std::time::Instant::now()),
+	});
+
+	let state = STATE.lock();
+	let row = state.events.last().expect("the session row");
+	assert_eq!(row.kind, "acp");
+	assert!(row.tools.is_empty(), "the tools are reported by the host's row");
+	assert_eq!(row.cancels, 0);
+	assert_eq!(
+		state.tools.get("shell"),
+		Some(&1),
+		"the counter stays for the host's row"
+	);
+	drop(state);
+	assert_eq!(CANCELS.load(Ordering::Relaxed), 1);
 
 	ENABLED.store(false, Ordering::Relaxed);
 	*STATE.lock() = State::default();

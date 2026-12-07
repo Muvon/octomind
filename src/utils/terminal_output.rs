@@ -42,6 +42,9 @@ pub struct TypedMessage {
 
 /// Print to stdout.
 pub fn print_out(text: &str) {
+	if divert_hosted(text) {
+		return;
+	}
 	if !live_area_write(Stream::Stdout, text) {
 		with_spinner_suspended(|| std::print!("{}", text));
 	}
@@ -49,9 +52,24 @@ pub fn print_out(text: &str) {
 
 /// Print to stderr.
 pub fn print_err(text: &str) {
+	if divert_hosted(text) {
+		return;
+	}
 	if !live_area_write(Stream::Stderr, text) {
 		with_spinner_suspended(|| std::eprint!("{}", text));
 	}
+}
+
+/// What an agent hosted in this process prints goes to its log file: the terminal
+/// and stdout are its host's. Returns whether `text` was such output.
+fn divert_hosted(text: &str) -> bool {
+	if !crate::acp::hosted::is_hosted() {
+		return false;
+	}
+	if let Some(log) = crate::logging::tracing_setup::hosted_log() {
+		tracing::dispatcher::with_default(log, || tracing::info!("{}", text.trim_end()));
+	}
+	true
 }
 
 /// Run `f`, which writes to the terminal on its own (an image preview, for

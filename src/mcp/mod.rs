@@ -436,8 +436,12 @@ pub async fn initialize_mcp_for_role_with_callback(
 	progress_callback: Option<&(dyn Fn(McpInitProgress) + Send + Sync)>,
 ) -> Result<()> {
 	let config_for_role = config.get_merged_config_for_role(role);
-	// Set session context (role + project) so MCP servers receive it during initialization
-	process::init_session_context(role);
+	// Set session context (role + project) so MCP servers receive it during initialization.
+	// An agent hosted by this process has its own recorded for its scope; the
+	// process-wide one stays its host's.
+	if !crate::acp::hosted::is_hosted() {
+		process::init_session_context(role);
+	}
 
 	// Step 1: Initialize MCP servers first
 	if let Err(e) = initialize_servers_for_role_with_callback(&config_for_role, progress_callback).await {

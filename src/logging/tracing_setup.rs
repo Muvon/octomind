@@ -70,15 +70,37 @@ pub fn get_logging_mode() -> Option<LoggingMode> {
 
 /// Check if we're in ACP or WebSocket mode (structured output modes).
 /// In these modes, stdout/stderr are reserved for protocol communication.
+/// An agent hosted in this process (see `crate::acp::hosted`) is in that mode
+/// whatever the process is: its output is the ACP stream to its host.
 #[inline]
 pub fn is_structured_output_mode() -> bool {
-	matches!(get_logging_mode(), Some(LoggingMode::Acp | LoggingMode::WebSocket))
+	matches!(get_logging_mode(), Some(LoggingMode::Acp | LoggingMode::WebSocket)) || crate::acp::hosted::is_hosted()
 }
 
-/// Check if tracing is initialized (subscriber has been set).
+/// Check if log events on this thread reach a subscriber: the process's, or the
+/// log of the hosted agent this thread serves ([`open_hosted_log`]).
+///
+/// Not `tracing::dispatcher::has_been_set()`: that turns true for the whole process
+/// once any thread sets a subscriber of its own, as a hosted agent's thread does.
 #[inline]
 pub fn is_tracing_initialized() -> bool {
-	tracing::dispatcher::has_been_set()
+	tracing::dispatcher::get_default(|dispatch| !dispatch.is::<tracing::subscriber::NoSubscriber>())
+}
+
+/// The ACP log file as a destination of its own, for agents hosted in a process
+/// whose log goes elsewhere. `None` inside when the file could not be opened.
+static HOSTED_LOG: std::sync::OnceLock<Option<tracing::Dispatch>> = std::sync::OnceLock::new();
+
+/// Open the log of hosted agents, at the level of the first agent that asks.
+pub(crate) fn open_hosted_log(log_level: &str) -> Option<&'static tracing::Dispatch> {
+	HOSTED_LOG
+		.get_or_init(|| acp_log(log_level).ok().map(tracing::Dispatch::new))
+		.as_ref()
+}
+
+/// The log of hosted agents, once one of them has opened it.
+pub(crate) fn hosted_log() -> Option<&'static tracing::Dispatch> {
+	HOSTED_LOG.get().and_then(Option::as_ref)
 }
 
 // ============================================================================
@@ -94,7 +116,7 @@ pub fn init_tracing(mode: LoggingMode, log_level: &str) -> Result<()> {
 	set_logging_mode(mode);
 
 	// Check if already initialized
-	if tracing::dispatcher::has_been_set() {
+	if is_tracing_initialized() {
 		return Ok(());
 	}
 
@@ -175,6 +197,13 @@ fn init_cli_logging(_log_level: &str) -> Result<()> {
 
 /// Initialize ACP logging (file only, stderr reserved for JSON-RPC).
 fn init_acp_logging(log_level: &str) -> Result<()> {
+	tracing::subscriber::set_global_default(acp_log(log_level)?).with_context(|| "Failed to set tracing subscriber")?;
+
+	Ok(())
+}
+
+/// A subscriber that appends to the ACP log file.
+fn acp_log(log_level: &str) -> Result<impl tracing::Subscriber + Send + Sync + 'static> {
 	let logs_dir = crate::directories::get_logs_dir()?;
 	let log_file = logs_dir.join("acp-debug.log");
 
@@ -186,7 +215,7 @@ fn init_acp_logging(log_level: &str) -> Result<()> {
 
 	let filter = create_env_filter(log_level)?;
 
-	let subscriber = tracing_subscriber::fmt()
+	Ok(tracing_subscriber::fmt()
 		.with_writer(Arc::new(file))
 		.with_target(true)
 		.with_thread_ids(true)
@@ -194,11 +223,7 @@ fn init_acp_logging(log_level: &str) -> Result<()> {
 		.with_line_number(true)
 		.with_span_events(FmtSpan::CLOSE)
 		.with_env_filter(filter)
-		.finish();
-
-	tracing::subscriber::set_global_default(subscriber).with_context(|| "Failed to set tracing subscriber")?;
-
-	Ok(())
+		.finish())
 }
 
 /// Initialize WebSocket logging (file only).

@@ -222,6 +222,10 @@ pub struct SessionEnd<'a> {
 	pub sandbox: bool,
 	pub mcp_servers: u32,
 	pub info: &'a crate::session::SessionInfo,
+	/// Set for a session of an agent hosted by another session's process: when that
+	/// agent began to serve. Its row then has its own duration and leaves the
+	/// process-wide counters to its host's row.
+	pub hosted_since: Option<std::time::Instant>,
 }
 
 /// Arm telemetry for this process. Must run once, early, before any `record_*`
@@ -444,13 +448,18 @@ pub fn record_session(end: SessionEnd) {
 	if !enabled() {
 		return;
 	}
-	let (tools, tool_errors, commands, api_errors) = {
+	// The counters are the process's. A hosted session draining them would take
+	// what its host's session counted.
+	let (tools, tool_errors, commands, api_errors, cancels) = if end.hosted_since.is_some() {
+		Default::default()
+	} else {
 		let mut state = STATE.lock();
 		(
 			std::mem::take(&mut state.tools),
 			std::mem::take(&mut state.tool_errors),
 			std::mem::take(&mut state.commands),
 			std::mem::take(&mut state.api_errors),
+			CANCELS.swap(0, Ordering::Relaxed),
 		)
 	};
 	let info = end.info;
@@ -464,7 +473,10 @@ pub fn record_session(end: SessionEnd) {
 		model,
 		outcome: end.outcome,
 		error_kind: end.error_kind,
-		duration_ms: STARTED.elapsed().as_millis() as u64,
+		duration_ms: end
+			.hosted_since
+			.map_or_else(|| STARTED.elapsed(), |since| since.elapsed())
+			.as_millis() as u64,
 		turns: info.total_api_calls as u32,
 		tool_calls: info.tool_calls as u32,
 		tokens_in: info.input_tokens,
@@ -474,7 +486,7 @@ pub fn record_session(end: SessionEnd) {
 		cost_micro: (info.total_cost * 1_000_000.0).round() as i64,
 		compressions: info.compression_stats.total_compressions() as u32,
 		mcp_servers: end.mcp_servers,
-		cancels: CANCELS.swap(0, Ordering::Relaxed),
+		cancels,
 		tools,
 		tool_errors,
 		commands,

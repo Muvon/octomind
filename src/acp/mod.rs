@@ -18,9 +18,13 @@
 //! like Zed editor and JetBrains IDEs.
 
 mod agent;
+mod command;
 pub mod commands;
 pub(crate) mod driver;
 pub(crate) mod handback;
+pub(crate) mod hosted;
+
+pub use command::{failed_start, resolve_role, AcpArgs};
 
 use anyhow::{Context, Result};
 use std::cell::RefCell;
@@ -95,7 +99,10 @@ pub async fn run(config: Config, role: String, options: AcpRunOptions) -> Result
 		.stack_size(ACP_THREAD_STACK_BYTES)
 		.spawn(move || {
 			let local = tokio::task::LocalSet::new();
-			runtime.block_on(local.run_until(agent::serve(config, role, options)))
+			runtime.block_on(local.run_until(async move {
+				let agent = Rc::new(agent::OctomindAgent::new(config, role, options));
+				agent::serve(agent, tokio::io::stdout(), tokio::io::stdin()).await
+			}))
 		})
 		.context("spawn ACP thread")?;
 	match tokio::task::spawn_blocking(move || acp_thread.join())

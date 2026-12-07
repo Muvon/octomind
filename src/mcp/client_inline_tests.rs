@@ -18,6 +18,38 @@ fn server_with_tools(name: &str, tools: &[&str]) -> McpServerConfig {
 	McpServerConfig::builtin(name, 30, tools.iter().map(|tool| tool.to_string()).collect())
 }
 
+fn stdio_server(command: &str, tools: &[&str], timeout_seconds: u64) -> McpServerConfig {
+	McpServerConfig::Stdin {
+		name: "launchTestsServer".to_string(),
+		command: command.to_string(),
+		args: Vec::new(),
+		timeout_seconds,
+		tools: tools.iter().map(|tool| tool.to_string()).collect(),
+		env: HashMap::new(),
+		cwd: None,
+		auto_bind: None,
+	}
+}
+
+#[test]
+fn a_launch_leaves_out_what_each_role_sets_for_itself() {
+	assert_eq!(
+		launch_of(&stdio_server("serve", &["read"], 30)),
+		launch_of(&stdio_server("serve", &[], 60)),
+		"tool filters and timeouts differ per role on one connection"
+	);
+	assert_ne!(
+		launch_of(&stdio_server("serve", &[], 30)),
+		launch_of(&stdio_server("serve-other", &[], 30)),
+		"another command is another server"
+	);
+}
+
+#[test]
+fn a_server_that_is_not_connected_has_no_other_launch() {
+	assert!(!runs_with_other_launch(&stdio_server("serve", &[], 30)));
+}
+
 #[test]
 fn advertised_mcp3_capabilities_have_handlers() {
 	let info = build_client_info(ProtocolVersion::V_2026_07_28, true);

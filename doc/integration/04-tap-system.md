@@ -256,9 +256,9 @@ initialization. CWD resolves later when rendering prompts. Escape any literal yo
 the braces (`{{{{INPUT:KEY}}}}`).
 
 - **`{{INPUT:KEY}}`** — persistent value store. Prompted from the user **once**, then saved to `inputs.toml` under the
-  data root and reused on every later run. Use it for credentials/IDs you want to enter a single time. (The in-process
-  non-interactive resolver scope fails on missing values, but the CLI ACP subprocess path does not enter that scope.
-  Populate inputs before running unattended.)
+  data root and reused on every later run. Use it for credentials/IDs you want to enter a single time. (The non-interactive
+  resolver scope fails on missing values. A tap run served inside the session's process is in that scope; an
+  `octomind acp` process started on its own is not. Populate inputs before running unattended.)
 
 - **`{{ENV:KEY}}`** — environment variable. If `KEY` is set, even to an empty string, it is used directly; otherwise the
   user is prompted and the value is appended to `./.env` in the current directory (loaded automatically next run) and
@@ -516,7 +516,7 @@ When a name resolves to a tap agent, Octomind runs the full resolution pipeline:
 6. **Merge** the manifest into config and start the session
 
 If a manifest needs a missing value, resolution can prompt on stderr before the session starts. Supply credentials
-before automating ACP/tap subprocesses; do not expect their stdin to be available for interactive credential entry.
+before automating ACP agents and tap runs; do not expect their stdin to be available for interactive credential entry.
 
 ### From within a session — the `tap` orchestration tool
 
@@ -672,4 +672,4 @@ Persisted `{{INPUT:KEY}}` answers live alongside the cache in `inputs.toml` unde
 - [Skills](../usage/15-skills.md) — skill authoring and activation rules.
 - [Workflows](../usage/09-workflows.md) — tap workflow files and CLI execution.
 - [Configuration Reference](../reference/03-config-reference.md) — role and model settings.
-- [ACP Protocol](02-acp-protocol.md) — subprocess transport used by tap runs.
+- [ACP Protocol](02-acp-protocol.md) — protocol used by tap runs, inside the session's process or over a child's stdio.

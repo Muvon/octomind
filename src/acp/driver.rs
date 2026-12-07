@@ -34,15 +34,18 @@ pub const AGENT_CLIENT_NAME: &str = "octomind-agent-tool";
 /// definitive outcome (its buffered response, or "Subprocess closed before
 /// response" on EOF). Surfacing the raw EPIPE instead would race the child's
 /// exit against our write.
-async fn write_acp_request(stdin: &mut tokio::process::ChildStdin, msg: Value) -> Result<()> {
+async fn write_acp_request(stdin: &mut PeerWriter, msg: Value) -> Result<()> {
 	match stdin.write_all(format!("{}\n", msg).as_bytes()).await {
 		Err(e) if e.kind() != std::io::ErrorKind::BrokenPipe => Err(e.into()),
 		_ => Ok(()),
 	}
 }
 
-/// Spawn the ACP command, drive initialize → session/new → session/prompt.
+/// Run the ACP command and drive initialize → session/new → session/prompt.
 /// Used by both taps and layers to execute via ACP protocol.
+///
+/// An `octomind acp` command line this process can serve itself runs here, on a
+/// thread of its own (see [`super::hosted`]); any other is started as a process.
 ///
 /// `program` is the executable path; `args` are CLI arguments passed verbatim.
 /// Callers that have a single "program plus space-separated args" string should
@@ -58,6 +61,116 @@ async fn write_acp_request(stdin: &mut tokio::process::ChildStdin, msg: Value) -
 pub async fn run_acp_command(
 	program: &str,
 	args: &[&str],
+	task: &str,
+	workdir: &std::path::Path,
+	cancel_rx: watch::Receiver<bool>,
+	tap_input: Option<crate::session::tap_runs::TapRunInput<'_>>,
+	handback: bool,
+) -> Result<String> {
+	run_acp_peer(
+		open_peer(program, args, workdir),
+		task,
+		workdir,
+		cancel_rx,
+		tap_input,
+		handback,
+	)
+	.await
+}
+
+/// The write and read ends of the connection to a peer.
+type PeerWriter = std::pin::Pin<Box<dyn tokio::io::AsyncWrite + Send>>;
+type PeerReader = std::pin::Pin<Box<dyn tokio::io::AsyncRead + Send>>;
+
+/// The ACP agent at the other end: a process, or an agent this process hosts.
+enum Peer {
+	Process {
+		tree: Option<crate::process_tree::ProcessTree>,
+		// Boxed: a process handle is many times the size of a hosted agent's.
+		child: Box<tokio::process::Child>,
+	},
+	Hosted(super::hosted::Agent),
+}
+
+impl Peer {
+	/// End a peer that did not end by itself.
+	fn kill(&mut self) {
+		match self {
+			Peer::Process { tree, .. } => drop(tree.take()),
+			Peer::Hosted(agent) => agent.stop(),
+		}
+	}
+
+	/// Wait until the peer is gone.
+	async fn ended(&mut self) -> Result<()> {
+		match self {
+			Peer::Process { child, .. } => {
+				child.wait().await?;
+			}
+			Peer::Hosted(agent) => agent.ended().await,
+		}
+		Ok(())
+	}
+
+	/// End the peer, whatever it is doing, and wait until it is gone.
+	async fn stop(mut self) -> Result<()> {
+		match &mut self {
+			Peer::Process { tree, child } => {
+				drop(tree.take());
+				child.wait().await?;
+			}
+			Peer::Hosted(agent) => agent.stopped().await,
+		}
+		Ok(())
+	}
+}
+
+/// Start the peer for `program args`: hosted by this process when it can serve the
+/// command itself, otherwise a process in `workdir`.
+async fn open_peer(program: &str, args: &[&str], workdir: &std::path::Path) -> Result<(Peer, PeerWriter, PeerReader)> {
+	if let Some(command) = super::hosted::AcpCommand::parse(program, args, workdir) {
+		// A process has the handshake timeout to load, resolve its role and answer
+		// `initialize`. Resolving the role is what a hosted agent does before it serves.
+		let started = tokio::time::timeout(
+			ACP_HANDSHAKE_TIMEOUT,
+			super::hosted::Agent::start(command, crate::config::Config::load),
+		)
+		.await
+		.map_err(|_| {
+			anyhow::anyhow!(
+				"Timed out starting the agent after {:.0}s",
+				ACP_HANDSHAKE_TIMEOUT.as_secs_f64()
+			)
+		})??;
+		if let Some((agent, writer, reader)) = started {
+			let writer: PeerWriter = Box::pin(writer);
+			let reader: PeerReader = Box::pin(reader);
+			return Ok((Peer::Hosted(agent), writer, reader));
+		}
+	}
+	let mut command = Command::new(program);
+	command
+		.args(args)
+		.current_dir(workdir)
+		.stdin(std::process::Stdio::piped())
+		.stdout(std::process::Stdio::piped())
+		.stderr(std::process::Stdio::null());
+	let (tree, mut child) = crate::process_tree::ProcessTree::spawn(&mut command)?;
+	let writer: PeerWriter = Box::pin(child.stdin.take().ok_or_else(|| anyhow::anyhow!("No stdin"))?);
+	let reader: PeerReader = Box::pin(child.stdout.take().ok_or_else(|| anyhow::anyhow!("No stdout"))?);
+	Ok((
+		Peer::Process {
+			tree: Some(tree),
+			child: Box::new(child),
+		},
+		writer,
+		reader,
+	))
+}
+
+/// Drive the peer `open` yields through one run; see [`run_acp_command`].
+async fn run_acp_peer(
+	open: impl std::future::Future<Output = Result<(Peer, PeerWriter, PeerReader)>>,
 	task: &str,
 	workdir: &std::path::Path,
 	mut cancel_rx: watch::Receiver<bool>,
@@ -90,20 +203,15 @@ pub async fn run_acp_command(
 	// A block, so every way out of the run reaches `subagent.end` below.
 	let result: Result<String> = async {
 
-	let mut command = Command::new(program);
-	command
-		.args(args)
-		.current_dir(workdir)
-		.stdin(std::process::Stdio::piped())
-		.stdout(std::process::Stdio::piped())
-		.stderr(std::process::Stdio::null());
-	let (tree, mut child) = crate::process_tree::ProcessTree::spawn(&mut command)?;
-	let mut tree = Some(tree);
+	// Held outside the exchange: cancelling drops the exchange, and the peer it
+	// opened still has to be stopped.
+	let mut opened: Option<Peer> = None;
 	let exchange = async {
 
-	let mut stdin = Some(child.stdin.take().ok_or_else(|| anyhow::anyhow!("No stdin"))?);
-	let stdout = child.stdout.take().ok_or_else(|| anyhow::anyhow!("No stdout"))?;
-	let mut lines = BufReader::new(stdout).lines();
+	let (peer, writer, reader) = open.await?;
+	let peer = opened.insert(peer);
+	let mut stdin = Some(writer);
+	let mut lines = BufReader::new(reader).lines();
 
 	// 1. initialize
 	// stdin was captured above and is not taken until the prompt response; all three handshake writes have it.
@@ -238,7 +346,7 @@ pub async fn run_acp_command(
 			} => {
 				// A child that declared no finite work should close promptly after
 				// stdin EOF. Preserve the existing wedged-child safety guard.
-				drop(tree.take());
+				peer.kill();
 				break;
 			}
 		};
@@ -328,8 +436,8 @@ pub async fn run_acp_command(
 	// Ensure stdin is closed on pre-response EOF/error too. A clean post-response
 	// stdout EOF now means the child reached session idle.
 	drop(stdin.take());
-	if let Ok(status) = tokio::time::timeout(std::time::Duration::from_secs(5), child.wait()).await {
-		status?;
+	if let Ok(ended) = tokio::time::timeout(std::time::Duration::from_secs(5), peer.ended()).await {
+		ended?;
 	}
 
 	if prompt_in_flight {
@@ -371,8 +479,9 @@ pub async fn run_acp_command(
 		_ = cancel_rx.wait_for(|stop| *stop) => Err(anyhow::Error::new(crate::session::cancellation::Cancelled)),
 		result = exchange => result,
 	};
-	drop(tree);
-	child.wait().await?;
+	if let Some(peer) = opened {
+		peer.stop().await?;
+	}
 	response
 	}
 	.await;
@@ -716,3 +825,8 @@ mod command_tests;
 #[cfg(test)]
 #[path = "driver_runtime_tests.rs"]
 mod runtime_tests;
+
+/// A run against an agent hosted in this process, end to end.
+#[cfg(test)]
+#[path = "driver_hosted_tests.rs"]
+mod hosted_tests;

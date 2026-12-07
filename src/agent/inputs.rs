@@ -76,9 +76,12 @@ pub fn set_process_non_interactive() {
 }
 
 /// Returns `true` if prompts are refused here: the current async task is inside
-/// `with_non_interactive`, or the process was marked non-interactive.
+/// `with_non_interactive`, the process was marked non-interactive, or the caller works
+/// for an agent hosted in this process, whose stdin is its host's.
 pub fn is_non_interactive() -> bool {
-	PROCESS_NON_INTERACTIVE.load(std::sync::atomic::Ordering::Relaxed) || in_non_interactive_scope()
+	PROCESS_NON_INTERACTIVE.load(std::sync::atomic::Ordering::Relaxed)
+		|| in_non_interactive_scope()
+		|| crate::acp::hosted::is_hosted()
 }
 
 /// Returns `true` inside `with_non_interactive` only. MCP elicitation uses this
@@ -97,9 +100,10 @@ pub fn set_process_delegated() {
 	PROCESS_DELEGATED.store(true, std::sync::atomic::Ordering::Relaxed);
 }
 
-/// Returns `true` if the client that started this process is another octomind agent.
+/// Returns `true` if the caller's client is another octomind agent: the one that started
+/// this process, or the one that hosts the caller's agent inside its own process.
 pub fn is_delegated() -> bool {
-	PROCESS_DELEGATED.load(std::sync::atomic::Ordering::Relaxed)
+	PROCESS_DELEGATED.load(std::sync::atomic::Ordering::Relaxed) || crate::acp::hosted::is_hosted()
 }
 
 /// Tests share one process; each `#[serial]` test that sets the flag starts and ends clear.

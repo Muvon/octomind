@@ -220,6 +220,9 @@ pub struct OctomindAgent {
 	startup_error: Option<String>,
 	/// What the client advertised for elicitation in `initialize`; default until then.
 	elicitation_support: Cell<ElicitationSupport>,
+	/// When this agent began to serve. An agent hosted by another session's process
+	/// starts long after the process, so its telemetry duration counts from here.
+	created: std::time::Instant,
 }
 
 impl OctomindAgent {
@@ -240,6 +243,7 @@ impl OctomindAgent {
 			mode: options.mode,
 			startup_error: options.startup_error,
 			elicitation_support: Cell::new(ElicitationSupport::default()),
+			created: std::time::Instant::now(),
 		}
 	}
 
@@ -264,7 +268,16 @@ impl OctomindAgent {
 				sandbox,
 				mcp_servers,
 				info: &chat_session.session.info,
+				hosted_since: super::hosted::on_agent_thread().then_some(self.created),
 			});
+		}
+	}
+
+	/// Stop whatever each session is running. A hosted agent calls this when it ends:
+	/// the process lives on, and work a session started on another thread would too.
+	pub(super) fn cancel_sessions(&self) {
+		for cancellation in self.cancellations.borrow().values() {
+			cancellation.shutdown();
 		}
 	}
 
@@ -394,6 +407,17 @@ impl OctomindAgent {
 			readonly: self.mode.readonly,
 			..Default::default()
 		}
+	}
+}
+
+/// Run `work` under the session id `scope` when there is one. A hosted agent knows the
+/// id of its session before the session exists (see [`super::hosted`]), and what is set
+/// up first — the role's tool map, the session's directory — is kept by session id. Left
+/// outside a session, it would land in the process-wide state of the host.
+async fn in_scope<T>(scope: Option<&String>, work: impl std::future::Future<Output = T>) -> T {
+	match scope {
+		Some(scope) => crate::session::context::with_session_id(scope.clone(), work).await,
+		None => work.await,
 	}
 }
 
@@ -1122,10 +1146,13 @@ impl OctomindAgent {
 impl OctomindAgent {
 	async fn initialize(&self, args: InitializeRequest) -> agent_client_protocol::Result<InitializeResponse> {
 		log_debug!("ACP: initialize from {:?}", args.client_info);
-		if args
-			.client_info
-			.as_ref()
-			.is_some_and(|client| client.name == crate::acp::driver::AGENT_CLIENT_NAME)
+		// A hosted agent runs in its host's process, which this flag would mark as
+		// delegated too; its own sessions are delegated by being hosted.
+		if !super::hosted::on_agent_thread()
+			&& args
+				.client_info
+				.as_ref()
+				.is_some_and(|client| client.name == crate::acp::driver::AGENT_CLIENT_NAME)
 		{
 			crate::agent::inputs::set_process_delegated();
 		}
@@ -1215,17 +1242,24 @@ impl OctomindAgent {
 		// Start any newly injected servers and register their tools in the tool map.
 		// initialize_mcp_for_role is idempotent: already-running servers and already-registered
 		// tools are skipped via config-hash and is_server_already_running_with_config checks.
-		crate::mcp::initialize_mcp_for_role(&self.role, &config_snapshot)
-			.await
-			.map_err(|e| agent_client_protocol::Error::internal_error().data(e.to_string()))?;
+		let scope = super::hosted::scope();
+		in_scope(
+			scope.as_ref(),
+			crate::mcp::initialize_mcp_for_role(&self.role, &config_snapshot),
+		)
+		.await
+		.map_err(|e| agent_client_protocol::Error::internal_error().data(e.to_string()))?;
 
 		let session_args = self.build_new_session_args();
-		let (mut chat_session, config_for_role, session_role, _, _) =
-			setup_and_initialize_session(&session_args, &config_snapshot, false)
-				.await
-				.map_err(|e| agent_client_protocol::Error::internal_error().data(e.to_string()))?;
+		let (mut chat_session, config_for_role, session_role, _, _) = in_scope(
+			scope.as_ref(),
+			setup_and_initialize_session(&session_args, &config_snapshot, false),
+		)
+		.await
+		.map_err(|e| agent_client_protocol::Error::internal_error().data(e.to_string()))?;
 
 		let session_id = chat_session.session.info.name.clone();
+		super::hosted::adopt_session(&session_id);
 		if let Some(grant) = delegation_grant {
 			let grant = uuid::Uuid::parse_str(&grant)
 				.map_err(|error| agent_client_protocol::Error::invalid_params().data(error.to_string()))?;
@@ -1245,7 +1279,9 @@ impl OctomindAgent {
 		};
 		crate::session::context::with_session_id(session_id.clone(), async {
 			crate::session::context::init_session_services(&role_for_pool, mode);
-			if role_for_pool != self.role {
+			// The tools were mapped for the agent's role, under the scope when hosted. A
+			// session that came out with another role or another id maps them again.
+			if role_for_pool != self.role || scope.as_ref().is_some_and(|scope| *scope != session_id) {
 				crate::mcp::initialize_mcp_for_role(&role_for_pool, &config_for_role).await?;
 			}
 			Ok::<_, anyhow::Error>(())
@@ -2011,18 +2047,26 @@ impl OctomindAgent {
 				.data("Authored roles cannot accept injected MCP servers"));
 		}
 		let config_snapshot = build_config_with_injected_servers(&self.config.borrow(), &self.role, &args.mcp_servers);
-		crate::mcp::initialize_mcp_for_role(&self.role, &config_snapshot)
-			.await
-			.map_err(|e| agent_client_protocol::Error::internal_error().data(e.to_string()))?;
+		// The client names the session it wants, so a hosted agent sets it up under that id.
+		let scope = super::hosted::scope().map(|_| session_id.clone());
+		in_scope(
+			scope.as_ref(),
+			crate::mcp::initialize_mcp_for_role(&self.role, &config_snapshot),
+		)
+		.await
+		.map_err(|e| agent_client_protocol::Error::internal_error().data(e.to_string()))?;
 
 		// Resume the existing session from disk by its ID
 		let session_args = self.build_load_session_args(session_id.clone());
-		let (mut chat_session, config_for_role, session_role, _, _) =
-			setup_and_initialize_session(&session_args, &config_snapshot, false)
-				.await
-				.map_err(|e| agent_client_protocol::Error::internal_error().data(e.to_string()))?;
+		let (mut chat_session, config_for_role, session_role, _, _) = in_scope(
+			scope.as_ref(),
+			setup_and_initialize_session(&session_args, &config_snapshot, false),
+		)
+		.await
+		.map_err(|e| agent_client_protocol::Error::internal_error().data(e.to_string()))?;
 
 		let actual_session_id = chat_session.session.info.name.clone();
+		super::hosted::adopt_session(&actual_session_id);
 		// Session-scoped services (inbox, job manager, skill pool, mode) come up before anything
 		// reads the session's tools, so they never see a session whose mode is not recorded yet.
 		let role_for_pool = session_role.clone();
@@ -2033,7 +2077,8 @@ impl OctomindAgent {
 		};
 		crate::session::context::with_session_id(actual_session_id.clone(), async {
 			crate::session::context::init_session_services(&role_for_pool, mode);
-			if role_for_pool != self.role {
+			// As in `new_session`: another role or another id than set up for maps the tools again.
+			if role_for_pool != self.role || scope.as_ref().is_some_and(|scope| *scope != actual_session_id) {
 				crate::mcp::initialize_mcp_for_role(&role_for_pool, &config_for_role).await?;
 			}
 			Ok::<_, anyhow::Error>(())
@@ -2240,10 +2285,14 @@ where
 	}))
 }
 
-/// Build and run the ACP agent over stdio until the client disconnects.
-pub(super) async fn serve(config: Config, role: String, options: crate::acp::AcpRunOptions) -> anyhow::Result<()> {
-	let agent = Rc::new(OctomindAgent::new(config, role, options));
-
+/// Serve `agent` to the one client at the other end of `outgoing` and `incoming`, until
+/// that client closes its end: stdio for an `octomind acp` process, an in-memory pipe
+/// for an agent hosted by the process that drives it.
+pub(super) async fn serve<W, R>(agent: Rc<OctomindAgent>, outgoing: W, incoming: R) -> anyhow::Result<()>
+where
+	W: tokio::io::AsyncWrite + Send + 'static,
+	R: tokio::io::AsyncRead + Send + 'static,
+{
 	let (cmd_tx, cmd_rx) = mpsc::unbounded_channel::<Command>();
 	tokio::task::spawn_local(run_actor(Rc::clone(&agent), cmd_rx));
 
@@ -2252,7 +2301,7 @@ pub(super) async fn serve(config: Config, role: String, options: crate::acp::Acp
 	// not drop those replies.
 	let in_flight = TaskTracker::new();
 
-	let transport = ByteStreams::new(tokio::io::stdout().compat_write(), tokio::io::stdin().compat());
+	let transport = ByteStreams::new(outgoing.compat_write(), incoming.compat());
 
 	let result = agent_client_protocol::Agent
 		.v1()

@@ -281,7 +281,7 @@ For editor launch configurations, see [Editor Integration](../usage/12-editor-in
 
 For a tap run, Octomind acts as the **ACP client**:
 
-1. Pins the selected manifest to the new run ID and spawns an ACP child with that binding. A local config role cannot replace the selected manifest.
+1. Pins the selected manifest to the new run ID and starts an ACP agent with that binding. A local config role cannot replace the selected manifest.
 2. Sends `initialize` (with `protocolVersion: 1`) — it does **not** call `authenticate`.
 3. Sends `session/new` with an empty `mcpServers` list.
 4. Sends `session/prompt` carrying the task as a single text block.
@@ -294,6 +294,23 @@ For a tap run, Octomind acts as the **ACP client**:
 
 Initialization and session creation each have a 30-second handshake timeout. Custom ACP binaries must reply to both
 requests before they can receive the task.
+
+The agent of a tap run, and of a `[[commands]]` entry whose `command` is `octomind acp <role>`, runs inside the
+session's own process: on a thread of its own, with the same ACP messages sent over an in-memory pipe instead of stdio.
+No process starts, and MCP servers the session already runs are reused. A child process is still started when it would
+see something the session's process does not:
+
+- the command names another program, or an octomind binary under another file name;
+- the agent is sandboxed (`--sandbox`, or `sandbox = true` in its configuration) or started with `--resume-recent`;
+- its `workdir` is not the directory the session's process runs in, so it would load another `.env`;
+- its role configures an MCP server that already runs in the session's process under the same name with another
+  command, URL or environment;
+- another agent is already served in the session's process under the same session name.
+
+An agent served this way writes its log to `acp-debug.log`, as an agent process does, and never asks at the
+terminal: a missing `{{INPUT:KEY}}` value fails the run with the key named. Two things differ from a child process.
+An MCP server the agent starts keeps running until the session's process exits, so a later run reuses it. And release
+builds abort on panic, so a panic inside the agent ends the session's process too.
 
 For tap agent runs, `tap(action="send", session="RUN_ID", prompt="...")` queues another ordinary `session/prompt`
 on the existing child connection. Prompts run sequentially in the same child session. The parent keeps input open

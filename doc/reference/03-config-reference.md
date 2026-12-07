@@ -438,7 +438,7 @@ The template ships only the `reduce` command shown above. Run it inside an exist
 |-------|------|---------|-------------|
 | `name` | string | required | Command name, typed after `/run` |
 | `description` | string | required | Human-readable description (used in help, MCP) |
-| `command` | string | required | ACP command to execute: `"octomind acp <role_name>"` |
+| `command` | string | required | ACP command to execute: `"octomind acp <role_name>"` (served inside the session's process), or another program that speaks ACP on stdio (started as a child process) |
 | `workdir` | string | `"."` | Working directory (relative to session workdir). The only optional field. |
 | `input_mode` | string | **required** | How input is fed: `"last"`, `"all"`, `"summary"` |
 | `output_mode` | string | **required** | How output affects session: `"none"`, `"append"`, `"replace"`, `"last"`, `"restart"` |

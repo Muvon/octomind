@@ -14,10 +14,11 @@
 
 //! `run()`/`serve()` coverage via child-process fixtures.
 //!
-//! `serve()` is hardwired to the process's real stdin/stdout, so the only
-//! honest way to exercise the full stdio bridge is to re-execute this test
-//! binary as a child (`--exact`, selected by `OCTOMIND_ACP_TEST_FIXTURE`)
-//! and drive it over pipes from the parent test.
+//! `run()` serves the process's real stdin/stdout, so the only honest way to
+//! exercise the full stdio bridge is to re-execute this test binary as a
+//! child (`--exact`, selected by `OCTOMIND_ACP_TEST_FIXTURE`) and drive it
+//! over pipes from the parent test. The in-memory pipe of a hosted agent is
+//! covered in `driver_hosted_tests.rs`.
 
 use super::*;
 use std::time::Duration;

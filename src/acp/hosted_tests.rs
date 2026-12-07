@@ -60,10 +60,31 @@ async fn hosted_in(session_id: &str) -> bool {
 fn the_bare_name_names_this_binary_and_another_file_name_does_not() {
 	assert!(names_this_binary("octomind"));
 	assert!(!names_this_binary("sh"));
+	assert!(!names_this_binary("octomind.sh"));
+	assert!(!names_this_binary("octomind.py"));
+	assert!(!names_this_binary("octomind.bat"));
+	assert!(!names_this_binary("octomind.cmd"));
 	assert!(!names_this_binary("/no/such/directory/octomind"));
 	// The test binary runs under another file name, so tests keep starting processes.
 	let test_binary = std::env::current_exe().expect("test binary path");
 	assert!(!names_this_binary(test_binary.to_str().expect("utf-8 path")));
+}
+
+#[test]
+fn binary_name_matching_allows_exe_only_on_windows() {
+	assert!(matches_binary_name("octomind", false));
+	assert!(!matches_binary_name("octomind.exe", false));
+	assert!(!matches_binary_name("octomind.sh", false));
+	assert!(!matches_binary_name("Octomind", false));
+
+	assert!(matches_binary_name("octomind", true));
+	assert!(matches_binary_name("octomind.exe", true));
+	assert!(matches_binary_name("OCTOMIND.EXE", true));
+	assert!(!matches_binary_name("octomind.bat", true));
+	assert!(!matches_binary_name("octomind.cmd", true));
+	assert!(!matches_binary_name("octomind.ps1", true));
+	assert!(!matches_binary_name("octomind.sh", true));
+	assert!(!matches_binary_name("octomind.v2.exe", true));
 }
 
 // Serial: other serial tests change the working directory this one compares with.
@@ -112,6 +133,7 @@ fn a_command_line_is_taken_only_when_a_process_would_see_the_same() {
 		assert!(take(args).is_none(), "{args:?} is left to a process");
 	}
 	assert!(AcpCommand::parse("sh", &["acp", "developer"], &here).is_none());
+	assert!(AcpCommand::parse("octomind.sh", &["acp", "developer"], &here).is_none());
 
 	let elsewhere = tempfile::tempdir().expect("tempdir");
 	assert!(
@@ -261,4 +283,25 @@ async fn a_configuration_that_cannot_be_read_fails_the_start() {
 		"got: {error:#}"
 	);
 	assert!(!hosted_in(scope).await);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[serial]
+async fn a_panic_before_serving_frees_its_scope_before_start_returns() {
+	let dir = tempfile::tempdir().expect("tempdir");
+	let scope = "hosted-tests-panicked";
+
+	let error = Agent::start(assistant_command(scope, dir.path()), || {
+		panic!("simulated config load panic")
+	})
+	.await
+	.expect_err("a panicked agent thread fails the start");
+
+	assert!(
+		format!("{error:#}").contains("ended before it started serving"),
+		"got: {error:#}"
+	);
+	assert!(!hosted_in(scope).await);
+	assert!(claim(&scope.to_string()), "the scope is immediately reusable");
+	release(&scope.to_string());
 }

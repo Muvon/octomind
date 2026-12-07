@@ -167,25 +167,26 @@ pub(super) fn telemetry_context(args: &super::params::GenericSessionArgs, config
 	)
 }
 
-/// One row per finished session — which agent and model, how long, how many
-/// turns and tools, what it cost. Reaching a caller means the loop ended
-/// normally; failures bail earlier and are recorded as `error` in main.
+/// One row per ended session — which agent and model, how long, how many
+/// turns and tools, what it cost and how it ended. `failure` is the error that
+/// ended the run; main records the failed command in an `error` row of its own.
 pub(super) fn record_session_telemetry(
 	chat_session: &ChatSession,
 	kind: &str,
 	resumed: bool,
 	sandbox: bool,
 	mcp_servers: u32,
+	failure: Option<&anyhow::Error>,
 ) {
 	crate::telemetry::record_session(crate::telemetry::SessionEnd {
 		kind,
-		outcome: "ok",
-		error_kind: "",
+		failure,
+		spending_stop: chat_session.spending_stop.is_some(),
 		resumed,
 		sandbox,
 		mcp_servers,
 		info: &chat_session.session.info,
-		hosted_since: None,
+		host: crate::telemetry::SessionHost::Own,
 	});
 }
 
@@ -515,6 +516,7 @@ pub async fn run_interactive_session_with_input(
 					// kill the long-running process.
 					if !daemon {
 						emit_cost_frame(&mut chat_session, &current_config);
+						record_session_telemetry(&chat_session, "piped", resumed, sandbox, mcp_servers, Some(&e));
 						return Err(e);
 					}
 				}
@@ -660,6 +662,7 @@ pub async fn run_interactive_session_with_input(
 						// the long-running process.
 						if !daemon {
 							emit_cost_frame(&mut chat_session, &current_config);
+							record_session_telemetry(&chat_session, "piped", resumed, sandbox, mcp_servers, Some(&e));
 							return Err(e);
 						}
 					}
@@ -753,6 +756,7 @@ pub async fn run_interactive_session_with_input(
 			resumed,
 			sandbox,
 			mcp_servers,
+			None,
 		);
 		if let Some(stop) = chat_session.spending_stop {
 			return Err(stop.into());

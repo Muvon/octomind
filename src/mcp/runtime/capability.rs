@@ -126,6 +126,7 @@ fn active_count() -> usize {
 }
 
 fn mark_active(name: &str, server_tools: ServerToolGroups, code_mode: bool) {
+	crate::telemetry::record_count(crate::telemetry::Count::Capability);
 	registry().write().unwrap().insert(
 		name.to_string(),
 		CapState {

@@ -374,7 +374,10 @@ pub async fn initialize_servers_for_role_with_callback(
 				let result = server::get_server_functions(server).await;
 				let (success, function_count) = match &result {
 					Ok(functions) => (true, functions.len()),
-					Err(_) => (false, 0),
+					Err(_) => {
+						crate::telemetry::record_count(crate::telemetry::Count::McpStartFailed);
+						(false, 0)
+					}
 				};
 				if let Some(cb) = callback {
 					cb(McpInitProgress::Completed {

@@ -262,13 +262,17 @@ impl OctomindAgent {
 		for (chat_session, _) in self.sessions.borrow().values() {
 			crate::telemetry::record_session(crate::telemetry::SessionEnd {
 				kind: "acp",
-				outcome: "ok",
-				error_kind: "",
-				resumed: false,
+				failure: None,
+				spending_stop: chat_session.spending_stop.is_some(),
+				resumed: chat_session.was_resumed,
 				sandbox,
 				mcp_servers,
 				info: &chat_session.session.info,
-				hosted_since: super::hosted::on_agent_thread().then_some(self.created),
+				host: if super::hosted::on_agent_thread() {
+					crate::telemetry::SessionHost::Hosted(self.created)
+				} else {
+					crate::telemetry::SessionHost::Own
+				},
 			});
 		}
 	}

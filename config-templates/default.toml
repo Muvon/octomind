@@ -39,7 +39,8 @@ sandbox = false
 # file paths, arguments or environment values — see the "telemetry" section of
 # the docs for the exact field list.
 # Also switchable per-run with OCTOMIND_TELEMETRY=0, and DO_NOT_TRACK=1 is
-# honoured before either.
+# honoured before either. OCTOMIND_TELEMETRY=log prints what would be sent
+# and sends nothing.
 telemetry = true
 
 # Git trailer the agent appends to commits it writes on its own. The user's

@@ -35,6 +35,8 @@
 //! Off via `DO_NOT_TRACK=1` ([consoledonottrack.com]), `OCTOMIND_TELEMETRY=0`,
 //! or `telemetry = false` in the config. Opting out is purely local — no
 //! request is made to announce it, and nothing is buffered.
+//! `OCTOMIND_TELEMETRY=log` prints the payload to stderr instead of sending it,
+//! and the first run in a terminal says once that telemetry is on.
 //!
 //! [consoledonottrack.com]: https://consoledonottrack.com
 
@@ -56,7 +58,7 @@ pub const DNT_ENV: &str = "DO_NOT_TRACK";
 
 /// Payload shape. Bump when a field changes meaning, so the server can tell old
 /// clients apart instead of guessing from the CLI version.
-const SCHEMA_VERSION: u8 = 1;
+const SCHEMA_VERSION: u8 = 2;
 /// Hard ceiling on how long process exit may wait for the flush.
 const FLUSH_TIMEOUT: Duration = Duration::from_secs(2);
 /// Mirrors the server's per-batch cap. A process that somehow produces more
@@ -70,6 +72,24 @@ const CRASH_FILE: &str = "telemetry-crashes.jsonl";
 /// How many waiting panics one run reports, newest first to be kept. A program
 /// that panics on every start says the same thing each time.
 const MAX_CRASHES: usize = 10;
+/// Value of [`TELEMETRY_ENV`] that prints the payload instead of sending it.
+const LOG_MODE: &str = "log";
+/// File in the config directory that says the notice below was shown.
+const NOTICE_MARKER: &str = "telemetry-notice";
+/// Shown once, on the first run in a terminal, before anything is sent.
+const NOTICE: &str = "Octomind sends anonymous usage data: commands, tools, models, timings and where a crash \
+	happened in its own code. Never your code, prompts or file paths.\n\
+	Turn it off with OCTOMIND_TELEMETRY=0 or DO_NOT_TRACK=1. See what is sent with OCTOMIND_TELEMETRY=log.\n\
+	Details: https://github.com/Muvon/octomind/blob/master/doc/reference/04-environment-variables.md#telemetry";
+/// Set inside the Windows Subsystem for Linux.
+const WSL_ENV: &str = "WSL_DISTRO_NAME";
+/// Which release variant this binary is, by the features it was built with.
+const BUILD: &str = match (cfg!(feature = "tui"), cfg!(feature = "server")) {
+	(true, true) => "full",
+	(true, false) => "tui",
+	(false, true) => "server",
+	(false, false) => "headless",
+};
 
 /// Tools that ship with Octomind. Their names are ours, so they are safe to
 /// send verbatim; everything else is an MCP tool named by user config and is
@@ -99,6 +119,10 @@ static FIRST_RUN: AtomicBool = AtomicBool::new(false);
 /// Counted with an atomic rather than the state mutex: the only caller is the
 /// Ctrl+C path, which must not take a lock that anything else can hold.
 static CANCELS: AtomicU32 = AtomicU32::new(0);
+/// Plugins the config turns on, for the `start` row.
+static PLUGINS: AtomicU32 = AtomicU32::new(0);
+/// Set by [`LOG_MODE`]: the payload is printed, never sent.
+static LOG_ONLY: AtomicBool = AtomicBool::new(false);
 static STARTED: LazyLock<Instant> = LazyLock::new(Instant::now);
 /// The subcommand of this process, for a panic's row: the `start` row that names
 /// it is lost with the process.
@@ -115,6 +139,53 @@ struct State {
 	tool_errors: BTreeMap<String, u32>,
 	commands: BTreeMap<String, u32>,
 	api_errors: BTreeMap<String, u32>,
+	counts: BTreeMap<&'static str, u32>,
+}
+
+/// What a session counts under a fixed name ([`record_count`]). The names are
+/// ours, so the map they travel in cannot carry a string from user config.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Count {
+	/// A sub-agent served inside this process.
+	AgentHosted,
+	/// A sub-agent started as a child process.
+	AgentProcess,
+	/// An MCP server that did not start.
+	McpStartFailed,
+	/// A tool call a guardrail refused.
+	GuardrailBlock,
+	/// A guardrail hook whose output was handed to the model.
+	HookNote,
+	/// A validator whose output was handed to the model.
+	ValidatorNote,
+	/// A skill's validation script that failed.
+	SkillValidationFailed,
+	/// A skill was activated.
+	Skill,
+	/// A capability was activated.
+	Capability,
+	/// A turn that ended at the identical-rounds limit.
+	StopIdenticalRounds,
+	/// An empty completion that was asked for again.
+	EmptyRetry,
+}
+
+impl Count {
+	fn name(self) -> &'static str {
+		match self {
+			Self::AgentHosted => "agent_hosted",
+			Self::AgentProcess => "agent_process",
+			Self::McpStartFailed => "mcp_start_failed",
+			Self::GuardrailBlock => "guardrail_block",
+			Self::HookNote => "hook_note",
+			Self::ValidatorNote => "validator_note",
+			Self::SkillValidationFailed => "skill_validation_failed",
+			Self::Skill => "skill",
+			Self::Capability => "capability",
+			Self::StopIdenticalRounds => "stop_identical_rounds",
+			Self::EmptyRetry => "empty_retry",
+		}
+	}
 }
 
 /// One telemetry row. Flat rather than an enum per event kind: it maps 1:1 onto
@@ -140,7 +211,8 @@ pub struct Event {
 	provider: String,
 	#[serde(skip_serializing_if = "String::is_empty")]
 	model: String,
-	/// `ok` | `error` | `cancel`
+	/// `ok` | `error` | `stopped` (a spending threshold ended the session)
+	/// A stopped session has the kind `spending`.
 	#[serde(skip_serializing_if = "str::is_empty")]
 	outcome: &'static str,
 	/// Static classification only — never the error message.
@@ -172,6 +244,27 @@ pub struct Event {
 	compressions: u32,
 	#[serde(skip_serializing_if = "is_zero_u32")]
 	mcp_servers: u32,
+	/// Time spent waiting for the model, and time spent running tools.
+	#[serde(skip_serializing_if = "is_zero_u64")]
+	api_ms: u64,
+	#[serde(skip_serializing_if = "is_zero_u64")]
+	tool_ms: u64,
+	/// Turns the user started that ran to their end, and the time they took.
+	#[serde(skip_serializing_if = "is_zero_u32")]
+	user_turns: u32,
+	#[serde(skip_serializing_if = "is_zero_u64")]
+	turn_ms: u64,
+	#[serde(skip_serializing_if = "is_zero_u64")]
+	tokens_cache_write: u64,
+	/// Tokens compression took out of the context.
+	#[serde(skip_serializing_if = "is_zero_u64")]
+	tokens_saved: u64,
+	/// Sub-agent runs the session started.
+	#[serde(skip_serializing_if = "is_zero_u32")]
+	agent_runs: u32,
+	/// Plugins the config turns on (`start` row).
+	#[serde(skip_serializing_if = "is_zero_u32")]
+	plugins: u32,
 
 	#[serde(skip_serializing_if = "is_zero_u32")]
 	cancels: u32,
@@ -188,7 +281,17 @@ pub struct Event {
 	/// Against `turns`, this is the answer to "is a provider degrading".
 	#[serde(skip_serializing_if = "BTreeMap::is_empty")]
 	api_errors: BTreeMap<String, u32>,
+	/// How often each [`Count`] happened.
+	#[serde(skip_serializing_if = "BTreeMap::is_empty")]
+	counts: BTreeMap<&'static str, u32>,
 
+	/// Release variant (`start` row): `full` | `tui` | `server` | `headless`.
+	#[serde(skip_serializing_if = "str::is_empty")]
+	build: &'static str,
+	#[serde(skip_serializing_if = "is_false")]
+	wsl: bool,
+	#[serde(skip_serializing_if = "is_false")]
+	readonly: bool,
 	#[serde(skip_serializing_if = "is_false")]
 	resumed: bool,
 	#[serde(skip_serializing_if = "is_false")]
@@ -233,23 +336,35 @@ struct Batch<'a> {
 /// already has, so no session internals leak into this module.
 pub struct SessionEnd<'a> {
 	pub kind: &'a str,
-	pub outcome: &'static str,
-	pub error_kind: &'static str,
+	/// The error that ended the session, when one did.
+	pub failure: Option<&'a anyhow::Error>,
+	/// A spending threshold ended the session.
+	pub spending_stop: bool,
 	pub resumed: bool,
 	pub sandbox: bool,
 	pub mcp_servers: u32,
 	pub info: &'a crate::session::SessionInfo,
-	/// Set for a session of an agent hosted by another session's process: when that
-	/// agent began to serve. Its row then has its own duration and leaves the
-	/// process-wide counters to its host's row.
-	pub hosted_since: Option<std::time::Instant>,
+	pub host: SessionHost,
+}
+
+/// What the process is to the session it reports. The duration and the counters
+/// are the process's, so the row may take them only where they are the session's.
+pub enum SessionHost {
+	/// The process ran this session: the row has its duration and its counters.
+	Own,
+	/// The process serves many sessions at once (the WebSocket server). The row has
+	/// the counters, which land on whichever session ends first, and no duration.
+	Shared,
+	/// An agent hosted by another session's process, serving since then. The row has
+	/// its own duration and leaves the counters to its host's row.
+	Hosted(Instant),
 }
 
 /// Arm telemetry for this process. Must run once, early, before any `record_*`
 /// call — everything before it is silently dropped, which is the safe default.
 ///
-/// Deliberately silent: a session start is not the place for a paragraph the
-/// user did not ask for. Disclosure lives in the docs (`doc/reference/
+/// Says once that telemetry is on ([`NOTICE`]), on the first run whose stderr is a
+/// terminal. The full disclosure lives in the docs (`doc/reference/
 /// 04-environment-variables.md#telemetry`) and in the commented `telemetry` key
 /// the default config writes out. Nothing here touches the network.
 pub fn init(config: &crate::config::Config) {
@@ -274,8 +389,14 @@ pub fn init(config: &crate::config::Config) {
 	ENABLED.store(true, Ordering::Relaxed);
 	LazyLock::force(&STARTED);
 	FIRST_RUN.store(!known, Ordering::Relaxed);
+	// Only the exact word: any other value keeps meaning "on".
+	let log_only = std::env::var(TELEMETRY_ENV).is_ok_and(|v| v.trim().eq_ignore_ascii_case(LOG_MODE));
+	LOG_ONLY.store(log_only, Ordering::Relaxed);
+	let plugins = config.plugins.iter().filter(|plugin| plugin.enabled).count();
+	PLUGINS.store(plugins as u32, Ordering::Relaxed);
+	show_notice_once(std::io::stderr().is_terminal());
 	if let Ok(crash_file) = crash_file {
-		for crash in take_crashes(&crash_file) {
+		for crash in waiting_crashes(&crash_file) {
 			push(Event {
 				name: "error",
 				ts: crash.ts,
@@ -287,8 +408,26 @@ pub fn init(config: &crate::config::Config) {
 				..Default::default()
 			});
 		}
+		// Each panic is reported once. Log mode sends nothing, so there they wait on.
+		if !log_only {
+			let _ = std::fs::remove_file(&crash_file);
+		}
 		report_panics(crash_file);
 	}
+}
+
+/// Print [`NOTICE`] the first time a run has a terminal to print it to. A run
+/// without one (a pipe, an editor, CI) leaves it for a later run.
+fn show_notice_once(stderr_is_terminal: bool) {
+	let Ok(config_dir) = crate::directories::get_config_dir() else {
+		return;
+	};
+	let marker = config_dir.join(NOTICE_MARKER);
+	if marker.exists() || !stderr_is_terminal {
+		return;
+	}
+	eprintln!("{}", NOTICE);
+	let _ = std::fs::write(marker, "");
 }
 
 /// A panic as it waits in [`CRASH_FILE`] for the next run.
@@ -360,12 +499,11 @@ fn keep_crash(crash_file: &Path, crash: &Crash) {
 }
 
 /// The panics earlier runs left in `crash_file`, at most [`MAX_CRASHES`] of the
-/// newest. The file is removed: each panic is reported once.
-fn take_crashes(crash_file: &Path) -> Vec<Crash> {
+/// newest.
+fn waiting_crashes(crash_file: &Path) -> Vec<Crash> {
 	let Ok(lines) = std::fs::read_to_string(crash_file) else {
 		return Vec::new();
 	};
-	let _ = std::fs::remove_file(crash_file);
 	let mut crashes: Vec<Crash> = lines
 		.lines()
 		.filter_map(|line| serde_json::from_str(line).ok())
@@ -433,6 +571,9 @@ pub fn record_start(command: &str, flags: Vec<String>) {
 		ts: now(),
 		command: command.to_string(),
 		flags,
+		plugins: PLUGINS.load(Ordering::Relaxed),
+		build: BUILD,
+		wsl: std::env::var_os(WSL_ENV).is_some(),
 		tty: std::io::stdin().is_terminal(),
 		ci: truthy("CI") || std::env::var("GITHUB_ACTIONS").is_ok(),
 		signed_in: account::session().is_some(),
@@ -505,6 +646,14 @@ pub(crate) fn api_error_kind(e: &anyhow::Error) -> &'static str {
 	}
 }
 
+/// One more of `count`. Counted in memory and folded into the session event.
+pub fn record_count(count: Count) {
+	if !enabled() {
+		return;
+	}
+	*STATE.lock().counts.entry(count.name()).or_insert(0) += 1;
+}
+
 /// The user interrupted a running operation (first Ctrl+C). A rising rate here
 /// means the agent is going somewhere people do not want it to go.
 pub fn record_cancel() {
@@ -532,6 +681,8 @@ pub struct WorkflowEnd<'a> {
 	/// The workflow's declared name — a label authored in the TOML, never the
 	/// path it was loaded from.
 	pub name: &'a str,
+	/// The error that ended the workflow, when one did.
+	pub failure: Option<&'a anyhow::Error>,
 	pub steps: u32,
 	pub duration_ms: u64,
 	pub cost_usd: f64,
@@ -547,12 +698,16 @@ pub fn record_workflow(end: WorkflowEnd) {
 	if !enabled() {
 		return;
 	}
+	// A workflow fails on a step, a budget or a route, not on a provider reply:
+	// the provider wordings `api_error_kind` looks for would match its numbers.
+	let (outcome, error_kind) = outcome_of(end.failure.map(error_kind), false);
 	push(Event {
 		name: "session",
 		ts: now(),
 		kind: if end.graph { "workflow_graph" } else { "workflow" }.to_string(),
 		agent: end.name.to_string(),
-		outcome: "ok",
+		outcome,
+		error_kind,
 		duration_ms: end.duration_ms,
 		turns: end.steps,
 		tool_calls: end.tool_calls,
@@ -571,7 +726,7 @@ pub fn record_session(end: SessionEnd) {
 	}
 	// The counters are the process's. A hosted session draining them would take
 	// what its host's session counted.
-	let (tools, tool_errors, commands, api_errors, cancels) = if end.hosted_since.is_some() {
+	let (tools, tool_errors, commands, api_errors, counts, cancels) = if matches!(end.host, SessionHost::Hosted(_)) {
 		Default::default()
 	} else {
 		let mut state = STATE.lock();
@@ -580,11 +735,13 @@ pub fn record_session(end: SessionEnd) {
 			std::mem::take(&mut state.tool_errors),
 			std::mem::take(&mut state.commands),
 			std::mem::take(&mut state.api_errors),
+			std::mem::take(&mut state.counts),
 			CANCELS.swap(0, Ordering::Relaxed),
 		)
 	};
 	let info = end.info;
 	let (provider, model) = split_model(&info.model);
+	let (outcome, error_kind) = outcome_of(end.failure.map(api_error_kind), end.spending_stop);
 	push(Event {
 		name: "session",
 		ts: now(),
@@ -592,12 +749,13 @@ pub fn record_session(end: SessionEnd) {
 		agent: info.role.clone(),
 		provider,
 		model,
-		outcome: end.outcome,
-		error_kind: end.error_kind,
-		duration_ms: end
-			.hosted_since
-			.map_or_else(|| STARTED.elapsed(), |since| since.elapsed())
-			.as_millis() as u64,
+		outcome,
+		error_kind,
+		duration_ms: match end.host {
+			SessionHost::Own => STARTED.elapsed().as_millis() as u64,
+			SessionHost::Shared => 0,
+			SessionHost::Hosted(since) => since.elapsed().as_millis() as u64,
+		},
 		turns: info.total_api_calls as u32,
 		tool_calls: info.tool_calls as u32,
 		tokens_in: info.input_tokens,
@@ -607,15 +765,36 @@ pub fn record_session(end: SessionEnd) {
 		cost_micro: (info.total_cost * 1_000_000.0).round() as i64,
 		compressions: info.compression_stats.total_compressions() as u32,
 		mcp_servers: end.mcp_servers,
+		api_ms: info.total_api_time_ms,
+		tool_ms: info.total_tool_time_ms,
+		user_turns: info.turn_timing.completed as u32,
+		turn_ms: info.turn_timing.total_time_ms,
+		tokens_cache_write: info.cache_write_tokens,
+		tokens_saved: info.compression_stats.total_tokens_saved,
+		agent_runs: info.agent_runs.len() as u32,
 		cancels,
 		tools,
 		tool_errors,
 		commands,
 		api_errors,
+		counts,
+		readonly: info.readonly,
 		resumed: end.resumed,
 		sandbox: end.sandbox,
 		..Default::default()
 	});
+}
+
+/// How an ended session or workflow is filed: its outcome and, unless it simply
+/// finished, a fixed kind. `failure` is the kind of the error that ended it.
+fn outcome_of(failure: Option<&'static str>, spending_stop: bool) -> (&'static str, &'static str) {
+	if spending_stop {
+		("stopped", "spending")
+	} else if let Some(kind) = failure {
+		("error", kind)
+	} else {
+		("ok", "")
+	}
 }
 
 /// A command that failed. The classification is a fixed slug — the message
@@ -711,7 +890,24 @@ pub async fn flush() {
 	// Disarm first: a second flush (or a late record) after this point would
 	// either double-send or block exit again.
 	ENABLED.store(false, Ordering::Relaxed);
+	send(events).await;
+}
 
+/// Ship whatever is buffered and keep recording. For a process that outlives its
+/// sessions: the WebSocket server is stopped by a signal and never reaches
+/// [`flush`], and its buffer holds [`MAX_EVENTS`] rows at most.
+pub async fn send_buffered() {
+	if !enabled() {
+		return;
+	}
+	let events = std::mem::take(&mut STATE.lock().events);
+	if events.is_empty() {
+		return;
+	}
+	send(events).await;
+}
+
+async fn send(events: Vec<Event>) {
 	let Ok(machine_id) = account::machine_id() else {
 		return;
 	};
@@ -724,8 +920,14 @@ pub async fn flush() {
 		install: install_source(),
 		events: &events,
 	};
+	if LOG_ONLY.load(Ordering::Relaxed) {
+		if let Ok(payload) = serde_json::to_string_pretty(&batch) {
+			eprintln!("Telemetry payload (not sent):\n{}", payload);
+		}
+		return;
+	}
 
-	let send = async {
+	let request = async {
 		let client = reqwest::Client::builder().timeout(FLUSH_TIMEOUT).build()?;
 		let mut req = client
 			.post(format!("{}/api/v1/telemetry", account::api_url()))
@@ -739,7 +941,7 @@ pub async fn flush() {
 		Ok::<(), reqwest::Error>(())
 	};
 
-	match tokio::time::timeout(FLUSH_TIMEOUT, send).await {
+	match tokio::time::timeout(FLUSH_TIMEOUT, request).await {
 		Ok(Ok(())) => crate::log_debug!("telemetry: sent {} events", events.len()),
 		Ok(Err(e)) => crate::log_debug!("telemetry: send failed: {}", e),
 		Err(_) => crate::log_debug!("telemetry: flush timed out"),

@@ -1169,34 +1169,50 @@ pub async fn execute(wf: &WorkflowDef, input: &str, config: &Config, format: Opt
 	);
 	eprintln!();
 
-	if wf.is_graph() {
-		let mut current = wf.entry.clone().expect("validated graph workflows set entry");
-		let max = wf.graph_max_transitions();
-		let mut transitions = 0u32;
-		loop {
-			if transitions >= max {
-				bail!("graph exceeded max_transitions ({max}) before reaching {END_NODE}");
-			}
-			let step = wf
-				.steps
-				.iter()
-				.find(|step| step.name() == current)
-				.expect("validator guarantees every graph node exists");
-			ex.exec_node(step, input).await?;
-			transitions += 1;
+	let ran: Result<()> = async {
+		if wf.is_graph() {
+			let mut current = wf.entry.clone().expect("validated graph workflows set entry");
+			let max = wf.graph_max_transitions();
+			let mut transitions = 0u32;
+			loop {
+				if transitions >= max {
+					bail!("graph exceeded max_transitions ({max}) before reaching {END_NODE}");
+				}
+				let step = wf
+					.steps
+					.iter()
+					.find(|step| step.name() == current)
+					.expect("validator guarantees every graph node exists");
+				ex.exec_node(step, input).await?;
+				transitions += 1;
 
-			let next = ex.next_graph_node(wf, &current)?;
-			info_line(&format!("route: {current} -> {next}"));
-			if next == END_NODE {
-				break;
+				let next = ex.next_graph_node(wf, &current)?;
+				info_line(&format!("route: {current} -> {next}"));
+				if next == END_NODE {
+					break;
+				}
+				current = next;
 			}
-			current = next;
+		} else {
+			for step in &wf.steps {
+				ex.exec_node(step, input).await?;
+			}
 		}
-	} else {
-		for step in &wf.steps {
-			ex.exec_node(step, input).await?;
-		}
+		Ok(())
 	}
+	.await;
+	crate::telemetry::record_workflow(crate::telemetry::WorkflowEnd {
+		name: &wf.name,
+		failure: ran.as_ref().err(),
+		steps: wf.steps.len() as u32,
+		duration_ms: ex.totals.duration.as_millis() as u64,
+		cost_usd: ex.totals.cost,
+		tokens_in: ex.totals.input_tokens,
+		tokens_out: ex.totals.output_tokens,
+		tool_calls: ex.totals.tools as u32,
+		graph: wf.is_graph(),
+	});
+	ran?;
 
 	let bullet = "·".bright_black();
 	eprintln!(
@@ -1233,17 +1249,6 @@ pub async fn execute(wf: &WorkflowDef, input: &str, config: &Config, format: Opt
 			request_id: None,
 		}));
 	}
-
-	crate::telemetry::record_workflow(crate::telemetry::WorkflowEnd {
-		name: &wf.name,
-		steps: wf.steps.len() as u32,
-		duration_ms: ex.totals.duration.as_millis() as u64,
-		cost_usd: ex.totals.cost,
-		tokens_in: ex.totals.input_tokens,
-		tokens_out: ex.totals.output_tokens,
-		tool_calls: ex.totals.tools as u32,
-		graph: wf.is_graph(),
-	});
 
 	// Drop any keypresses the user typed during animation so they don't
 	// leak into the shell's input queue when control returns.

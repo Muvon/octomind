@@ -932,6 +932,7 @@ pub async fn run_validators(content: &str, workdir: &std::path::Path) -> Vec<(St
 					let mut retries = retry_tracker.write().unwrap();
 					let count = retries.entry(name.clone()).or_insert(0);
 					*count += 1;
+					crate::telemetry::record_count(crate::telemetry::Count::SkillValidationFailed);
 					failures.push((name, stderr));
 				} else if exit_code == 0 {
 					// Validation passed — reset retry counter

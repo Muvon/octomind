@@ -1089,6 +1089,18 @@ async fn handle_close_message(
 			}
 		}
 		crate::plugins::lifecycle::session_ended(&mut chat_session, crate::plugins::lifecycle::REASON_EXIT).await;
+		crate::telemetry::record_session(crate::telemetry::SessionEnd {
+			kind: "server",
+			failure: None,
+			spending_stop: chat_session.spending_stop.is_some(),
+			resumed: chat_session.was_resumed,
+			sandbox: server.config.sandbox,
+			mcp_servers: server.config.mcp.servers.len() as u32,
+			info: &chat_session.session.info,
+			host: crate::telemetry::SessionHost::Shared,
+		});
+		// A signal stops the server, so nothing sends this row at exit.
+		tokio::spawn(crate::telemetry::send_buffered());
 	}
 	server.role_configs.lock().await.remove(&session_id);
 	server.residents.lock().unwrap().remove(&session_id);

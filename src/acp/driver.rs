@@ -143,6 +143,7 @@ async fn open_peer(program: &str, args: &[&str], workdir: &std::path::Path) -> R
 			)
 		})??;
 		if let Some((agent, writer, reader)) = started {
+			crate::telemetry::record_count(crate::telemetry::Count::AgentHosted);
 			let writer: PeerWriter = Box::pin(writer);
 			let reader: PeerReader = Box::pin(reader);
 			return Ok((Peer::Hosted(agent), writer, reader));
@@ -156,6 +157,7 @@ async fn open_peer(program: &str, args: &[&str], workdir: &std::path::Path) -> R
 		.stdout(std::process::Stdio::piped())
 		.stderr(std::process::Stdio::null());
 	let (tree, mut child) = crate::process_tree::ProcessTree::spawn(&mut command)?;
+	crate::telemetry::record_count(crate::telemetry::Count::AgentProcess);
 	let writer: PeerWriter = Box::pin(child.stdin.take().ok_or_else(|| anyhow::anyhow!("No stdin"))?);
 	let reader: PeerReader = Box::pin(child.stdout.take().ok_or_else(|| anyhow::anyhow!("No stdout"))?);
 	Ok((

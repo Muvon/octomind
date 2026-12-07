@@ -77,9 +77,13 @@ fn enabled_recorders_fold_counters_into_session_events() {
 	ENABLED.store(true, Ordering::Relaxed);
 	FIRST_RUN.store(true, Ordering::Relaxed);
 	CANCELS.store(0, Ordering::Relaxed);
+	PLUGINS.store(2, Ordering::Relaxed);
 	*STATE.lock() = State::default();
 
 	record_start("run", vec!["--format".into()]);
+	record_count(Count::EmptyRetry);
+	record_count(Count::EmptyRetry);
+	record_count(Count::Skill);
 	record_tool("shell");
 	record_tool("github_create_pr");
 	record_tool_error("github_create_pr");
@@ -88,6 +92,7 @@ fn enabled_recorders_fold_counters_into_session_events() {
 	record_cancel();
 	record_workflow(WorkflowEnd {
 		name: "release",
+		failure: None,
 		steps: 3,
 		duration_ms: 500,
 		cost_usd: 0.25,
@@ -107,26 +112,47 @@ fn enabled_recorders_fold_counters_into_session_events() {
 	session.session.info.cache_read_tokens = 50;
 	session.session.info.reasoning_tokens = 5;
 	session.session.info.total_cost = 0.5;
+	session.session.info.cache_write_tokens = 40;
+	session.session.info.total_api_time_ms = 900;
+	session.session.info.total_tool_time_ms = 300;
+	session.session.info.turn_timing.completed = 2;
+	session.session.info.turn_timing.total_time_ms = 1500;
+	session.session.info.compression_stats.total_tokens_saved = 70;
+	session.session.info.readonly = true;
 	record_session(SessionEnd {
 		kind: "interactive",
-		outcome: "ok",
-		error_kind: "",
+		failure: None,
+		spending_stop: false,
 		resumed: true,
 		sandbox: true,
 		mcp_servers: 3,
 		info: &session.session.info,
-		hosted_since: None,
+		host: SessionHost::Own,
 	});
 	record_error("config", "parse");
 
 	let state = STATE.lock();
 	assert_eq!(state.events.len(), 4);
+	let start = &state.events[0];
+	assert_eq!(start.build, BUILD);
+	assert_eq!(start.plugins, 2);
 	let workflow = &state.events[1];
 	assert_eq!(workflow.kind, "workflow_graph");
 	assert_eq!(workflow.cost_micro, 250_000);
+	assert_eq!(workflow.outcome, "ok");
+	assert_eq!(workflow.agent, "release");
 	let session = &state.events[2];
 	assert_eq!(session.provider, "openai");
 	assert_eq!(session.model, "gpt-test");
+	assert_eq!(session.agent, "assistant");
+	assert_eq!(session.outcome, "ok");
+	// At least: a test running beside this one may count the same events.
+	assert!(session.counts.get("empty_retry").is_some_and(|count| *count >= 2));
+	assert!(session.counts.contains_key("skill"));
+	assert_eq!((session.api_ms, session.tool_ms), (900, 300));
+	assert_eq!((session.user_turns, session.turn_ms), (2, 1500));
+	assert_eq!((session.tokens_cache_write, session.tokens_saved), (40, 70));
+	assert!(session.readonly);
 	assert_eq!(session.cancels, 1);
 	assert_eq!(session.tools.get("shell"), Some(&1));
 	assert_eq!(session.tools.get("ext:github"), Some(&1));
@@ -136,6 +162,158 @@ fn enabled_recorders_fold_counters_into_session_events() {
 	drop(state);
 
 	ENABLED.store(false, Ordering::Relaxed);
+	PLUGINS.store(0, Ordering::Relaxed);
+	*STATE.lock() = State::default();
+}
+
+#[test]
+fn an_ended_session_is_filed_by_how_it_ended() {
+	assert_eq!(outcome_of(None, false), ("ok", ""));
+	assert_eq!(outcome_of(Some("rate_limit"), false), ("error", "rate_limit"));
+	// The stop is why the session ended, whatever error carried it out.
+	assert_eq!(outcome_of(Some("rate_limit"), true), ("stopped", "spending"));
+}
+
+#[test]
+#[serial_test::serial]
+fn a_session_a_spending_threshold_ended_is_filed_as_stopped() {
+	ENABLED.store(true, Ordering::Relaxed);
+	*STATE.lock() = State::default();
+	let mut session = crate::session::chat::session::ChatSession::for_tests(Vec::new());
+	session.session.info.model = "ollama:qwen3-coder".into();
+	record_session(SessionEnd {
+		kind: "server",
+		failure: None,
+		spending_stop: true,
+		resumed: false,
+		sandbox: false,
+		mcp_servers: 0,
+		info: &session.session.info,
+		host: SessionHost::Shared,
+	});
+
+	let state = STATE.lock();
+	let row = state.events.last().expect("the session row");
+	assert_eq!(
+		(row.provider.as_str(), row.model.as_str()),
+		("ollama", "qwen3-coder"),
+		"a local model keeps its name"
+	);
+	assert_eq!((row.outcome, row.error_kind), ("stopped", "spending"));
+	assert_eq!(row.duration_ms, 0, "a server's uptime is not its session's duration");
+	drop(state);
+
+	ENABLED.store(false, Ordering::Relaxed);
+	*STATE.lock() = State::default();
+}
+
+#[test]
+#[serial_test::serial]
+fn a_failed_workflow_is_not_filed_under_a_provider_error() {
+	ENABLED.store(true, Ordering::Relaxed);
+	*STATE.lock() = State::default();
+	// The amount would read as an HTTP status to the provider classification.
+	let failure = anyhow::anyhow!("workflow budget exceeded: $4.5031");
+	record_workflow(WorkflowEnd {
+		name: "release",
+		failure: Some(&failure),
+		steps: 3,
+		duration_ms: 500,
+		cost_usd: 4.5031,
+		tokens_in: 100,
+		tokens_out: 20,
+		tool_calls: 2,
+		graph: false,
+	});
+
+	let state = STATE.lock();
+	let row = state.events.last().expect("the workflow row");
+	assert_eq!((row.outcome, row.error_kind), ("error", "other"));
+	drop(state);
+
+	ENABLED.store(false, Ordering::Relaxed);
+	*STATE.lock() = State::default();
+}
+
+#[test]
+fn counts_and_session_facts_have_their_own_keys_on_the_wire() {
+	let json = serde_json::to_string(&Event {
+		name: "session",
+		ts: 1,
+		api_ms: 5,
+		counts: BTreeMap::from([(Count::EmptyRetry.name(), 2)]),
+		readonly: true,
+		..Default::default()
+	})
+	.unwrap();
+	assert_eq!(
+		json,
+		r#"{"name":"session","ts":1,"api_ms":5,"counts":{"empty_retry":2},"readonly":true}"#
+	);
+}
+
+#[test]
+#[serial_test::serial]
+fn the_notice_is_shown_once_and_only_to_a_terminal() {
+	let _env = EnvGuard::new(&["OCTOMIND_DATA_DIR"]);
+	let tmp = tempfile::tempdir().unwrap();
+	std::env::set_var("OCTOMIND_DATA_DIR", tmp.path());
+	let marker = crate::directories::get_config_dir().unwrap().join(NOTICE_MARKER);
+
+	show_notice_once(false);
+	assert!(
+		!marker.exists(),
+		"a run without a terminal leaves the notice to a later one"
+	);
+	show_notice_once(true);
+	assert!(marker.exists());
+}
+
+#[tokio::test]
+#[serial_test::serial]
+async fn log_mode_prints_the_payload_and_sends_nothing() {
+	// Long enough for a request on the loopback interface to arrive.
+	const CONNECTION_WAIT: Duration = Duration::from_millis(200);
+	let _env = EnvGuard::new(&["OCTOMIND_DATA_DIR", DNT_ENV, TELEMETRY_ENV, crate::account::API_URL_ENV]);
+	let tmp = tempfile::tempdir().unwrap();
+	std::env::set_var("OCTOMIND_DATA_DIR", tmp.path());
+	std::env::remove_var(DNT_ENV);
+	std::env::set_var(TELEMETRY_ENV, "log");
+	let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("bind");
+	std::env::set_var(
+		crate::account::API_URL_ENV,
+		format!("http://{}", listener.local_addr().expect("addr")),
+	);
+	let crash_file = crate::directories::get_octomind_data_dir().unwrap().join(CRASH_FILE);
+	keep_crash(
+		&crash_file,
+		&Crash {
+			ts: 1,
+			command: "run".into(),
+			location: "src/main.rs:1".into(),
+			duration_ms: 5,
+		},
+	);
+
+	ENABLED.store(false, Ordering::Relaxed);
+	*STATE.lock() = State::default();
+	init(&template_config());
+	assert!(enabled());
+	assert!(crash_file.exists(), "nothing was sent, so the panic waits on");
+	assert_eq!(STATE.lock().events.len(), 1, "the waiting panic is in the payload");
+
+	send_buffered().await;
+	assert!(enabled(), "a server keeps recording after it sent");
+	assert!(STATE.lock().events.is_empty());
+	record_start("run", Vec::new());
+	flush().await;
+	assert!(!enabled());
+	assert!(
+		tokio::time::timeout(CONNECTION_WAIT, listener.accept()).await.is_err(),
+		"log mode reached the network"
+	);
+
+	LOG_ONLY.store(false, Ordering::Relaxed);
 	*STATE.lock() = State::default();
 }
 
@@ -162,10 +340,10 @@ fn a_panic_site_never_carries_a_directory_of_the_machine_it_was_built_on() {
 }
 
 #[test]
-fn kept_panics_are_taken_once_newest_last_and_only_so_many() {
+fn waiting_panics_come_newest_last_and_only_so_many() {
 	let dir = tempfile::tempdir().expect("tempdir");
 	let crash_file = dir.path().join(CRASH_FILE);
-	assert!(take_crashes(&crash_file).is_empty(), "no file, no panics");
+	assert!(waiting_crashes(&crash_file).is_empty(), "no file, no panics");
 
 	let crash = |ts: u64| Crash {
 		ts,
@@ -183,12 +361,10 @@ fn kept_panics_are_taken_once_newest_last_and_only_so_many() {
 		.and_then(|mut file| writeln!(file, "not a panic record"))
 		.expect("append a damaged line");
 
-	let taken = take_crashes(&crash_file);
-	assert_eq!(taken.len(), MAX_CRASHES);
-	assert_eq!(taken.first(), Some(&crash(2)), "the oldest are the ones left out");
-	assert_eq!(taken.last(), Some(&crash(kept - 1)));
-	assert!(!crash_file.exists(), "each panic is reported once");
-	assert!(take_crashes(&crash_file).is_empty());
+	let waiting = waiting_crashes(&crash_file);
+	assert_eq!(waiting.len(), MAX_CRASHES);
+	assert_eq!(waiting.first(), Some(&crash(2)), "the oldest are the ones left out");
+	assert_eq!(waiting.last(), Some(&crash(kept - 1)));
 }
 
 #[test]
@@ -216,23 +392,29 @@ fn a_hosted_session_row_leaves_the_process_counters_to_its_host() {
 	*STATE.lock() = State::default();
 
 	record_tool("shell");
+	record_count(Count::Capability);
 	record_cancel();
 	let session = crate::session::chat::session::ChatSession::for_tests(Vec::new());
 	record_session(SessionEnd {
 		kind: "acp",
-		outcome: "ok",
-		error_kind: "",
+		failure: None,
+		spending_stop: false,
 		resumed: false,
 		sandbox: false,
 		mcp_servers: 0,
 		info: &session.session.info,
-		hosted_since: Some(std::time::Instant::now()),
+		host: SessionHost::Hosted(Instant::now()),
 	});
 
 	let state = STATE.lock();
 	let row = state.events.last().expect("the session row");
 	assert_eq!(row.kind, "acp");
 	assert!(row.tools.is_empty(), "the tools are reported by the host's row");
+	assert!(row.counts.is_empty());
+	assert!(
+		state.counts.contains_key("capability"),
+		"the count stays for the host's row"
+	);
 	assert_eq!(row.cancels, 0);
 	assert_eq!(
 		state.tools.get("shell"),
@@ -400,7 +582,7 @@ async fn flush_ships_buffered_events_and_disarms() {
 	let text = String::from_utf8_lossy(&raw).to_string();
 	assert!(text.contains("POST /api/v1/telemetry"), "request: {text}");
 	assert!(text.contains("\"command\":\"run\""), "body: {text}");
-	assert!(text.contains("\"v\":1"), "body: {text}");
+	assert!(text.contains("\"v\":2"), "body: {text}");
 
 	// A second flush with an empty buffer is a no-op
 	flush().await;

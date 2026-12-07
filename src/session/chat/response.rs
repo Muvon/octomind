@@ -670,6 +670,7 @@ pub async fn process_response<S: OutputSink>(params: ResponseProcessingParams<'_
 				if let Some(stop) = round_stop {
 					loop_stop = Some(match stop {
 						tool_execution::RoundStop::RepeatedRounds(identical) => {
+							crate::telemetry::record_count(crate::telemetry::Count::StopIdenticalRounds);
 							// The turn ends here, so a queued note would only land on the next one.
 							params.chat_session.drop_plugin_notes();
 							crate::session::notice::supervisor_notice(&format!(

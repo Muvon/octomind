@@ -358,6 +358,7 @@ pub async fn chat_completion_with_validation(
 					return Err(anyhow::anyhow!("Request cancelled during empty-completion retry"));
 				}
 			}
+			crate::telemetry::record_count(crate::telemetry::Count::EmptyRetry);
 			tokio::time::sleep(std::time::Duration::from_millis(EMPTY_COMPLETION_RETRY_DELAY_MS)).await;
 		}
 		let octolib_params = chat_params

@@ -367,7 +367,7 @@ fn test_telemetry_context_reports_resume_sandbox_and_server_count() {
 fn test_record_session_telemetry_smoke() {
 	// Buffers (or drops, under DNT) one session-end row without panicking.
 	let session = ChatSession::for_tests(Vec::new());
-	record_session_telemetry(&session, "piped", false, false, 0);
+	record_session_telemetry(&session, "piped", false, false, 0, None);
 }
 
 #[tokio::test]

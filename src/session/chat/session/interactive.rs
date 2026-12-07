@@ -1318,7 +1318,7 @@ pub async fn run_interactive_session(args: &super::params::GenericSessionArgs, c
 			}
 		}
 
-		record_session_telemetry(&chat_session, "interactive", resumed, sandbox, mcp_servers);
+		record_session_telemetry(&chat_session, "interactive", resumed, sandbox, mcp_servers, None);
 
 		Ok(())
 	})

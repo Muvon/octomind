@@ -111,6 +111,7 @@ pub async fn run_hooks(
 
 	let outputs = futures::future::join_all(tasks).await;
 	for out in outputs.into_iter().flatten().flatten() {
+		crate::telemetry::record_count(crate::telemetry::Count::HookNote);
 		crate::session::inbox::push_inbox_message_for_session(session_id, out);
 	}
 }
@@ -340,6 +341,7 @@ pub async fn run_turn_validators(session_id: &SessionId, role: &str, assistant_t
 
 	let outputs = futures::future::join_all(tasks).await;
 	for out in outputs.into_iter().flatten().flatten() {
+		crate::telemetry::record_count(crate::telemetry::Count::ValidatorNote);
 		crate::session::inbox::push_inbox_message_for_session(session_id, out);
 	}
 }

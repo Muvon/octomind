@@ -461,6 +461,7 @@ pub fn check_batch_admitted(
 				if let Some(binding) = binding {
 					mark_behavior_used(session_id, &binding.id);
 				}
+				crate::telemetry::record_count(crate::telemetry::Count::GuardrailBlock);
 				Some(message)
 			} else {
 				None

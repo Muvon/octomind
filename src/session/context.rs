@@ -1013,6 +1013,7 @@ pub(crate) fn register_active_skill(session_id: &SessionId, skill_name: &str, ta
 	let registry = guard.get_or_insert_with(HashMap::new);
 	let skills = registry.entry(session_id.clone()).or_default();
 	if !skills.iter().any(|skill| skill.name == skill_name) {
+		crate::telemetry::record_count(crate::telemetry::Count::Skill);
 		skills.push(ActiveSkill {
 			name: skill_name.to_string(),
 			tap_namespace: tap_namespace.map(str::to_string),

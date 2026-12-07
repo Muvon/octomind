@@ -89,19 +89,21 @@ pub fn current_agent_tag(tag: &str) -> Option<&'static str> {
 /// - `developer:rust@1.2` → `("developer:rust", Some("1.2"))`
 pub fn parse_tag(tag: &str) -> Result<(String, Option<String>)> {
 	let (name, version) = match tag.split_once('@') {
-		Some((name, version)) => (name, Some(version.to_string())),
+		Some((name, version)) => (name, Some(version)),
 		None => (tag, None),
 	};
 
 	let mut parts = name.split(':');
-	let valid = parts.by_ref().take(2).all(is_valid_agent_name) && parts.next().is_none();
+	let valid = version.is_none_or(|version| !version.is_empty())
+		&& parts.by_ref().take(2).all(is_valid_agent_name)
+		&& parts.next().is_none();
 	if !valid {
 		anyhow::bail!(
 			"Invalid agent tag '{tag}': a tag is '<namespace>' or '<namespace>:<variant>', each lowercase letters, digits and hyphens, starting with a letter"
 		);
 	}
 
-	Ok((canonical_tag(name).to_string(), version))
+	Ok((canonical_tag(name).to_string(), version.map(str::to_string)))
 }
 
 /// What a cached manifest was read from: the tap, and for the built-in tap the ref as well. A

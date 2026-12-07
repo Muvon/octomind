@@ -102,7 +102,7 @@ fn edit_call_reports_kind_file_and_diff() {
 
 	let call = tool_call(
 		"acpTestsEditor",
-		serde_json::json!({"command": "str_replace", "path": "src/lib.rs", "old_text": "old", "new_text": "new"}),
+		serde_json::json!({"command": "str_replace", "path": "src/lib.rs", "old_str": "old", "new_str": "new"}),
 		NO_WORKDIR_SESSION,
 	);
 
@@ -120,8 +120,8 @@ fn edit_list_reports_one_diff_per_item() {
 		serde_json::json!({
 			"path": "a.rs",
 			"edits": [
-				{"old_text": "1", "new_text": "2"},
-				{"path": "b.rs", "old_text": "3", "new_text": ""}
+				{"old_str": "1", "new_str": "2"},
+				{"path": "b.rs", "old_str": "3", "new_str": ""}
 			]
 		}),
 		NO_WORKDIR_SESSION,
@@ -142,9 +142,9 @@ fn edit_list_without_top_level_path_reports_locations_and_diffs() {
 		"acpTestsItemPathEditor",
 		serde_json::json!({
 			"edits": [
-				{"path": "a.rs", "old_text": "x", "new_text": "y"},
-				{"path": "a.rs", "old_text": "1", "new_text": "2"},
-				{"path": "b.rs", "old_text": "3", "new_text": ""}
+				{"path": "a.rs", "old_str": "x", "new_str": "y"},
+				{"path": "a.rs", "old_str": "1", "new_str": "2"},
+				{"path": "b.rs", "old_str": "3", "new_str": ""}
 			]
 		}),
 		NO_WORKDIR_SESSION,
@@ -205,7 +205,7 @@ fn write_capable_call_that_names_no_file_is_not_an_edit() {
 
 	let call = tool_call(
 		"acpTestsSender",
-		serde_json::json!({"message": "hi", "old_text": "a", "new_text": "b"}),
+		serde_json::json!({"message": "hi", "old_str": "a", "new_str": "b"}),
 		NO_WORKDIR_SESSION,
 	);
 	assert_eq!(call.kind, ToolKind::Other);
@@ -231,8 +231,8 @@ fn relative_paths_resolve_against_the_session_workdir() {
 		"acpTestsWorkdirEditor",
 		serde_json::json!({
 			"path": "src/lib.rs",
-			"old_text": "old",
-			"new_text": "new",
+			"old_str": "old",
+			"new_str": "new",
 			"files": [elsewhere.to_str().expect("temp dir is UTF-8")]
 		}),
 		&session_id,

@@ -103,7 +103,7 @@ fn an_edit_inside_a_script_invalidates_only_its_file() {
 	);
 	edit[1].script_calls = vec![script_call(
 		"text_edit",
-		serde_json::json!({"path": "src/a.rs", "new_text": "changed"}),
+		serde_json::json!({"path": "src/a.rs", "new_str": "changed"}),
 		"-1:ab..2:ab (2 lines)\n+1:on changed",
 	)];
 	messages.extend(edit);
@@ -142,7 +142,7 @@ fn keeps_current_regions_and_post_edit_text_with_shifted_coordinates() {
 	let mut messages = read("artifact", 1, &["first", "old", "tail"], "read");
 	messages.extend(interaction(
 		"text_edit",
-		serde_json::json!({"path":"artifact","old_text":"old","new_text":"new\nadded"}),
+		serde_json::json!({"path":"artifact","old_str":"old","new_str":"new\nadded"}),
 		"-2:ab (1 line)\n+2:im new\n+3:cn added\nshift: lines after 2:ab +1",
 		"edit",
 	));
@@ -264,7 +264,7 @@ fn mutation_later_in_same_packet_does_not_resurrect_old_observation() {
 	let mut messages = read("artifact", 1, &["before", "unaffected"], "read");
 	let edit = interaction(
 		"replace",
-		serde_json::json!({"path":"artifact","old_text":"before","new_text":"after"}),
+		serde_json::json!({"path":"artifact","old_str":"before","new_str":"after"}),
 		"-1:ab (1 line)\n+1:fD after\nshift: lines after 1:ab +0",
 		"edit",
 	);
@@ -289,7 +289,7 @@ fn background_mutation_invalidates_before_fold_commits() {
 	let (mut packets, _) = selected(&source, 2000);
 	let tail = interaction(
 		"replace",
-		serde_json::json!({"path":"artifact","old_text":"stale","new_text":"fresh"}),
+		serde_json::json!({"path":"artifact","old_str":"stale","new_str":"fresh"}),
 		"-1:ab (1 line)\n+1:Ji fresh\nshift: lines after 1:ab +0",
 		"edit",
 	);
@@ -326,7 +326,7 @@ fn overwritten_output_is_not_current_even_when_execution_is_a_check() {
 
 #[test]
 fn acknowledged_replacement_inherits_batch_path_and_respects_observed_text() {
-	let args = serde_json::json!({"path":"artifact","edits":[{"old_text":"old","new_text":"one\ntwo\nthree\nfour"}]});
+	let args = serde_json::json!({"path":"artifact","edits":[{"old_str":"old","new_str":"one\ntwo\nthree\nfour"}]});
 	let regions = observations("+1:LQ one\n+2:cd..3:ef (2 lines as sent)\n+4:jG four", &args);
 	assert_eq!(regions[0].lines, vec!["one", "two", "three", "four"]);
 	let regions = observations("+1:LQ one\n+2:mz observed instead\n+4:jG four", &args);

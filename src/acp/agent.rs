@@ -503,9 +503,9 @@ const PATH_LIST_KEYS: &[&str] = &["paths", "files"];
 /// Parameter names for a line in that file.
 const LINE_KEYS: &[&str] = &["line", "start_line", "startLine", "offset", "line_number", "lineNumber"];
 /// Parameter names for the text an edit removes.
-const OLD_TEXT_KEYS: &[&str] = &["old_text", "old_string"];
+const OLD_TEXT_KEYS: &[&str] = &["old_str", "old_string"];
 /// Parameter names for the text an edit puts in its place.
-const NEW_TEXT_KEYS: &[&str] = &["new_text", "new_string"];
+const NEW_TEXT_KEYS: &[&str] = &["new_str", "new_string"];
 
 /// ACP `ToolKind` of one call, from metadata the runtime already holds: the
 /// command shape read off the tool's schema and its MCP `readOnlyHint`. No

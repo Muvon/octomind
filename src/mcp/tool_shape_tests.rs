@@ -39,9 +39,9 @@ fn param_paths_collects_paths_nested_in_item_lists() {
 	let p = json!({
 		"command": "str_replace",
 		"edits": [
-			{"path": "src/a.hpp", "old_text": "x", "new_text": "y"},
-			{"path": "src/b.cpp", "old_text": "x", "new_text": "y"},
-			{"old_text": "path: not a key", "new_text": "y"}
+			{"path": "src/a.hpp", "old_str": "x", "new_str": "y"},
+			{"path": "src/b.cpp", "old_str": "x", "new_str": "y"},
+			{"old_str": "path: not a key", "new_str": "y"}
 		]
 	});
 	assert_eq!(param_paths(&p), vec!["src/a.hpp", "src/b.cpp"]);
@@ -157,7 +157,7 @@ fn a_schema_declared_command_on_a_mutation_is_still_an_executed_command() {
 	assert_eq!(executed_command(editor, &checked), Some("run the covering check"));
 
 	// An unmarked string is content, however much it reads like a command.
-	let plain = json!({"command": "create", "path": "a.rs", "content": "cargo test"});
+	let plain = json!({"command": "create", "path": "a.rs", "file_text": "cargo test"});
 	assert_eq!(executed_command(editor, &plain), None);
 	assert_eq!(
 		executed_command(editor, &json!({"command": "create", "after": "  "})),

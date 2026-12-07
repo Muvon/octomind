@@ -103,7 +103,7 @@ fn test_extract_file_refs_from_args() {
 	extract_file_refs_from_args("text_edit", &json!({"path": "c.rs", "command": "create"}), &mut out);
 	extract_file_refs_from_args(
 		"text_edit",
-		&json!({"edits": [{"path": "m.rs", "old_text": "a", "new_text": "b"}]}),
+		&json!({"edits": [{"path": "m.rs", "old_str": "a", "new_str": "b"}]}),
 		&mut out,
 	);
 	assert_eq!(out, vec!["c.rs", "m.rs"]);

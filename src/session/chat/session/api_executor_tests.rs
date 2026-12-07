@@ -452,6 +452,41 @@ async fn test_empty_response_is_retried_by_validation() {
 	}
 }
 
+#[tokio::test]
+async fn test_empty_response_retry_records_discarded_cost() {
+	let _guard = ENV_LOCK.lock().await;
+	let url = spawn_stub(vec![
+		serde_json::json!({
+			"choices": [{
+				"message": {"role": "assistant", "content": ""},
+				"finish_reason": "stop"
+			}],
+			"usage": {"prompt_tokens": 5, "completion_tokens": 0, "total_tokens": 5, "cost": 0.004}
+		}),
+		final_response("Recovered answer"),
+	])
+	.await;
+	std::env::set_var("OLLAMA_API_URL", &url);
+
+	let config = fake_provider_config();
+	let mut session = fake_session("hello?");
+	session.max_retries = 1;
+
+	run_turn(&mut session, &config)
+		.await
+		.expect("turn should recover on second attempt");
+
+	let total_cost = session.session.info.total_cost;
+	assert!(
+		total_cost >= 0.004 + 0.001 - 1e-9,
+		"expected discarded empty-completion cost (0.004) + final cost (0.001) in total_cost, got {total_cost}"
+	);
+	assert!(
+		total_cost < 0.006,
+		"expected no double-counting of final response cost, got {total_cost}"
+	);
+}
+
 /// A real successful tool round: the model calls the builtin orchestration
 /// `schedule` tool (list on an empty store), the dispatcher routes and
 /// executes it in-process, and the follow-up call produces the final answer.

@@ -228,6 +228,7 @@ pub fn truncation_hint(tool_name: &str) -> &'static str {
 		"shell" => {
 			"narrow the output: pipe through grep/head/tail, target a subpath, or redirect to a file and read ranges"
 		}
+		crate::mcp::code::TOOL_NAME => "filter inside the script and print only what you need",
 		name if name.contains("search") || name.contains("find") || name.contains("graphrag") => {
 			"use a more specific query and request fewer results"
 		}
@@ -250,7 +251,7 @@ pub fn truncation_hint(tool_name: &str) -> &'static str {
 const NOTICE_TOKEN_RESERVE: usize = 400;
 
 /// How far back from the end to look for a notice we wrote. Comfortably over
-/// the longest notice (~620 bytes with a spill path), and nowhere near enough
+/// the longest notice (about 1 KB with a spill path and the calls of a script), and nowhere near enough
 /// to see a quotation buried in a large body.
 const NOTICE_TAIL_SCAN_BYTES: usize = 4096;
 
@@ -264,18 +265,202 @@ fn tail_carries_notice(content: &str) -> bool {
 	content[from..].contains(TRUNCATION_NOTICE_TAG)
 }
 
+/// A line shown for more characters than this is continued by character
+/// position: reading it again from its start would repeat more text than the
+/// notice itself costs.
+const LINE_REREAD_MAX_CHARS: usize = 1000;
+
+/// A call output shorter than this is too easily part of another call's output
+/// to say where it lies in what the script printed.
+const TRACEABLE_OUTPUT_MIN_CHARS: usize = 24;
+
+/// What a notice writes before the path of the saved output;
+/// [`saved_output_named`] reads the path back by it.
+const SAVED_OUTPUT_LEAD: &str = "in:\n  ";
+
+/// What every notice starts with, after the shown part of the output.
+const NOTICE_SEPARATOR: &str = "\n\n──────────\n";
+
+/// The most runs of call numbers a notice lists. A script whose calls print
+/// out of order can scatter them into many runs, and the notice has to fit
+/// the tokens held back for it.
+const CALL_RUNS_LISTED_MAX: usize = 8;
+
+/// Where the shown part of a cut output ends, in terms a reader of the saved
+/// output can ask for: a line, and inside a long line a character.
+struct CutPosition {
+	line: usize,
+	total_lines: usize,
+	/// Characters of `line` that are shown.
+	column: usize,
+	line_chars: usize,
+}
+
+impl CutPosition {
+	/// `shown` is the start of `content` that the result keeps.
+	fn of(content: &str, shown: &str) -> Self {
+		let line_start = shown.rfind('\n').map_or(0, |at| at + 1);
+		let line = shown.matches('\n').count() + 1;
+		let rest = content.get(line_start..).unwrap_or_default();
+		let whole_line = rest.split('\n').next().unwrap_or_default();
+		Self {
+			line,
+			total_lines: content.lines().count().max(line),
+			column: shown[line_start..].chars().count(),
+			line_chars: whole_line.chars().count(),
+		}
+	}
+
+	/// What is shown, and how to read on in the saved output.
+	fn describe(&self, shown_tokens: usize, total_tokens: usize) -> (String, String) {
+		let Self {
+			line,
+			total_lines,
+			column,
+			line_chars,
+		} = self;
+		if *column > LINE_REREAD_MAX_CHARS {
+			(
+				format!("this shows the output up to character {column} of line {line} of {total_lines} (~{shown_tokens} of ~{total_tokens} tokens); that line is {line_chars} characters long"),
+				format!("read line {line} of that file from character {column} on, or search the file for what you need"),
+			)
+		} else if *column == 0 && *line > 1 {
+			// The cut fell between two lines: nothing of `line` is shown.
+			(
+				format!(
+					"this shows lines 1-{} of {total_lines} of the output (~{shown_tokens} of ~{total_tokens} tokens)",
+					*line - 1
+				),
+				format!("read that file from line {line} on, or search it for what you need"),
+			)
+		} else {
+			(
+				format!("this shows lines 1-{line} of {total_lines} of the output (~{shown_tokens} of ~{total_tokens} tokens); line {line} is cut short"),
+				format!("read that file from line {line} on, that line included, or search it for what you need"),
+			)
+		}
+	}
+}
+
+/// `call 3`, `calls 1-2`, `calls 1-2, 5`: call numbers as a notice names them.
+/// Past [`CALL_RUNS_LISTED_MAX`] runs the rest are counted, not listed.
+fn call_numbers(numbers: &[usize]) -> String {
+	let mut runs: Vec<(usize, usize)> = Vec::new();
+	for &number in numbers {
+		match runs.last_mut() {
+			Some((_, end)) if *end + 1 == number => *end = number,
+			_ => runs.push((number, number)),
+		}
+	}
+	let mut listed = runs
+		.iter()
+		.take(CALL_RUNS_LISTED_MAX)
+		.map(|(start, end)| {
+			if start == end {
+				start.to_string()
+			} else {
+				format!("{start}-{end}")
+			}
+		})
+		.collect::<Vec<_>>()
+		.join(", ");
+	let unlisted: usize = runs
+		.iter()
+		.skip(CALL_RUNS_LISTED_MAX)
+		.map(|(start, end)| end - start + 1)
+		.sum();
+	if unlisted > 0 {
+		listed.push_str(&format!(" and {unlisted} more"));
+	}
+	format!("{} {listed}", if numbers.len() == 1 { "call" } else { "calls" })
+}
+
+/// Which of a script's tool calls a cut reached, as a sentence of the notice.
+/// A script prints the outputs of its calls one after another, so a cut leaves
+/// some whole, one cut and the rest out, and an agent that cannot tell them
+/// apart fetches all of them again. A call is placed by finding its output in
+/// what the script printed, as it is or as JSON text (a printed list); an
+/// output the script changed before printing is not found and not mentioned.
+fn script_calls_reached(content: &str, shown_bytes: usize, calls: &[crate::mcp::ScriptCall]) -> String {
+	let (mut whole, mut cut, mut hidden) = (Vec::new(), Vec::new(), Vec::new());
+	for call in calls {
+		let output = call.output.trim();
+		let Some(number) = call.id.rsplit(':').next().and_then(|n| n.parse::<usize>().ok()) else {
+			continue;
+		};
+		if output.chars().count() < TRACEABLE_OUTPUT_MIN_CHARS {
+			continue;
+		}
+		let json = serde_json::Value::from(output).to_string();
+		let found = [output, &json[1..json.len() - 1]]
+			.into_iter()
+			.find_map(|text| content.find(text).map(|at| (at, text.len())));
+		match found {
+			Some((at, len)) if at + len <= shown_bytes => whole.push(number),
+			Some((at, _)) if at < shown_bytes => cut.push(number),
+			Some(_) => hidden.push(number),
+			None => {}
+		}
+	}
+	if cut.is_empty() && hidden.is_empty() {
+		return String::new();
+	}
+	let be = |numbers: &[usize]| if numbers.len() == 1 { "is" } else { "are" };
+	let mut parts = Vec::new();
+	if !whole.is_empty() {
+		parts.push(format!("the output of {} is shown whole", call_numbers(&whole)));
+	}
+	if !cut.is_empty() {
+		parts.push(format!("{} {} cut", call_numbers(&cut), be(&cut)));
+	}
+	if !hidden.is_empty() {
+		parts.push(format!("{} {} not shown", call_numbers(&hidden), be(&hidden)));
+	}
+	let last = parts.pop().unwrap_or_default();
+	let listed = if parts.is_empty() {
+		last
+	} else {
+		format!("{}, and {last}", parts.join(", "))
+	};
+	format!(" Of the tool calls the script made, {listed}.")
+}
+
+/// The saved complete output that a notice of ours at the end of `content`
+/// names. A tool can return text that only quotes such a notice (a session
+/// file, a log), so the file has to be in this session's spill directory and
+/// begin with the very text the notice follows.
+pub fn saved_output_named(content: &str) -> Option<std::path::PathBuf> {
+	let from = floor_char_boundary(content, content.len().saturating_sub(NOTICE_TAIL_SCAN_BYTES));
+	let tag_at = from + content[from..].rfind(TRUNCATION_NOTICE_TAG)?;
+	let shown = content[..tag_at].strip_suffix(NOTICE_SEPARATOR)?;
+	let after_lead = content[tag_at..].split_once(SAVED_OUTPUT_LEAD)?.1;
+	let path = std::path::PathBuf::from(after_lead.lines().next()?);
+	if !crate::utils::spill::is_session_spill(&path) {
+		return None;
+	}
+	let saved = std::fs::read(&path).ok()?;
+	saved.starts_with(shown.as_bytes()).then_some(path)
+}
+
 /// Truncate an MCP tool response to fit within `max_tokens`.
 ///
 /// Truncation is NOT an error — the call succeeded and returned usable data, so
 /// the result stays a success. We keep the first tokens that fit once the
-/// notice is paid for (see `NOTICE_TOKEN_RESERVE`) and append that
-/// prominent, actionable notice (recency: it sits right before the model's
-/// next turn). The notice states what was cut, the tool-specific way to get the
-/// rest, and that re-running with identical arguments returns the SAME output —
-/// the single biggest driver of truncation retry loops.
+/// notice is paid for (see `NOTICE_TOKEN_RESERVE`) and append the notice last,
+/// right before the model's next turn. The notice says where the shown part
+/// ends as a line of the output, which of a script's calls the cut reached
+/// (`script_calls`, for a `code` call), that the same call returns the same
+/// text, where the whole output is saved and how to read on from the cut, and
+/// the tool's own way to return less. Told only how many tokens were cut, an
+/// agent asked for nearly the same range again and was cut again.
 ///
 /// Returns `(content, was_truncated)`. `max_tokens == 0` disables truncation.
-pub fn truncate_mcp_response_global(content: &str, max_tokens: usize, tool_name: &str) -> (String, bool) {
+pub fn truncate_mcp_response_global(
+	content: &str,
+	max_tokens: usize,
+	tool_name: &str,
+	script_calls: &[crate::mcp::ScriptCall],
+) -> (String, bool) {
 	if max_tokens == 0 {
 		return (content.to_string(), false);
 	}
@@ -303,8 +488,10 @@ pub fn truncate_mcp_response_global(content: &str, max_tokens: usize, tool_name:
 	let reserve = NOTICE_TOKEN_RESERVE.min(max_tokens / 2);
 	let shown = max_tokens.saturating_sub(reserve).max(1);
 	let truncated = crate::session::truncate_to_tokens(content, shown);
-	let omitted = token_count.saturating_sub(shown);
 	let hint = truncation_hint(tool_name);
+	let cut = CutPosition::of(content, &truncated);
+	let (what_is_shown, read_on) = cut.describe(shown, token_count);
+	let calls = script_calls_reached(content, truncated.len(), script_calls);
 
 	// Lossless path: spill the full body to a session file and hand back a path
 	// handle so the model can read the exact span it needs instead of losing the
@@ -312,11 +499,11 @@ pub fn truncate_mcp_response_global(content: &str, max_tokens: usize, tool_name:
 	// the write fails — both still carry the tag + tool-specific narrowing hint.
 	let notice = match crate::utils::spill::write_spill(tool_name, content) {
 		Some(path) => format!(
-			"\n\n──────────\n{TRUNCATION_NOTICE_TAG}: showing only the first ~{shown} of ~{token_count} tokens (~{omitted} cut from the end). Identical arguments return this same truncated output, so re-running wastes a turn. The full output was saved here:\n  {path}\nTo get the rest, read the span you need from that file (a line range or a single symbol), or run a search tool against it to jump to the exact pattern. To return less at the source next time, {hint}.",
+			"{NOTICE_SEPARATOR}{TRUNCATION_NOTICE_TAG}: {what_is_shown}.{calls} The same call returns this same text. The complete output is saved, with the same line numbers, {SAVED_OUTPUT_LEAD}{path}\nTo see more, {read_on}. To get less next time, {hint}.",
 			path = path.display(),
 		),
 		None => format!(
-			"\n\n──────────\n{TRUNCATION_NOTICE_TAG}: showing only the first ~{shown} of ~{token_count} tokens (~{omitted} cut from the end). The cut tail is not in this result, and identical arguments return this same truncated output, so re-running wastes a turn. To get the rest, re-issue a narrower call that returns less — {hint}. If what you need is in the shown portion above, read or search it there instead of re-fetching."
+			"{NOTICE_SEPARATOR}{TRUNCATION_NOTICE_TAG}: {what_is_shown}.{calls} The same call returns this same text, and the rest is not saved. To see it, make a narrower call: {hint}."
 		),
 	};
 

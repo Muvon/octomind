@@ -17,7 +17,7 @@ use super::*;
 #[test]
 fn test_mcp_truncation_unlimited() {
 	let content = "This is a test content";
-	let (result, was_truncated) = truncate_mcp_response_global(content, 0, "view");
+	let (result, was_truncated) = truncate_mcp_response_global(content, 0, "view", &[]);
 	assert_eq!(result, content);
 	assert!(!was_truncated);
 }
@@ -25,7 +25,7 @@ fn test_mcp_truncation_unlimited() {
 #[test]
 fn test_mcp_truncation_under_limit() {
 	let content = "Short content";
-	let (result, was_truncated) = truncate_mcp_response_global(content, 1000, "view");
+	let (result, was_truncated) = truncate_mcp_response_global(content, 1000, "view", &[]);
 	assert_eq!(result, content);
 	assert!(!was_truncated);
 }
@@ -33,7 +33,7 @@ fn test_mcp_truncation_under_limit() {
 #[test]
 fn test_mcp_truncation_over_limit() {
 	let content = "This is a very long content that should be truncated when it exceeds the token limit. ".repeat(100);
-	let (result, was_truncated) = truncate_mcp_response_global(&content, 50, "shell");
+	let (result, was_truncated) = truncate_mcp_response_global(&content, 50, "shell", &[]);
 	assert!(result.contains(TRUNCATION_NOTICE_TAG));
 	// Notice carries the tool-specific hint (shell → grep/head/tail).
 	assert!(result.contains("grep"));
@@ -47,13 +47,13 @@ fn test_mcp_truncation_is_idempotent() {
 	// cap it was truncated to — which is what makes a second pass return it
 	// byte-for-byte (no double notice, no count corruption).
 	let content = "x ".repeat(20_000);
-	let (once, t1) = truncate_mcp_response_global(&content, 1000, "shell");
+	let (once, t1) = truncate_mcp_response_global(&content, 1000, "shell", &[]);
 	assert!(t1);
 	assert!(
 		crate::session::estimate_tokens(&once) <= 1000,
 		"a truncated result must fit the budget it was truncated to"
 	);
-	let (twice, t2) = truncate_mcp_response_global(&once, 1000, "shell");
+	let (twice, t2) = truncate_mcp_response_global(&once, 1000, "shell", &[]);
 	assert!(!t2);
 	assert_eq!(once, twice);
 }
@@ -65,9 +65,9 @@ fn test_mcp_truncation_is_idempotent() {
 #[test]
 fn test_mcp_truncation_is_idempotent_under_a_cap_smaller_than_the_notice() {
 	let content = "x ".repeat(20_000);
-	let (once, t1) = truncate_mcp_response_global(&content, 50, "shell");
+	let (once, t1) = truncate_mcp_response_global(&content, 50, "shell", &[]);
 	assert!(t1);
-	let (twice, t2) = truncate_mcp_response_global(&once, 50, "shell");
+	let (twice, t2) = truncate_mcp_response_global(&once, 50, "shell", &[]);
 	assert!(!t2);
 	assert_eq!(once, twice, "a second pass must not stack a second notice");
 	assert_eq!(once.matches(TRUNCATION_NOTICE_TAG).count(), 1, "exactly one notice");
@@ -83,7 +83,7 @@ fn test_mcp_truncation_keeps_content_under_a_small_cap() {
 		crate::session::estimate_tokens(placeholder) > 20,
 		"test premise: the payload must exceed the cap"
 	);
-	let (result, was_truncated) = truncate_mcp_response_global(placeholder, 20, "skill");
+	let (result, was_truncated) = truncate_mcp_response_global(placeholder, 20, "skill", &[]);
 	assert!(was_truncated);
 	assert!(
 		result.contains("duplicate tool call"),
@@ -99,7 +99,7 @@ fn test_mcp_truncation_keeps_content_under_a_small_cap() {
 fn test_mcp_truncation_applies_to_content_that_quotes_a_notice() {
 	let quoted = format!("{TRUNCATION_NOTICE_TAG}: showing only the first ~6000 of ~25245 tokens");
 	let content = format!("{quoted}\n{}", "payload line\n".repeat(5000));
-	let (result, was_truncated) = truncate_mcp_response_global(&content, 1000, "view");
+	let (result, was_truncated) = truncate_mcp_response_global(&content, 1000, "view", &[]);
 	assert!(was_truncated, "a quoted notice must not switch the cap off");
 	assert!(
 		crate::session::estimate_tokens(&result) <= 1000,
@@ -354,6 +354,8 @@ fn test_truncation_hint_matches_each_tool_family() {
 	}
 	// Everything else gets the generic advice
 	assert!(truncation_hint("plan").contains("narrow the request"));
+	// A script filters before it prints: its own way to return less
+	assert!(truncation_hint(crate::mcp::code::TOOL_NAME).contains("filter inside the script"));
 }
 
 #[test]
@@ -364,7 +366,7 @@ fn test_truncation_notice_tag_value_is_stable() {
 
 #[test]
 fn test_mcp_truncation_empty_content() {
-	let (result, was_truncated) = truncate_mcp_response_global("", 100, "view");
+	let (result, was_truncated) = truncate_mcp_response_global("", 100, "view", &[]);
 	assert_eq!(result, "");
 	assert!(!was_truncated);
 }
@@ -375,11 +377,11 @@ fn test_mcp_truncation_exact_token_boundary() {
 	let tokens = crate::session::estimate_tokens(&content);
 	assert!(tokens >= 2, "test needs a multi-token payload");
 	// Exactly at the budget: untouched
-	let (at_limit, t1) = truncate_mcp_response_global(&content, tokens, "view");
+	let (at_limit, t1) = truncate_mcp_response_global(&content, tokens, "view", &[]);
 	assert_eq!(at_limit, content);
 	assert!(!t1);
 	// Over budget: truncated, and the notice reports the true original size
-	let (over, t2) = truncate_mcp_response_global(&content, tokens - 1, "view");
+	let (over, t2) = truncate_mcp_response_global(&content, tokens - 1, "view", &[]);
 	assert!(t2);
 	assert!(over.contains(&format!("of ~{tokens} tokens")));
 }
@@ -388,11 +390,192 @@ fn test_mcp_truncation_exact_token_boundary() {
 fn test_mcp_truncation_unicode_keeps_valid_prefix() {
 	let content = "日本語テストデータ".repeat(100);
 	let tokens = crate::session::estimate_tokens(&content);
-	let (result, was_truncated) = truncate_mcp_response_global(&content, tokens / 2, "view");
+	let (result, was_truncated) = truncate_mcp_response_global(&content, tokens / 2, "view", &[]);
 	assert!(was_truncated);
 	assert!(result.contains(TRUNCATION_NOTICE_TAG));
 	// The kept body must be a byte prefix of the original — cutting a
 	// multibyte payload must never corrupt a codepoint
 	let sep = result.find("\n\n──────────\n").expect("notice separator present");
 	assert!(content.starts_with(&result[..sep]));
+}
+
+/// The text of a result before its notice.
+fn shown_part(result: &str) -> &str {
+	&result[..result.find("\n\n──────────\n").expect("notice separator present")]
+}
+
+/// The line of the output that the shown part stops in.
+fn cut_line(result: &str) -> usize {
+	shown_part(result).matches('\n').count() + 1
+}
+
+/// One call a script made, numbered as the session numbers it.
+fn script_call(number: usize, output: &str) -> crate::mcp::ScriptCall {
+	crate::mcp::ScriptCall {
+		id: format!("code-call:{number}"),
+		server: "files".to_string(),
+		tool: "read".to_string(),
+		arguments: serde_json::json!({}),
+		output: output.to_string(),
+		error: false,
+		denied: false,
+	}
+}
+
+/// Three outputs a script could print, each long enough for a cap to fall inside the second.
+fn three_outputs() -> [String; 3] {
+	["alpha", "beta", "gamma"].map(|name| {
+		(1..=200)
+			.map(|n| format!("{name} line {n}"))
+			.collect::<Vec<_>>()
+			.join("\n")
+	})
+}
+
+/// Told only how many tokens were cut, an agent asked for nearly the same
+/// range again. The notice names the last line shown, so the next read starts there.
+#[test]
+fn a_cut_output_names_the_line_it_was_cut_at() {
+	let content = (1..=400)
+		.map(|n| format!("output line {n}"))
+		.collect::<Vec<_>>()
+		.join("\n");
+	let (result, was_truncated) = truncate_mcp_response_global(&content, 800, "shell", &[]);
+	assert!(was_truncated);
+	let cut_line = cut_line(&result);
+	assert!(
+		result.contains(&format!("this shows lines 1-{cut_line} of 400 of the output")),
+		"{result}"
+	);
+	assert!(result.contains(&format!("line {cut_line} is cut short")), "{result}");
+}
+
+/// Reading a 40,000-character line "from line 1" returns the same start and is
+/// cut at the same place, so a long line is continued by character instead.
+#[test]
+fn a_cut_inside_a_long_line_is_continued_by_character() {
+	let content = "x ".repeat(20_000);
+	let (result, was_truncated) = truncate_mcp_response_global(&content, 1000, "shell", &[]);
+	assert!(was_truncated);
+	let shown_chars = shown_part(&result).chars().count();
+	assert!(
+		result.contains(&format!("up to character {shown_chars} of line 1 of 1")),
+		"{result}"
+	);
+	assert!(result.contains("that line is 40000 characters long"), "{result}");
+}
+
+#[tokio::test]
+#[serial_test::serial]
+async fn a_saved_output_is_read_on_from_the_cut() {
+	let _data = crate::session::chat::test_support::DataDirGuard::new();
+	crate::session::context::with_session_id("truncation-read-on".to_string(), async {
+		let content = (1..=400)
+			.map(|n| format!("output line {n}"))
+			.collect::<Vec<_>>()
+			.join("\n");
+		let (result, _) = truncate_mcp_response_global(&content, 800, "shell", &[]);
+		let cut_line = cut_line(&result);
+		assert!(
+			result.contains(&format!("read that file from line {cut_line} on, that line included")),
+			"{result}"
+		);
+		let saved = saved_output_named(&result).expect("the notice names the saved output");
+		assert_eq!(std::fs::read_to_string(saved).expect("saved output"), content);
+		assert!(
+			crate::session::estimate_tokens(&result) <= 800,
+			"the longer notice still fits the budget"
+		);
+	})
+	.await;
+}
+
+/// A tool's output can end with a notice of its own wording (a session file, a
+/// quoted log). Only a file in this session's spill directory is taken as the
+/// saved output.
+#[tokio::test]
+#[serial_test::serial]
+async fn a_quoted_notice_does_not_name_a_saved_output() {
+	let _data = crate::session::chat::test_support::DataDirGuard::new();
+	crate::session::context::with_session_id("truncation-quoted-path".to_string(), async {
+		let elsewhere = tempfile::NamedTempFile::new().expect("a file outside the session");
+		let quoted = format!(
+			"body\n\n──────────\n{TRUNCATION_NOTICE_TAG}: this shows lines 1-2 of 9 of the output. The complete output is saved, with the same line numbers, in:\n  {}\nTo see more, read that file from line 2 on.",
+			elsewhere.path().display()
+		);
+		assert_eq!(saved_output_named(&quoted), None);
+		assert_eq!(saved_output_named("no notice here"), None);
+
+		// A notice quoted from this same session names a real saved output,
+		// but of another call: that file does not begin with this text.
+		let other = crate::utils::spill::write_spill("shell", "output of another call").expect("spill writes");
+		let quoting = format!(
+			"a transcript{NOTICE_SEPARATOR}{TRUNCATION_NOTICE_TAG}: this shows lines 1-2 of 9 of the output. The complete output is saved, with the same line numbers, in:\n  {}\nTo see more, read that file from line 2 on.",
+			other.display()
+		);
+		assert_eq!(saved_output_named(&quoting), None);
+	})
+	.await;
+}
+
+/// A script prints the outputs of its calls one after another. Without the
+/// calls named, an agent fetched all of them again, the whole ones included.
+#[test]
+fn a_cut_script_output_says_which_calls_it_reached() {
+	let outputs = three_outputs();
+	let calls: Vec<_> = outputs
+		.iter()
+		.enumerate()
+		.map(|(index, output)| script_call(index + 1, output))
+		.collect();
+	let expected = "Of the tool calls the script made, the output of call 1 is shown whole, call 2 is cut, and call 3 is not shown.";
+
+	let printed = outputs.join("\n");
+	let cap = crate::session::estimate_tokens(&outputs[0]) + crate::session::estimate_tokens(&outputs[1]) / 2 + 400;
+	let (result, was_truncated) = truncate_mcp_response_global(&printed, cap, crate::mcp::code::TOOL_NAME, &calls);
+	assert!(was_truncated);
+	assert!(result.contains(expected), "{result}");
+
+	// A list the script returns is printed as JSON text: one line, newlines escaped.
+	let as_list = serde_json::to_string(&outputs).expect("a list of strings");
+	let as_text = |output: &String| serde_json::to_string(output).expect("a string");
+	let cap = crate::session::estimate_tokens(&as_text(&outputs[0]))
+		+ crate::session::estimate_tokens(&as_text(&outputs[1])) / 2
+		+ 400;
+	let (result, was_truncated) = truncate_mcp_response_global(&as_list, cap, crate::mcp::code::TOOL_NAME, &calls);
+	assert!(was_truncated);
+	assert!(result.contains(expected), "{result}");
+}
+
+/// A script that filters an output before printing it leaves nothing to find:
+/// saying where that call lies would be a guess.
+#[test]
+fn a_call_whose_output_the_script_changed_is_not_mentioned() {
+	let calls = [script_call(1, &"unprinted text ".repeat(50))];
+	let printed = "kept line\n".repeat(2000);
+	let (result, was_truncated) = truncate_mcp_response_global(&printed, 800, crate::mcp::code::TOOL_NAME, &calls);
+	assert!(was_truncated);
+	assert!(!result.contains("Of the tool calls the script made"), "{result}");
+}
+
+#[test]
+fn call_numbers_read_as_a_person_would_write_them() {
+	assert_eq!(call_numbers(&[3]), "call 3");
+	assert_eq!(call_numbers(&[1, 2]), "calls 1-2");
+	assert_eq!(call_numbers(&[1, 2, 5]), "calls 1-2, 5");
+	// Scattered numbers must not grow the notice past the tokens held back for it
+	let scattered: Vec<usize> = (1..=20).step_by(2).collect();
+	assert_eq!(call_numbers(&scattered), "calls 1, 3, 5, 7, 9, 11, 13, 15 and 2 more");
+}
+
+/// A cut that falls between two lines shows nothing of the second: calling it
+/// "cut short" would send the reader looking for a part of it above.
+#[test]
+fn a_cut_between_two_lines_reads_on_from_the_next_line() {
+	let (what_is_shown, read_on) = CutPosition::of("a\nb\nc", "a\n").describe(1, 3);
+	assert_eq!(
+		what_is_shown,
+		"this shows lines 1-1 of 3 of the output (~1 of ~3 tokens)"
+	);
+	assert!(read_on.starts_with("read that file from line 2 on,"), "{read_on}");
 }

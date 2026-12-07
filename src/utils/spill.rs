@@ -106,6 +106,13 @@ pub fn references_spill(arguments: &serde_json::Value) -> bool {
 	arguments.to_string().contains(escaped.trim_matches('"'))
 }
 
+/// Whether `path` is a file in the current session's spill directory. A path
+/// that climbs out of it with `..` is not.
+pub fn is_session_spill(path: &std::path::Path) -> bool {
+	let climbs = path.components().any(|part| part == std::path::Component::ParentDir);
+	!climbs && session_spill_dir().is_some_and(|dir| path.starts_with(dir) && path.is_file())
+}
+
 /// Remove the current session's spill directory. Called when a session starts
 /// FRESH (empty message list), which is the only moment a spill is certainly
 /// unreachable: no notice in any surviving history can still refer to it.

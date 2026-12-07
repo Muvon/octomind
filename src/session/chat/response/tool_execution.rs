@@ -780,6 +780,7 @@ async fn execute_tools_with_context(
 									&content,
 									config.mcp_response_tokens_threshold,
 									&tool_name,
+									&[],
 								)
 								.1;
 								Some(crate::session::dedup::placeholder(&tool_name, &content, was_truncated))
@@ -1090,7 +1091,12 @@ fn apply_replace(result: &mut crate::mcp::McpToolResult, replace: crate::plugins
 		return;
 	}
 	let text = if replace.keep_original {
-		let Some(path) = crate::utils::spill::write_spill(&result.tool_name, &result.extract_content()) else {
+		let original = result.extract_content();
+		// A result the size cap already cut names the file that holds all of it.
+		// Saving the cut text again gave the agent a second, shorter "original".
+		let Some(path) = crate::utils::truncation::saved_output_named(&original)
+			.or_else(|| crate::utils::spill::write_spill(&result.tool_name, &original))
+		else {
 			return;
 		};
 		replace
@@ -1330,6 +1336,7 @@ async fn handle_large_tool_results(
 				&content_str,
 				config.mcp_response_tokens_threshold,
 				&result.tool_name,
+				&result.script_calls,
 			);
 			if was_truncated {
 				// Preserve the error flag through truncation. Rebuilding every

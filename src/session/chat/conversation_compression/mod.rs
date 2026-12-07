@@ -506,7 +506,8 @@ fn trim_oversized_tool_results(session: &mut ChatSession, cap: usize) -> usize {
 			continue;
 		}
 		let tool = message.name.as_deref().unwrap_or_default();
-		let (cut, was_truncated) = crate::utils::truncation::truncate_mcp_response_global(&message.content, cap, tool);
+		let (cut, was_truncated) =
+			crate::utils::truncation::truncate_mcp_response_global(&message.content, cap, tool, &[]);
 		if was_truncated {
 			message.content = cut;
 			trimmed += 1;
@@ -528,6 +529,7 @@ fn has_oversized_tool_results(session: &ChatSession, cap: usize) -> bool {
 					&message.content,
 					cap,
 					message.name.as_deref().unwrap_or_default(),
+					&[],
 				)
 				.1
 		})

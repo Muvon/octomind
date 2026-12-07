@@ -370,6 +370,7 @@ pub fn add_tool_results(
 			&tool_content,
 			config.mcp_response_tokens_threshold,
 			&tool_result.tool_name,
+			&tool_result.script_calls,
 		);
 		// Truncation marker is rendered inline on each tool's close line in
 		// `display_tool_success` (e.g. `╰ ✓ view 55ms · 6.9K tokens · truncated

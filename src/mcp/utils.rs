@@ -70,6 +70,7 @@ pub fn tool_results_to_messages(results: &[McpToolResult], config: &crate::confi
 			&content_str,
 			config.mcp_response_tokens_threshold,
 			&result.tool_name,
+			&result.script_calls,
 		);
 		if was_truncated {
 			let is_terminal = crate::config::with_thread_config(|c| c.output_mode())

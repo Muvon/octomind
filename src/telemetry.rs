@@ -42,7 +42,7 @@
 
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io::{IsTerminal, Write};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -132,14 +132,49 @@ static STATE: LazyLock<Mutex<State>> = LazyLock::new(|| Mutex::new(State::defaul
 #[derive(Default)]
 struct State {
 	events: Vec<Event>,
-	/// Accumulated across the process and folded into the next session event —
-	/// one row per session beats one row per tool call by three orders of
-	/// magnitude, and the question is always "which tools, how often".
+	/// What each session counted, by session id; [`NO_SESSION`] holds what was
+	/// counted outside any. A process can serve several sessions at once, and each
+	/// row must carry its own session's counts.
+	counters: HashMap<String, Counters>,
+}
+
+/// The key of counts made by a task that runs in no session.
+const NO_SESSION: &str = "";
+
+/// Accumulated for one session and folded into its session event — one row per
+/// session beats one row per tool call by three orders of magnitude, and the
+/// question is always "which tools, how often".
+#[derive(Default)]
+struct Counters {
 	tools: BTreeMap<String, u32>,
 	tool_errors: BTreeMap<String, u32>,
 	commands: BTreeMap<String, u32>,
 	api_errors: BTreeMap<String, u32>,
 	counts: BTreeMap<&'static str, u32>,
+}
+
+impl Counters {
+	fn absorb(&mut self, other: Counters) {
+		fn add<K: Ord>(into: &mut BTreeMap<K, u32>, from: BTreeMap<K, u32>) {
+			for (key, count) in from {
+				*into.entry(key).or_insert(0) += count;
+			}
+		}
+		add(&mut self.tools, other.tools);
+		add(&mut self.tool_errors, other.tool_errors);
+		add(&mut self.commands, other.commands);
+		add(&mut self.api_errors, other.api_errors);
+		add(&mut self.counts, other.counts);
+	}
+}
+
+/// Count something for the session the calling task runs in.
+fn count(add: impl FnOnce(&mut Counters)) {
+	if !enabled() {
+		return;
+	}
+	let session = crate::session::context::current_session_id().unwrap_or_else(|| NO_SESSION.to_string());
+	add(STATE.lock().counters.entry(session).or_default());
 }
 
 /// What a session counts under a fixed name ([`record_count`]). The names are
@@ -344,20 +379,22 @@ pub struct SessionEnd<'a> {
 	pub sandbox: bool,
 	pub mcp_servers: u32,
 	pub info: &'a crate::session::SessionInfo,
-	pub host: SessionHost,
+	pub scope: SessionScope<'a>,
 }
 
-/// What the process is to the session it reports. The duration and the counters
-/// are the process's, so the row may take them only where they are the session's.
-pub enum SessionHost {
-	/// The process ran this session: the row has its duration and its counters.
-	Own,
-	/// The process serves many sessions at once (the WebSocket server). The row has
-	/// the counters, which land on whichever session ends first, and no duration.
-	Shared,
-	/// An agent hosted by another session's process, serving since then. The row has
-	/// its own duration and leaves the counters to its host's row.
-	Hosted(Instant),
+/// How much of the process a session is: where its row takes the duration and
+/// the counts from.
+pub enum SessionScope<'a> {
+	/// The process ran this session and ends with it. The row has every count no
+	/// other row took: its own, those made outside any session, and those of a
+	/// session that got no row. Its duration is the process's, or the time since
+	/// `since` where the process reported another session before this one.
+	Process { since: Option<Instant> },
+	/// One of the sessions a process serves: a WebSocket session, an agent hosted
+	/// in another session's process, a session the user switched away from. The
+	/// row has the time since the process loaded the session and what was counted
+	/// under its id.
+	Served { session_id: &'a str, since: Instant },
 }
 
 /// Arm telemetry for this process. Must run once, early, before any `record_*`
@@ -540,6 +577,12 @@ fn now() -> u64 {
 		.unwrap_or(0)
 }
 
+/// Whether the buffer holds as many rows as one request carries: the next row
+/// would be dropped. A caller about to record many rows sends first.
+pub fn buffer_is_full() -> bool {
+	STATE.lock().events.len() >= MAX_EVENTS
+}
+
 fn push(event: Event) {
 	let mut state = STATE.lock();
 	if state.events.len() >= MAX_EVENTS {
@@ -584,35 +627,28 @@ pub fn record_start(command: &str, flags: Vec<String>) {
 
 /// One tool execution. Counted in memory and folded into the session event.
 pub fn record_tool(name: &str) {
-	count_tool(name, |state| &mut state.tools);
+	count_tool(name, |counters| &mut counters.tools);
 }
 
 /// One tool execution that came back an error.
 pub fn record_tool_error(name: &str) {
-	count_tool(name, |state| &mut state.tool_errors);
+	count_tool(name, |counters| &mut counters.tool_errors);
 }
 
-fn count_tool(name: &str, pick: fn(&mut State) -> &mut BTreeMap<String, u32>) {
-	if !enabled() {
-		return;
-	}
-	let key = bucket_tool(name);
-	let mut state = STATE.lock();
-	let map = pick(&mut state);
-	if map.len() >= MAX_KEYS && !map.contains_key(&key) {
-		return;
-	}
-	*map.entry(key).or_insert(0) += 1;
+fn count_tool(name: &str, pick: fn(&mut Counters) -> &mut BTreeMap<String, u32>) {
+	count(|counters| {
+		let key = bucket_tool(name);
+		let map = pick(counters);
+		if map.len() >= MAX_KEYS && !map.contains_key(&key) {
+			return;
+		}
+		*map.entry(key).or_insert(0) += 1;
+	});
 }
 
 /// One failed call to a model provider, bucketed by [`api_error_kind`].
 pub fn record_api_error(e: &anyhow::Error) {
-	if !enabled() {
-		return;
-	}
-	let kind = api_error_kind(e);
-	let mut state = STATE.lock();
-	*state.api_errors.entry(kind.to_string()).or_insert(0) += 1;
+	count(|counters| *counters.api_errors.entry(api_error_kind(e).to_string()).or_insert(0) += 1);
 }
 
 /// Classify a provider failure. Providers report the same condition in a dozen
@@ -647,11 +683,8 @@ pub(crate) fn api_error_kind(e: &anyhow::Error) -> &'static str {
 }
 
 /// One more of `count`. Counted in memory and folded into the session event.
-pub fn record_count(count: Count) {
-	if !enabled() {
-		return;
-	}
-	*STATE.lock().counts.entry(count.name()).or_insert(0) += 1;
+pub fn record_count(counted: Count) {
+	count(|counters| *counters.counts.entry(counted.name()).or_insert(0) += 1);
 }
 
 /// The user interrupted a running operation (first Ctrl+C). A rising rate here
@@ -665,14 +698,12 @@ pub fn record_cancel() {
 /// One recognised slash command. Unknown input is chat, not a command, so the
 /// caller only reports what actually dispatched.
 pub fn record_command(command: &str) {
-	if !enabled() {
-		return;
-	}
-	let mut state = STATE.lock();
-	if state.commands.len() >= MAX_KEYS && !state.commands.contains_key(command) {
-		return;
-	}
-	*state.commands.entry(command.to_string()).or_insert(0) += 1;
+	count(|counters| {
+		if counters.commands.len() >= MAX_KEYS && !counters.commands.contains_key(command) {
+			return;
+		}
+		*counters.commands.entry(command.to_string()).or_insert(0) += 1;
+	});
 }
 
 /// A finished workflow run. Workflows fan out over several sessions and have no
@@ -718,26 +749,27 @@ pub fn record_workflow(end: WorkflowEnd) {
 	});
 }
 
-/// A finished session. Drains the accumulated tool/command counters into it, so
-/// a process running several sessions attributes each one correctly.
+/// An ended session. Takes the counts its [`SessionScope`] gives it out of the
+/// state, so a process running several sessions attributes each one correctly.
 pub fn record_session(end: SessionEnd) {
 	if !enabled() {
 		return;
 	}
-	// The counters are the process's. A hosted session draining them would take
-	// what its host's session counted.
-	let (tools, tool_errors, commands, api_errors, counts, cancels) = if matches!(end.host, SessionHost::Hosted(_)) {
-		Default::default()
-	} else {
-		let mut state = STATE.lock();
-		(
-			std::mem::take(&mut state.tools),
-			std::mem::take(&mut state.tool_errors),
-			std::mem::take(&mut state.commands),
-			std::mem::take(&mut state.api_errors),
-			std::mem::take(&mut state.counts),
-			CANCELS.swap(0, Ordering::Relaxed),
-		)
+	let (counted, cancels, duration) = match end.scope {
+		SessionScope::Process { since } => {
+			let mut all = Counters::default();
+			for (_, counted) in STATE.lock().counters.drain() {
+				all.absorb(counted);
+			}
+			let duration = since.map_or_else(|| STARTED.elapsed(), |since| since.elapsed());
+			(all, CANCELS.swap(0, Ordering::Relaxed), duration)
+		}
+		// Ctrl+C is the terminal's, so an interrupt belongs to the row of the process.
+		SessionScope::Served { session_id, since } => (
+			STATE.lock().counters.remove(session_id).unwrap_or_default(),
+			0,
+			since.elapsed(),
+		),
 	};
 	let info = end.info;
 	let (provider, model) = split_model(&info.model);
@@ -751,11 +783,7 @@ pub fn record_session(end: SessionEnd) {
 		model,
 		outcome,
 		error_kind,
-		duration_ms: match end.host {
-			SessionHost::Own => STARTED.elapsed().as_millis() as u64,
-			SessionHost::Shared => 0,
-			SessionHost::Hosted(since) => since.elapsed().as_millis() as u64,
-		},
+		duration_ms: duration.as_millis() as u64,
 		turns: info.total_api_calls as u32,
 		tool_calls: info.tool_calls as u32,
 		tokens_in: info.input_tokens,
@@ -773,11 +801,11 @@ pub fn record_session(end: SessionEnd) {
 		tokens_saved: info.compression_stats.total_tokens_saved,
 		agent_runs: info.agent_runs.len() as u32,
 		cancels,
-		tools,
-		tool_errors,
-		commands,
-		api_errors,
-		counts,
+		tools: counted.tools,
+		tool_errors: counted.tool_errors,
+		commands: counted.commands,
+		api_errors: counted.api_errors,
+		counts: counted.counts,
 		readonly: info.readonly,
 		resumed: end.resumed,
 		sandbox: end.sandbox,

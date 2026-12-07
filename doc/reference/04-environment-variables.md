@@ -289,9 +289,14 @@ A panic ends the program before anything can be sent, so its row is written to `
 directory and sent by the next run. At most the 10 newest wait there. A run with telemetry turned off sends nothing
 and deletes the file.
 
-`complete` and `compact` skip telemetry initialization. The WebSocket server records a session row when a client
-closes the session and sends it right away, because the server is stopped by a signal and never reaches the send at
-exit; that row has no duration, and a session still open when the server stops is not reported. Start rows also
+`complete` and `compact` skip telemetry initialization. Tool, command and event counts are kept per session, so a
+process that serves several sessions (the WebSocket server, an ACP agent, an agent hosted in another session's process,
+an interactive run after `/new`) reports each session's own counts and the time since it loaded that session. The
+WebSocket server records a session row when a client closes the session or ends it with a command, and sends it right
+away. On Ctrl+C or SIGTERM it records a row for every session it still holds, closes its MCP servers and sends what is
+buffered before it exits with status 0; a second Ctrl+C or SIGTERM ends it at once with status 130. A session in the
+middle of a turn at that moment is not reported, and neither is what the server counted outside any session, such as
+an MCP server that failed when the server started. Start rows also
 read `CI` (truthy by the same rule as `DO_NOT_TRACK`) and `GITHUB_ACTIONS` (any present Unicode value, including empty);
 these set the `ci` field and do not change session operation.
 

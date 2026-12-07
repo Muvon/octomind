@@ -127,7 +127,7 @@ fn enabled_recorders_fold_counters_into_session_events() {
 		sandbox: true,
 		mcp_servers: 3,
 		info: &session.session.info,
-		host: SessionHost::Own,
+		scope: SessionScope::Process { since: None },
 	});
 	record_error("config", "parse");
 
@@ -189,7 +189,10 @@ fn a_session_a_spending_threshold_ended_is_filed_as_stopped() {
 		sandbox: false,
 		mcp_servers: 0,
 		info: &session.session.info,
-		host: SessionHost::Shared,
+		scope: SessionScope::Served {
+			session_id: "telemetry-stopped",
+			since: Instant::now(),
+		},
 	});
 
 	let state = STATE.lock();
@@ -200,7 +203,6 @@ fn a_session_a_spending_threshold_ended_is_filed_as_stopped() {
 		"a local model keeps its name"
 	);
 	assert_eq!((row.outcome, row.error_kind), ("stopped", "spending"));
-	assert_eq!(row.duration_ms, 0, "a server's uptime is not its session's duration");
 	drop(state);
 
 	ENABLED.store(false, Ordering::Relaxed);
@@ -383,46 +385,76 @@ fn a_panic_row_names_its_site_on_the_wire() {
 	);
 }
 
-#[test]
+#[tokio::test]
 #[serial_test::serial]
-fn a_hosted_session_row_leaves_the_process_counters_to_its_host() {
+async fn a_served_session_row_takes_only_what_was_counted_for_it() {
+	use crate::session::context::with_session_id;
 	ENABLED.store(true, Ordering::Relaxed);
-	FIRST_RUN.store(true, Ordering::Relaxed);
 	CANCELS.store(0, Ordering::Relaxed);
 	*STATE.lock() = State::default();
 
+	// Outside any session: the process's own.
 	record_tool("shell");
-	record_count(Count::Capability);
 	record_cancel();
-	let session = crate::session::chat::session::ChatSession::for_tests(Vec::new());
-	record_session(SessionEnd {
-		kind: "acp",
-		failure: None,
-		spending_stop: false,
-		resumed: false,
-		sandbox: false,
-		mcp_servers: 0,
-		info: &session.session.info,
-		host: SessionHost::Hosted(Instant::now()),
-	});
+	with_session_id("telemetry-served".to_string(), async {
+		record_tool("view");
+		record_tool_error("view");
+		record_command("/served-only");
+		record_count(Count::Capability);
+	})
+	.await;
+	with_session_id("telemetry-never-reported".to_string(), async { record_tool("plan") }).await;
 
+	let session = crate::session::chat::session::ChatSession::for_tests(Vec::new());
+	fn end<'a>(info: &'a crate::session::SessionInfo, kind: &'a str, scope: SessionScope<'a>) -> SessionEnd<'a> {
+		SessionEnd {
+			kind,
+			failure: None,
+			spending_stop: false,
+			resumed: false,
+			sandbox: false,
+			mcp_servers: 0,
+			info,
+			scope,
+		}
+	}
+	record_session(end(
+		&session.session.info,
+		"server",
+		SessionScope::Served {
+			session_id: "telemetry-served",
+			since: Instant::now(),
+		},
+	));
+	{
+		let state = STATE.lock();
+		let row = state.events.last().expect("the served session's row");
+		assert_eq!(row.tools.keys().collect::<Vec<_>>(), ["view"]);
+		assert_eq!(row.tool_errors.get("view"), Some(&1));
+		assert_eq!(row.commands.get("/served-only"), Some(&1));
+		assert_eq!(row.counts.get("capability"), Some(&1));
+		assert_eq!(row.cancels, 0, "an interrupt belongs to the row of the process");
+		assert!(!state.counters.contains_key("telemetry-served"));
+		assert!(state.counters.contains_key("telemetry-never-reported"));
+	}
+
+	record_session(end(
+		&session.session.info,
+		"interactive",
+		SessionScope::Process { since: None },
+	));
 	let state = STATE.lock();
-	let row = state.events.last().expect("the session row");
-	assert_eq!(row.kind, "acp");
-	assert!(row.tools.is_empty(), "the tools are reported by the host's row");
-	assert!(row.counts.is_empty());
+	let row = state.events.last().expect("the row of the process");
+	assert!(row.tools.contains_key("shell"), "what no session counted");
+	assert!(row.tools.contains_key("plan"), "what a session without a row counted");
 	assert!(
-		state.counts.contains_key("capability"),
-		"the count stays for the host's row"
+		!row.commands.contains_key("/served-only"),
+		"what another row already reported"
 	);
-	assert_eq!(row.cancels, 0);
-	assert_eq!(
-		state.tools.get("shell"),
-		Some(&1),
-		"the counter stays for the host's row"
-	);
+	// At least: a test running beside this one may interrupt too.
+	assert!(row.cancels >= 1);
+	assert!(!state.counters.contains_key("telemetry-never-reported"));
 	drop(state);
-	assert_eq!(CANCELS.load(Ordering::Relaxed), 1);
 
 	ENABLED.store(false, Ordering::Relaxed);
 	*STATE.lock() = State::default();

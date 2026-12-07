@@ -356,6 +356,21 @@ impl WebSocketServer {
 		self
 	}
 
+	/// One telemetry row for every session still loaded, for the moment the server
+	/// is asked to stop: no client closed them, so nothing else reports them. A
+	/// session a connection held at that moment (in a turn, a command or a close)
+	/// is out of the map and gets no row, and neither does what was counted
+	/// outside any session, such as an MCP server that failed when the server started.
+	pub async fn record_open_sessions(&self) {
+		for (session_id, chat_session) in self.state.sessions.lock().await.iter() {
+			// One request carries only so many rows, and a server can hold more sessions.
+			if crate::telemetry::buffer_is_full() {
+				crate::telemetry::send_buffered().await;
+			}
+			record_session_end(&self.state, session_id, chat_session);
+		}
+	}
+
 	/// Start the WebSocket server
 	pub async fn start(&self) -> Result<()> {
 		let listener = TcpListener::bind(&self.addr).await?;
@@ -1089,17 +1104,8 @@ async fn handle_close_message(
 			}
 		}
 		crate::plugins::lifecycle::session_ended(&mut chat_session, crate::plugins::lifecycle::REASON_EXIT).await;
-		crate::telemetry::record_session(crate::telemetry::SessionEnd {
-			kind: "server",
-			failure: None,
-			spending_stop: chat_session.spending_stop.is_some(),
-			resumed: chat_session.was_resumed,
-			sandbox: server.config.sandbox,
-			mcp_servers: server.config.mcp.servers.len() as u32,
-			info: &chat_session.session.info,
-			host: crate::telemetry::SessionHost::Shared,
-		});
-		// A signal stops the server, so nothing sends this row at exit.
+		record_session_end(server, &session_id, &chat_session);
+		// The server may run for weeks and be killed: this row does not wait for exit.
 		tokio::spawn(crate::telemetry::send_buffered());
 	}
 	server.role_configs.lock().await.remove(&session_id);
@@ -1120,6 +1126,23 @@ async fn handle_close_message(
 		),
 	)
 	.await
+}
+
+/// One telemetry row for a session this server stops serving.
+fn record_session_end(server: &ServerState, session_id: &str, chat_session: &ChatSession) {
+	crate::telemetry::record_session(crate::telemetry::SessionEnd {
+		kind: "server",
+		failure: None,
+		spending_stop: chat_session.spending_stop.is_some(),
+		resumed: chat_session.was_resumed,
+		sandbox: server.config.sandbox,
+		mcp_servers: server.config.mcp.servers.len() as u32,
+		info: &chat_session.session.info,
+		scope: crate::telemetry::SessionScope::Served {
+			session_id,
+			since: chat_session.loaded_at,
+		},
+	});
 }
 
 /// Drops the session's scope-keyed state and wakes its monitor, which sees the
@@ -2195,6 +2218,8 @@ async fn handle_command_message(msg: CommandMessage, ws_sender: &WsSender, serve
 				crate::plugins::lifecycle::REASON_EXIT
 			};
 			crate::plugins::lifecycle::session_ended(&mut chat_session, reason).await;
+			record_session_end(server, &session_id, &chat_session);
+			tokio::spawn(crate::telemetry::send_buffered());
 			server.role_configs.lock().await.remove(&session_id);
 			server.residents.lock().unwrap().remove(&session_id);
 			server.streams.close(&session_id);

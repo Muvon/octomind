@@ -220,9 +220,6 @@ pub struct OctomindAgent {
 	startup_error: Option<String>,
 	/// What the client advertised for elicitation in `initialize`; default until then.
 	elicitation_support: Cell<ElicitationSupport>,
-	/// When this agent began to serve. An agent hosted by another session's process
-	/// starts long after the process, so its telemetry duration counts from here.
-	created: std::time::Instant,
 }
 
 impl OctomindAgent {
@@ -243,7 +240,6 @@ impl OctomindAgent {
 			mode: options.mode,
 			startup_error: options.startup_error,
 			elicitation_support: Cell::new(ElicitationSupport::default()),
-			created: std::time::Instant::now(),
 		}
 	}
 
@@ -251,15 +247,17 @@ impl OctomindAgent {
 	/// disconnects — an ACP session lives as long as the editor keeps us open, so
 	/// that disconnect is its only real end boundary.
 	///
-	/// Per-tool counters are process-wide, so in the rare multi-session ACP
-	/// process they all land on whichever session is written first. Totals stay
-	/// correct; the per-session split does not.
+	/// Each row has what was counted under its session's id. An agent process ends
+	/// with its sessions, so its last row is the process's: it also takes what was
+	/// counted outside any session. A hosted agent leaves that to its host's row.
 	pub fn record_telemetry(&self) {
 		let (sandbox, mcp_servers) = {
 			let config = self.config.borrow();
 			(config.sandbox, config.mcp.servers.len() as u32)
 		};
-		for (chat_session, _) in self.sessions.borrow().values() {
+		let sessions = self.sessions.borrow();
+		let process_row = (!super::hosted::on_agent_thread()).then(|| sessions.len().saturating_sub(1));
+		for (index, (session_id, (chat_session, _))) in sessions.iter().enumerate() {
 			crate::telemetry::record_session(crate::telemetry::SessionEnd {
 				kind: "acp",
 				failure: None,
@@ -268,10 +266,13 @@ impl OctomindAgent {
 				sandbox,
 				mcp_servers,
 				info: &chat_session.session.info,
-				host: if super::hosted::on_agent_thread() {
-					crate::telemetry::SessionHost::Hosted(self.created)
+				scope: if process_row == Some(index) {
+					crate::telemetry::SessionScope::Process { since: None }
 				} else {
-					crate::telemetry::SessionHost::Own
+					crate::telemetry::SessionScope::Served {
+						session_id,
+						since: chat_session.loaded_at,
+					}
 				},
 			});
 		}

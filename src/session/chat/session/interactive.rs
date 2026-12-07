@@ -348,6 +348,8 @@ pub async fn run_interactive_session(args: &super::params::GenericSessionArgs, c
 		// Set the thread-local config for logging macros
 		crate::config::set_thread_config(&current_config);
 		crate::config::set_thread_role(&role);
+		// Set once /new switched: the first session's row then already holds its time.
+		let mut after_switch = false;
 		// Each session owns its scope until /new switches the receiver.
 		loop {
 			let switched = crate::session::context::with_session_id(chat_session.session.info.name.clone(), async {
@@ -889,6 +891,21 @@ pub async fn run_interactive_session(args: &super::params::GenericSessionArgs, c
 							}
 							CommandResult::SwitchSession(new_session_name) => {
 								crate::plugins::lifecycle::session_ended(&mut chat_session, SESSION_END_SWITCH).await;
+								// The session ends here for this process: its row is its own, and
+								// the row at exit reports the session current then.
+								crate::telemetry::record_session(crate::telemetry::SessionEnd {
+									kind: "interactive",
+									failure: None,
+									spending_stop: chat_session.spending_stop.is_some(),
+									resumed: chat_session.was_resumed,
+									sandbox,
+									mcp_servers,
+									info: &chat_session.session.info,
+									scope: crate::telemetry::SessionScope::Served {
+										session_id: &chat_session.session.info.name,
+										since: chat_session.loaded_at,
+									},
+								});
 								chat_session.save()?;
 								runtime_guards.shutdown().await?;
 								let workdir = crate::mcp::get_thread_working_directory();
@@ -1302,6 +1319,7 @@ pub async fn run_interactive_session(args: &super::params::GenericSessionArgs, c
 			if !switched {
 				break;
 			}
+			after_switch = true;
 		}
 		// Give the terminal back before the closing output.
 		drop(tui);
@@ -1318,7 +1336,22 @@ pub async fn run_interactive_session(args: &super::params::GenericSessionArgs, c
 			}
 		}
 
-		record_session_telemetry(&chat_session, "interactive", resumed, sandbox, mcp_servers, None);
+		if after_switch {
+			crate::telemetry::record_session(crate::telemetry::SessionEnd {
+				kind: "interactive",
+				failure: None,
+				spending_stop: chat_session.spending_stop.is_some(),
+				resumed: chat_session.was_resumed,
+				sandbox,
+				mcp_servers,
+				info: &chat_session.session.info,
+				scope: crate::telemetry::SessionScope::Process {
+					since: Some(chat_session.loaded_at),
+				},
+			});
+		} else {
+			record_session_telemetry(&chat_session, "interactive", resumed, sandbox, mcp_servers, None);
+		}
 
 		Ok(())
 	})

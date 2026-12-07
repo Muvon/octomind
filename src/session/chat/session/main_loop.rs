@@ -186,7 +186,7 @@ pub(super) fn record_session_telemetry(
 		sandbox,
 		mcp_servers,
 		info: &chat_session.session.info,
-		host: crate::telemetry::SessionHost::Own,
+		scope: crate::telemetry::SessionScope::Process { since: None },
 	});
 }
 
@@ -224,6 +224,7 @@ pub async fn run_interactive_session_with_input(
 		crate::mcp::initialize_mcp_for_role(&role, &config_for_role).await?;
 		let _runtime_guards = init_session_runtime(args, config, &chat_session, &role).await?;
 		let daemon = args.daemon;
+		let telemetry_kind = if daemon { "daemon" } else { "piped" };
 		let mut chat_session = chat_session;
 
 		// Setup system prompt and cache using helper function (non-interactive mode)
@@ -312,6 +313,7 @@ pub async fn run_interactive_session_with_input(
 							crate::log_debug!("session save failed: {}", e);
 						}
 						crate::plugins::lifecycle::session_ended(&mut chat_session, SESSION_END_EXIT).await;
+						record_session_telemetry(&chat_session, telemetry_kind, resumed, sandbox, mcp_servers, None);
 						return Ok(());
 					}
 				}
@@ -340,6 +342,7 @@ pub async fn run_interactive_session_with_input(
 							crate::log_debug!("session save failed: {}", e);
 						}
 						crate::plugins::lifecycle::session_ended(&mut chat_session, SESSION_END_EXIT).await;
+						record_session_telemetry(&chat_session, telemetry_kind, resumed, sandbox, mcp_servers, None);
 						return Ok(());
 					}
 					crate::session::chat::session::commands::CommandResult::Handled => {
@@ -349,6 +352,7 @@ pub async fn run_interactive_session_with_input(
 							crate::log_debug!("session save failed: {}", e);
 						}
 						crate::plugins::lifecycle::session_ended(&mut chat_session, SESSION_END_EXIT).await;
+						record_session_telemetry(&chat_session, telemetry_kind, resumed, sandbox, mcp_servers, None);
 						return Ok(());
 					}
 					crate::session::chat::session::commands::CommandResult::HandledWithOutput(mut json_output) => {
@@ -360,6 +364,7 @@ pub async fn run_interactive_session_with_input(
 							crate::log_debug!("session save failed: {}", e);
 						}
 						crate::plugins::lifecycle::session_ended(&mut chat_session, SESSION_END_EXIT).await;
+						record_session_telemetry(&chat_session, telemetry_kind, resumed, sandbox, mcp_servers, None);
 						return Ok(());
 					}
 				}
@@ -750,14 +755,7 @@ pub async fn run_interactive_session_with_input(
 			crate::log_debug!("session save failed: {}", e);
 		}
 
-		record_session_telemetry(
-			&chat_session,
-			if daemon { "daemon" } else { "piped" },
-			resumed,
-			sandbox,
-			mcp_servers,
-			None,
-		);
+		record_session_telemetry(&chat_session, telemetry_kind, resumed, sandbox, mcp_servers, None);
 		if let Some(stop) = chat_session.spending_stop {
 			return Err(stop.into());
 		}

@@ -65,9 +65,42 @@ pub async fn execute(args: &ServerArgs, config: &octomind::Config) -> Result<(),
 	// only: a command-line flag would show it to every local user in `ps`.
 	let server = WebSocketServer::new(&args.host, args.port, resolved_config, role, args.allow_origin.clone())?
 		.with_token(std::env::var("OCTOMIND_SERVER_TOKEN").ok());
-	server.start().await?;
+	// Asked to stop, the server reports the sessions it still holds. The caller
+	// then closes the MCP servers and sends telemetry, as after any command.
+	tokio::select! {
+		served = server.start() => served?,
+		() = stop_requested() => {
+			// Asked again, the process ends at once: a clean stop that hangs must
+			// not need a kill.
+			tokio::spawn(async {
+				stop_requested().await;
+				std::process::exit(EXIT_STOPPED_TWICE);
+			});
+			server.record_open_sessions().await;
+		}
+	}
 
 	Ok(())
+}
+
+/// Exit status when a second request to stop cut the clean stop short: what a
+/// shell reports for a process ended by SIGINT.
+const EXIT_STOPPED_TWICE: i32 = 130;
+
+/// Resolves when the process is asked to stop: Ctrl+C, or SIGTERM on Unix, which
+/// is what `docker stop` and service managers send.
+async fn stop_requested() {
+	#[cfg(unix)]
+	{
+		use tokio::signal::unix::{signal, SignalKind};
+		let mut terminate = signal(SignalKind::terminate()).expect("listen for SIGTERM");
+		tokio::select! {
+			interrupted = tokio::signal::ctrl_c() => interrupted.expect("listen for Ctrl+C"),
+			_ = terminate.recv() => {}
+		}
+	}
+	#[cfg(not(unix))]
+	tokio::signal::ctrl_c().await.expect("listen for Ctrl+C");
 }
 
 #[cfg(test)]

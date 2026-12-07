@@ -219,6 +219,9 @@ pub struct ChatSession {
 	pub stream_timeout_seconds: u64,
 	pub request_transport: crate::config::RequestTransportConfig,
 	pub was_resumed: bool, // Flag indicating if this session was resumed from an existing file
+	/// When this process loaded the session: where its telemetry duration starts
+	/// in a process that serves several sessions.
+	pub loaded_at: std::time::Instant,
 
 	pub initial_status_shown: bool, // Flag to track if initial status line was displayed
 	// Token calculation cache - SINGLE SOURCE OF TRUTH for context token counting
@@ -386,7 +389,8 @@ impl ChatSession {
 			request_timeout_seconds: profile.request_timeout_seconds,
 			stream_timeout_seconds: profile.stream_timeout_seconds,
 			request_transport: profile.request_transport,
-			was_resumed: false,          // This is a new session
+			was_resumed: false, // This is a new session
+			loaded_at: std::time::Instant::now(),
 			initial_status_shown: false, // Initialize status display flag
 			cached_tools: None,          // Initialize tool cache (populated on first use)
 			fold_job: None,
@@ -594,7 +598,8 @@ impl ChatSession {
 						request_timeout_seconds: effective_profile.request_timeout_seconds,
 						stream_timeout_seconds: effective_profile.stream_timeout_seconds,
 						request_transport: effective_profile.request_transport,
-						was_resumed: true,          // This session was resumed from file
+						was_resumed: true, // This session was resumed from file
+						loaded_at: std::time::Instant::now(),
 						initial_status_shown: true, // Don't show status for resumed sessions
 						cached_tools: None,         // Initialize tool cache (populated on first use)
 						fold_job: crate::session::chat::conversation_compression::detached::restore_fold(
@@ -1490,6 +1495,7 @@ impl ChatSession {
 			request_transport: crate::config::RequestTransportConfig::WebSocket,
 
 			was_resumed: false,
+			loaded_at: std::time::Instant::now(),
 			initial_status_shown: false,
 			cached_tools: None,
 			fold_job: None,

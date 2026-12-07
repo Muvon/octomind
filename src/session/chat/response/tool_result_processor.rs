@@ -107,7 +107,6 @@ pub async fn process_tool_results(
 		}
 	}
 	// Plugins hear about the follow-up request before the built-in steps below.
-	chat_session.note_session_meter(config)?;
 	chat_session.send_request_before(config, RequestPhase::FollowUp).await?;
 	chat_session.deliver_plugin_context()?;
 	// Tool-loop follow-ups bypass the turn-entry executor, so recite here as well —
@@ -209,6 +208,10 @@ pub async fn process_tool_results(
 		crate::log_debug!("Operation cancelled by user.");
 		return Ok(None);
 	}
+
+	// Past the spending and cancel checks the follow-up is certain; a meter line added before them would be left
+	// in the conversation with no request after it.
+	chat_session.note_session_meter(config)?;
 
 	// Inject accumulated tool-misuse hints as a user message so the AI sees guidance
 	// without polluting individual tool result strings. Hints are deduplicated across

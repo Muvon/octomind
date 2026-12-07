@@ -380,6 +380,9 @@ pub async fn chat_completion_with_validation(
 		) {
 			return Ok(response);
 		}
+		if let Some(cost) = response.exchange.usage.as_ref().and_then(|u| u.cost) {
+			crate::session::external_spend::record(cost);
+		}
 		last_finish_reason = response.finish_reason.clone();
 		attempts_made = attempt + 1;
 		crate::log_debug!(

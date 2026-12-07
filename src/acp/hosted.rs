@@ -182,14 +182,31 @@ impl AcpCommand {
 	}
 }
 
+/// Whether `file_name` is this binary's name: exact on Unix, or `octomind` /
+/// `octomind.exe` (case-insensitive) on Windows. Wrapper scripts such as
+/// `octomind.sh`, `octomind.py`, `octomind.bat`, or `octomind.cmd` must not match.
+fn matches_binary_name(file_name: &str, windows: bool) -> bool {
+	if !windows {
+		return file_name == BINARY;
+	}
+	file_name.eq_ignore_ascii_case(BINARY)
+		|| file_name
+			.rsplit_once('.')
+			.is_some_and(|(stem, ext)| stem.eq_ignore_ascii_case(BINARY) && ext.eq_ignore_ascii_case("exe"))
+}
+
 /// Whether `program` starts this binary: its bare name, or the path it runs from.
 /// A `[[commands]]` entry that says `octomind` means the octomind that reads it,
 /// so the bare name is not looked up on `PATH`. A binary under another file name
-/// (a test binary, a renamed copy) is not recognised, and its commands keep
-/// starting processes.
+/// (a test binary, a renamed copy, or a wrapper script like `octomind.sh`) is not
+/// recognised, and its commands keep starting processes.
 fn names_this_binary(program: &str) -> bool {
 	let program = Path::new(program);
-	if program.file_stem().and_then(|stem| stem.to_str()) != Some(BINARY) {
+	if !program
+		.file_name()
+		.and_then(|name| name.to_str())
+		.is_some_and(|name| matches_binary_name(name, cfg!(windows)))
+	{
 		return false;
 	}
 	if program.parent().is_none_or(|dir| dir.as_os_str().is_empty()) {
@@ -257,7 +274,7 @@ impl Agent {
 			release(&scope);
 			return Err(error).context("spawn the agent thread");
 		}
-		let agent = Self {
+		let mut agent = Self {
 			stop_tx,
 			ended: Some(ended),
 		};
@@ -268,7 +285,11 @@ impl Agent {
 				Ok(None)
 			}
 			Ok(Err(error)) => Err(error),
-			Err(_) => Err(anyhow::anyhow!("the agent thread ended before it started serving")),
+			// A panic drops `launched` before the thread frees the scope: wait for that.
+			Err(_) => {
+				agent.ended().await;
+				Err(anyhow::anyhow!("the agent thread ended before it started serving"))
+			}
 		}
 	}
 
@@ -343,11 +364,10 @@ fn serve_on_this_thread(
 		runtime.block_on(local.run_until(async {
 			tokio::select! {
 				biased;
-				_ = stopped.wait_for(|stop| *stop) => {}
-				_ = host(command, config, launched, outgoing, incoming, &serving) => {}
+				_ = stopped.wait_for(|stop| *stop) => None,
+				refused = host(command, config, launched, outgoing, incoming, &serving) => refused,
 			}
-		}));
-		None
+		}))
 	}));
 	// The agent's tasks go before its sessions do: none of them may run on freed state.
 	drop(local);
@@ -365,7 +385,8 @@ fn serve_on_this_thread(
 }
 
 /// Resolve the role, start its MCP servers, then serve the driver until it closes
-/// the pipe.
+/// the pipe. Returns `Some` when the agent declines before serving so the caller
+/// sends the outcome only after releasing `scope`.
 async fn host(
 	command: AcpCommand,
 	config: Config,
@@ -373,7 +394,7 @@ async fn host(
 	outgoing: DuplexStream,
 	incoming: DuplexStream,
 	serving: &RefCell<Option<Rc<OctomindAgent>>>,
-) {
+) -> Option<(oneshot::Sender<Result<Launch>>, Result<Launch>)> {
 	let AcpCommand { args, scope, workdir } = command;
 	let (config, role, startup_error) = match super::resolve_role(&args, &config).await {
 		Ok((resolved, role)) => {
@@ -381,10 +402,12 @@ async fn host(
 			// starts one of its servers differently needs a process of its own.
 			let servers = resolved.get_merged_config_for_role(&role).mcp.servers;
 			if servers.iter().any(crate::mcp::client::runs_with_other_launch) {
-				let _ = launched.send(Ok(Launch::Declined(
-					"one of its MCP servers already runs here with other settings",
-				)));
-				return;
+				return Some((
+					launched,
+					Ok(Launch::Declined(
+						"one of its MCP servers already runs here with other settings",
+					)),
+				));
 			}
 			let _ = launched.send(Ok(Launch::Serving));
 			// A server this role starts is told who starts it and where. Without both
@@ -415,6 +438,7 @@ async fn host(
 	if let Err(error) = super::agent::serve(agent, outgoing, incoming).await {
 		crate::log_error!("ACP agent {}: {:#}", scope, error);
 	}
+	None
 }
 
 #[cfg(test)]

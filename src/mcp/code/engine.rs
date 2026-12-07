@@ -53,10 +53,16 @@ const SCRIPT_NAME: &str = "script";
 
 /// The functions every script starts with. Tool servers are added after it.
 const PRELUDE: &str = r#"
+// Several texts written as one JSON line cannot be read by line, and a result
+// cut short cannot be continued from a line. Each text goes under a line that
+// names its place in the list.
+const __texts = (value) =>
+	Array.isArray(value) && value.every((item) => typeof item === "string") && value.some((item) => item.includes("\n"));
 const __show = (value) => {
 	if (typeof value === "string") return value;
 	if (value === undefined) return "undefined";
 	if (value instanceof Error) return __describe(value);
+	if (__texts(value)) return value.map((text, index) => `── ${index + 1} of ${value.length} ──\n${text}`).join("\n");
 	try {
 		const text = JSON.stringify(value);
 		return text === undefined ? String(value) : text;

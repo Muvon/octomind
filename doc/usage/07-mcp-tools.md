@@ -603,7 +603,9 @@ it has no second parameter for text.
 - `await server.tool({...})` resolves to the tool's text output. A tool that declares an MCP `outputSchema` resolves to
   its structured result instead, typed from that schema; the list shows the type after `->`. A failed tool throws an
   `Error`, and so does a tool that declares an output schema but returns no structured result.
-- The value of the last expression, or of `return`, is the result. `print(...)` adds lines to it.
+- The value of the last expression, or of `return`, is the result. `print(...)` adds lines to it. Text is shown as it
+  is, and any other value as JSON, with one exception: a list of texts where at least one spans lines (the files a
+  `Promise.all` read) is shown text by text, each under a line that names its place, such as `── 2 of 5 ──`.
 - `Promise.all` runs calls at the same time. `sleep(ms)` waits.
 - No imports, files, network or process access. Tools are the only way out.
 - Limits: 256 MB of script memory, 1 MB of printed and returned text, one hour in total. A script that computes for

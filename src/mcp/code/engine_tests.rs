@@ -84,6 +84,24 @@ async fn a_result_that_holds_nothing_is_not_shown() {
 	assert_eq!(run.output, "[]");
 }
 
+/// Texts that span lines come back one under another, each under a line that
+/// names its place in the list: as JSON, every file a script read would be one
+/// line. A list that is not all text, or holds only one-line texts, stays JSON.
+#[tokio::test]
+async fn a_list_of_texts_is_shown_text_by_text() {
+	let (run, _) = run_script(r#"["one\ntwo", "three"]"#).await;
+	assert_eq!(run.error, None);
+	assert_eq!(run.output, "── 1 of 2 ──\none\ntwo\n── 2 of 2 ──\nthree");
+
+	let (run, _) = run_script(r#"print("read:", ["one\ntwo"])"#).await;
+	assert_eq!(run.output, "read: ── 1 of 1 ──\none\ntwo");
+
+	let (run, _) = run_script(r#"["one", "two"]"#).await;
+	assert_eq!(run.output, r#"["one","two"]"#);
+	let (run, _) = run_script(r#"["one\ntwo", 3]"#).await;
+	assert_eq!(run.output, r#"["one\ntwo",3]"#);
+}
+
 #[tokio::test]
 async fn printed_text_and_the_result_come_back() {
 	let (run, _) = run_script("print('a', 1, {b: 2});\n'done'").await;

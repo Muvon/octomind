@@ -200,8 +200,11 @@ fn observations(content: &str, args: &Value) -> Vec<Observation> {
 		// acknowledged first/last lines locate the exact submitted replacement;
 		// unacknowledged arguments alone must never become observed content.
 		for change in changes(args, &path) {
+			// `new_text` is octofs's deprecated name for `new_str` (renamed 2026-12), and a
+			// `create` carried `content` before `file_text`; `batch_edit` still uses `content`.
 			let replacement = change
 				.get("new_str")
+				.or_else(|| change.get("new_text"))
 				.or_else(|| change.get("content"))
 				.or_else(|| change.get("file_text"))
 				.and_then(Value::as_str);
@@ -366,6 +369,7 @@ fn invalidate(artifacts: &mut Artifacts, name: &str, args: &Value, content: &str
 
 	if !crate::mcp::tool_shape::is_mutation_call(name, args)
 		&& args.get("new_str").is_none()
+		&& args.get("new_text").is_none()
 		&& args.get("edits").is_none()
 		&& args.get("operations").is_none()
 	{

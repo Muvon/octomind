@@ -502,10 +502,11 @@ const PATH_KEYS: &[&str] = &["path", "file", "filepath", "file_path", "filename"
 const PATH_LIST_KEYS: &[&str] = &["paths", "files"];
 /// Parameter names for a line in that file.
 const LINE_KEYS: &[&str] = &["line", "start_line", "startLine", "offset", "line_number", "lineNumber"];
-/// Parameter names for the text an edit removes.
-const OLD_TEXT_KEYS: &[&str] = &["old_str", "old_string"];
-/// Parameter names for the text an edit puts in its place.
-const NEW_TEXT_KEYS: &[&str] = &["new_str", "new_string"];
+/// Parameter names for the text an edit removes. `old_text` is octofs's name before its
+/// 2026-12 rename to `old_str`: deprecated, kept for servers and sessions that still send it.
+const OLD_TEXT_KEYS: &[&str] = &["old_str", "old_string", "old_text"];
+/// Parameter names for the text an edit puts in its place; `new_text` is deprecated the same way.
+const NEW_TEXT_KEYS: &[&str] = &["new_str", "new_string", "new_text"];
 
 /// ACP `ToolKind` of one call, from metadata the runtime already holds: the
 /// command shape read off the tool's schema and its MCP `readOnlyHint`. No

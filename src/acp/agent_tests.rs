@@ -1874,6 +1874,71 @@ async fn prompt_api_failure_maps_to_an_internal_error() {
 		.await;
 }
 
+/// An injected message waiting when a user prompt arrives runs its own turn
+/// first, is streamed as a user chunk, and leaves the user's prompt last.
+#[tokio::test(flavor = "current_thread")]
+#[serial_test::serial]
+async fn a_pre_user_inbox_turn_runs_before_the_user_prompt() {
+	let _data = SharedDataDir::new();
+	let _env = StubEnv::new(vec![final_response("INBOX-TURN-OK"), final_response("USER-TURN-OK")]).await;
+	let agent = acp_agent();
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			let session_id = "acp-pre-user-inbox";
+			let mut session = ChatSession::for_tests(Vec::new());
+			session.model = "ollama:fake-model".into();
+			install_session(&agent, session_id, session).await;
+			push_inbox_message_for_session(
+				session_id,
+				InboxMessage {
+					source: InboxSource::Inject,
+					content: "background work".into(),
+				},
+			);
+
+			let response = agent
+				.prompt(PromptRequest::new(session_id, vec!["hello".into()]))
+				.await
+				.expect("user prompt");
+			assert!(matches!(response.stop_reason, StopReason::EndTurn));
+			assert!(!inbox_has_messages(session_id).await, "the queued message was consumed");
+
+			let sessions = agent.sessions.borrow();
+			let (session, _) = sessions.get(session_id).expect("session returned to the map");
+			let users: Vec<&str> = session
+				.session
+				.messages
+				.iter()
+				.filter(|message| message.role == "user")
+				.map(|message| message.content.as_str())
+				.collect();
+			assert!(
+				users.iter().any(|content| content.contains("background work")),
+				"the injected message became a user turn: {users:?}"
+			);
+			let assistants: Vec<&str> = session
+				.session
+				.messages
+				.iter()
+				.filter(|message| message.role == "assistant")
+				.map(|message| message.content.as_str())
+				.collect();
+			assert!(
+				assistants.iter().any(|content| content.contains("INBOX-TURN-OK")),
+				"the injected message got its own API turn: {assistants:?}"
+			);
+			assert!(
+				assistants
+					.last()
+					.is_some_and(|content| content.contains("USER-TURN-OK")),
+				"the user prompt answered last: {assistants:?}"
+			);
+			drop(sessions);
+			context::cleanup_session(&session_id.to_string());
+		})
+		.await;
+}
+
 #[tokio::test(flavor = "current_thread")]
 #[serial_test::serial]
 async fn pre_user_drain_leaves_monitor_output_queued() {
@@ -2344,6 +2409,23 @@ fn elicitation_without_client_capability_has_no_answerer() {
 	let support = ElicitationSupport::from_capabilities(Some(&form));
 	assert!(matches!(support.answerer(), Some(Answerer::Client)));
 	assert!(!support.url);
+}
+
+/// A question that arrives on the stream while no client is bound is answered
+/// here (as a decline) instead of being forwarded as a session update.
+#[test]
+fn an_elicitation_with_no_client_connection_is_answered_not_forwarded() {
+	let frame = ServerMessage::Elicitation(crate::protocol::ElicitationPayload {
+		session_id: "acpElicitNoConn".to_string(),
+		id: "q-1".to_string(),
+		server: "octofs".to_string(),
+		tool_id: None,
+		params: form_params(),
+	});
+	assert!(
+		intercept_elicitation(frame, None, full_support()).is_none(),
+		"nobody can answer, so the frame stops here instead of reaching the client"
+	);
 }
 
 #[tokio::test]

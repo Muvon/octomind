@@ -76,3 +76,55 @@ fn reports_missing_schema_file() {
 		.to_string();
 	assert!(err.contains("Failed to read schema file"), "unexpected error: {err}");
 }
+
+fn default_config() -> crate::config::Config {
+	toml::from_str(include_str!("../../config-templates/default.toml")).expect("parse default config template")
+}
+
+#[test]
+fn a_new_request_takes_its_limits_from_the_config_and_the_safe_defaults() {
+	let config = default_config();
+	let messages: Vec<crate::session::Message> = Vec::new();
+
+	let params = super::ChatCompletionWithValidationParams::new(&messages, "openai:gpt-4.1", 1024, &config);
+
+	assert_eq!(params.model, "openai:gpt-4.1");
+	assert_eq!(params.max_tokens, 1024);
+	assert_eq!(params.max_retries, 0, "a plain call retries nothing by itself");
+	assert_eq!(params.retry_timeout, config.retry_timeout);
+	assert_eq!(params.request_timeout_seconds, config.request_timeout_seconds);
+	assert_eq!(params.stream_timeout_seconds, config.stream_timeout_seconds);
+	assert_eq!(params.request_transport, config.request_transport);
+	assert!(!params.full_context_tokens);
+	assert!(params.tools, "an agent call attaches tools unless turned off");
+	assert!(params.identical_retry_on_length_cut);
+	assert!(params.cancellation_token.is_none());
+	assert!(params.schema.is_none());
+	assert!(params.reasoning_effort.is_none());
+}
+
+#[test]
+fn each_builder_setter_changes_only_its_own_field() {
+	let config = default_config();
+	let messages: Vec<crate::session::Message> = Vec::new();
+
+	let params = super::ChatCompletionWithValidationParams::new(&messages, "openai:gpt-4.1", 16, &config)
+		.with_max_retries(2)
+		.with_retry_timeout(7)
+		.with_request_timeout_seconds(7)
+		.with_reasoning_effort(crate::config::ReasoningEffortConfig::None)
+		.without_tools();
+
+	assert_eq!(params.max_retries, 2);
+	assert_eq!(params.retry_timeout, 7);
+	assert_eq!(params.request_timeout_seconds, 7);
+	assert_eq!(
+		params.stream_timeout_seconds, config.stream_timeout_seconds,
+		"the request timeout does not touch the stream timeout"
+	);
+	assert!(matches!(
+		params.reasoning_effort,
+		Some(crate::config::ReasoningEffortConfig::None)
+	));
+	assert!(!params.tools);
+}

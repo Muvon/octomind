@@ -486,3 +486,57 @@ fn searches_history_with_supported_legacy_metadata() {
 		assert_eq!(result.results[0].excerpt, "Only legacy_config.rs is authorized.");
 	}
 }
+
+// ---- cache encoding ----
+
+/// The cache stores an embedding as base64 of little-endian f32s, so one vector
+/// has a fixed size and a corrupted one fails the read instead of scoring.
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+struct VectorField {
+	#[serde(with = "vector_encoding")]
+	vector: Option<Vec<f32>>,
+}
+
+#[test]
+fn cache_vectors_round_trip_through_base64() {
+	assert_eq!(
+		serde_json::to_string(&VectorField { vector: None }).expect("serialize none"),
+		"{\"vector\":null}",
+		"an entry without a vector carries no bytes"
+	);
+
+	let vector: Vec<f32> = (0..EMBED_DIM).map(|index| index as f32 / 7.0).collect();
+	let json = serde_json::to_string(&VectorField {
+		vector: Some(vector.clone()),
+	})
+	.expect("serialize");
+	assert!(!json.contains(','), "the cache holds base64, not a float list: {json}");
+
+	let restored: VectorField = serde_json::from_str(&json).expect("deserialize");
+	assert_eq!(restored.vector.expect("vector survives"), vector);
+}
+
+#[test]
+fn cache_vector_of_the_wrong_length_is_rejected() {
+	let json = serde_json::to_string(&VectorField {
+		vector: Some(vec![0.5; EMBED_DIM - 1]),
+	})
+	.expect("serialize");
+	let err = serde_json::from_str::<VectorField>(&json).expect_err("a short vector is not a vector");
+	assert!(err.to_string().contains("invalid conversation vector length"), "{err}");
+}
+
+#[test]
+fn cache_vector_that_is_not_finite_is_rejected() {
+	let mut vector = vec![0.0f32; EMBED_DIM];
+	vector[EMBED_DIM - 1] = f32::NAN;
+	let json = serde_json::to_string(&VectorField { vector: Some(vector) }).expect("serialize");
+	let err = serde_json::from_str::<VectorField>(&json).expect_err("NaN cannot rank anything");
+	assert!(err.to_string().contains("non-finite conversation vector"), "{err}");
+}
+
+#[test]
+fn cache_vector_that_is_not_base64_is_rejected() {
+	let err = serde_json::from_str::<VectorField>("{\"vector\":\"not base64!\"}").expect_err("garbage is not a vector");
+	assert!(err.to_string().contains("Invalid symbol"), "{err}");
+}

@@ -1614,3 +1614,422 @@ fn info_restyle_render_samples() {
 	});
 	println!("END INFO SAMPLE");
 }
+#[test]
+fn format_minutes_reads_like_people_say_it() {
+	// Under an hour: minutes only. A whole hour drops the minutes. Rounding happens first.
+	assert_eq!(format_minutes(0.0), "0m");
+	assert_eq!(format_minutes(15.0), "15m");
+	assert_eq!(format_minutes(59.4), "59m");
+	assert_eq!(format_minutes(59.6), "1h");
+	assert_eq!(format_minutes(60.0), "1h");
+	assert_eq!(format_minutes(75.0), "1h 15m");
+	assert_eq!(format_minutes(120.0), "2h");
+	assert_eq!(format_minutes(135.5), "2h 16m");
+	// A negative total must not print garbage: the split's integer casts saturate it to zero.
+	assert_eq!(format_minutes(-5.0), "0m");
+}
+
+#[test]
+fn timing_field_readers_default_instead_of_failing() {
+	let value = json!({
+		"minutes": 12.5,
+		"whole": 3,
+		"flag": true,
+		"off": false,
+		"text": "12",
+		"null": null
+	});
+	assert_eq!(number(&value, "minutes"), 12.5);
+	assert_eq!(number(&value, "whole"), 3.0);
+	// A field of the wrong type is absent, not a parse error.
+	assert_eq!(number(&value, "text"), 0.0);
+	assert_eq!(number(&value, "null"), 0.0);
+	assert_eq!(number(&value, "missing"), 0.0);
+
+	assert!(is_set(&value, "flag"));
+	assert!(!is_set(&value, "off"));
+	assert!(!is_set(&value, "text"));
+	assert!(!is_set(&value, "missing"));
+
+	let timing = json!({"sessions": [{"name": "a"}, {"name": "b"}]});
+	assert_eq!(timing_sessions(&timing).len(), 2);
+	assert_eq!(timing_sessions(&timing)[0]["name"], "a");
+	assert!(timing_sessions(&json!({})).is_empty());
+	assert!(timing_sessions(&json!({"sessions": {}})).is_empty());
+}
+
+#[test]
+fn read_share_and_lines_summary_report_what_was_read() {
+	assert_eq!(read_cell(&json!({"lines": 4, "lines_read": 3})), "75%");
+	assert_eq!(read_cell(&json!({"lines": 3, "lines_read": 1})), "33%");
+	// Out of contract: timing.rs clamps read_share to 1.0, but read_cell does not clamp today.
+	assert_eq!(read_cell(&json!({"lines": 2, "lines_read": 4})), "200%");
+	// Nothing changed: there is no share to show.
+	assert_eq!(read_cell(&json!({"lines": 0, "lines_read": 0})), "–");
+	assert_eq!(read_cell(&json!({"lines_read": 5})), "–");
+
+	assert_eq!(lines_summary(120.0, 60.0), "120 lines changed, 50% read");
+	assert_eq!(lines_summary(0.0, 0.0), "no code changed");
+	assert_eq!(lines_summary(0.0, 40.0), "no code changed");
+}
+
+#[test]
+fn rubber_stamps_count_only_approved_large_changes() {
+	let timing = json!({"sessions": [
+		{"turns": [{"rubber_stamp": true}, {"rubber_stamp": false}, {}]},
+		{"turns": [{"rubber_stamp": true}]},
+		{"no_turns": true},
+		{"turns": "not an array"}
+	]});
+	assert_eq!(rubber_stamps(&timing), 2);
+	assert_eq!(rubber_stamps(&json!({})), 0);
+	assert_eq!(
+		rubber_stamp_flag(2),
+		"2 large change(s) approved before even the agent's summary could be read"
+	);
+}
+
+#[test]
+fn time_cells_line_up_with_their_headers() {
+	let row = json!({"time_min": 75.0, "code_min": 30.0, "energy_dhe": 3.5, "lines": 120, "lines_read": 60});
+	let cells = [" 1h 15m", "    30m", " 3.50", "  120", "   50%"].join("  ");
+	assert_eq!(plain_info_render(&time_cells(&row)), cells);
+	// A row that recorded nothing still fills every cell.
+	let empty = ["     0m", "     0m", " 0.00", "    0", "     –"].join("  ");
+	assert_eq!(plain_info_render(&time_cells(&json!({}))), empty);
+	let headers = ["  human", "   code", "  DHE", "lines", "  read"].join("  ");
+	assert_eq!(time_headers(), headers);
+	let dividers = ["───────", "───────", "─────", "─────", "──────"].join("  ");
+	assert_eq!(time_dividers(), dividers);
+	// Header and divider are the same width, so the columns of every row line up.
+	assert_eq!(headers.chars().count(), dividers.chars().count());
+}
+
+#[test]
+fn status_field_readers_fall_back_to_their_defaults() {
+	let row = json!({"role": "developer", "elapsed_secs": 42, "negative": -1, "text": "7"});
+	assert_eq!(status_str(&row, "role", "agent"), "developer");
+	assert_eq!(status_str(&row, "missing", "agent"), "agent");
+	assert_eq!(status_str(&row, "elapsed_secs", "agent"), "agent");
+	assert_eq!(status_u64(&row, "elapsed_secs"), 42);
+	assert_eq!(status_u64(&row, "negative"), 0);
+	assert_eq!(status_u64(&row, "text"), 0);
+	assert_eq!(status_u64(&row, "missing"), 0);
+}
+
+#[test]
+fn mcp_health_display_glyphs_name_each_state() {
+	for (state, expected) in [
+		("running", "✓ running"),
+		("dead", "✗ dead"),
+		("restarting", "↻ restarting"),
+		("failed", "✗ failed"),
+		// An auth failure is not a crash: the label says what failed.
+		("unreachable", "✗ auth failed"),
+		// A state octomind does not know is shown as the caller named it.
+		("degraded", "degraded"),
+	] {
+		assert_eq!(plain_info_render(&mcp_health_display(state)), expected);
+	}
+}
+
+#[test]
+fn known_outcome_text_covers_every_outcome_the_report_names() {
+	use crate::session::accounting::report::{Mechanic, Outcome};
+
+	let gate = Some(Mechanic::Gate);
+	for (outcome, count, expected) in [
+		(Outcome::Stall, 3, "3 stalled"),
+		(Outcome::Readback, 1, "1 readback"),
+		(Outcome::FormatRepair, 2, "2 format repair"),
+		(Outcome::Reported, 1, "1 finding reported"),
+		(Outcome::Reported, 2, "2 findings reported"),
+		(Outcome::Checked, 17, "17 checked"),
+		(Outcome::Blocked, 4, "4 blocked"),
+		(Outcome::Cached, 9, "9 cached"),
+		(Outcome::Unavailable, 5, "5 unavailable"),
+		(Outcome::SkippedJudge, 16, "16 skipped judge"),
+		(Outcome::Condensed, 5, "5 condensed"),
+		(Outcome::SavedTokens, 5_700, "saved 5.7K tok"),
+		(Outcome::SavedTokens, 19_000, "saved 19K tok"),
+		(Outcome::Used, 2, "2 used"),
+		(Outcome::Orientation, 1, "1 orientation"),
+		(Outcome::DecisionUnavailable, 6, "6 decision unavailable"),
+		(Outcome::Consolidated, 3, "3 consolidated"),
+		(Outcome::Archived, 8, "8 archived"),
+		(Outcome::Advised, 2, "2 advised"),
+		(Outcome::AdviceSkipped, 1, "1 advice skipped"),
+		(Outcome::AdviceControl, 7, "7 advice control"),
+	] {
+		let text = known_outcome_text(gate, outcome, count);
+		assert_eq!(text.as_deref(), Some(expected));
+	}
+
+	// `applied` means something only for the mechanics that apply something …
+	for (mechanic, label) in [
+		(Mechanic::Skills, "activated"),
+		(Mechanic::Capabilities, "activated"),
+		(Mechanic::Recall, "filtered"),
+		(Mechanic::Compression, "demoted"),
+		(Mechanic::Taps, "routed"),
+	] {
+		let text = known_outcome_text(Some(mechanic), Outcome::Applied, 1);
+		assert_eq!(text, Some(format!("1 {label}")));
+	}
+	// … so it stays out of the row of a mechanic that never applies, and out of a plugin's row.
+	assert_eq!(known_outcome_text(gate, Outcome::Applied, 1), None);
+	assert_eq!(known_outcome_text(None, Outcome::Applied, 1), None);
+	// A replaced row duplicates one already shown: it adds nothing.
+	assert_eq!(known_outcome_text(gate, Outcome::Replaced, 4), None);
+}
+
+#[test]
+fn supervisor_outcome_orders_known_outcomes_skips_zeros_and_keeps_plugin_names() {
+	use crate::session::accounting::report::{Mechanic, MechanicUsage, Outcome};
+
+	let usage = MechanicUsage {
+		outcome: [
+			(Outcome::Fail.name(), 3),
+			(Outcome::Pass.name(), 0),
+			(Outcome::Runs.name(), 2),
+			("plugin_made_this_up".to_string(), 4),
+		]
+		.into(),
+		..Default::default()
+	};
+	let outcome = supervisor_outcome(Some(Mechanic::Gate), &usage);
+	assert_eq!(outcome, "2 runs · 3 fails · 4 plugin made this up");
+	assert_eq!(supervisor_outcome(None, &MechanicUsage::default()), "");
+}
+
+#[test]
+fn supervisor_table_shows_a_row_it_cannot_read_as_a_name_only() {
+	use crate::session::accounting::report::{MechanicUsage, SupervisorReport};
+
+	let mut report = SupervisorReport::default();
+	report.mechanics.insert(
+		"gate".to_string(),
+		serde_json::to_value(MechanicUsage {
+			chat_calls: 1,
+			..Default::default()
+		})
+		.expect("row JSON"),
+	);
+	report
+		.mechanics
+		.insert("plugin_row".to_string(), json!("not a usage row"));
+
+	let table = plain_info_render(&supervisor_table(&report, 200));
+	let rows: Vec<&str> = table.lines().filter(|line| !line.starts_with('─')).collect();
+	// Header, octomind's own row, the plugin's row, the total.
+	assert_eq!(rows.len(), 4);
+	assert!(rows[0].contains("chat") && rows[0].contains("outcome"));
+	assert!(rows[1].starts_with("gate"));
+	assert_eq!(rows[2].trim(), "plugin_row");
+	assert!(rows[3].starts_with("total"));
+	// A row of an unknown shape shows its name and no numbers at all.
+	assert!(!rows[2].chars().any(|c| c.is_ascii_digit()));
+	assert!(!table.contains("not a usage row"));
+}
+
+#[test]
+fn supervisor_table_background_column_shows_a_dash_when_the_total_is_unknown() {
+	use crate::session::accounting::report::{MechanicUsage, SupervisorReport};
+
+	let mut report = SupervisorReport::default();
+	report.mechanics.insert(
+		"gate".to_string(),
+		serde_json::to_value(MechanicUsage {
+			chat_calls: 1,
+			wall_background_ms: 500,
+			..Default::default()
+		})
+		.expect("row JSON"),
+	);
+	// A journal that predates the background union cannot reconstruct the total.
+	assert!(report.totals.wall_background_ms.is_none());
+
+	let table = plain_info_render(&supervisor_table(&report, 200));
+	let header = table.lines().next().expect("header");
+	assert!(header.contains("background"));
+	let gate: Vec<&str> = table
+		.lines()
+		.find(|line| line.starts_with("gate"))
+		.expect("gate row")
+		.split_whitespace()
+		.collect();
+	assert_eq!(gate[4], "500ms");
+	let total: Vec<&str> = table
+		.lines()
+		.find(|line| line.starts_with("total"))
+		.expect("total row")
+		.split_whitespace()
+		.collect();
+	assert_eq!(total[4], "–");
+}
+
+#[test]
+fn supervisor_table_stacks_key_value_rows_when_the_terminal_is_narrow() {
+	use crate::session::accounting::report::{MechanicUsage, Outcome, SupervisorReport};
+
+	let mut report = SupervisorReport::default();
+	report.mechanics.insert(
+		"gate".to_string(),
+		serde_json::to_value(MechanicUsage {
+			chat_calls: 1,
+			decision_calls: 2,
+			wall_blocking_ms: 1_400,
+			api_ms: 300,
+			outcome: [(Outcome::Runs.name(), 1)].into(),
+			..Default::default()
+		})
+		.expect("row JSON"),
+	);
+
+	let table = plain_info_render(&supervisor_table(&report, 30));
+	// The header row cannot fit: each row becomes a name plus one line per column.
+	assert_eq!(table.lines().next(), Some("gate"));
+	for (key, value) in [
+		("chat", "1"),
+		("decision", "2"),
+		("wall", "1s 400ms"),
+		("API", "300ms"),
+		("tokens in/out", "0 / 0"),
+		("cost", "$0.00000"),
+	] {
+		let line = table
+			.lines()
+			.find(|line| line.starts_with(&format!("  {key}")))
+			.unwrap_or_else(|| panic!("stacked row for {key}"));
+		assert!(line.ends_with(value), "{line} must end with {value}");
+	}
+	// No cell shares a line with the mechanic's name.
+	for line in table.lines() {
+		assert!(!(line.contains("gate") && line.contains("$0.00000")), "{line}");
+	}
+	// The outcome keeps its own indented line; the total is ruled off at the terminal width.
+	assert!(table.lines().any(|line| line == "  1 run"));
+	let rule = table.lines().find(|line| line.starts_with('─')).expect("total rule");
+	assert!(rule.chars().all(|c| c == '─'));
+	assert_eq!(rule.chars().count(), 26);
+}
+
+#[test]
+fn supervisor_table_wraps_a_long_outcome_onto_more_lines() {
+	use crate::session::accounting::report::{MechanicUsage, Outcome, SupervisorReport};
+
+	let mut report = SupervisorReport::default();
+	report.mechanics.insert(
+		"gate".to_string(),
+		serde_json::to_value(MechanicUsage {
+			outcome: [
+				(Outcome::Runs.name(), 1),
+				(Outcome::Pass.name(), 2),
+				(Outcome::Fail.name(), 3),
+				(Outcome::RefutedGaps.name(), 4),
+				(Outcome::Items.name(), 5),
+				(Outcome::Lessons.name(), 6),
+			]
+			.into(),
+			..Default::default()
+		})
+		.expect("row JSON"),
+	);
+
+	let table = plain_info_render(&supervisor_table(&report, 70));
+	let outcome: Vec<&str> = table
+		.lines()
+		.skip_while(|line| !line.starts_with("gate"))
+		.skip(1)
+		.take_while(|line| line.starts_with("  "))
+		.collect();
+	// Everything that fits stays on one line; what does not fit starts the next one.
+	let expected = ["  1 run · 2 passes · 3 fails · 4 gaps refuted · 5 items", "  6 lessons"];
+	assert_eq!(outcome, expected);
+}
+#[test]
+fn supervisor_table_keeps_a_short_outcome_on_the_row_it_belongs_to() {
+	use crate::session::accounting::report::{MechanicUsage, Outcome, SupervisorReport};
+
+	let mut report = SupervisorReport::default();
+	report.mechanics.insert(
+		"gate".to_string(),
+		serde_json::to_value(MechanicUsage {
+			chat_calls: 1,
+			outcome: [(Outcome::Runs.name(), 2)].into(),
+			..Default::default()
+		})
+		.expect("row JSON"),
+	);
+
+	let table = plain_info_render(&supervisor_table(&report, 200));
+	let row = table.lines().find(|line| line.starts_with("gate")).expect("gate row");
+	// The outcome rides along with the numbers it belongs to …
+	assert!(row.ends_with("2 runs"));
+	// … so nothing is indented under the row.
+	assert!(!table.lines().any(|line| line.starts_with("  2 runs")));
+}
+
+#[test]
+fn supervisor_table_marks_the_columns_a_mechanic_does_not_use() {
+	use crate::session::accounting::report::{MechanicUsage, SupervisorReport};
+
+	let mut report = SupervisorReport::default();
+	report.mechanics.insert(
+		"skills".to_string(),
+		serde_json::to_value(MechanicUsage {
+			chat_calls: 3,
+			..Default::default()
+		})
+		.expect("row JSON"),
+	);
+	report.mechanics.insert(
+		"resolve".to_string(),
+		serde_json::to_value(MechanicUsage {
+			decision_calls: 4,
+			..Default::default()
+		})
+		.expect("row JSON"),
+	);
+	report.mechanics.insert(
+		"hindsight".to_string(),
+		serde_json::to_value(MechanicUsage {
+			chat_calls: 1,
+			..Default::default()
+		})
+		.expect("row JSON"),
+	);
+
+	let table = plain_info_render(&supervisor_table(&report, 200));
+	let skills: Vec<&str> = table
+		.lines()
+		.find(|line| line.starts_with("skills"))
+		.expect("skills row")
+		.split_whitespace()
+		.collect();
+	// A mechanic that never calls the chat model has no chat count to show.
+	assert_eq!(skills[1], "–");
+	assert_eq!(skills[2], "0");
+
+	let resolve: Vec<&str> = table
+		.lines()
+		.find(|line| line.starts_with("resolve"))
+		.expect("resolve row")
+		.split_whitespace()
+		.collect();
+	// A mechanic that only decides has no decision calls to show.
+	assert_eq!(resolve[1], "0");
+	assert_eq!(resolve[2], "–");
+
+	let hindsight: Vec<&str> = table
+		.lines()
+		.find(|line| line.starts_with("hindsight"))
+		.expect("hindsight row")
+		.split_whitespace()
+		.collect();
+	// Hindsight runs locally: no API time, no tokens, no cost.
+	assert_eq!(hindsight[2], "–");
+	assert_eq!(hindsight[4], "–");
+	assert_eq!(hindsight[5], "local");
+	assert_eq!(hindsight[6], "–");
+}

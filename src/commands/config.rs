@@ -233,9 +233,13 @@ pub fn execute(args: &ConfigArgs, mut config: Config) -> Result<(), anyhow::Erro
 
 	if let Some(theme) = &args.markdown_theme {
 		let valid_themes = octomind::session::chat::markdown::MarkdownTheme::all_themes();
-		if valid_themes.contains(&theme.as_str()) {
+		if theme
+			.parse::<octomind::session::chat::markdown::MarkdownTheme>()
+			.is_ok()
+		{
+			let theme = theme.to_lowercase();
 			config.markdown_theme = theme.clone();
-			changes.push(("markdown theme".to_string(), theme.clone()));
+			changes.push(("markdown theme".to_string(), theme));
 		} else {
 			block_open("config", None);
 			block_close_err(

@@ -253,8 +253,11 @@ fn init_renders_git_inits_and_registers_the_tap() {
 		.collect();
 	assert_eq!(registered, vec!["acme/thing".to_string()]);
 	let tap = tap_dir_of("acme/thing");
+	let link = fs::read_link(&tap).expect("registered as a link to the new repository");
+	// Windows: `read_link` hands back the plain path while `canonicalize` keeps the
+	// verbatim `\\?\` form, so compare both targets resolved.
 	assert_eq!(
-		fs::read_link(&tap).expect("registered as a link to the new repository"),
+		fs::canonicalize(&link).expect("link target"),
 		fs::canonicalize(&dest).expect("canonical dest")
 	);
 }

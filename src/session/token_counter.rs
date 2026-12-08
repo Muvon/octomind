@@ -14,6 +14,8 @@
 
 // Token counting utilities
 
+use crate::providers::ProviderFactory;
+use crate::session::image::{ImageAttachment, ImageProcessor};
 use std::sync::OnceLock;
 use tiktoken_rs::{cl100k_base, CoreBPE};
 
@@ -149,7 +151,7 @@ fn suffix_to_tokens(text: &str, max_tokens: usize) -> &str {
 ///
 /// Based on: <https://github.com/openai/openai-cookbook/blob/main/examples/How_to_count_tokens_with_tiktoken.ipynb>
 pub fn estimate_message_tokens(message: &crate::session::Message) -> usize {
-	message_tokens(message, true)
+	message_tokens(message, true, None)
 }
 
 /// Tokens of a message as the provider serving `model` will receive it. The
@@ -159,10 +161,59 @@ pub fn estimate_message_tokens(message: &crate::session::Message) -> usize {
 /// inflates every context decision — the compression fire line, the ceiling
 /// margin, cache checkpoints and the pre-flight size check.
 pub fn estimate_sent_message_tokens(message: &crate::session::Message, model: &str) -> usize {
-	message_tokens(message, crate::session::model_utils::model_replays_thinking(model))
+	message_tokens(
+		message,
+		crate::session::model_utils::model_replays_thinking(model),
+		Some(model),
+	)
 }
 
-fn message_tokens(message: &crate::session::Message, count_thinking: bool) -> usize {
+/// Floor for one image: OpenAI's low-detail figure, which is the flat estimate
+/// this replaced. No vision provider bills less for a real image.
+const MIN_IMAGE_TOKENS: usize = 85;
+
+/// How a provider bills an attached image, per what that provider publishes.
+enum ImageBilling {
+	/// OpenAI: an 85-token base plus 170 per 512x512 tile, so an image at the
+	/// 1568x1568 transmission cap costs 85 + 170 * 16.
+	OpenAiTiles,
+	/// Anthropic's published width * height / 750. Providers that publish no
+	/// formula land close to it: zai's 14px patches with a 2x2 merge work out
+	/// to about width * height / 784.
+	PixelsPer750,
+}
+
+fn image_billing(model: Option<&str>) -> ImageBilling {
+	// An unresolvable model (unknown provider, unsupported name) has no
+	// published formula; the pixel figure is the conservative one to use.
+	let is_openai = model
+		.and_then(|model| ProviderFactory::get_provider_for_model(model).ok())
+		.is_some_and(|(provider, _)| provider.name() == "openai");
+	if is_openai {
+		ImageBilling::OpenAiTiles
+	} else {
+		ImageBilling::PixelsPer750
+	}
+}
+
+/// Tokens one attached image adds to the request. Dimensions are the post-resize
+/// size actually sent; an attachment that was never processed carries none and is
+/// priced at the transmission cap, because a large image counted as free would let
+/// the context grow past the provider's window unnoticed.
+fn image_tokens(image: &ImageAttachment, model: Option<&str>) -> usize {
+	let (width, height) = image
+		.dimensions
+		.unwrap_or((ImageProcessor::MAX_WIDTH, ImageProcessor::MAX_HEIGHT));
+	let (width, height) = (u64::from(width), u64::from(height));
+	let tokens = match image_billing(model) {
+		// The low-detail base charge is the same 85 as the floor.
+		ImageBilling::OpenAiTiles => MIN_IMAGE_TOKENS as u64 + 170 * width.div_ceil(512) * height.div_ceil(512),
+		ImageBilling::PixelsPer750 => width * height / 750,
+	};
+	(tokens as usize).max(MIN_IMAGE_TOKENS)
+}
+
+fn message_tokens(message: &crate::session::Message, count_thinking: bool, model: Option<&str>) -> usize {
 	let mut tokens = 0;
 
 	// Per-message overhead (OpenAI formula: 3 tokens for message formatting)
@@ -200,9 +251,9 @@ fn message_tokens(message: &crate::session::Message, count_thinking: bool) -> us
 		tokens += 1;
 	}
 
-	// Count image tokens if present
+	// Count image tokens if present, as the provider serving `model` bills them
 	if let Some(images) = &message.images {
-		tokens += images.len() * 85;
+		tokens += images.iter().map(|image| image_tokens(image, model)).sum::<usize>();
 	}
 
 	tokens
@@ -210,20 +261,24 @@ fn message_tokens(message: &crate::session::Message, count_thinking: bool) -> us
 
 // Estimate tokens for multiple messages
 pub fn estimate_session_tokens(messages: &[crate::session::Message]) -> usize {
-	session_tokens(messages, true)
+	session_tokens(messages, true, None)
 }
 
 /// `estimate_session_tokens` as the provider serving `model` receives it.
 pub fn estimate_sent_session_tokens(messages: &[crate::session::Message], model: &str) -> usize {
-	session_tokens(messages, crate::session::model_utils::model_replays_thinking(model))
+	session_tokens(
+		messages,
+		crate::session::model_utils::model_replays_thinking(model),
+		Some(model),
+	)
 }
 
-fn session_tokens(messages: &[crate::session::Message], count_thinking: bool) -> usize {
+fn session_tokens(messages: &[crate::session::Message], count_thinking: bool, model: Option<&str>) -> usize {
 	let mut total = 0;
 
 	// Count each message
 	for msg in messages {
-		total += message_tokens(msg, count_thinking);
+		total += message_tokens(msg, count_thinking, model);
 	}
 
 	// Add conversation priming overhead (OpenAI formula: +3 for <|start|>assistant<|message|>)
@@ -240,7 +295,7 @@ pub fn estimate_full_context_tokens(
 	messages: &[crate::session::Message],
 	tools: Option<&[crate::mcp::McpFunction]>,
 ) -> usize {
-	full_context_tokens(messages, tools, true)
+	full_context_tokens(messages, tools, true, None)
 }
 
 /// `estimate_full_context_tokens` as the provider serving `model` receives it —
@@ -254,6 +309,7 @@ pub fn estimate_sent_full_context_tokens(
 		messages,
 		tools,
 		crate::session::model_utils::model_replays_thinking(model),
+		Some(model),
 	)
 }
 
@@ -284,9 +340,10 @@ fn full_context_tokens(
 	messages: &[crate::session::Message],
 	tools: Option<&[crate::mcp::McpFunction]>,
 	count_thinking: bool,
+	model: Option<&str>,
 ) -> usize {
 	// Start with session tokens (includes all messages including system message)
-	let mut total = session_tokens(messages, count_thinking);
+	let mut total = session_tokens(messages, count_thinking, model);
 
 	// Add tool definition tokens if present
 	if let Some(tool_list) = tools {

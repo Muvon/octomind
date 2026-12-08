@@ -131,20 +131,106 @@ fn message_tokens_count_name_tool_calls_and_images() {
 	assert!(estimate_message_tokens(&with_tools) > base);
 
 	let mut with_images = msg("user", "text");
-	with_images.images = Some(vec![
-		ImageAttachment {
-			data: ImageData::Base64("x".to_string()),
-			media_type: "image/png".to_string(),
-			source_type: SourceType::Clipboard,
-			dimensions: None,
-			size_bytes: None,
-		};
-		2
-	]);
-	// Flat 85 tokens per image.
+	with_images.images = Some(vec![image(Some((1024, 1024))); 2]);
+	// Priced from the sent dimensions, not a flat figure: without a provider,
+	// each 1024x1024 image costs 1024 * 1024 / 750.
 	assert_eq!(
 		estimate_message_tokens(&with_images),
-		estimate_message_tokens(&msg("user", "text")) + 170
+		estimate_message_tokens(&msg("user", "text")) + 2 * (1024 * 1024 / 750)
+	);
+}
+
+fn image(dimensions: Option<(u32, u32)>) -> ImageAttachment {
+	ImageAttachment {
+		data: ImageData::Base64("x".to_string()),
+		media_type: "image/png".to_string(),
+		source_type: SourceType::Clipboard,
+		dimensions,
+		size_bytes: None,
+	}
+}
+
+/// Tokens the listed images add to a message, priced as the given model's provider would.
+fn image_cost(dimensions: &[Option<(u32, u32)>], model: Option<&str>) -> usize {
+	let plain = msg("user", "text");
+	let mut with_images = msg("user", "text");
+	with_images.images = Some(dimensions.iter().copied().map(image).collect());
+	let (base, counted) = match model {
+		Some(model) => (
+			estimate_sent_message_tokens(&plain, model),
+			estimate_sent_message_tokens(&with_images, model),
+		),
+		None => (estimate_message_tokens(&plain), estimate_message_tokens(&with_images)),
+	};
+	counted - base
+}
+
+#[test]
+fn openai_image_tokens_follow_the_tile_formula() {
+	// 85 base + 170 per 512px tile: 1024x1024 covers 2x2 tiles.
+	assert_eq!(image_cost(&[Some((1024, 1024))], Some("openai:gpt-5")), 85 + 170 * 4);
+	// 1568 is the transmission cap, and 4x4 tiles.
+	assert_eq!(image_cost(&[Some((1568, 1568))], Some("openai:gpt-5")), 85 + 170 * 16);
+	// Tiles are counted per axis and a partial tile counts whole: 700x1100 is 2x3.
+	assert_eq!(image_cost(&[Some((700, 1100))], Some("openai:gpt-5")), 85 + 170 * 2 * 3);
+}
+
+#[test]
+fn anthropic_image_tokens_follow_the_pixel_formula() {
+	// Anthropic publishes width * height / 750.
+	assert_eq!(
+		image_cost(&[Some((1000, 1000))], Some("anthropic:claude-sonnet-4-6")),
+		1_333
+	);
+	assert_eq!(
+		image_cost(&[Some((1568, 1568))], Some("anthropic:claude-sonnet-4-6")),
+		3_278
+	);
+}
+
+#[test]
+fn providers_without_a_published_formula_use_the_pixel_estimate() {
+	// zai publishes no image formula; its patch maths lands near w*h/750.
+	assert_eq!(image_cost(&[Some((1000, 1000))], Some("zai:glm-5.3")), 1_333);
+	// An unresolvable model cannot be dispatched and takes the same fallback.
+	assert_eq!(image_cost(&[Some((1000, 1000))], Some("no-such-provider:model")), 1_333);
+	// So does the model-less estimate used where no provider is known.
+	assert_eq!(image_cost(&[Some((1000, 1000))], None), 1_333);
+}
+
+#[test]
+fn image_without_dimensions_is_priced_at_the_transmission_cap() {
+	// Nothing recorded the sent size, so the estimate assumes the 1568 cap.
+	assert_eq!(image_cost(&[None], Some("openai:gpt-5")), 85 + 170 * 16);
+	assert_eq!(image_cost(&[None], Some("anthropic:claude-sonnet-4-6")), 3_278);
+}
+
+#[test]
+fn image_tokens_never_go_below_the_old_flat_estimate() {
+	for model in [None, Some("openai:gpt-5"), Some("zai:glm-5.3")] {
+		for size in [(0, 0), (1, 1), (10, 10), (300, 200)] {
+			assert!(
+				image_cost(&[Some(size)], model) >= 85,
+				"model={model:?} size={size:?} undercounted"
+			);
+		}
+	}
+	// A tiny image costs nothing by the pixel formula; the floor applies.
+	assert_eq!(image_cost(&[Some((10, 10))], Some("zai:glm-5.3")), 85);
+	// A degenerate or oversized dimension pair still costs at least the floor.
+	assert!(image_cost(&[Some((u32::MAX, u32::MAX))], Some("zai:glm-5.3")) > 3_278);
+}
+
+#[test]
+fn message_with_two_images_sums_both() {
+	assert_eq!(
+		image_cost(&[Some((1024, 1024)), Some((1024, 1024))], Some("openai:gpt-5")),
+		2 * (85 + 170 * 4)
+	);
+	// Different sizes add their own estimate.
+	assert_eq!(
+		image_cost(&[Some((1024, 1024)), Some((2048, 2048))], Some("openai:gpt-5")),
+		(85 + 170 * 4) + (85 + 170 * 16)
 	);
 }
 

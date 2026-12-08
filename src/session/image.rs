@@ -66,8 +66,8 @@ pub struct ImageProcessor;
 
 impl ImageProcessor {
 	/// Maximum dimensions for API transmission (Anthropic limits)
-	const MAX_WIDTH: u32 = 1568;
-	const MAX_HEIGHT: u32 = 1568;
+	pub const MAX_WIDTH: u32 = 1568;
+	pub const MAX_HEIGHT: u32 = 1568;
 	const MAX_FILE_SIZE: u64 = 5 * 1024 * 1024; // 5MB
 
 	/// Load image from file path

@@ -12,6 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+use crate::session::chat::test_support::EnvGuard;
+
 #[cfg(test)]
 mod tests {
 	use crate::directories::test_support::SharedDataDir;
@@ -1151,4 +1153,211 @@ async fn a_namespace_change_retires_a_reference_loaded_skill_even_into_its_owner
 	assert!(messages[3].content.contains("OWN-W"), "{}", messages[3].content);
 
 	cleanup_session(&sid);
+}
+
+/// A TAP validator follow-up is an instruction like a skill body: retirement
+/// replaces it with a note and drops the cache breakpoint, whatever
+/// namespace is kept.
+#[test]
+fn a_validation_note_is_retired_unconditionally() {
+	let mut messages = [
+		crate::session::Message {
+			role: "user".into(),
+			content: "<validation skill=\"reviewer/check\">\nrun the checks\n</validation>".into(),
+			cached: true,
+			cache_ttl: Some("1h".to_string()),
+			..Default::default()
+		},
+		crate::session::Message {
+			role: "assistant".into(),
+			content: "<validation skill=\"reviewer/check\">\nkeep me\n</validation>".into(),
+			cached: true,
+			..Default::default()
+		},
+	];
+
+	crate::mcp::runtime::skill::retire_tap_skill_bodies(&mut messages, None);
+
+	assert_eq!(
+		messages[0].content,
+		"<system-note>An earlier TAP skill validator is no longer active.</system-note>"
+	);
+	assert!(!messages[0].cached, "a retired body must not keep a cache marker");
+	assert_eq!(messages[0].cache_ttl, None, "and must drop the TTL override");
+	assert!(
+		messages[1].content.contains("keep me"),
+		"only user turns are instructions"
+	);
+}
+
+/// A legacy skill body that names no source survives only when the same-named
+/// local skill still exists under the working directory.
+#[tokio::test]
+#[serial_test::serial]
+async fn a_legacy_skill_body_whose_skill_is_gone_is_retired() {
+	// A temp home keeps the one-shot legacy-skill migration away from the real
+	// ~/.agents/skills. Windows ignores HOME (Known Folder API); the unique
+	// skill name keeps the lookup a miss there too.
+	let _env = EnvGuard::new(&["HOME"]);
+	let home = tempfile::tempdir().expect("home");
+	std::env::set_var("HOME", home.path());
+	let _data = crate::directories::test_support::SharedDataDir::new();
+	let project = tempfile::tempdir().expect("project");
+	std::fs::create_dir_all(project.path().join(".agents/skills")).expect("skills dir");
+	let sid = "__skilltests_legacy_gone".to_string();
+
+	crate::session::context::with_session_id(sid.clone(), async {
+		crate::session::context::set_session_workdir(&sid, project.path().to_path_buf());
+		let mut messages = [crate::session::Message {
+			role: "user".into(),
+			content: "<skill name=\"gone-skill-9c41\">\nOLD INSTRUCTIONS\n</skill>".into(),
+			cached: true,
+			..Default::default()
+		}];
+
+		crate::mcp::runtime::skill::retire_tap_skill_bodies(&mut messages, None);
+
+		assert_eq!(
+			messages[0].content,
+			"<system-note>Earlier skill 'gone-skill-9c41' is no longer active; its instructions are not replayed.</system-note>"
+		);
+		assert!(!messages[0].cached, "a retired body must not keep a cache marker");
+	})
+	.await;
+
+	crate::session::context::cleanup_session(&sid);
+}
+
+/// A body tagged with source local is positively identified: no lookup and no
+/// rewrite, even when no skill of that name is installed here.
+#[test]
+fn a_locally_sourced_skill_body_is_left_alone() {
+	let content = "<skill name=\"gone-skill-9c41\" source=\"local\">\nBODY\n</skill>";
+	let mut messages = [crate::session::Message {
+		role: "user".into(),
+		content: content.into(),
+		..Default::default()
+	}];
+
+	crate::mcp::runtime::skill::retire_tap_skill_bodies(&mut messages, None);
+
+	assert_eq!(messages[0].content, content);
+}
+
+/// The legacy home/.config/agents/skills directory is folded into the shared
+/// home/.agents/skills: a free name moves, and the emptied legacy directory
+/// goes away.
+#[test]
+fn legacy_global_skills_are_moved_into_the_shared_directory() {
+	let home = tempfile::tempdir().expect("home");
+	let legacy = home.path().join(".config/agents/skills");
+	let global = home.path().join(".agents/skills");
+	std::fs::create_dir_all(legacy.join("moved-skill")).expect("legacy skill dir");
+	std::fs::write(
+		legacy.join("moved-skill/SKILL.md"),
+		"---\nname: moved-skill\ndescription: Legacy\n---\n\nMOVED\n",
+	)
+	.expect("legacy skill file");
+
+	crate::mcp::runtime::skill::migrate_legacy_global_skills(home.path());
+
+	assert!(
+		global.join("moved-skill/SKILL.md").is_file(),
+		"a name nobody holds moves into the shared directory"
+	);
+	assert!(!legacy.exists(), "the emptied legacy directory is removed");
+}
+
+/// A legacy skill whose name the shared directory already holds stays where it
+/// is: an empty shared directory is not replaced, so the legacy skill keeps its
+/// body, and a legacy directory that still holds an entry is not removed.
+#[test]
+fn a_legacy_skill_whose_name_is_taken_stays_in_the_legacy_directory() {
+	let home = tempfile::tempdir().expect("home");
+	let legacy = home.path().join(".config/agents/skills");
+	let global = home.path().join(".agents/skills");
+	let body = "---\nname: kept-skill\ndescription: Legacy\n---\n\nLEGACY\n";
+	std::fs::create_dir_all(global.join("kept-skill")).expect("shared skill dir");
+	std::fs::create_dir_all(legacy.join("kept-skill")).expect("legacy skill dir");
+	std::fs::write(legacy.join("kept-skill/SKILL.md"), body).expect("legacy skill file");
+
+	crate::mcp::runtime::skill::migrate_legacy_global_skills(home.path());
+
+	let mut shared = std::fs::read_dir(global.join("kept-skill")).expect("shared skill dir");
+	assert!(
+		shared.next().is_none(),
+		"the shared directory is not replaced by the legacy skill"
+	);
+	assert_eq!(
+		std::fs::read_to_string(legacy.join("kept-skill/SKILL.md")).expect("legacy file survives"),
+		body,
+		"the legacy skill keeps its own body"
+	);
+	assert!(
+		legacy.exists(),
+		"a legacy directory that still holds an entry is not removed"
+	);
+}
+
+/// Puts the thread-local session working directory back when the test ends, so a
+/// failing assertion cannot leave later tests reading a deleted tempdir.
+#[cfg(unix)]
+struct ThreadWorkdirGuard(std::path::PathBuf);
+
+#[cfg(unix)]
+impl ThreadWorkdirGuard {
+	fn set(path: &std::path::Path) -> Self {
+		let previous = std::env::current_dir().expect("current dir");
+		crate::mcp::set_session_working_directory(path.to_path_buf());
+		Self(previous)
+	}
+}
+
+#[cfg(unix)]
+impl Drop for ThreadWorkdirGuard {
+	fn drop(&mut self) {
+		crate::mcp::set_session_working_directory(self.0.clone());
+	}
+}
+
+/// Listing and name lookup see the project's skills and skip everything in the
+/// directory that is not a skill, while a path-shaped name resolves to nothing.
+#[cfg(unix)]
+#[test]
+#[serial_test::serial]
+fn a_project_skill_is_listed_and_found_by_name_never_by_path() {
+	// unix-only: dirs::home_dir() reads HOME here; on Windows it uses the Known
+	// Folder API, so the developer's real ~/.agents/skills could add entries.
+	let _env = EnvGuard::new(&["HOME"]);
+	let home = tempfile::tempdir().expect("home");
+	std::env::set_var("HOME", home.path());
+	let _data = crate::directories::test_support::SharedDataDir::new();
+	let project = tempfile::tempdir().expect("project");
+	let skills = project.path().join(".agents/skills");
+	std::fs::create_dir_all(skills.join("alpha-skill")).expect("skill dir");
+	std::fs::write(
+		skills.join("alpha-skill/SKILL.md"),
+		"---\nname: alpha-skill\ndescription: Alpha\n---\n\nALPHA BODY\n",
+	)
+	.expect("skill file");
+	std::fs::write(skills.join("plain-file"), "not a directory").expect("plain file");
+	std::fs::create_dir_all(skills.join("no-manifest")).expect("dir without SKILL.md");
+	std::fs::create_dir_all(skills.join("bad-manifest")).expect("dir with a broken manifest");
+	std::fs::write(skills.join("bad-manifest/SKILL.md"), "garbage\n").expect("broken manifest");
+
+	let _workdir = ThreadWorkdirGuard::set(project.path());
+
+	let listed: Vec<String> = crate::mcp::runtime::skill::find_all_skills_with_details()
+		.into_iter()
+		.map(|entry| entry.reference)
+		.collect();
+	assert_eq!(listed, ["alpha-skill"], "only the readable, named skill is listed");
+
+	let found = crate::mcp::runtime::skill::find_skill_by_name_pub("alpha-skill").expect("found by name");
+	assert!(found.2.contains("ALPHA BODY"), "the body comes back: {}", found.2);
+	assert!(
+		crate::mcp::runtime::skill::find_skill_by_name_pub("../alpha-skill").is_none(),
+		"a name is one path component"
+	);
+	assert!(crate::mcp::runtime::skill::find_skill_by_name_pub("skills/alpha-skill").is_none());
 }

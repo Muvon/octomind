@@ -914,3 +914,124 @@ async fn authored_role_is_private_but_its_run_resumes_the_selected_manifest() {
 		.0;
 	assert!(guessed.is_error());
 }
+
+#[tokio::test]
+async fn a_failed_workflow_reports_failure_and_banks_no_spend() {
+	// A bank of its own: the process-wide one is shared with every other test,
+	// so draining it would both see their spend and take it from them.
+	crate::session::external_spend::isolated(async {
+		crate::session::context::with_session_id("wf-failure".to_string(), async {
+			crate::session::external_spend::take();
+			let (status, content) = workflow_handback(
+				"digest",
+				"tap-workflow-digest-000002",
+				Some(Err(anyhow::anyhow!("step 2 exited with code 1"))),
+			);
+			assert_eq!(status, TapJobStatus::Failed);
+			assert!(
+				content.contains("failed") && content.contains("code 1"),
+				"got: {content}"
+			);
+			assert_eq!(
+				crate::session::external_spend::take(),
+				0.0,
+				"a workflow that failed banked nothing through the handback"
+			);
+		})
+		.await;
+	})
+	.await;
+}
+
+#[tokio::test]
+#[serial]
+async fn workflow_without_a_name_lists_the_installed_ones_and_runs_nothing() {
+	let guard = SharedDataDir::new();
+	// What the listing enumerates: a workflow in the built-in tap's clone.
+	let wf_dir = guard
+		.path()
+		.join("taps")
+		.join("muvon")
+		.join("octomind-tap")
+		.join("workflows");
+	std::fs::create_dir_all(&wf_dir).expect("workflows dir");
+	std::fs::write(
+		wf_dir.join("list-probe.toml"),
+		"description = \"Summarize a changelog\"\n[[steps]]\nname = \"s\"\nrole = \"developer\"\nprompt = \"Summarize:\\n{{input}}\"\n",
+	)
+	.expect("write workflow");
+	let session_id = "__tapunit_workflow_list".to_string();
+
+	let (out, jobs) = crate::session::context::with_session_id(session_id.clone(), async {
+		let out = execute_tap_command(&tap_call(json!({"action": "workflow"})), &unit_config())
+			.await
+			.expect("dispatch");
+		(out, tap_runs::list_jobs().len())
+	})
+	.await;
+	tap_runs::clear_for_session(&session_id);
+
+	assert!(!out.is_error(), "content: {}", out.extract_content());
+	let payload: serde_json::Value = serde_json::from_str(&out.extract_content()).expect("list payload is JSON");
+	let listed = payload["workflows"].as_array().expect("workflows is a list");
+	let probe = listed
+		.iter()
+		.find(|entry| entry["name"] == "list-probe")
+		.unwrap_or_else(|| panic!("the installed workflow is listed: {payload}"));
+	assert_eq!(probe["description"], "Summarize a changelog");
+	assert_eq!(probe["source_tap"], "muvon/tap");
+	assert_eq!(
+		payload["count"].as_u64(),
+		Some(1),
+		"the sandbox tap clone holds exactly one workflow"
+	);
+	assert!(
+		payload["usage"].as_str().unwrap_or_default().contains("name="),
+		"the answer must say how to run one: {payload}"
+	);
+	assert_eq!(jobs, 0, "listing must not start anything");
+}
+
+#[tokio::test]
+#[serial]
+async fn a_readonly_run_reports_its_mode_in_the_started_payload() {
+	let guard = SharedDataDir::new();
+	install_rust_agent(guard.path());
+	let session_id = "__tapunit_readonly".to_string();
+
+	// A named role answers routing without the embedding model.
+	let out = crate::session::context::with_session_id(session_id.clone(), async {
+		execute_tap_command(
+			&tap_call(json!({
+				"action": "run",
+				"prompt": RUST_TASK,
+				"role": "developer",
+				"workdir": "/tmp",
+				"readonly": true,
+			})),
+			&unit_config(),
+		)
+		.await
+		.expect("dispatch")
+	})
+	.await;
+
+	assert!(!out.is_error(), "content: {}", out.extract_content());
+	let payload: serde_json::Value = serde_json::from_str(&out.extract_content()).expect("started payload is JSON");
+	assert_eq!(payload["readonly"], json!(true));
+	let id = payload["id"].as_str().expect("id").to_string();
+	// The payload and the job must agree: `--readonly` is what the child reads.
+	let job = crate::session::context::with_session_id(session_id.clone(), async { tap_runs::find_job(&id) }).await;
+	assert!(
+		job.as_ref().is_some_and(|job| job.mode.readonly),
+		"the registered job carries the read-only mode: {job:?}"
+	);
+
+	let status =
+		crate::session::context::with_session_id(session_id.clone(), async { wait_terminal_status(&id).await }).await;
+	assert!(
+		matches!(status, TapJobStatus::Failed | TapJobStatus::Cancelled),
+		"status: {status:?}"
+	);
+	tap_runs::clear_for_session(&session_id);
+}

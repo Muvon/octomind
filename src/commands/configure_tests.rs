@@ -13,6 +13,52 @@
 // limitations under the License.
 
 use super::*;
+use crate::commands::test_support::EnvGuard;
+
+/// The env var every test in this file uses; invented so no developer's shell,
+/// project `.env` or octomind `.env` can supply it by accident.
+const KEY_VAR: &str = "OCTOMIND_CONFIGURE_TEST_KEY";
+
+fn setup_info(name: &'static str, api_key_env: Option<&'static str>, models: &[&str]) -> ProviderSetupInfo {
+	ProviderSetupInfo {
+		name,
+		api_key_env,
+		extra_env: &[],
+		models: models.iter().map(|model| (*model).to_string()).collect(),
+		models_url: None,
+	}
+}
+
+/// A one-request HTTP stub answering with `status` and `body`, so the catalog
+/// reader is exercised without the provider.
+async fn spawn_catalog(status: &'static str, body: serde_json::Value) -> String {
+	use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+	let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+		.await
+		.expect("bind catalog stub");
+	let addr = listener.local_addr().expect("stub address");
+	tokio::spawn(async move {
+		let (mut sock, _) = listener.accept().await.expect("accept catalog request");
+		let mut request = Vec::new();
+		let mut chunk = [0u8; 1024];
+		// Read the request head only: the answer does not depend on it.
+		while !request.windows(4).any(|w| w == b"\r\n\r\n") {
+			match sock.read(&mut chunk).await {
+				Ok(0) | Err(_) => break,
+				Ok(n) => request.extend_from_slice(&chunk[..n]),
+			}
+		}
+		let body = body.to_string();
+		let response = format!(
+			"HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+			body.len()
+		);
+		let _ = sock.write_all(response.as_bytes()).await;
+		let _ = sock.shutdown().await;
+	});
+	format!("http://{addr}/v1/models")
+}
 
 #[test]
 fn configure_changes_only_two_names_and_preserves_comments() {
@@ -141,6 +187,7 @@ fn configure_lists_hub_first_providers_then_skip() {
 		),
 		(provider("anthropic", Some("ANTHROPIC_API_KEY")), None),
 		(provider("chatgpt", None), None),
+		(provider("ollama", None), None),
 	];
 	let plain = |labels: Vec<String>| -> Vec<String> {
 		labels
@@ -157,6 +204,7 @@ fn configure_lists_hub_first_providers_then_skip() {
 			"deepseek — key in ./.env",
 			"anthropic — needs ANTHROPIC_API_KEY",
 			"chatgpt — sign in with your ChatGPT plan",
+			"ollama",
 			"Skip for now — keep the current models",
 		]
 	);
@@ -182,4 +230,173 @@ fn configure_yes_no_defaults_to_yes_and_rejects_other_answers() {
 		assert!(!parse_yes(no).unwrap(), "{no:?}");
 	}
 	assert!(parse_yes("maybe\n").is_err());
+}
+
+#[test]
+fn setup_title_lists_both_routes_and_the_picker_keys() {
+	// Color off or on (an icon sits beside the intro when it is on) must not change the words.
+	let title = octomind::utils::text::strip_ansi(&setup_title());
+	assert!(
+		title.contains(&format!("Octomind v{}", env!("CARGO_PKG_VERSION"))),
+		"{title}"
+	);
+	assert!(title.contains("Where should octomind get its models?"), "{title}");
+	assert!(
+		title.contains("Octomind hub: one sign-in, `auto` picks a model for each job"),
+		"{title}"
+	);
+	assert!(
+		title.contains("Your own provider: use a key you already have."),
+		"{title}"
+	);
+	assert!(title.contains(KEY_SOURCES_HINT), "{title}");
+	assert!(title.contains(KEYS_HINT), "{title}");
+	assert!(
+		title.ends_with("Type to filter, ↑/↓ to move, Enter to choose, Esc to skip."),
+		"the controls line closes the screen"
+	);
+}
+
+#[test]
+#[serial_test::serial]
+fn env_present_ignores_unset_and_blank_values() {
+	let _env = EnvGuard::new(&[KEY_VAR]);
+	std::env::remove_var(KEY_VAR);
+	assert!(!env_present(KEY_VAR).expect("unset is not an error"), "unset");
+
+	std::env::set_var(KEY_VAR, "   ");
+	assert!(
+		!env_present(KEY_VAR).expect("blank is not an error"),
+		"a blank value is no key"
+	);
+
+	std::env::set_var(KEY_VAR, "sk-1");
+	assert!(env_present(KEY_VAR).expect("set is not an error"), "a value is a key");
+}
+
+#[test]
+#[serial_test::serial]
+fn key_source_names_the_shell_then_octominds_env_file() {
+	let _env = EnvGuard::new(&[KEY_VAR, "OCTOMIND_DATA_DIR"]);
+	// This file is part of the binary crate, where the library's cfg(test) data-dir
+	// sandbox does not exist: point the variable at an empty directory instead, so
+	// neither this machine's octomind.env nor its config dir can answer for the test.
+	let data_dir = tempfile::tempdir().expect("temp data dir");
+	std::env::set_var("OCTOMIND_DATA_DIR", data_dir.path());
+
+	std::env::remove_var(KEY_VAR);
+	assert_eq!(key_source(KEY_VAR).expect("no key is not an error"), None);
+
+	std::env::set_var(KEY_VAR, "sk-1");
+	assert_eq!(
+		key_source(KEY_VAR).expect("shell lookup"),
+		Some(KeySource::Shell),
+		"with no file naming the key, the shell is where it came from"
+	);
+
+	let config_dir = get_config_dir().expect("config dir");
+	std::fs::create_dir_all(&config_dir).expect("create config dir");
+	std::fs::write(config_dir.join(ENV_FILE_NAME), format!("{KEY_VAR}=\"sk-2\"\n")).expect("write octomind .env");
+	assert_eq!(
+		key_source(KEY_VAR).expect("file lookup"),
+		Some(KeySource::OctomindEnvFile),
+		"octomind's .env is reported as the source once it holds the key"
+	);
+}
+
+#[test]
+fn env_file_keys_lists_only_names_carrying_a_value() {
+	let dir = tempfile::tempdir().expect("temp dir");
+	let path = dir.path().join(".env");
+	std::fs::write(
+		&path,
+		format!("FILLED=sk-1\nEMPTY=\nBLANK=   \n# comment\n{KEY_VAR}=x\n"),
+	)
+	.expect("write .env");
+
+	let keys = env_file_keys(&path).expect("read .env");
+	let expected = std::collections::HashSet::from(["FILLED".to_string(), KEY_VAR.to_string()]);
+	assert_eq!(keys, expected);
+
+	let missing = dir.path().join("absent.env");
+	assert!(
+		env_file_keys(&missing).expect("a missing file sets nothing").is_empty(),
+		"a missing .env is the normal case, not an error"
+	);
+
+	let err = env_file_keys(dir.path()).expect_err("a directory cannot be read as a .env");
+	let message = format!("{err:#}");
+	assert!(
+		message.contains(&dir.path().display().to_string()),
+		"the error names the file it could not read: {message}"
+	);
+}
+
+#[test]
+fn env_file_keys_reports_a_line_it_cannot_parse() {
+	let dir = tempfile::tempdir().expect("temp dir");
+	let path = dir.path().join(".env");
+	std::fs::write(&path, "GOOD=1\nBROKEN=\"unterminated\n").expect("write .env");
+
+	let err = env_file_keys(&path).expect_err("an unterminated quote is not a dotenv value");
+	let message = format!("{err:#}");
+	assert!(message.contains("could not parse"), "{message}");
+}
+
+#[tokio::test]
+async fn provider_models_uses_the_bundled_list_without_a_catalog_url() {
+	let provider = setup_info("local", None, &["llama-3", "qwen-2"]);
+	assert_eq!(
+		provider_models(&provider).await.expect("bundled list"),
+		["llama-3", "qwen-2"],
+		"a provider that ships its ids needs no request"
+	);
+}
+
+#[tokio::test]
+async fn provider_models_survives_an_unreachable_catalog() {
+	let mut provider = setup_info("openrouter", Some("OPENROUTER_API_KEY"), &[]);
+	// Nothing listens on port 1: the request fails at connect, offline and at once.
+	provider.models_url = Some("http://127.0.0.1:1/v1/models");
+	assert!(
+		provider_models(&provider)
+			.await
+			.expect("a failed list is not a failed setup")
+			.is_empty(),
+		"without a catalog the setup falls back to typing the id"
+	);
+}
+
+#[tokio::test]
+async fn public_models_drops_models_without_tools_and_lists_newest_first() {
+	let url = spawn_catalog(
+		"200 OK",
+		serde_json::json!({"data": [
+			{"id": "old", "created": 10, "supported_parameters": ["tools", "temperature"]},
+			{"id": "text-only", "created": 40, "supported_parameters": ["temperature"]},
+			{"id": "undated", "supported_parameters": ["tools"]},
+			{"id": "new", "created": 30, "supported_parameters": ["tools"]},
+			{"id": "unlisted-parameters", "created": 20},
+		]}),
+	)
+	.await;
+
+	assert_eq!(
+		public_models(&url).await.expect("read catalog"),
+		["new", "unlisted-parameters", "old", "undated"],
+		"newest first, a model that cannot call tools dropped, an unknown parameter list kept"
+	);
+}
+
+#[tokio::test]
+async fn public_models_reports_a_catalog_that_answers_with_an_error() {
+	let url = spawn_catalog("500 Internal Server Error", serde_json::json!({"error": "boom"})).await;
+	let err = public_models(&url).await.expect_err("a 500 is not a catalog");
+	assert!(format!("{err:#}").contains("500"), "{err:#}");
+}
+
+#[tokio::test]
+async fn public_models_reports_a_body_that_is_not_a_catalog() {
+	let url = spawn_catalog("200 OK", serde_json::json!({"unexpected": true})).await;
+	assert!(public_models(&url).await.is_err(), "a payload without data is an error");
 }

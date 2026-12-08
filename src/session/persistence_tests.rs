@@ -951,3 +951,91 @@ fn a_log_that_is_not_zstd_fails_the_load() {
 
 	assert!(load_session_with_runtime_state(&file.path().to_path_buf()).is_err());
 }
+
+// ---- legacy formats and withdrawn messages ----
+
+#[test]
+fn legacy_metadata_reads_only_its_own_prefixes() {
+	let summary = "{\"name\":\"x\"}";
+	let summary_line = format!("SUMMARY: {summary}");
+	assert!(matches!(legacy_metadata(&summary_line), Some(LegacyMetadata::Summary(body)) if body == summary));
+	assert!(matches!(legacy_metadata("INFO: {}"), Some(LegacyMetadata::Info("{}"))));
+	assert!(matches!(
+		legacy_metadata("RESTORATION_POINT: {}"),
+		Some(LegacyMetadata::RestorationPoint)
+	));
+	for prefix in [
+		"API_REQUEST",
+		"API_RESPONSE",
+		"TOOL_CALL",
+		"TOOL_RESULT",
+		"CACHE",
+		"ERROR",
+		"EXCHANGE",
+	] {
+		assert!(
+			matches!(
+				legacy_metadata(&format!("{prefix}: x")),
+				Some(LegacyMetadata::Diagnostic)
+			),
+			"{prefix} is a diagnostic entry"
+		);
+	}
+	assert!(
+		legacy_metadata("SUMMARY:{}").is_none(),
+		"the prefix needs the space separator"
+	);
+	assert!(legacy_metadata("USER: {}").is_none(), "message lines are not metadata");
+	assert!(legacy_metadata("{\"type\":\"SUMMARY\"}").is_none());
+}
+
+#[test]
+fn a_tool_call_marker_after_a_restoration_point_rebuilds_the_assistant_turn() {
+	let restore = restoration_point_line("redo it", "starting over", 1_700_000_050);
+	let marker = tool_call_marker_line("read", "call-1", json!({"path": "src/lib.rs"}));
+	let tool = serde_json::to_string(&tool_response("call-1", "read", "file body")).unwrap();
+
+	let loaded = load_with_lines(&[restore, marker, tool]);
+
+	assert_eq!(loaded.session.messages.len(), 2);
+	let call = &loaded.session.messages[0];
+	assert_eq!(call.role, "assistant");
+	let calls = call.tool_calls.as_ref().expect("tool calls restored");
+	assert_eq!(calls[0]["id"], "call-1");
+	assert_eq!(calls[0]["function"]["name"], "read");
+	assert_eq!(loaded.session.messages[1].role, "tool");
+	assert_eq!(loaded.session.messages[1].tool_call_id.as_deref(), Some("call-1"));
+}
+
+#[test]
+fn messages_past_a_truncation_point_are_recorded_as_withdrawn() {
+	let kept = msg("user", "kept instruction");
+	let kept_line = serde_json::to_string(&kept).unwrap();
+	let dropped = msg("assistant", "dropped answer");
+	let dropped_line = serde_json::to_string(&dropped).unwrap();
+	let truncation = truncation_point_line(1, 1_700_000_100);
+	let header = summary_line("withdrawal", 1_700_000_000);
+	let file = write_session(&[&header, &kept_line, &dropped_line, &truncation]);
+
+	let end = std::fs::metadata(file.path()).expect("metadata").len();
+	let withdrawn = withdrawn_messages(file.path(), end).expect("scan");
+
+	assert!(withdrawn.contains_archived(&dropped));
+	assert!(!withdrawn.contains_archived(&kept));
+
+	// The dropped frame's own position is withdrawn...
+	let mut log = SessionLog::open(file.path()).expect("open");
+	let mut dropped_position = None;
+	while let Some(line) = log.next().transpose().expect("read") {
+		if line == dropped_line {
+			dropped_position = Some((log.frame_bounds().0, log.frame_line()));
+		}
+	}
+	let (frame, line) = dropped_position.expect("dropped line found");
+	assert!(withdrawn.contains_position(frame, line, 0));
+
+	// ...and a message carrying the dropped one's fingerprint is withdrawn
+	// wherever it sits, while the kept one is not.
+	assert!(withdrawn.contains_position(0, 1, withdrawal_fingerprint(&dropped)));
+	assert!(!withdrawn.contains_position(0, 1, withdrawal_fingerprint(&kept)));
+}

@@ -399,6 +399,21 @@ fn test_set_valid_theme_persists() {
 
 #[test]
 #[serial]
+fn test_set_theme_accepts_capitalised_name_and_saves_lowercase() {
+	let _env = EnvGuard::new(&[DATA_DIR_KEY]);
+	let dir = sandbox("theme-case");
+	std::env::set_var(DATA_DIR_KEY, &dir);
+
+	let mut a = args();
+	a.markdown_theme = Some("Dark".to_string());
+	execute(&a, template_config()).expect("set theme saves");
+
+	let reloaded = Config::load_from_path(&saved_config_path(&dir)).expect("reload");
+	assert_eq!(reloaded.markdown_theme, "dark");
+}
+
+#[test]
+#[serial]
 fn test_system_prompt_set_then_reset_to_default() {
 	let _env = EnvGuard::new(&[DATA_DIR_KEY]);
 	let dir = sandbox("system");

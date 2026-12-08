@@ -191,11 +191,81 @@ fn openai_tile_models_apply_the_documented_resize() {
 }
 
 #[test]
-fn openai_patch_models_follow_the_patch_budget() {
-	// gpt-5.2 uses 32px patches at 1.2 tokens each: 1024x1024 is 32x32 patches.
+fn openai_patch_models_follow_their_own_limits() {
+	// gpt-5.2: 2048 px and 6144 patches, 1.2 tokens a patch at every detail
+	// level. 1024x1024 is 32x32 patches.
 	assert_eq!(image_cost(&[Some((1024, 1024))], Some("openai:gpt-5.2")), 1_229);
-	// The image is reduced to the 2500-patch budget (1600x1600) first: 50x50.
-	assert_eq!(image_cost(&[Some((2048, 2048))], Some("openai:gpt-5.2")), 3_000);
+	// 4096 patches stay under its budget, so the square bills unreduced.
+	assert_eq!(image_cost(&[Some((2048, 2048))], Some("openai:gpt-5.2")), 4_916);
+	// The pixel limit does the work: 4096x512 fits to 2048x256, 512 patches.
+	assert_eq!(image_cost(&[Some((4096, 512))], Some("openai:gpt-5.2")), 615);
+	// 2560x1080 fits to 2048x864, 1728 patches.
+	assert_eq!(image_cost(&[Some((2560, 1080))], Some("openai:gpt-5.2")), 2_074);
+
+	// gpt-5.4: 2048 px and a 2500-patch budget, the high-detail limits on auto.
+	// 4096 patches exceed it, so the square shrinks to 1600x1600 — 50x50.
+	assert_eq!(image_cost(&[Some((2048, 2048))], Some("openai:gpt-5.4")), 3_000);
+	// The pixel limit already brings 2560x1080 to 1728 patches, under the budget.
+	assert_eq!(image_cost(&[Some((2560, 1080))], Some("openai:gpt-5.4")), 2_074);
+	// 2048x1600 tells the documented factor from a plain sqrt(budget/patches):
+	// 3200 patches shrink by sqrt(1024*2500/(2048*1600)) = 0.88388348, adjusted
+	// to 0.875 by 56/56.5685 and 44/44.1942, leaving 1792x1400 = 56x44 patches.
+	assert_eq!(image_cost(&[Some((2048, 1600))], Some("openai:gpt-5.4")), 2_957);
+
+	// gpt-5.5: 6000 px and 10,000 patches, both applied.
+	// 6000x6000 spans 35,344 patches, shrunk to 3200x3200 = 100x100.
+	assert_eq!(image_cost(&[Some((6000, 6000))], Some("openai:gpt-5.5")), 12_000);
+	assert_eq!(image_cost(&[Some((2048, 2048))], Some("openai:gpt-5.5")), 4_916);
+
+	// gpt-6-astra: 65,535 px and no patch budget, so nothing is reduced.
+	assert_eq!(image_cost(&[Some((2048, 2048))], Some("openai:gpt-6-astra")), 4_916);
+	assert_eq!(image_cost(&[Some((4096, 512))], Some("openai:gpt-6-astra")), 2_458);
+
+	// gpt-4.1-mini: gpt-5.2's limits at 1.62 tokens a patch.
+	assert_eq!(image_cost(&[Some((2048, 2048))], Some("openai:gpt-4.1-mini")), 6_636);
+}
+
+#[test]
+fn openai_patch_table_knows_every_listed_model() {
+	// The 2500-patch row: gpt-5.4 and its mini and nano siblings, snapshots
+	// included. A square of 4096 patches exceeds it and shrinks to 1600x1600.
+	for model in ["gpt-5.4", "gpt-5.4-mini", "gpt-5.4-nano", "gpt-5.4-2026-03-01"] {
+		let name = format!("openai:{model}");
+		assert_eq!(image_cost(&[Some((2048, 2048))], Some(&name)), 3_000, "{model}");
+	}
+
+	// The unbudgeted 65,535-pixel row: astra and the 5.6 models keep the image.
+	for model in ["gpt-6-astra", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna"] {
+		let name = format!("openai:{model}");
+		assert_eq!(image_cost(&[Some((2048, 2048))], Some(&name)), 4_916, "{model}");
+		assert_eq!(image_cost(&[Some((4096, 512))], Some(&name)), 2_458, "{model}");
+	}
+
+	// The fallback row: gpt-5-mini is neither the gpt-5 tile family nor listed,
+	// so it takes 65,535 px and no budget, not the tile row's 630.
+	assert_eq!(image_cost(&[Some((2048, 2048))], Some("openai:gpt-5-mini")), 4_916);
+
+	// Largest input on every row: a 2048 fit leaves 2048x2048 = 4096 patches,
+	// which a 2500 budget shrinks and a 6144 one does not; a 65,535 fit leaves
+	// 2048x2048 patches unbudgeted, billed at 4_194_304 * 1.2 rounded up.
+	assert_eq!(image_cost(&[Some((u32::MAX, u32::MAX))], Some("openai:gpt-5.2")), 4_916);
+	assert_eq!(image_cost(&[Some((u32::MAX, u32::MAX))], Some("openai:gpt-5.4")), 3_000);
+	assert_eq!(
+		image_cost(&[Some((u32::MAX, u32::MAX))], Some("openai:gpt-5.5")),
+		12_000
+	);
+	assert_eq!(
+		image_cost(&[Some((u32::MAX, u32::MAX))], Some("openai:gpt-4.1-mini")),
+		6_636
+	);
+	for model in ["gpt-6-astra", "gpt-5-mini"] {
+		let name = format!("openai:{model}");
+		assert_eq!(
+			image_cost(&[Some((u32::MAX, u32::MAX))], Some(&name)),
+			5_033_165,
+			"{model}"
+		);
+	}
 }
 
 #[test]
@@ -214,7 +284,8 @@ fn anthropic_image_tokens_follow_the_pixel_formula() {
 #[test]
 fn providers_without_a_published_formula_use_the_pixel_estimate() {
 	// zai publishes no image formula; its patch maths lands near w*h/750.
-	assert_eq!(image_cost(&[Some((1000, 1000))], Some("zai:glm-5.3")), 1_333);
+	// GLM-5.3-Flash is the multimodal one — plain glm-5.3 is text-only.
+	assert_eq!(image_cost(&[Some((1000, 1000))], Some("zai:glm-5.3-flash")), 1_333);
 	// An unresolvable model cannot be dispatched and takes the same fallback.
 	assert_eq!(image_cost(&[Some((1000, 1000))], Some("no-such-provider:model")), 1_333);
 	// So does the model-less estimate used where no provider is known.
@@ -235,12 +306,20 @@ fn image_without_dimensions_is_priced_at_the_transmission_cap() {
 	// Nothing recorded the sent size, so the estimate assumes the 1568 cap,
 	// which the documented resize brings back down to 768x768.
 	assert_eq!(image_cost(&[None], Some("openai:gpt-4o")), 85 + 170 * 4);
+	// A patch model prices the same cap by its own rule: 1568x1568 is 49x49
+	// patches, under gpt-5.2's budget.
+	assert_eq!(image_cost(&[None], Some("openai:gpt-5.2")), 2_882);
 	assert_eq!(image_cost(&[None], Some("anthropic:claude-sonnet-4-6")), 3_278);
 }
 
 #[test]
 fn image_tokens_never_go_below_the_old_flat_estimate() {
-	for model in [None, Some("openai:gpt-4o"), Some("zai:glm-5.3")] {
+	for model in [
+		None,
+		Some("openai:gpt-4o"),
+		Some("openai:gpt-5.2"),
+		Some("zai:glm-5.3-flash"),
+	] {
 		for size in [(0, 0), (1, 1), (10, 10), (300, 200)] {
 			assert!(
 				image_cost(&[Some(size)], model) >= 85,
@@ -249,9 +328,15 @@ fn image_tokens_never_go_below_the_old_flat_estimate() {
 		}
 	}
 	// A tiny image costs nothing by the pixel formula; the floor applies.
-	assert_eq!(image_cost(&[Some((10, 10))], Some("zai:glm-5.3")), 85);
+	assert_eq!(image_cost(&[Some((10, 10))], Some("zai:glm-5.3-flash")), 85);
+	// Zero-sized and maximum-sized inputs floor the same way on every rule:
+	// no tiles and no patches bill nothing, and the pixel limit caps the largest.
+	assert_eq!(image_cost(&[Some((0, 0))], Some("openai:gpt-4o")), 85);
+	assert_eq!(image_cost(&[Some((0, 0))], Some("openai:gpt-5.2")), 85);
+	// u32::MAX squared fits gpt-5.2's 2048 px limit to 2048x2048, 4096 patches.
+	assert_eq!(image_cost(&[Some((u32::MAX, u32::MAX))], Some("openai:gpt-5.2")), 4_916);
 	// A degenerate or oversized dimension pair still costs at least the floor.
-	assert!(image_cost(&[Some((u32::MAX, u32::MAX))], Some("zai:glm-5.3")) > 3_278);
+	assert!(image_cost(&[Some((u32::MAX, u32::MAX))], Some("zai:glm-5.3-flash")) > 3_278);
 }
 
 #[test]

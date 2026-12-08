@@ -182,18 +182,38 @@ const OPENAI_TILE_MAX_SHORT_SIDE: u64 = 768;
 /// Then bills every 512px square of what is left.
 const OPENAI_TILE_SIDE: u64 = 512;
 
-/// OpenAI's patch rule reduces an image to 1600x1600, which at 50x50 patches is
-/// exactly its 2500-patch budget, so no second pass is needed.
-const OPENAI_PATCH_MAX_SIDE: u64 = 1600;
 const OPENAI_PATCH_SIDE: u64 = 32;
-/// Patches bill at 1.2 tokens each, rounded up; 12/10 keeps that exact.
-const OPENAI_PATCH_TOKEN_NUMERATOR: u64 = 12;
-const OPENAI_PATCH_TOKEN_DENOMINATOR: u64 = 10;
+/// OpenAI's default patch multiplier: 1.2 tokens per patch, exact as 12/10.
+const OPENAI_PATCH_MULTIPLIER: (u64, u64) = (12, 10);
+/// The largest side any OpenAI model accepts; a model that sets no patch budget
+/// is never shrunk below it.
+const OPENAI_MAX_PIXEL_SIDE: u64 = 65_535;
 
 /// Fallback for providers that publish no image formula: Anthropic's own 28px
 /// patch maths works out to about width * height / 784 and zai's patch maths
 /// lands close by, so per-pixel 750 keeps the estimate a little high, never low.
 const PIXELS_PER_IMAGE_TOKEN: u64 = 750;
+
+/// One model's published patch rule: the pixel-dimension limit step A applies,
+/// the patch budget step B resizes to (`None` for a model that sets none), and
+/// the tokens one patch bills, exact as a fraction.
+#[derive(Clone, Copy)]
+struct OpenAiPatchRule {
+	max_side: u64,
+	patch_budget: Option<u64>,
+	multiplier_num: u64,
+	multiplier_den: u64,
+}
+
+/// Shorthand for the rows of `openai_patch_rule`.
+const fn patch_rule(max_side: u64, patch_budget: Option<u64>, multiplier: (u64, u64)) -> OpenAiPatchRule {
+	OpenAiPatchRule {
+		max_side,
+		patch_budget,
+		multiplier_num: multiplier.0,
+		multiplier_den: multiplier.1,
+	}
+}
 
 /// How a provider bills an attached image, resolved once per estimate.
 #[derive(Clone, Copy)]
@@ -202,8 +222,8 @@ enum ImageBilling {
 	NotSent,
 	/// OpenAI's tile rule: a base charge plus a rate per 512px tile.
 	OpenAi { base: u64, tile: u64 },
-	/// OpenAI's patch rule, for the current models the tile table predates.
-	OpenAiPatches,
+	/// OpenAI's patch rule, with the limits of the model it prices.
+	OpenAiPatches(OpenAiPatchRule),
 	/// Width * height / 750, a little above Anthropic's own rate: the stand-in
 	/// for every provider without a rule of its own.
 	PixelsPer750,
@@ -240,16 +260,17 @@ fn image_billing(model: Option<&str>) -> ImageBilling {
 	}
 	match openai_tile_rate(&actual_model) {
 		Some((base, tile)) => ImageBilling::OpenAi { base, tile },
-		None => ImageBilling::OpenAiPatches,
+		None => ImageBilling::OpenAiPatches(openai_patch_rule(&actual_model)),
 	}
 }
 
-/// The published tile rates for the OpenAI models that still bill by tiles.
-/// A dated snapshot (`gpt-4o-2024-08-06`) lands on its family; every other
-/// current model is patch-based. The deprecated and nano multipliers
-/// (gpt-4.1-mini 1.62, gpt-5-nano 1.5, o4-mini 1.72, gpt-4.1-nano 2.46) stay on
-/// the 1.2 patch rate on purpose: they are being retired, so a table that would
-/// outlive them is not worth the branch.
+/// The published tile rates for the OpenAI models that still bill by tiles
+/// (<https://developers.openai.com/api/docs/guides/images-vision>); octomind
+/// sends no `detail`, so these are the `auto` rates. A dated snapshot
+/// (`gpt-4o-2024-08-06`) lands on its family; every other current model is
+/// patch-based. The deprecated multipliers (gpt-5-nano 1.5, o4-mini 1.72,
+/// gpt-4.1-nano 2.46) stay on the 1.2 patch rate on purpose: they are being
+/// retired, so a table that would outlive them is not worth the branch.
 fn openai_tile_rate(model: &str) -> Option<(u64, u64)> {
 	let model = model.to_ascii_lowercase();
 	if is_model_family(&model, "gpt-4o-mini") {
@@ -268,6 +289,41 @@ fn openai_tile_rate(model: &str) -> Option<(u64, u64)> {
 		Some((75, 150))
 	} else {
 		None
+	}
+}
+
+/// The published patch rule for every current OpenAI model
+/// (<https://developers.openai.com/api/docs/guides/images-vision>), resolved once
+/// per estimate: the pixel limit `auto` applies, the resizing patch budget that
+/// comes with it, and the per-patch multiplier. Octomind sends no `detail`, so
+/// `auto` is what is priced. A model neither table knows — every deprecated patch
+/// model included — is not shrunk at all, which can only over-count.
+fn openai_patch_rule(model: &str) -> OpenAiPatchRule {
+	let model = model.to_ascii_lowercase();
+	if ["gpt-6-astra", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna"]
+		.iter()
+		.any(|family| is_model_family(&model, family))
+	{
+		// 65,535 px and no budget: the image is kept, and above 30,000 patches the
+		// API rejects the request instead of resizing it.
+		patch_rule(OPENAI_MAX_PIXEL_SIDE, None, OPENAI_PATCH_MULTIPLIER)
+	} else if is_model_family(&model, "gpt-5.5") {
+		// Both limits apply: 6000 px and 10,000 patches.
+		patch_rule(6_000, Some(10_000), OPENAI_PATCH_MULTIPLIER)
+	} else if ["gpt-5.4", "gpt-5.4-mini", "gpt-5.4-nano"]
+		.iter()
+		.any(|family| is_model_family(&model, family))
+	{
+		// 2048 px and 2500 patches, as `high` detail would bill.
+		patch_rule(2_048, Some(2_500), OPENAI_PATCH_MULTIPLIER)
+	} else if is_model_family(&model, "gpt-5.2") {
+		// 2048 px and 6144 patches at every detail level.
+		patch_rule(2_048, Some(6_144), OPENAI_PATCH_MULTIPLIER)
+	} else if is_model_family(&model, "gpt-4.1-mini") {
+		// The one current model that bills 1.62 tokens a patch.
+		patch_rule(2_048, Some(6_144), (162, 100))
+	} else {
+		patch_rule(OPENAI_MAX_PIXEL_SIDE, None, OPENAI_PATCH_MULTIPLIER)
 	}
 }
 
@@ -307,6 +363,28 @@ fn scale_shortest_side_to(width: u64, height: u64, limit: u64) -> (u64, u64) {
 	(width * limit / shortest, height * limit / shortest)
 }
 
+/// Patches an image of this size spans: 32px squares, a partial one counted whole.
+fn patch_count(width: u64, height: u64) -> u64 {
+	width.div_ceil(OPENAI_PATCH_SIDE) * height.div_ceil(OPENAI_PATCH_SIDE)
+}
+
+/// Steps B and C of OpenAI's patch rule: the shrink factor `sqrt(32^2 * budget /
+/// (width * height))`, adjusted by how far each side's patch count rests below the
+/// floored one, and the integer pixel dimensions it leaves. f64 keeps full
+/// precision until the final floor.
+fn resize_to_patch_budget(width: u64, height: u64, patch_budget: u64) -> (u64, u64) {
+	let side = OPENAI_PATCH_SIDE as f64;
+	let (width_f, height_f) = (width as f64, height as f64);
+	let shrink_factor = (side * side * patch_budget as f64 / (width_f * height_f)).sqrt();
+	let width_patches = width_f * shrink_factor / side;
+	let height_patches = height_f * shrink_factor / side;
+	let adjusted = shrink_factor * (width_patches.floor() / width_patches).min(height_patches.floor() / height_patches);
+	(
+		(width_f * adjusted).floor() as u64,
+		(height_f * adjusted).floor() as u64,
+	)
+}
+
 /// Tokens one attached image adds to the request. Dimensions are the post-resize
 /// size actually sent; an attachment that carries none is priced at the
 /// transmission cap, because a large image counted as free would let the context
@@ -323,10 +401,21 @@ fn image_tokens(image: &ImageAttachment, billing: ImageBilling) -> usize {
 			let (width, height) = scale_shortest_side_to(width, height, OPENAI_TILE_MAX_SHORT_SIDE);
 			base + tile * width.div_ceil(OPENAI_TILE_SIDE) * height.div_ceil(OPENAI_TILE_SIDE)
 		}
-		ImageBilling::OpenAiPatches => {
-			let (width, height) = scale_longest_side_to(width, height, OPENAI_PATCH_MAX_SIDE);
-			let patches = width.div_ceil(OPENAI_PATCH_SIDE) * height.div_ceil(OPENAI_PATCH_SIDE);
-			(patches * OPENAI_PATCH_TOKEN_NUMERATOR).div_ceil(OPENAI_PATCH_TOKEN_DENOMINATOR)
+		ImageBilling::OpenAiPatches(rule) => {
+			// Step A: the pixel-dimension limit, then the patches it leaves.
+			let (width, height) = scale_longest_side_to(width, height, rule.max_side);
+			let patches = patch_count(width, height);
+			// Step B: only a model with a budget resizes, and only above it. The
+			// adjustment folds both floored sides back in, so the recount in step C
+			// stays within the budget rather than a few patches over.
+			let (width, height) = match rule.patch_budget {
+				Some(budget) if patches > budget => resize_to_patch_budget(width, height, budget),
+				_ => (width, height),
+			};
+			// Step C: count the patches of the integer dimensions step B left.
+			let patches = patch_count(width, height);
+			// Step D: bill every patch at the model's multiplier, rounded up.
+			(patches * rule.multiplier_num).div_ceil(rule.multiplier_den)
 		}
 		ImageBilling::PixelsPer750 => width * height / PIXELS_PER_IMAGE_TOKEN,
 	};

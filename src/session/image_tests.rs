@@ -339,6 +339,21 @@ fn test_shrink_for_preview_resizes_large_images_only() {
 }
 
 #[test]
+fn test_dimensions_from_bytes_reads_the_header() {
+	// A real 4x4 PNG: the helper reports the encoded size, not a decode.
+	let img = image::RgbImage::from_fn(4, 4, |_, _| image::Rgb([0, 0, 0]));
+	let mut png = std::io::Cursor::new(Vec::new());
+	DynamicImage::ImageRgb8(img)
+		.write_to(&mut png, ImageFormat::Png)
+		.expect("encode png");
+	assert_eq!(dimensions_from_bytes(png.get_ref()), Some((4, 4)));
+
+	// Bytes whose format cannot be sniffed keep the caller on the cap path.
+	assert_eq!(dimensions_from_bytes(b"not an image"), None);
+	assert_eq!(dimensions_from_bytes(&[]), None);
+}
+
+#[test]
 fn test_support_predicates_edge_cases() {
 	// Non-UTF-8 extension, missing extension, extensionless names
 	assert!(!ImageProcessor::is_supported_image(std::path::Path::new(

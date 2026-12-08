@@ -33,6 +33,7 @@ use agent_client_protocol::v1::schema::{
 };
 use agent_client_protocol::v1::{ConnectionTo, Responder};
 use agent_client_protocol::{ByteStreams, Client};
+use base64::Engine as _;
 use tokio::io::AsyncReadExt;
 use tokio::sync::{mpsc, oneshot};
 use tokio_util::compat::{TokioAsyncReadCompatExt, TokioAsyncWriteCompatExt};
@@ -140,13 +141,18 @@ async fn map_prompt_content(blocks: &[ContentBlock], cwd: &Path, max_tokens: usi
 	for block in blocks {
 		match block {
 			ContentBlock::Text(text) => text_parts.push(text.text.clone()),
-			ContentBlock::Image(image) => images.push(crate::session::image::ImageAttachment {
-				data: crate::session::image::ImageData::Base64(image.data.clone()),
-				media_type: image.mime_type.clone(),
-				source_type: crate::session::image::SourceType::Url,
-				dimensions: None,
-				size_bytes: None,
-			}),
+			ContentBlock::Image(image) => {
+				// Decoded only to read the header: the sent size is what the token
+				// estimate prices. A header we cannot read keeps the cap estimate.
+				let bytes = base64::engine::general_purpose::STANDARD.decode(&image.data).ok();
+				images.push(crate::session::image::ImageAttachment {
+					data: crate::session::image::ImageData::Base64(image.data.clone()),
+					media_type: image.mime_type.clone(),
+					source_type: crate::session::image::SourceType::Url,
+					dimensions: bytes.as_deref().and_then(crate::session::image::dimensions_from_bytes),
+					size_bytes: bytes.as_deref().map(|bytes| bytes.len() as u64),
+				})
+			}
 			ContentBlock::Resource(resource) => match &resource.resource {
 				EmbeddedResourceResource::TextResourceContents(text) => {
 					text_parts.push(inline_resource(&text.uri, &text.text, &mut remaining_tokens, false));

@@ -166,13 +166,36 @@ fn image_cost(dimensions: &[Option<(u32, u32)>], model: Option<&str>) -> usize {
 }
 
 #[test]
-fn openai_image_tokens_follow_the_tile_formula() {
-	// 85 base + 170 per 512px tile: 1024x1024 covers 2x2 tiles.
-	assert_eq!(image_cost(&[Some((1024, 1024))], Some("openai:gpt-5")), 85 + 170 * 4);
-	// 1568 is the transmission cap, and 4x4 tiles.
-	assert_eq!(image_cost(&[Some((1568, 1568))], Some("openai:gpt-5")), 85 + 170 * 16);
-	// Tiles are counted per axis and a partial tile counts whole: 700x1100 is 2x3.
-	assert_eq!(image_cost(&[Some((700, 1100))], Some("openai:gpt-5")), 85 + 170 * 2 * 3);
+fn openai_tile_models_apply_the_documented_resize() {
+	// The shortest side is first scaled down to 768, so 1024x1024 becomes
+	// 768x768 = 2x2 tiles and 1568x1568 lands on the same 2x2.
+	assert_eq!(image_cost(&[Some((1024, 1024))], Some("openai:gpt-4o")), 85 + 170 * 4);
+	assert_eq!(image_cost(&[Some((1568, 1568))], Some("openai:gpt-4o")), 85 + 170 * 4);
+	// A short image keeps its size; tiles count per axis, partial tiles whole.
+	assert_eq!(
+		image_cost(&[Some((700, 1100))], Some("openai:gpt-4o")),
+		85 + 170 * 2 * 3
+	);
+	// gpt-5 and gpt-5.1 bill the same rule at 70/140.
+	assert_eq!(image_cost(&[Some((1024, 1024))], Some("openai:gpt-5")), 70 + 140 * 4);
+	// gpt-4o-mini bills the low-detail rate for every image.
+	assert_eq!(
+		image_cost(&[Some((1024, 1024))], Some("openai:gpt-4o-mini")),
+		2_833 + 5_667 * 4
+	);
+	// Dated snapshots match their family.
+	assert_eq!(
+		image_cost(&[Some((1024, 1024))], Some("openai:gpt-4o-2024-08-06")),
+		85 + 170 * 4
+	);
+}
+
+#[test]
+fn openai_patch_models_follow_the_patch_budget() {
+	// gpt-5.2 uses 32px patches at 1.2 tokens each: 1024x1024 is 32x32 patches.
+	assert_eq!(image_cost(&[Some((1024, 1024))], Some("openai:gpt-5.2")), 1_229);
+	// The image is reduced to the 2500-patch budget (1600x1600) first: 50x50.
+	assert_eq!(image_cost(&[Some((2048, 2048))], Some("openai:gpt-5.2")), 3_000);
 }
 
 #[test]
@@ -199,15 +222,25 @@ fn providers_without_a_published_formula_use_the_pixel_estimate() {
 }
 
 #[test]
+fn a_model_without_vision_receives_no_images() {
+	// The request builder strips image blocks for a text-only model, so they
+	// must not add tokens the provider never bills. DeepSeek V4 Pro is the
+	// text-only sibling of the multimodal V4 Flash.
+	assert_eq!(image_cost(&[Some((1568, 1568))], Some("deepseek:deepseek-v4-pro")), 0);
+	assert_eq!(image_cost(&[None], Some("deepseek:deepseek-v4-pro")), 0);
+}
+
+#[test]
 fn image_without_dimensions_is_priced_at_the_transmission_cap() {
-	// Nothing recorded the sent size, so the estimate assumes the 1568 cap.
-	assert_eq!(image_cost(&[None], Some("openai:gpt-5")), 85 + 170 * 16);
+	// Nothing recorded the sent size, so the estimate assumes the 1568 cap,
+	// which the documented resize brings back down to 768x768.
+	assert_eq!(image_cost(&[None], Some("openai:gpt-4o")), 85 + 170 * 4);
 	assert_eq!(image_cost(&[None], Some("anthropic:claude-sonnet-4-6")), 3_278);
 }
 
 #[test]
 fn image_tokens_never_go_below_the_old_flat_estimate() {
-	for model in [None, Some("openai:gpt-5"), Some("zai:glm-5.3")] {
+	for model in [None, Some("openai:gpt-4o"), Some("zai:glm-5.3")] {
 		for size in [(0, 0), (1, 1), (10, 10), (300, 200)] {
 			assert!(
 				image_cost(&[Some(size)], model) >= 85,
@@ -224,13 +257,13 @@ fn image_tokens_never_go_below_the_old_flat_estimate() {
 #[test]
 fn message_with_two_images_sums_both() {
 	assert_eq!(
-		image_cost(&[Some((1024, 1024)), Some((1024, 1024))], Some("openai:gpt-5")),
+		image_cost(&[Some((1024, 1024)), Some((1024, 1024))], Some("openai:gpt-4o")),
 		2 * (85 + 170 * 4)
 	);
 	// Different sizes add their own estimate.
 	assert_eq!(
-		image_cost(&[Some((1024, 1024)), Some((2048, 2048))], Some("openai:gpt-5")),
-		(85 + 170 * 4) + (85 + 170 * 16)
+		image_cost(&[Some((1024, 1024)), Some((700, 1100))], Some("openai:gpt-4o")),
+		(85 + 170 * 4) + (85 + 170 * 2 * 3)
 	);
 }
 

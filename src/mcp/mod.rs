@@ -213,18 +213,24 @@ impl McpToolResult {
 
 	/// Extract MCP image blocks separately so text truncation cannot discard their payloads.
 	pub fn extract_images(&self) -> Vec<crate::session::image::ImageAttachment> {
-		use crate::session::image::{ImageAttachment, ImageData, SourceType};
+		use crate::session::image::{dimensions_from_bytes, ImageAttachment, ImageData, SourceType};
+		use base64::Engine as _;
 		self.result
 			.content
 			.iter()
 			.filter_map(|block| match block {
-				rmcp::model::ContentBlock::Image(image) => Some(ImageAttachment {
-					data: ImageData::Base64(image.data.clone()),
-					media_type: image.mime_type.clone(),
-					source_type: SourceType::Url,
-					dimensions: None,
-					size_bytes: None,
-				}),
+				rmcp::model::ContentBlock::Image(image) => {
+					// Decoded only to read the header: the sent size is what the token
+					// estimate prices. A header we cannot read keeps the cap estimate.
+					let bytes = base64::engine::general_purpose::STANDARD.decode(&image.data).ok();
+					Some(ImageAttachment {
+						data: ImageData::Base64(image.data.clone()),
+						media_type: image.mime_type.clone(),
+						source_type: SourceType::Url,
+						dimensions: bytes.as_deref().and_then(dimensions_from_bytes),
+						size_bytes: bytes.as_deref().map(|bytes| bytes.len() as u64),
+					})
+				}
 				_ => None,
 			})
 			.collect()

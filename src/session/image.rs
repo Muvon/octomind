@@ -530,6 +530,17 @@ impl ImageProcessor {
 	}
 }
 
+/// Pixel dimensions of an encoded image, read from its header only — no pixels
+/// are decoded. `None` for bytes whose format this build cannot sniff, which
+/// leaves the caller to price the attachment at the transmission cap.
+pub fn dimensions_from_bytes(bytes: &[u8]) -> Option<(u32, u32)> {
+	ImageReader::new(std::io::Cursor::new(bytes))
+		.with_guessed_format()
+		.ok()?
+		.into_dimensions()
+		.ok()
+}
+
 #[cfg(test)]
 #[path = "image_inline_tests.rs"]
 mod inline_tests;

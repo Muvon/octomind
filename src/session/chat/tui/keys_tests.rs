@@ -17,8 +17,9 @@
 use super::*;
 use crate::config::Config;
 use crate::session::cancellation::SessionCancellation;
-use crate::session::chat::tui::completion::Completion;
+use crate::session::chat::tui::completion::{Completion, Suggestion};
 use crate::session::chat::tui::composer::Composer;
+use crate::session::chat::tui::screen::{Menu, Question};
 use tokio::sync::mpsc::UnboundedReceiver;
 
 fn screen() -> (Screen, UnboundedReceiver<Submission>) {
@@ -306,6 +307,274 @@ fn a_paste_is_left_to_the_clipboard_effect() {
 	let (mut screen, _submissions) = screen();
 	let effects = handle(&mut screen, Event::Paste("text".to_string()));
 	assert!(matches!(effects.as_slice(), [Effect::Clipboard(Some(text))] if text == "text"));
+}
+
+fn ask_question(screen: &mut Screen, label: &str, draft: &str) -> std::sync::mpsc::Receiver<Option<String>> {
+	let (reply, answers) = std::sync::mpsc::channel();
+	screen.question = Some(Question {
+		label: label.to_string(),
+		reply,
+		draft: draft.to_string(),
+		draft_attachments: Vec::new(),
+	});
+	answers
+}
+
+fn suggestion(value: &str, start: usize, end: usize) -> Suggestion {
+	Suggestion {
+		value: value.to_string(),
+		display: None,
+		description: None,
+		start,
+		end,
+		append_whitespace: false,
+		prose: false,
+	}
+}
+
+#[test]
+fn a_question_edits_like_a_line_and_answers_on_enter() {
+	let (mut screen, mut submissions) = screen();
+	let answers = ask_question(&mut screen, "How many?", "draft");
+
+	type_text(&mut screen, "hello world");
+	press(&mut screen, KeyCode::Home, KeyModifiers::NONE);
+	// Ctrl+D dismisses only an empty answer box; with text it is just another key.
+	press(&mut screen, KeyCode::Char('d'), KeyModifiers::CONTROL);
+	assert_eq!(screen.composer.buffer(), "hello world");
+	press(&mut screen, KeyCode::Delete, KeyModifiers::NONE);
+	assert_eq!(screen.composer.buffer(), "ello world");
+	press(&mut screen, KeyCode::End, KeyModifiers::NONE);
+	press(&mut screen, KeyCode::Backspace, KeyModifiers::NONE);
+	press(&mut screen, KeyCode::Left, KeyModifiers::NONE);
+	press(&mut screen, KeyCode::Right, KeyModifiers::NONE);
+	press(&mut screen, KeyCode::Char('a'), KeyModifiers::CONTROL);
+	press(&mut screen, KeyCode::Char('e'), KeyModifiers::CONTROL);
+	press(&mut screen, KeyCode::Char('u'), KeyModifiers::CONTROL);
+	assert_eq!(screen.composer.buffer(), "");
+	press(&mut screen, KeyCode::Char('k'), KeyModifiers::CONTROL);
+	press(&mut screen, KeyCode::Char('w'), KeyModifiers::CONTROL);
+	// No completion menu and no history inside an answer.
+	press(&mut screen, KeyCode::Tab, KeyModifiers::NONE);
+	press(&mut screen, KeyCode::Up, KeyModifiers::NONE);
+	press(&mut screen, KeyCode::Enter, KeyModifiers::SHIFT);
+	assert!(screen.menu.is_none());
+	assert!(screen.question.is_some());
+	type_text(&mut screen, "42");
+	press(&mut screen, KeyCode::Enter, KeyModifiers::NONE);
+
+	assert_eq!(answers.recv().expect("an answer"), Some("42".to_string()));
+	assert!(screen.question.is_none());
+	assert_eq!(screen.composer.buffer(), "draft");
+	assert!(submissions.try_recv().is_err());
+}
+
+#[test]
+fn a_question_is_dismissed_by_esc_ctrl_c_and_ctrl_d_on_an_empty_box() {
+	for (code, modifiers) in [
+		(KeyCode::Esc, KeyModifiers::NONE),
+		(KeyCode::Char('c'), KeyModifiers::CONTROL),
+		(KeyCode::Char('d'), KeyModifiers::CONTROL),
+	] {
+		let (mut screen, mut submissions) = screen();
+		let answers = ask_question(&mut screen, "How many?", "draft");
+		press(&mut screen, code, modifiers);
+		assert_eq!(answers.recv().expect("a dismissal"), None, "{code:?}");
+		assert!(screen.question.is_none());
+		assert_eq!(screen.composer.buffer(), "draft");
+		assert!(submissions.try_recv().is_err());
+	}
+}
+
+#[test]
+fn reverse_search_walks_history_and_esc_restores_the_draft() {
+	let (mut screen, _submissions) = screen();
+	screen.composer.push_history("cargo test");
+	screen.composer.push_history("cargo build");
+	type_text(&mut screen, "car");
+	press(&mut screen, KeyCode::BackTab, KeyModifiers::NONE);
+	assert!(screen.composer.search().is_some());
+	type_text(&mut screen, "go");
+	assert_eq!(screen.composer.search_match(), Some("cargo build"));
+	press(&mut screen, KeyCode::Char('r'), KeyModifiers::CONTROL);
+	assert_eq!(screen.composer.search_match(), Some("cargo test"));
+	press(&mut screen, KeyCode::Backspace, KeyModifiers::NONE);
+	assert_eq!(screen.composer.search().map(|search| search.term.as_str()), Some("g"));
+	press(&mut screen, KeyCode::Esc, KeyModifiers::NONE);
+	assert!(screen.composer.search().is_none());
+	assert_eq!(screen.composer.buffer(), "car");
+}
+
+#[test]
+fn search_enter_sends_the_match_and_ctrl_c_or_ctrl_g_abandons_it() {
+	let (mut screen, mut submissions) = screen();
+	screen.composer.push_history("deploy");
+	type_text(&mut screen, "dep");
+	press(&mut screen, KeyCode::Char('r'), KeyModifiers::CONTROL);
+	type_text(&mut screen, "loy");
+	press(&mut screen, KeyCode::Enter, KeyModifiers::NONE);
+	assert_eq!(sent_line(&mut submissions).text, "deploy");
+	assert!(screen.composer.search().is_none());
+
+	for code in ['c', 'g'] {
+		// The outer `screen` binding shadows the helper, so call it by path.
+		let (mut screen, mut submissions) = self::screen();
+		screen.composer.push_history("deploy");
+		type_text(&mut screen, "dep");
+		press(&mut screen, KeyCode::Char('r'), KeyModifiers::CONTROL);
+		type_text(&mut screen, "loy");
+		let effects = press(&mut screen, KeyCode::Char(code), KeyModifiers::CONTROL);
+		assert!(effects.is_empty(), "ctrl+{code}");
+		assert!(screen.composer.search().is_none());
+		assert_eq!(screen.composer.buffer(), "dep");
+		assert!(submissions.try_recv().is_err());
+	}
+}
+
+#[test]
+fn a_key_search_does_not_know_leaves_the_match_ready_to_edit() {
+	let (mut screen, mut submissions) = screen();
+	screen.composer.push_history("deploy");
+	type_text(&mut screen, "dep");
+	press(&mut screen, KeyCode::Char('r'), KeyModifiers::CONTROL);
+	type_text(&mut screen, "loy");
+	press(&mut screen, KeyCode::Right, KeyModifiers::NONE);
+	assert!(screen.composer.search().is_none());
+	assert_eq!(screen.composer.buffer(), "deploy");
+	assert!(submissions.try_recv().is_err());
+}
+
+#[test]
+fn an_open_menu_takes_navigation_keys_and_accepts_on_enter() {
+	let (mut screen, _submissions) = screen();
+	screen.composer.set("al");
+	let items = vec![suggestion("alpha", 0, 2), suggestion("album", 0, 2)];
+	screen.menu = Some(Menu { items, selected: 0 });
+	let selected = |screen: &Screen| screen.menu.as_ref().map(|menu| menu.selected);
+
+	press(&mut screen, KeyCode::Tab, KeyModifiers::NONE);
+	assert_eq!(selected(&screen), Some(1));
+	press(&mut screen, KeyCode::Down, KeyModifiers::NONE);
+	assert_eq!(selected(&screen), Some(0));
+	press(&mut screen, KeyCode::BackTab, KeyModifiers::NONE);
+	assert_eq!(selected(&screen), Some(1));
+	press(&mut screen, KeyCode::Up, KeyModifiers::NONE);
+	assert_eq!(selected(&screen), Some(0));
+	press(&mut screen, KeyCode::Char('n'), KeyModifiers::CONTROL);
+	assert_eq!(selected(&screen), Some(1));
+	press(&mut screen, KeyCode::Char('p'), KeyModifiers::CONTROL);
+	assert_eq!(selected(&screen), Some(0));
+
+	press(&mut screen, KeyCode::Enter, KeyModifiers::NONE);
+	assert!(screen.menu.is_none());
+	assert_eq!(screen.composer.buffer(), "alpha");
+}
+
+#[test]
+fn an_open_menu_closes_on_cursor_keys_but_keeps_typing() {
+	let (mut screen, _submissions) = screen();
+	let items = vec![suggestion("alpha", 0, 0)];
+	screen.menu = Some(Menu { items, selected: 0 });
+	// A key the menu does not take edits the text and refilters the menu.
+	press(&mut screen, KeyCode::Char('x'), KeyModifiers::NONE);
+	assert_eq!(screen.composer.buffer(), "x");
+	assert!(screen.menu.is_some());
+
+	press(&mut screen, KeyCode::Left, KeyModifiers::NONE);
+	assert!(screen.menu.is_none());
+
+	let items = vec![suggestion("alpha", 0, 0)];
+	screen.menu = Some(Menu { items, selected: 0 });
+	press(&mut screen, KeyCode::Home, KeyModifiers::NONE);
+	assert!(screen.menu.is_none());
+}
+
+#[test]
+fn enter_with_an_empty_menu_sends_the_line() {
+	let (mut screen, mut submissions) = screen();
+	screen.menu = Some(Menu {
+		items: Vec::new(),
+		selected: 0,
+	});
+	type_text(&mut screen, "hello");
+	press(&mut screen, KeyCode::Enter, KeyModifiers::NONE);
+	assert_eq!(sent_line(&mut submissions).text, "hello");
+}
+
+#[test]
+fn editing_keys_move_and_cut_like_a_shell() {
+	let (mut screen, _submissions) = screen();
+	type_text(&mut screen, "hello world");
+	press(&mut screen, KeyCode::Left, KeyModifiers::CONTROL);
+	press(&mut screen, KeyCode::Right, KeyModifiers::ALT);
+	press(&mut screen, KeyCode::Char('b'), KeyModifiers::ALT);
+	press(&mut screen, KeyCode::Char('f'), KeyModifiers::ALT);
+	// Shift turns the word motions back into ordinary keys.
+	press(&mut screen, KeyCode::Char('b'), KeyModifiers::ALT | KeyModifiers::SHIFT);
+	press(&mut screen, KeyCode::Left, KeyModifiers::NONE);
+	press(&mut screen, KeyCode::Char('b'), KeyModifiers::CONTROL);
+	press(&mut screen, KeyCode::Right, KeyModifiers::NONE);
+	press(&mut screen, KeyCode::Char('f'), KeyModifiers::CONTROL);
+	press(&mut screen, KeyCode::Home, KeyModifiers::NONE);
+	press(&mut screen, KeyCode::End, KeyModifiers::NONE);
+	press(&mut screen, KeyCode::Char('a'), KeyModifiers::CONTROL);
+	// No hint to accept away from the end of the box: Ctrl+E just goes to the end.
+	press(&mut screen, KeyCode::Char('e'), KeyModifiers::CONTROL);
+	assert_eq!(screen.composer.cursor(), 11);
+
+	press(&mut screen, KeyCode::Backspace, KeyModifiers::ALT);
+	assert_eq!(screen.composer.buffer(), "hello ");
+	press(&mut screen, KeyCode::Backspace, KeyModifiers::NONE);
+	assert_eq!(screen.composer.buffer(), "hello");
+	press(
+		&mut screen,
+		KeyCode::Char('h'),
+		KeyModifiers::CONTROL | KeyModifiers::ALT,
+	);
+	assert_eq!(screen.composer.buffer(), "");
+	// Nothing left to delete or cut at the start of an empty box.
+	press(&mut screen, KeyCode::Char('h'), KeyModifiers::CONTROL);
+	press(&mut screen, KeyCode::Delete, KeyModifiers::NONE);
+	press(&mut screen, KeyCode::Char('d'), KeyModifiers::ALT);
+	press(&mut screen, KeyCode::Char('u'), KeyModifiers::CONTROL);
+	press(&mut screen, KeyCode::Char('k'), KeyModifiers::CONTROL);
+	assert_eq!(screen.composer.buffer(), "");
+
+	// The last cut is still on the kill ring.
+	press(&mut screen, KeyCode::Char('y'), KeyModifiers::CONTROL);
+	assert_eq!(screen.composer.buffer(), "hello");
+}
+
+#[test]
+fn up_and_down_browse_history_and_restore_the_draft() {
+	let (mut screen, _submissions) = screen();
+	screen.composer.push_history("one");
+	screen.composer.push_history("two");
+	type_text(&mut screen, "x");
+	press(&mut screen, KeyCode::Up, KeyModifiers::NONE);
+	assert_eq!(screen.composer.buffer(), "two");
+	press(&mut screen, KeyCode::Down, KeyModifiers::NONE);
+	assert_eq!(screen.composer.buffer(), "x");
+}
+
+#[test]
+fn a_question_mark_after_whitespace_is_help_too() {
+	let (mut screen, mut submissions) = screen();
+	type_text(&mut screen, " ?");
+	let effects = press(&mut screen, KeyCode::Enter, KeyModifiers::NONE);
+	assert!(matches!(effects.as_slice(), [Effect::Help]));
+	assert!(screen.composer.is_empty());
+	assert!(!screen.busy);
+	assert!(submissions.try_recv().is_err());
+}
+
+#[test]
+fn a_resize_reflows_the_area_and_other_events_change_nothing() {
+	let (mut screen, _submissions) = screen();
+	type_text(&mut screen, "hello");
+	handle(&mut screen, Event::Resize(40, 20));
+	handle(&mut screen, Event::FocusGained);
+	assert_eq!(screen.composer.buffer(), "hello");
 }
 
 #[test]

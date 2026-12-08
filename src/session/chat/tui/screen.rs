@@ -803,3 +803,7 @@ impl Screen {
 		self.changed.notify_one();
 	}
 }
+
+#[cfg(test)]
+#[path = "screen_tests.rs"]
+mod tests;

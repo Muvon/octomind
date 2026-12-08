@@ -13,6 +13,58 @@
 // limitations under the License.
 
 use super::*;
+use crate::config::Config;
+use crate::session::cancellation::SessionCancellation;
+use crate::session::chat::tui::completion::Completion;
+use crate::session::chat::tui::composer::Composer;
+use crate::session::chat::tui::screen::Question;
+use std::sync::Arc;
+
+fn screen() -> Screen {
+	let config: Config = toml::from_str(include_str!("../../../../config-templates/default.toml"))
+		.expect("parse default config template");
+	let (submit, _submissions) = tokio::sync::mpsc::unbounded_channel();
+	Screen::new(
+		Composer::default(),
+		Completion::new(Arc::new(config), "assistant", Vec::new()),
+		SessionCancellation::new().handle(),
+		submit,
+		Arc::new(tokio::sync::Notify::new()),
+		"session",
+		"assistant",
+	)
+}
+
+#[test]
+fn a_paste_goes_into_the_box_wrapped_and_a_question_takes_it_as_it_is() {
+	let mut screen = screen();
+	insert_paste(&mut screen, "a\nb\nc");
+	assert_eq!(screen.composer.buffer(), "<pasted_content>\na\nb\nc\n</pasted_content>");
+
+	// Inside a question the text is taken as it is, with no tags.
+	let (reply, _answers) = std::sync::mpsc::channel();
+	screen.question = Some(Question {
+		label: "Paste it".to_string(),
+		reply,
+		draft: String::new(),
+		draft_attachments: Vec::new(),
+	});
+	screen.composer.set("");
+	insert_paste(&mut screen, "a\nb\nc");
+	assert_eq!(screen.composer.buffer(), "a\nb\nc");
+}
+
+#[test]
+fn a_paste_during_a_search_leaves_it_with_the_match_in_the_box() {
+	let mut screen = screen();
+	screen.composer.push_history("deploy");
+	screen.composer.set("dep");
+	screen.composer.start_search();
+	screen.composer.search_type('d');
+	insert_paste(&mut screen, "loy");
+	assert!(screen.composer.search().is_none());
+	assert_eq!(screen.composer.buffer(), "deployloy");
+}
 
 #[test]
 fn long_pastes_are_wrapped_and_short_ones_are_not() {

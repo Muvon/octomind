@@ -13,7 +13,170 @@
 // limitations under the License.
 
 use super::*;
+use rmcp::model::ErrorCode;
 use serde_json::json;
+use serial_test::serial;
+fn form(properties: Value) -> ElicitRequestParams {
+	ElicitRequestParams::FormElicitationParams {
+		meta: None,
+		message: "Tell me about yourself".to_string(),
+		requested_schema: schema(properties),
+	}
+}
+
+fn required_form(properties: Value, required: &str) -> ElicitRequestParams {
+	let mut request = form(properties);
+	if let ElicitRequestParams::FormElicitationParams { requested_schema, .. } = &mut request {
+		requested_schema.required = Some(vec![required.to_string()]);
+	}
+	request
+}
+
+fn url_request(url: &str) -> ElicitRequestParams {
+	ElicitRequestParams::UrlElicitationParams {
+		meta: None,
+		message: "Sign in".to_string(),
+		url: url.to_string(),
+		elicitation_id: "id".to_string(),
+	}
+}
+
+#[test]
+fn field_hints_name_the_kind_and_its_bounds() {
+	assert_eq!(kind_hint(&Kind::Boolean), Some("[y/n]".to_string()));
+	assert_eq!(
+		kind_hint(&Kind::Integer {
+			min: Some(1),
+			max: Some(5)
+		}),
+		Some("whole number, 1 to 5".to_string())
+	);
+	assert_eq!(
+		kind_hint(&Kind::Integer {
+			min: Some(1),
+			max: None
+		}),
+		Some("whole number, at least 1".to_string())
+	);
+	assert_eq!(
+		kind_hint(&Kind::Integer {
+			min: None,
+			max: Some(5)
+		}),
+		Some("whole number, at most 5".to_string())
+	);
+	assert_eq!(kind_hint(&Kind::Integer { min: None, max: None }), None);
+	assert_eq!(
+		kind_hint(&Kind::Number {
+			min: Some(0.5),
+			max: None
+		}),
+		Some("number, at least 0.5".to_string())
+	);
+	assert_eq!(
+		kind_hint(&Kind::Number {
+			min: None,
+			max: Some(1.5)
+		}),
+		Some("number, at most 1.5".to_string())
+	);
+	assert_eq!(
+		kind_hint(&Kind::Number {
+			min: Some(0.5),
+			max: Some(1.5)
+		}),
+		Some("number, 0.5 to 1.5".to_string())
+	);
+	assert_eq!(kind_hint(&Kind::Number { min: None, max: None }), None);
+	assert_eq!(kind_hint(&text(None, None, TextFormat::Plain)), None);
+	assert_eq!(
+		kind_hint(&text(None, None, TextFormat::Email)),
+		Some("email address".to_string())
+	);
+	assert_eq!(kind_hint(&text(None, None, TextFormat::Uri)), Some("URI".to_string()));
+	assert_eq!(
+		kind_hint(&text(None, None, TextFormat::Date)),
+		Some("date, YYYY-MM-DD".to_string())
+	);
+	assert_eq!(
+		kind_hint(&text(None, None, TextFormat::DateTime)),
+		Some("date-time, RFC 3339".to_string())
+	);
+	assert_eq!(kind_hint(&Kind::Choice(colors())), Some("number or value".to_string()));
+	assert_eq!(
+		kind_hint(&Kind::MultiChoice {
+			options: colors(),
+			min_items: None,
+			max_items: None
+		}),
+		Some("comma-separated numbers or values".to_string())
+	);
+}
+
+#[test]
+fn a_default_is_shown_without_its_quotes() {
+	assert_eq!(display_value(&json!("Ann")), "Ann");
+	assert_eq!(display_value(&json!(3)), "3");
+	assert_eq!(display_value(&json!(true)), "true");
+	assert_eq!(display_value(&json!(["a", "b"])), "[\"a\",\"b\"]");
+}
+
+#[test]
+fn a_form_and_a_url_are_planned_before_the_terminal_is_touched() {
+	let Prompt::Form { message, fields } = Prompt::plan(form(json!({ "name": { "type": "string" } }))).expect("a form")
+	else {
+		panic!("a form request plans a form");
+	};
+	assert_eq!(message, "Tell me about yourself");
+	assert_eq!(fields.len(), 1);
+
+	let Prompt::Url { message, url, host } = Prompt::plan(url_request("https://example.com/auth")).expect("a url")
+	else {
+		panic!("a url request plans a url");
+	};
+	assert_eq!(message, "Sign in");
+	assert_eq!(url, "https://example.com/auth");
+	assert_eq!(host, "example.com");
+}
+
+#[tokio::test]
+#[serial]
+async fn every_field_kind_is_asked_for_before_the_terminal_is_needed() {
+	for request in [
+		required_form(
+			json!({
+				"name": { "type": "string", "title": "Full name", "description": "As on your passport", "default": "Ann" }
+			}),
+			"name",
+		),
+		form(json!({ "flag": { "type": "boolean" } })),
+		form(json!({ "count": { "type": "integer", "minimum": 1, "maximum": 5 } })),
+		form(json!({ "pick": { "type": "string", "enum": ["a", "b"], "enumNames": ["Alpha", "Beta"] } })),
+		form(json!({ "many": { "type": "array", "items": { "type": "string", "enum": ["x", "y"] } } })),
+		form(json!({ "mail": { "type": "string", "format": "email" } })),
+	] {
+		let error = ask("srv", request).await.expect_err("no terminal");
+		assert_eq!(error.code, ErrorCode::INTERNAL_ERROR);
+		assert!(error.message.contains("no interactive terminal"));
+	}
+}
+
+#[tokio::test]
+#[serial]
+async fn an_empty_form_still_asks_before_sending() {
+	let error = ask("srv", form(json!({}))).await.expect_err("no terminal");
+	assert_eq!(error.code, ErrorCode::INTERNAL_ERROR);
+}
+
+#[tokio::test]
+#[serial]
+async fn a_url_prompt_asks_before_opening_and_needs_a_terminal() {
+	let error = ask("srv", url_request("https://example.com/auth"))
+		.await
+		.expect_err("no terminal");
+	assert_eq!(error.code, ErrorCode::INTERNAL_ERROR);
+	assert!(error.message.contains("no interactive terminal"));
+}
 
 fn schema(properties: Value) -> ElicitationSchema {
 	serde_json::from_value(json!({ "type": "object", "properties": properties })).expect("valid schema fixture")
@@ -265,4 +428,18 @@ fn unsupported_mode_url_without_host_is_invalid_params() {
 		elicitation_id: "id".into(),
 	};
 	assert!(Prompt::plan(request).is_err());
+}
+
+#[test]
+fn a_url_that_cannot_be_parsed_is_invalid_params() {
+	let request = ElicitRequestParams::UrlElicitationParams {
+		meta: None,
+		message: "m".into(),
+		url: "not a url".into(),
+		elicitation_id: "id".into(),
+	};
+	let Err(error) = Prompt::plan(request) else {
+		panic!("a relative url is not a usable elicitation url");
+	};
+	assert_eq!(error.code, ErrorCode::INVALID_PARAMS);
 }

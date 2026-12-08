@@ -244,3 +244,15 @@ async fn missing_chatgpt_account_does_not_make_a_validation_request() {
 		.expect("start browser login instead");
 	assert!(account.is_none());
 }
+
+#[test]
+fn account_row_names_the_email_or_says_it_is_missing() {
+	let named = chatgpt::Account {
+		email: Some("dev@example.com".to_string()),
+	};
+	assert_eq!(email_label(&named), "dev@example.com");
+
+	// A plan can be signed in without an email on the account; the row still has to read.
+	let unnamed = chatgpt::Account { email: None };
+	assert_eq!(email_label(&unnamed), "(no email on the account)");
+}

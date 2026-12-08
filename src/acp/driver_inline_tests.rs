@@ -236,83 +236,85 @@ async fn streams_live_updates_into_tap_registry() {
 	use std::sync::{Arc, RwLock};
 	use std::time::SystemTime;
 
-	crate::session::context::with_session_id("tap-live-test-session".to_string(), async {
-			let (cancel_tx, _keep_alive) = watch::channel(false);
-			tap_runs::register_job(TapJob {
-				mode: Default::default(),
-				id: "tap-test-live-000001".to_string(),
-				role: "test:live".to_string(),
-				workdir: ".".to_string(),
-				started_at: SystemTime::now(),
-				status: Arc::new(RwLock::new(TapJobStatus::Running)),
-				error: None,
-				cancel_tx,
-				live: Arc::new(RwLock::new(TapLiveState::default())),
-			});
+	// An exact banked total is asserted below, so it is read from a bank of this
+	// test's own: another test's driver records against the shared one.
+	let body = crate::session::context::with_session_id("tap-live-test-session".to_string(), async {
+		let (cancel_tx, _keep_alive) = watch::channel(false);
+		tap_runs::register_job(TapJob {
+			mode: Default::default(),
+			id: "tap-test-live-000001".to_string(),
+			role: "test:live".to_string(),
+			workdir: ".".to_string(),
+			started_at: SystemTime::now(),
+			status: Arc::new(RwLock::new(TapJobStatus::Running)),
+			error: None,
+			cancel_tx,
+			live: Arc::new(RwLock::new(TapLiveState::default())),
+		});
 
-			let script = format!(
-				"{HANDSHAKE}{}\n{}\n{}{WAIT_STDIN_EOF}",
-				r#"echo '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"tool_call","toolCallId":"t1","title":"shell","rawInput":{"command":"ls -la"}}}}'"#,
-				r#"echo '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"session_info_update"},"_meta":{"octomind.usage":{"session_tokens":100,"session_cost":0.5,"input_tokens":80,"output_tokens":20,"cache_read_tokens":7,"cache_write_tokens":0,"reasoning_tokens":0}}}}'"#,
-				r#"echo '{"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn"}}'"#
-			);
-			// Keep the run's cancel sender alive across both runs: a dropped
-			// sender reads as cancellation and aborts at the id=1 handshake.
-			let (cancel_tx, cancel_rx) = watch::channel(false);
-			run_acp_command(
-				"sh",
-				&["-c", &script],
-				"task",
-				&std::env::temp_dir(),
-				cancel_rx,
-				Some(tap_runs::TapRunInput {
-					id: "tap-test-live-000001",
-					prompts: tap_runs::open_prompt_channel("tap-test-live-000001").unwrap(),
-					context_grant: None,
-				}),
-				false,
-			)
-			.await
-			.expect("run succeeds");
+		let script = format!(
+			"{HANDSHAKE}{}\n{}\n{}{WAIT_STDIN_EOF}",
+			r#"echo '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"tool_call","toolCallId":"t1","title":"shell","rawInput":{"command":"ls -la"}}}}'"#,
+			r#"echo '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"session_info_update"},"_meta":{"octomind.usage":{"session_tokens":100,"session_cost":0.5,"input_tokens":80,"output_tokens":20,"cache_read_tokens":7,"cache_write_tokens":0,"reasoning_tokens":0}}}}'"#,
+			r#"echo '{"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn"}}'"#
+		);
+		// Keep the run's cancel sender alive across both runs: a dropped
+		// sender reads as cancellation and aborts at the id=1 handshake.
+		let (cancel_tx, cancel_rx) = watch::channel(false);
+		run_acp_command(
+			"sh",
+			&["-c", &script],
+			"task",
+			&std::env::temp_dir(),
+			cancel_rx,
+			Some(tap_runs::TapRunInput {
+				id: "tap-test-live-000001",
+				prompts: tap_runs::open_prompt_channel("tap-test-live-000001").unwrap(),
+				context_grant: None,
+			}),
+			false,
+		)
+		.await
+		.expect("run succeeds");
 
-			let job = tap_runs::find_job("tap-test-live-000001").expect("job registered");
-			assert_eq!(job.live.last_action.as_deref(), Some("shell ls -la"));
-			let usage = job.live.usage.expect("usage recorded from _meta");
-			assert_eq!(usage.input_tokens, 80);
-			assert_eq!(usage.output_tokens, 20);
-			assert_eq!(usage.cache_read_tokens, 7);
-			assert!((usage.cost - 0.5).abs() < 1e-9);
+		let job = tap_runs::find_job("tap-test-live-000001").expect("job registered");
+		assert_eq!(job.live.last_action.as_deref(), Some("shell ls -la"));
+		let usage = job.live.usage.expect("usage recorded from _meta");
+		assert_eq!(usage.input_tokens, 80);
+		assert_eq!(usage.output_tokens, 20);
+		assert_eq!(usage.cache_read_tokens, 7);
+		assert!((usage.cost - 0.5).abs() < 1e-9);
 
-			// Resuming the same tap run replays the child's cumulative total, so
-			// only the increment may be banked: 0.5 then 0.8 owes 0.8, not 1.3.
-			let script = format!(
-				"{HANDSHAKE}{}\n{}{WAIT_STDIN_EOF}",
-				r#"echo '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"session_info_update"},"_meta":{"octomind.usage":{"session_tokens":160,"session_cost":0.8,"input_tokens":120,"output_tokens":40,"cache_read_tokens":7,"cache_write_tokens":0,"reasoning_tokens":0}}}}'"#,
-				r#"echo '{"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn"}}'"#
-			);
-			run_acp_command(
-				"sh",
-				&["-c", &script],
-				"task",
-				&std::env::temp_dir(),
-				cancel_tx.subscribe(),
-				Some(tap_runs::TapRunInput {
-					id: "tap-test-live-000001",
-					prompts: tap_runs::open_prompt_channel("tap-test-live-000001").unwrap(),
-					context_grant: None,
-				}),
-				false,
-			)
-			.await
-			.expect("resume succeeds");
+		// Resuming the same tap run replays the child's cumulative total, so
+		// only the increment may be banked: 0.5 then 0.8 owes 0.8, not 1.3.
+		let script = format!(
+			"{HANDSHAKE}{}\n{}{WAIT_STDIN_EOF}",
+			r#"echo '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"session_info_update"},"_meta":{"octomind.usage":{"session_tokens":160,"session_cost":0.8,"input_tokens":120,"output_tokens":40,"cache_read_tokens":7,"cache_write_tokens":0,"reasoning_tokens":0}}}}'"#,
+			r#"echo '{"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn"}}'"#
+		);
+		run_acp_command(
+			"sh",
+			&["-c", &script],
+			"task",
+			&std::env::temp_dir(),
+			cancel_tx.subscribe(),
+			Some(tap_runs::TapRunInput {
+				id: "tap-test-live-000001",
+				prompts: tap_runs::open_prompt_channel("tap-test-live-000001").unwrap(),
+				context_grant: None,
+			}),
+			false,
+		)
+		.await
+		.expect("resume succeeds");
 
-			let banked = crate::session::external_spend::take();
-			assert!(
-				(banked - 0.8).abs() < 1e-9,
-				"expected 0.8 banked for the parent, got {banked}"
-			);
-		})
-		.await;
+		let banked = crate::session::external_spend::take();
+		assert!(
+			(banked - 0.8).abs() < 1e-9,
+			"expected 0.8 banked for the parent, got {banked}"
+		);
+	});
+	crate::session::external_spend::isolated(body).await;
 }
 
 #[tokio::test]

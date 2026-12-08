@@ -58,14 +58,16 @@ async fn a_hosted_agent_answers_the_task_and_frees_its_session() {
 	let scope = "hosted-e2e-run";
 	let (_cancel_tx, cancel_rx) = watch::channel(false);
 
-	let output = run_acp_peer(
+	// The stub's response costs 0.001, which the driver banks with no session
+	// owner: keep it out of the process-wide bank another test may drain.
+	let output = crate::session::external_spend::isolated(run_acp_peer(
 		open_hosted(command(&["acp", "assistant", "--name", scope]), agent_config()),
 		"hello",
 		&here(),
 		cancel_rx,
 		None,
 		false,
-	)
+	))
 	.await
 	.expect("the hosted agent answers");
 

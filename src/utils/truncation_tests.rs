@@ -409,6 +409,21 @@ fn cut_line(result: &str) -> usize {
 	shown_part(result).matches('\n').count() + 1
 }
 
+/// A budget whose cut falls inside a line, found from the content rather than
+/// fixed: the notice holds back `NOTICE_TOKEN_RESERVE`, so the shown part is
+/// `max_tokens - NOTICE_TOKEN_RESERVE` tokens, and a budget of `n + NOTICE_TOKEN_RESERVE`
+/// shows exactly the first `n` tokens `truncate_to_tokens` returns. The search
+/// starts at the reserve itself because a smaller budget halves it instead.
+fn budget_cut_inside_a_line(content: &str) -> usize {
+	let n = (NOTICE_TOKEN_RESERVE..=crate::session::estimate_tokens(content))
+		.find(|&n| {
+			let showed = crate::session::truncate_to_tokens(content, n);
+			!showed.ends_with('\n') && showed.contains('\n')
+		})
+		.expect("some cut falls inside a line");
+	n + NOTICE_TOKEN_RESERVE
+}
+
 /// One call a script made, numbered as the session numbers it.
 fn script_call(number: usize, output: &str) -> crate::mcp::ScriptCall {
 	crate::mcp::ScriptCall {
@@ -440,7 +455,8 @@ fn a_cut_output_names_the_line_it_was_cut_at() {
 		.map(|n| format!("output line {n}"))
 		.collect::<Vec<_>>()
 		.join("\n");
-	let (result, was_truncated) = truncate_mcp_response_global(&content, 800, "shell", &[]);
+	let max_tokens = budget_cut_inside_a_line(&content);
+	let (result, was_truncated) = truncate_mcp_response_global(&content, max_tokens, "shell", &[]);
 	assert!(was_truncated);
 	let cut_line = cut_line(&result);
 	assert!(
@@ -474,7 +490,8 @@ async fn a_saved_output_is_read_on_from_the_cut() {
 			.map(|n| format!("output line {n}"))
 			.collect::<Vec<_>>()
 			.join("\n");
-		let (result, _) = truncate_mcp_response_global(&content, 800, "shell", &[]);
+		let max_tokens = budget_cut_inside_a_line(&content);
+		let (result, _) = truncate_mcp_response_global(&content, max_tokens, "shell", &[]);
 		let cut_line = cut_line(&result);
 		assert!(
 			result.contains(&format!("read that file from line {cut_line} on, that line included")),
@@ -483,7 +500,7 @@ async fn a_saved_output_is_read_on_from_the_cut() {
 		let saved = saved_output_named(&result).expect("the notice names the saved output");
 		assert_eq!(std::fs::read_to_string(saved).expect("saved output"), content);
 		assert!(
-			crate::session::estimate_tokens(&result) <= 800,
+			crate::session::estimate_tokens(&result) <= max_tokens,
 			"the longer notice still fits the budget"
 		);
 	})

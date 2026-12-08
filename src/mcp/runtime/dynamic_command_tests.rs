@@ -18,7 +18,7 @@
 //! their error paths — nothing here spawns a real server process.
 
 use super::*;
-use crate::session::chat::test_support::EnvGuard;
+use crate::directories::test_support::SharedDataDir;
 use serial_test::serial;
 
 fn call(params: serde_json::Value) -> crate::mcp::McpToolCall {
@@ -316,13 +316,8 @@ async fn test_disable_via_command_flips_enabled_and_empties_functions() {
 #[tokio::test]
 #[serial]
 async fn test_persist_unpersist_round_trip_via_command() {
-	let env = EnvGuard::new(&["OCTOMIND_DATA_DIR"]);
-	let dir = std::env::temp_dir().join(format!("octomind-dyn-persist-{}", std::process::id()));
-	if dir.exists() {
-		std::fs::remove_dir_all(&dir).expect("clear stale sandbox");
-	}
-	std::fs::create_dir_all(&dir).expect("create sandbox");
-	std::env::set_var("OCTOMIND_DATA_DIR", &dir);
+	let data = SharedDataDir::new();
+	let dir = data.path().to_path_buf();
 
 	clear_all();
 	crate::config::set_thread_role("developer");
@@ -404,7 +399,6 @@ async fn test_persist_unpersist_round_trip_via_command() {
 	.await;
 
 	clear_all();
-	drop(env);
 	let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -492,13 +486,8 @@ async fn test_tool_name_lookups_in_cli_mode() {
 #[tokio::test]
 #[serial]
 async fn test_list_output_sections() {
-	let env = EnvGuard::new(&["OCTOMIND_DATA_DIR"]);
-	let dir = std::env::temp_dir().join(format!("octomind-dyn-list-{}", std::process::id()));
-	if dir.exists() {
-		std::fs::remove_dir_all(&dir).expect("clear stale sandbox");
-	}
-	std::fs::create_dir_all(&dir).expect("create sandbox");
-	std::env::set_var("OCTOMIND_DATA_DIR", &dir);
+	let data = SharedDataDir::new();
+	let dir = data.path().to_path_buf();
 
 	clear_all();
 
@@ -547,7 +536,6 @@ async fn test_list_output_sections() {
 	assert!(msg.contains("(all tools)"), "got: {msg}");
 
 	clear_all();
-	drop(env);
 	let _ = std::fs::remove_dir_all(&dir);
 }
 #[tokio::test]

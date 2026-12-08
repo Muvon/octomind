@@ -19,6 +19,7 @@
 //! tests exercise the session-integrated paths.
 
 use super::*;
+use crate::directories::test_support::SharedDataDir;
 use crate::mcp::runtime::skill::ActivateCheck;
 use crate::session::chat::session::ChatSession;
 use crate::session::context::{
@@ -27,31 +28,6 @@ use crate::session::context::{
 use crate::session::Message;
 use serial_test::serial;
 use std::path::{Path, PathBuf};
-
-/// Point `OCTOMIND_DATA_DIR` at a fresh tempdir. Tests using it must be
-/// `#[serial]` (env is process-global).
-struct DataDirGuard {
-	previous: Option<std::ffi::OsString>,
-	_dir: tempfile::TempDir,
-}
-
-impl DataDirGuard {
-	fn new() -> Self {
-		let previous = std::env::var_os("OCTOMIND_DATA_DIR");
-		let dir = tempfile::tempdir().expect("failed to create tempdir");
-		std::env::set_var("OCTOMIND_DATA_DIR", dir.path());
-		Self { previous, _dir: dir }
-	}
-}
-
-impl Drop for DataDirGuard {
-	fn drop(&mut self) {
-		match self.previous.take() {
-			Some(v) => std::env::set_var("OCTOMIND_DATA_DIR", v),
-			None => std::env::remove_var("OCTOMIND_DATA_DIR"),
-		}
-	}
-}
 
 /// Save/restore `OCTOMIND_SKILLS` around a test.
 struct SkillsEnvGuard {
@@ -170,7 +146,7 @@ for line in sys.stdin:
 #[serial]
 async fn load_env_skills_noop_when_env_unset_or_blank() {
 	let _env = crate::session::chat::test_support::ENV_LOCK.lock().await;
-	let _guard = DataDirGuard::new();
+	let _guard = SharedDataDir::new();
 	let _skills = SkillsEnvGuard::remove();
 	let mut session = ChatSession::for_tests(Vec::new());
 
@@ -186,7 +162,7 @@ async fn load_env_skills_noop_when_env_unset_or_blank() {
 #[serial]
 async fn load_env_skills_missing_skill_is_not_injected_or_activated() {
 	let _env = crate::session::chat::test_support::ENV_LOCK.lock().await;
-	let _guard = DataDirGuard::new();
+	let _guard = SharedDataDir::new();
 	let _skills = SkillsEnvGuard::set("ghost-skill");
 	default_tap_dir(); // empty tap set — ghost-skill is nowhere on disk
 
@@ -206,7 +182,7 @@ async fn load_env_skills_missing_skill_is_not_injected_or_activated() {
 #[serial]
 async fn load_env_skills_injects_tap_skill_and_marks_active() {
 	let _env = crate::session::chat::test_support::ENV_LOCK.lock().await;
-	let _guard = DataDirGuard::new();
+	let _guard = SharedDataDir::new();
 	let _skills = SkillsEnvGuard::set("env-skill");
 	install_owned_skill("developer", "env-skill", &[]);
 
@@ -235,7 +211,7 @@ async fn env_and_workflow_preloads_skip_foreign_and_legacy_tap_skills() {
 	use crate::session::context::get_env_skills;
 
 	let _env = crate::session::chat::test_support::ENV_LOCK.lock().await;
-	let _guard = DataDirGuard::new();
+	let _guard = SharedDataDir::new();
 	// Workflow step skills are passed to the child through this same environment variable.
 	let _skills = SkillsEnvGuard::set("foreign-preload,writer/foreign-preload,legacy-preload,owned-preload");
 	install_owned_skill("writer", "foreign-preload", &[]);
@@ -284,7 +260,7 @@ async fn env_and_workflow_preloads_skip_foreign_and_legacy_tap_skills() {
 #[serial]
 async fn load_env_skill_enables_required_server_without_stored_session_config() {
 	let _env = crate::session::chat::test_support::ENV_LOCK.lock().await;
-	let _guard = DataDirGuard::new();
+	let _guard = SharedDataDir::new();
 	let _skills = SkillsEnvGuard::set("env-server-skill");
 	let tap = default_tap_dir();
 	write_file(
@@ -334,7 +310,7 @@ async fn load_env_skill_enables_required_server_without_stored_session_config() 
 #[serial]
 async fn load_env_skills_skips_already_active_skill() {
 	let _env = crate::session::chat::test_support::ENV_LOCK.lock().await;
-	let _guard = DataDirGuard::new();
+	let _guard = SharedDataDir::new();
 	let _skills = SkillsEnvGuard::set("env-skill");
 	install_owned_skill("developer", "env-skill", &[]);
 
@@ -356,7 +332,7 @@ async fn load_env_skills_skips_already_active_skill() {
 #[serial]
 async fn tap_env_preload_reactivates_from_disk_not_from_the_resume_message() {
 	let _env = crate::session::chat::test_support::ENV_LOCK.lock().await;
-	let _guard = DataDirGuard::new();
+	let _guard = SharedDataDir::new();
 	let _skills = SkillsEnvGuard::set("env-skill");
 	install_owned_skill("developer", "env-skill", &[]);
 
@@ -397,7 +373,7 @@ async fn tap_env_preload_reactivates_from_disk_not_from_the_resume_message() {
 #[serial]
 async fn run_activation_disabled_in_config_activates_nothing() {
 	let _env = crate::session::chat::test_support::ENV_LOCK.lock().await;
-	let _guard = DataDirGuard::new();
+	let _guard = SharedDataDir::new();
 	install_owned_skill("developer", "never", &["content(rust)"]);
 
 	let sid = "__skillauto_disabled".to_string();
@@ -438,7 +414,7 @@ async fn run_activation_disabled_in_config_activates_nothing() {
 #[serial]
 async fn run_activation_skips_system_managed_content() {
 	let _env = crate::session::chat::test_support::ENV_LOCK.lock().await;
-	let _guard = DataDirGuard::new();
+	let _guard = SharedDataDir::new();
 	install_owned_skill("developer", "never", &["content(rust)"]);
 
 	let sid = "__skillauto_sysmgd".to_string();
@@ -472,7 +448,7 @@ async fn run_activation_skips_system_managed_content() {
 #[serial]
 async fn run_activation_rejects_low_intent_input() {
 	let _env = crate::session::chat::test_support::ENV_LOCK.lock().await;
-	let _guard = DataDirGuard::new();
+	let _guard = SharedDataDir::new();
 	// Rule matches the short input verbatim — only the intent gate stops it.
 	install_owned_skill("developer", "never", &["content(try)"]);
 
@@ -501,7 +477,7 @@ async fn run_activation_rejects_low_intent_input() {
 #[serial]
 async fn run_activation_without_pool_is_noop() {
 	let _env = crate::session::chat::test_support::ENV_LOCK.lock().await;
-	let _guard = DataDirGuard::new();
+	let _guard = SharedDataDir::new();
 	install_owned_skill("developer", "rust-helper", &["content(rust)"]);
 
 	let sid = "__skillauto_nopool".to_string();
@@ -533,7 +509,7 @@ async fn run_activation_without_pool_is_noop() {
 #[serial]
 async fn run_activation_deterministic_match_injects_skill() {
 	let _env = crate::session::chat::test_support::ENV_LOCK.lock().await;
-	let _guard = DataDirGuard::new();
+	let _guard = SharedDataDir::new();
 	install_owned_skill("developer", "rust-helper", &["content(rust)"]);
 
 	install_owned_skill("writer", "foreign-helper", &["content(rust)"]);
@@ -571,7 +547,7 @@ async fn run_activation_deterministic_match_injects_skill() {
 #[serial]
 async fn run_activation_no_matching_rule_is_silent() {
 	let _env = crate::session::chat::test_support::ENV_LOCK.lock().await;
-	let _guard = DataDirGuard::new();
+	let _guard = SharedDataDir::new();
 	install_owned_skill("developer", "py-helper", &["content(python)"]);
 
 	let sid = "__skillauto_nomatch".to_string();
@@ -605,7 +581,7 @@ async fn run_activation_no_matching_rule_is_silent() {
 #[serial]
 async fn run_activation_skips_already_active_skills() {
 	let _env = crate::session::chat::test_support::ENV_LOCK.lock().await;
-	let _guard = DataDirGuard::new();
+	let _guard = SharedDataDir::new();
 	install_owned_skill("developer", "rust-helper", &["content(rust)"]);
 
 	let sid = "__skillauto_active".to_string();
@@ -639,7 +615,7 @@ async fn run_activation_skips_already_active_skills() {
 #[serial]
 async fn run_activation_multiple_deterministic_matches_all_activate() {
 	let _env = crate::session::chat::test_support::ENV_LOCK.lock().await;
-	let _guard = DataDirGuard::new();
+	let _guard = SharedDataDir::new();
 	install_owned_skill("developer", "rust-a", &["content(rust)"]);
 	install_owned_skill("developer", "rust-b", &["content(rust)"]);
 
@@ -731,7 +707,7 @@ fn finish_judging_test(sid: &str) {
 #[serial]
 async fn a_skill_the_plugin_picks_with_enough_confidence_is_activated() {
 	let _env = crate::session::chat::test_support::ENV_LOCK.lock().await;
-	let _guard = DataDirGuard::new();
+	let _guard = SharedDataDir::new();
 	install_owned_skill("developer", "fits", &[]);
 	install_owned_skill("developer", "other", &[]);
 
@@ -758,7 +734,7 @@ async fn a_skill_the_plugin_picks_with_enough_confidence_is_activated() {
 #[serial]
 async fn a_skill_the_plugin_picks_below_the_floor_is_not_activated() {
 	let _env = crate::session::chat::test_support::ENV_LOCK.lock().await;
-	let _guard = DataDirGuard::new();
+	let _guard = SharedDataDir::new();
 	install_owned_skill("developer", "fits", &[]);
 
 	let sid = "__skillauto_judge_low".to_string();
@@ -779,7 +755,7 @@ async fn a_skill_the_plugin_picks_below_the_floor_is_not_activated() {
 #[serial]
 async fn a_plugin_that_picks_none_activates_no_skill() {
 	let _env = crate::session::chat::test_support::ENV_LOCK.lock().await;
-	let _guard = DataDirGuard::new();
+	let _guard = SharedDataDir::new();
 	install_owned_skill("developer", "fits", &[]);
 
 	let sid = "__skillauto_judge_none".to_string();
@@ -800,7 +776,7 @@ async fn a_plugin_that_picks_none_activates_no_skill() {
 #[serial]
 async fn a_rule_that_decided_keeps_the_plugin_from_being_asked() {
 	let _env = crate::session::chat::test_support::ENV_LOCK.lock().await;
-	let _guard = DataDirGuard::new();
+	let _guard = SharedDataDir::new();
 	install_owned_skill("developer", "rust-helper", &["content(rust)"]);
 	install_owned_skill("developer", "fits", &[]);
 
@@ -826,7 +802,7 @@ async fn a_rule_that_decided_keeps_the_plugin_from_being_asked() {
 #[serial]
 async fn without_a_plugin_that_judges_the_rules_abstaining_activates_nothing() {
 	let _env = crate::session::chat::test_support::ENV_LOCK.lock().await;
-	let _guard = DataDirGuard::new();
+	let _guard = SharedDataDir::new();
 	install_owned_skill("developer", "fits", &[]);
 
 	let sid = "__skillauto_judge_absent".to_string();
@@ -856,7 +832,7 @@ async fn without_a_plugin_that_judges_the_rules_abstaining_activates_nothing() {
 #[test]
 #[serial]
 fn init_pool_collects_namespace_matching_skills() {
-	let _guard = DataDirGuard::new();
+	let _guard = SharedDataDir::new();
 	install_owned_skill("developer", "in-domain", &["content(rust)"]);
 	// No rules → still in the pool, reachable only by the evaluation choice.
 	install_owned_skill("developer", "no-rules", &[]);
@@ -918,7 +894,7 @@ fn pool_names(key: &str) -> Vec<String> {
 #[serial]
 async fn init_pool_skips_malformed_tap_entries() {
 	let _env = crate::session::chat::test_support::ENV_LOCK.lock().await;
-	let _guard = DataDirGuard::new();
+	let _guard = SharedDataDir::new();
 	let bad = install_owned_skill("developer", "badmeta", &[]);
 	std::fs::create_dir_all(bad.with_file_name("_notaskill")).expect("dir");
 	write_file(&bad.join("SKILL.md"), "no frontmatter at all\n");
@@ -936,7 +912,7 @@ async fn init_pool_skips_malformed_tap_entries() {
 #[test]
 #[serial]
 fn init_pool_returns_empty_when_taps_broken() {
-	let _guard = DataDirGuard::new();
+	let _guard = SharedDataDir::new();
 	let data = crate::directories::get_octomind_data_dir().expect("data dir");
 	std::fs::write(data.join("taps.toml"), "not valid toml [[[").expect("broken taps.toml");
 
@@ -950,7 +926,7 @@ fn init_pool_returns_empty_when_taps_broken() {
 #[test]
 #[serial]
 fn init_pool_reads_universal_skill_dirs() {
-	let _guard = DataDirGuard::new();
+	let _guard = SharedDataDir::new();
 	default_tap_dir(); // empty tap set
 
 	// Pin HOME to a temp dir so the global universal dir is controlled.
@@ -1002,7 +978,7 @@ fn init_pool_reads_universal_skill_dirs() {
 #[serial]
 async fn run_activation_with_empty_pool_entries_returns_early() {
 	let _env = crate::session::chat::test_support::ENV_LOCK.lock().await;
-	let _guard = DataDirGuard::new();
+	let _guard = SharedDataDir::new();
 	install_owned_skill("developer", "rust-helper", &["content(rust)"]);
 
 	let sid = "__skillauto_emptyentries".to_string();
@@ -1035,7 +1011,7 @@ async fn run_activation_with_empty_pool_entries_returns_early() {
 #[serial]
 async fn load_env_skills_injection_failure_leaves_history_untouched() {
 	let _env = crate::session::chat::test_support::ENV_LOCK.lock().await;
-	let _guard = DataDirGuard::new();
+	let _guard = SharedDataDir::new();
 	let _skills = SkillsEnvGuard::set("env-skill");
 	install_owned_skill("developer", "env-skill", &[]);
 
@@ -1061,7 +1037,7 @@ async fn load_env_skills_injection_failure_leaves_history_untouched() {
 #[test]
 #[serial]
 fn an_owned_skill_enters_the_pool_only_for_its_owner() {
-	let _guard = DataDirGuard::new();
+	let _guard = SharedDataDir::new();
 	install_owned_skill("writer", "owned-skill", &["content(draft)"]);
 
 	clear_pool();
@@ -1084,7 +1060,7 @@ fn an_owned_skill_enters_the_pool_only_for_its_owner() {
 #[test]
 #[serial]
 fn tap_pool_uses_its_namespace_rules_never_root_or_foreign_rules() {
-	let _guard = DataDirGuard::new();
+	let _guard = SharedDataDir::new();
 	write_file(
 		&default_tap_dir().join("skills/dup-rules/SKILL.md"),
 		&skill_md("dup-rules", "*", &["content(shared)"]),
@@ -1123,7 +1099,7 @@ fn write_validate_script(skill_dir: &Path, body: &str) {
 #[serial]
 async fn run_validators_end_to_end_reports_failures_and_skips_bad_skills() {
 	let _env = crate::session::chat::test_support::ENV_LOCK.lock().await;
-	let _guard = DataDirGuard::new();
+	let _guard = SharedDataDir::new();
 
 	// Failing validator with stderr output.
 	let fail_dir = install_owned_skill("developer", "val-fail", &[]);
@@ -1183,7 +1159,7 @@ async fn run_validators_end_to_end_reports_failures_and_skips_bad_skills() {
 #[serial]
 async fn validators_resolve_active_names_only_within_the_current_namespace() {
 	let _env = crate::session::chat::test_support::ENV_LOCK.lock().await;
-	let _guard = DataDirGuard::new();
+	let _guard = SharedDataDir::new();
 	let root = default_tap_dir().join("skills/dup-lint");
 	write_file(&root.join("SKILL.md"), &skill_md("dup-lint", "*", &[]));
 	write_validate_script(&root, "#!/bin/sh\necho root >&2\nexit 1\n");
@@ -1222,7 +1198,7 @@ async fn validators_resolve_active_names_only_within_the_current_namespace() {
 #[serial]
 async fn run_validators_skips_retry_capped_skills_and_broken_taps() {
 	let _env = crate::session::chat::test_support::ENV_LOCK.lock().await;
-	let _guard = DataDirGuard::new();
+	let _guard = SharedDataDir::new();
 	let capped_dir = install_owned_skill("developer", "val-capped", &[]);
 	write_validate_script(&capped_dir, "#!/bin/sh\necho 'still failing' >&2\nexit 1\n");
 
@@ -1261,7 +1237,7 @@ async fn run_validators_skips_retry_capped_skills_and_broken_taps() {
 #[serial]
 async fn run_validators_timeout_zero_passes_and_resets_retries() {
 	let _env = crate::session::chat::test_support::ENV_LOCK.lock().await;
-	let _guard = DataDirGuard::new();
+	let _guard = SharedDataDir::new();
 	let pass_dir = install_owned_skill("developer", "val-pass", &[]);
 	write_validate_script(&pass_dir, "#!/bin/sh\nexit 0\n");
 
@@ -1383,7 +1359,7 @@ async fn a_second_registration_of_skill_dirs_replaces_the_first() {
 #[serial]
 async fn a_pool_built_after_the_registration_includes_the_skill_dirs() {
 	let _env = crate::session::chat::test_support::ENV_LOCK.lock().await;
-	let _guard = DataDirGuard::new();
+	let _guard = SharedDataDir::new();
 	default_tap_dir();
 	let root = tempfile::tempdir().unwrap();
 	let live = write_plugin_skill(root.path(), "plugin-late");
@@ -1434,7 +1410,7 @@ async fn a_plugin_skill_match_is_reported_by_mode_and_observed_ones_stay_out() {
 #[serial]
 async fn run_validators_runs_the_validate_script_of_an_owned_skill() {
 	let _env = crate::session::chat::test_support::ENV_LOCK.lock().await;
-	let _guard = DataDirGuard::new();
+	let _guard = SharedDataDir::new();
 	let skill_dir = install_owned_skill("writer", "val-owned", &[]);
 	write_validate_script(&skill_dir, "#!/bin/sh\necho 'val-owned: broken' >&2\nexit 1\n");
 
@@ -1458,7 +1434,7 @@ async fn run_validators_runs_the_validate_script_of_an_owned_skill() {
 #[serial]
 async fn an_active_foreign_skill_never_suppresses_own_rule_activation() {
 	let _env = crate::session::chat::test_support::ENV_LOCK.lock().await;
-	let _guard = DataDirGuard::new();
+	let _guard = SharedDataDir::new();
 	install_owned_skill("developer", "xnotes", &["content(xnotes)"]);
 	install_owned_skill("writer", "xnotes", &["content(xnotes)"]);
 
@@ -1497,7 +1473,7 @@ async fn an_active_foreign_skill_never_suppresses_own_rule_activation() {
 #[serial]
 async fn validators_run_for_the_own_skill_only_never_for_a_foreign_active() {
 	let _env = crate::session::chat::test_support::ENV_LOCK.lock().await;
-	let _guard = DataDirGuard::new();
+	let _guard = SharedDataDir::new();
 	let own = install_owned_skill("developer", "xnotes", &[]);
 	write_validate_script(&own, "#!/bin/sh\necho 'own validator' >&2\nexit 1\n");
 	let foreign = install_owned_skill("writer", "xnotes", &[]);

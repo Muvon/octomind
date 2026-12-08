@@ -13,6 +13,7 @@
 // limitations under the License.
 
 use super::*;
+use crate::directories::test_support::SharedDataDir;
 use crate::session::chat::test_support::EnvGuard;
 
 #[test]
@@ -257,9 +258,7 @@ fn counts_and_session_facts_have_their_own_keys_on_the_wire() {
 #[test]
 #[serial_test::serial]
 fn the_notice_is_shown_once_and_only_to_a_terminal() {
-	let _env = EnvGuard::new(&["OCTOMIND_DATA_DIR"]);
-	let tmp = tempfile::tempdir().unwrap();
-	std::env::set_var("OCTOMIND_DATA_DIR", tmp.path());
+	let _data = SharedDataDir::new();
 	let marker = crate::directories::get_config_dir().unwrap().join(NOTICE_MARKER);
 
 	show_notice_once(false);
@@ -276,9 +275,8 @@ fn the_notice_is_shown_once_and_only_to_a_terminal() {
 async fn log_mode_prints_the_payload_and_sends_nothing() {
 	// Long enough for a request on the loopback interface to arrive.
 	const CONNECTION_WAIT: Duration = Duration::from_millis(200);
-	let _env = EnvGuard::new(&["OCTOMIND_DATA_DIR", DNT_ENV, TELEMETRY_ENV, crate::account::API_URL_ENV]);
-	let tmp = tempfile::tempdir().unwrap();
-	std::env::set_var("OCTOMIND_DATA_DIR", tmp.path());
+	let _data = SharedDataDir::new();
+	let _env = EnvGuard::new(&[DNT_ENV, TELEMETRY_ENV, crate::account::API_URL_ENV]);
 	std::env::remove_var(DNT_ENV);
 	std::env::set_var(TELEMETRY_ENV, "log");
 	let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("bind");
@@ -511,9 +509,8 @@ fn template_config() -> crate::config::Config {
 #[test]
 #[serial_test::serial]
 fn init_arms_with_identity_and_honours_every_opt_out() {
-	let _env = EnvGuard::new(&["OCTOMIND_DATA_DIR", DNT_ENV, TELEMETRY_ENV]);
-	let tmp = tempfile::tempdir().unwrap();
-	std::env::set_var("OCTOMIND_DATA_DIR", tmp.path());
+	let _data = SharedDataDir::new();
+	let _env = EnvGuard::new(&[DNT_ENV, TELEMETRY_ENV]);
 	std::env::remove_var(DNT_ENV);
 	std::env::remove_var(TELEMETRY_ENV);
 
@@ -563,9 +560,8 @@ fn init_arms_with_identity_and_honours_every_opt_out() {
 #[tokio::test]
 #[serial_test::serial]
 async fn flush_ships_buffered_events_and_disarms() {
-	let _env = EnvGuard::new(&["OCTOMIND_DATA_DIR", DNT_ENV, TELEMETRY_ENV, crate::account::API_URL_ENV]);
-	let tmp = tempfile::tempdir().unwrap();
-	std::env::set_var("OCTOMIND_DATA_DIR", tmp.path());
+	let _data = SharedDataDir::new();
+	let _env = EnvGuard::new(&[DNT_ENV, TELEMETRY_ENV, crate::account::API_URL_ENV]);
 	std::env::remove_var(DNT_ENV);
 	std::env::remove_var(TELEMETRY_ENV);
 

@@ -20,6 +20,7 @@
 //! workflow command tests.
 
 use super::*;
+use crate::directories::test_support::SharedDataDir;
 
 #[tokio::test]
 async fn run_tap_workflow_failure_includes_dry_run_hint() {
@@ -37,11 +38,9 @@ async fn run_tap_workflow_failure_includes_dry_run_hint() {
 #[tokio::test]
 #[serial_test::serial]
 async fn list_tap_workflows_reads_the_local_registry() {
-	let previous = std::env::var_os("OCTOMIND_DATA_DIR");
-	let dir = tempfile::tempdir().expect("temp data dir");
-	std::env::set_var("OCTOMIND_DATA_DIR", dir.path());
+	let data = SharedDataDir::new();
 	// Pre-create the default tap dir so tap loading never tries to clone it.
-	let wf_dir = dir
+	let wf_dir = data
 		.path()
 		.join("taps")
 		.join("muvon")
@@ -51,10 +50,6 @@ async fn list_tap_workflows_reads_the_local_registry() {
 	std::fs::write(wf_dir.join("hello.toml"), "description = \"d\"\n").expect("workflow");
 
 	let listed = list_tap_workflows().expect("registry readable");
-	match previous {
-		Some(old) => std::env::set_var("OCTOMIND_DATA_DIR", old),
-		None => std::env::remove_var("OCTOMIND_DATA_DIR"),
-	}
 	assert!(
 		listed.iter().any(|w| w["name"] == "hello"),
 		"expected hello in {listed:?}"

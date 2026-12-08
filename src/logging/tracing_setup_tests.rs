@@ -19,32 +19,8 @@
 //! tests are `#[serial]` because env vars are process-global.
 
 use super::*;
+use crate::directories::test_support::SharedDataDir;
 use serial_test::serial;
-
-/// Point `OCTOMIND_DATA_DIR` at a fresh tempdir for the duration of a test,
-/// restoring the previous value on drop.
-struct DataDirGuard {
-	previous: Option<std::ffi::OsString>,
-	_dir: tempfile::TempDir,
-}
-
-impl DataDirGuard {
-	fn new() -> Self {
-		let previous = std::env::var_os("OCTOMIND_DATA_DIR");
-		let dir = tempfile::tempdir().expect("failed to create tempdir");
-		std::env::set_var("OCTOMIND_DATA_DIR", dir.path());
-		Self { previous, _dir: dir }
-	}
-}
-
-impl Drop for DataDirGuard {
-	fn drop(&mut self) {
-		match self.previous.take() {
-			Some(v) => std::env::set_var("OCTOMIND_DATA_DIR", v),
-			None => std::env::remove_var("OCTOMIND_DATA_DIR"),
-		}
-	}
-}
 
 /// Set (or clear) `RUST_LOG` for the duration of a test, restoring on drop.
 struct RustLogGuard {
@@ -133,7 +109,7 @@ fn init_tracing_cli_with_rust_log_sets_subscriber() {
 #[serial]
 #[test]
 fn init_tracing_acp_writes_to_log_file() {
-	let _data = DataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let _log = RustLogGuard::clear();
 	let first = !is_tracing_initialized();
 	init_tracing(LoggingMode::Acp, "debug").expect("acp init");
@@ -149,7 +125,7 @@ fn init_tracing_acp_writes_to_log_file() {
 #[serial]
 #[test]
 fn init_tracing_websocket_writes_to_log_file() {
-	let _data = DataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let _log = RustLogGuard::clear();
 	let first = !is_tracing_initialized();
 	init_tracing(LoggingMode::WebSocket, "info").expect("websocket init");

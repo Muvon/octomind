@@ -17,7 +17,7 @@ use super::*;
 #[test]
 #[serial_test::serial]
 fn compression_ids_count_up_per_session_and_skip_existing_archives() {
-	let _data = crate::session::chat::test_support::DataDirGuard::new();
+	let _data = crate::directories::test_support::SharedDataDir::new();
 	assert_eq!(get_compression_id("alpha").unwrap(), "comp_1");
 	assert_eq!(get_compression_id("alpha").unwrap(), "comp_2");
 	assert_eq!(get_compression_id("beta").unwrap(), "comp_1");

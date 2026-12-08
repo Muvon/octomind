@@ -13,6 +13,7 @@
 // limitations under the License.
 
 use super::*;
+use crate::directories::test_support::SharedDataDir;
 
 #[test]
 fn split_input_keeps_everything_after_the_name_verbatim() {
@@ -36,11 +37,9 @@ fn split_input_rejects_missing_input() {
 #[tokio::test]
 #[serial_test::serial]
 async fn name_without_input_shows_definition_not_a_run() {
-	let previous = std::env::var_os("OCTOMIND_DATA_DIR");
-	let dir = tempfile::tempdir().expect("temp data dir");
-	std::env::set_var("OCTOMIND_DATA_DIR", dir.path());
+	let data = SharedDataDir::new();
 	// Pre-create the default tap dir so `load_taps` never tries to clone it.
-	let wf_dir = dir
+	let wf_dir = data
 		.path()
 		.join("taps")
 		.join("muvon")
@@ -50,10 +49,6 @@ async fn name_without_input_shows_definition_not_a_run() {
 	std::fs::write(wf_dir.join("watch-page.toml"), "description = \"d\"\n").expect("workflow");
 
 	let res = handle_workflow("/workflow watch-page", &["watch-page"]).await;
-	match previous {
-		Some(old) => std::env::set_var("OCTOMIND_DATA_DIR", old),
-		None => std::env::remove_var("OCTOMIND_DATA_DIR"),
-	}
 	let CommandResult::HandledWithOutput(out) = res.unwrap() else {
 		panic!("expected output");
 	};

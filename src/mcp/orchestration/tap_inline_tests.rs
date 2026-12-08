@@ -13,6 +13,7 @@
 // limitations under the License.
 
 use super::*;
+use crate::directories::test_support::SharedDataDir;
 use serial_test::serial;
 
 #[test]
@@ -76,31 +77,6 @@ fn test_config() -> Config {
 		toml::from_str(include_str!("../../../config-templates/default.toml")).expect("parse default config template");
 	config.build_role_map();
 	config
-}
-
-/// Point `OCTOMIND_DATA_DIR` at a fresh tempdir so tap enumeration sees an
-/// empty tap set. Tests using it must be `#[serial]` (env is process-global).
-struct DataDirGuard {
-	previous: Option<std::ffi::OsString>,
-	_dir: tempfile::TempDir,
-}
-
-impl DataDirGuard {
-	fn new() -> Self {
-		let previous = std::env::var_os("OCTOMIND_DATA_DIR");
-		let dir = tempfile::tempdir().expect("failed to create tempdir");
-		std::env::set_var("OCTOMIND_DATA_DIR", dir.path());
-		Self { previous, _dir: dir }
-	}
-}
-
-impl Drop for DataDirGuard {
-	fn drop(&mut self) {
-		match self.previous.take() {
-			Some(v) => std::env::set_var("OCTOMIND_DATA_DIR", v),
-			None => std::env::remove_var("OCTOMIND_DATA_DIR"),
-		}
-	}
 }
 
 /// Register a job for the CURRENT session — must be called inside a
@@ -324,7 +300,7 @@ async fn run_requires_prompt() {
 #[tokio::test]
 #[serial]
 async fn run_with_no_agent_installed_is_an_error_and_starts_nothing() {
-	let _guard = DataDirGuard::new();
+	let _guard = SharedDataDir::new();
 	let config = test_config();
 	let result = execute_tap_command(&tap_call(json!({"action": "run", "prompt": "do work"})), &config)
 		.await

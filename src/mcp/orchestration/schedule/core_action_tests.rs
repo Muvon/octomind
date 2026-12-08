@@ -16,6 +16,7 @@
 
 use super::*;
 use crate::config::{Config, McpServerConfig};
+use crate::directories::test_support::SharedDataDir;
 use crate::session::context::{cleanup_session, current_session_id, with_session_id};
 use std::path::PathBuf;
 
@@ -567,33 +568,10 @@ fn test_schedule_entry_flattened_actions_roundtrip_and_legacy_message_defaults_t
 
 // Only the real-log test changes the data directory; match the existing serial
 // snapshot fixtures and restore the environment even if an assertion panics.
-struct TempDataDir {
-	previous: Option<std::ffi::OsString>,
-	_dir: tempfile::TempDir,
-}
-
-impl TempDataDir {
-	fn new() -> Self {
-		let previous = std::env::var_os("OCTOMIND_DATA_DIR");
-		let dir = tempfile::tempdir().expect("temporary snapshot data directory");
-		std::env::set_var("OCTOMIND_DATA_DIR", dir.path());
-		Self { previous, _dir: dir }
-	}
-}
-
-impl Drop for TempDataDir {
-	fn drop(&mut self) {
-		match self.previous.take() {
-			Some(previous) => std::env::set_var("OCTOMIND_DATA_DIR", previous),
-			None => std::env::remove_var("OCTOMIND_DATA_DIR"),
-		}
-	}
-}
-
 #[serial_test::serial]
 #[tokio::test]
 async fn test_schedule_snapshot_restores_tool_arguments_cwd_and_latest_removal() {
-	let _data_dir = TempDataDir::new();
+	let _data_dir = SharedDataDir::new();
 	with_action_session(true, async {
 		let session = current_session_id().unwrap();
 		let id = extract_id(

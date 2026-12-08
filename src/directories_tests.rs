@@ -17,7 +17,7 @@ use super::*;
 #[test]
 #[serial_test::serial]
 fn test_get_octomind_data_dir() {
-	let result = get_octomind_data_dir();
+	let result = resolve_octomind_data_dir();
 	assert!(result.is_ok());
 
 	let path = result.unwrap();
@@ -32,9 +32,9 @@ fn test_get_octomind_data_dir() {
 fn test_empty_octomind_data_dir_falls_back_to_default() {
 	let previous = std::env::var_os("OCTOMIND_DATA_DIR");
 	std::env::remove_var("OCTOMIND_DATA_DIR");
-	let default = get_octomind_data_dir();
+	let default = resolve_octomind_data_dir();
 	std::env::set_var("OCTOMIND_DATA_DIR", "");
-	let empty = get_octomind_data_dir();
+	let empty = resolve_octomind_data_dir();
 	match previous {
 		Some(v) => std::env::set_var("OCTOMIND_DATA_DIR", v),
 		None => std::env::remove_var("OCTOMIND_DATA_DIR"),

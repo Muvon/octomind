@@ -18,32 +18,8 @@
 //! (manifest validation, entry building, URL rules).
 
 use super::*;
+use crate::directories::test_support::SharedDataDir;
 use serial_test::serial;
-
-/// Point `OCTOMIND_DATA_DIR` at a fresh tempdir. Tests using it must be
-/// `#[serial]` (env is process-global).
-struct DataDirGuard {
-	previous: Option<std::ffi::OsString>,
-	_dir: tempfile::TempDir,
-}
-
-impl DataDirGuard {
-	fn new() -> Self {
-		let previous = std::env::var_os("OCTOMIND_DATA_DIR");
-		let dir = tempfile::tempdir().expect("failed to create tempdir");
-		std::env::set_var("OCTOMIND_DATA_DIR", dir.path());
-		Self { previous, _dir: dir }
-	}
-}
-
-impl Drop for DataDirGuard {
-	fn drop(&mut self) {
-		match self.previous.take() {
-			Some(v) => std::env::set_var("OCTOMIND_DATA_DIR", v),
-			None => std::env::remove_var("OCTOMIND_DATA_DIR"),
-		}
-	}
-}
 
 fn write(path: &Path, content: &str) {
 	std::fs::create_dir_all(path.parent().expect("parent")).expect("create dirs");
@@ -115,7 +91,7 @@ fn resolve_cwd_rejects_escapes_and_unprefixed_forms() {
 #[test]
 #[serial]
 fn plugin_data_dir_is_namespaced_under_data_dir() {
-	let _guard = DataDirGuard::new();
+	let _guard = SharedDataDir::new();
 	let dir = plugin_data_dir("my-plugin").expect("data dir");
 	let data = crate::directories::get_octomind_data_dir().expect("data dir");
 	assert_eq!(dir, data.join("plugin-data").join("my-plugin"));
@@ -124,7 +100,7 @@ fn plugin_data_dir_is_namespaced_under_data_dir() {
 #[test]
 #[serial]
 fn load_mcp_servers_uses_real_data_dir_and_creates_it() {
-	let _guard = DataDirGuard::new();
+	let _guard = SharedDataDir::new();
 	let tmp = tempfile::tempdir().expect("tempdir");
 	let (plugin, _data) = plugin_with_mcp(tmp.path(), r#"{"srv": {"type": "stdio", "command": "x"}}"#);
 
@@ -161,7 +137,7 @@ fn load_mcp_servers_uses_real_data_dir_and_creates_it() {
 #[test]
 #[serial]
 fn plugin_parent_dirs_order_taps_then_project() {
-	let _guard = DataDirGuard::new();
+	let _guard = SharedDataDir::new();
 	let tap_plugins = default_tap_plugins_dir();
 
 	let work = tempfile::tempdir().expect("tempdir");
@@ -176,7 +152,7 @@ fn plugin_parent_dirs_order_taps_then_project() {
 #[test]
 #[serial]
 fn find_plugins_dedupes_by_name_with_tap_priority() {
-	let _guard = DataDirGuard::new();
+	let _guard = SharedDataDir::new();
 	let tap_plugins = default_tap_plugins_dir();
 	write(&tap_plugins.join("octomind-dup/plugin.json"), &manifest("octomind-dup"));
 	write(

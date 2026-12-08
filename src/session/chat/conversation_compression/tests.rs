@@ -3198,7 +3198,7 @@ fn briefing_fold_job(ctx: super::FoldContext) -> super::FoldJob {
 #[tokio::test]
 #[serial_test::serial]
 async fn collect_fold_job_applies_a_fold_that_outlived_its_turn() {
-	let _data = crate::session::chat::test_support::DataDirGuard::new();
+	let _data = crate::directories::test_support::SharedDataDir::new();
 	let mut config = fold_config();
 	config.compression.attention.governance.enabled = true;
 	config.compression.attention.governance.verify_hash = true;
@@ -3453,7 +3453,7 @@ async fn finish_fold_forced_with_pact_applies_compacted_state() {
 #[tokio::test]
 #[serial_test::serial]
 async fn finish_fold_governance_only_applies_with_populated_evidence() {
-	let _data = crate::session::chat::test_support::DataDirGuard::new();
+	let _data = crate::directories::test_support::SharedDataDir::new();
 	let mut config = fold_config();
 	config.compression.attention.enabled = false;
 	config.compression.attention.governance.enabled = true;

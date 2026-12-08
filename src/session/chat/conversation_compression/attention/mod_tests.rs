@@ -1849,7 +1849,7 @@ async fn plugin_pin_items_replace_the_supervisor_state_in_the_fold() {
 #[test]
 #[serial_test::serial]
 fn write_degraded_telemetry_records_fallback_without_archive() {
-	let _data = crate::session::chat::test_support::DataDirGuard::new();
+	let _data = crate::directories::test_support::SharedDataDir::new();
 	let pact = pact_with(packet("b:tool", Provenance::ToolObserved, Lane::Summarize));
 	let report = ValidationReport {
 		attribution_valid: false,
@@ -2444,7 +2444,7 @@ async fn prune_without_summarize_tool_packets_asks_nothing() {
 #[tokio::test]
 #[serial_test::serial]
 async fn prune_leaves_archive_verification_and_validation_intact() {
-	let _data = crate::session::chat::test_support::DataDirGuard::new();
+	let _data = crate::directories::test_support::SharedDataDir::new();
 	let sid = "prune-archive-unit";
 	judging_plugin(sid, |_| Some(0.1)).await;
 	// A user turn right after the tool round keeps the checkpoint from

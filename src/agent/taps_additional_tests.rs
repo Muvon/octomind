@@ -18,32 +18,8 @@
 //! vars are process-global.
 
 use super::*;
+use crate::directories::test_support::SharedDataDir;
 use serial_test::serial;
-
-/// Point `OCTOMIND_DATA_DIR` at a fresh tempdir for the duration of a test,
-/// restoring the previous value on drop.
-struct DataDirGuard {
-	previous: Option<std::ffi::OsString>,
-	_dir: tempfile::TempDir,
-}
-
-impl DataDirGuard {
-	fn new() -> Self {
-		let previous = std::env::var_os("OCTOMIND_DATA_DIR");
-		let dir = tempfile::tempdir().expect("failed to create tempdir");
-		std::env::set_var("OCTOMIND_DATA_DIR", dir.path());
-		Self { previous, _dir: dir }
-	}
-}
-
-impl Drop for DataDirGuard {
-	fn drop(&mut self) {
-		match self.previous.take() {
-			Some(v) => std::env::set_var("OCTOMIND_DATA_DIR", v),
-			None => std::env::remove_var("OCTOMIND_DATA_DIR"),
-		}
-	}
-}
 
 struct EnvVarGuard {
 	name: &'static str,
@@ -122,7 +98,7 @@ fn tap_dir_for(name: &str) -> PathBuf {
 #[serial]
 #[test]
 fn agent_manifests_list_each_namespace_as_its_base_and_its_variants() {
-	let _data = DataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let tap = Tap {
 		name: "alice/tools".to_string(),
 		local_path: None,
@@ -147,7 +123,7 @@ fn agent_manifests_list_each_namespace_as_its_base_and_its_variants() {
 #[serial]
 #[test]
 fn skill_namespaces_list_each_owner_once_however_its_tags_sort() {
-	let _data = DataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let tap = Tap {
 		name: "alice/tools".to_string(),
 		local_path: None,
@@ -171,7 +147,7 @@ fn skill_namespaces_list_each_owner_once_however_its_tags_sort() {
 #[serial]
 #[test]
 fn an_alias_tag_resolves_to_the_agent_its_symlink_points_to() {
-	let _data = DataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let tap = Tap {
 		name: "alice/tools".to_string(),
 		local_path: None,
@@ -200,7 +176,7 @@ fn an_alias_tag_resolves_to_the_agent_its_symlink_points_to() {
 #[serial]
 #[test]
 fn a_real_manifest_in_an_earlier_tap_is_not_redirected_by_a_later_alias() {
-	let _data = DataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let own = Tap {
 		name: "alice/own".to_string(),
 		local_path: None,
@@ -224,7 +200,7 @@ fn a_real_manifest_in_an_earlier_tap_is_not_redirected_by_a_later_alias() {
 #[serial]
 #[test]
 fn a_retired_community_tag_resolves_to_the_agent_that_replaced_it() {
-	let _data = DataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let tap = Tap {
 		name: "alice/tools".to_string(),
 		local_path: None,
@@ -250,7 +226,7 @@ fn a_retired_community_tag_resolves_to_the_agent_that_replaced_it() {
 #[serial]
 #[test]
 fn agent_manifests_leave_out_names_a_run_would_reject() {
-	let _data = DataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let tap = Tap {
 		name: "alice/tools".to_string(),
 		local_path: None,
@@ -274,7 +250,7 @@ fn agent_manifests_leave_out_names_a_run_would_reject() {
 #[serial]
 #[test]
 fn a_path_is_never_built_from_an_invalid_tag() {
-	let _data = DataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let tap = Tap {
 		name: "alice/tools".to_string(),
 		local_path: None,
@@ -293,7 +269,7 @@ fn a_path_is_never_built_from_an_invalid_tag() {
 #[serial]
 #[test]
 fn skill_dirs_lists_a_namespace_once_when_a_longer_name_sorts_between_its_tags() {
-	let _data = DataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let tap = Tap {
 		name: "alice/tools".to_string(),
 		local_path: None,
@@ -311,7 +287,7 @@ fn skill_dirs_lists_a_namespace_once_when_a_longer_name_sorts_between_its_tags()
 #[serial]
 #[test]
 fn skill_dirs_are_sorted_and_only_from_the_requested_namespace() {
-	let _data = DataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let tap = Tap {
 		name: "alice/tools".to_string(),
 		local_path: None,
@@ -346,7 +322,7 @@ fn skill_dirs_are_sorted_and_only_from_the_requested_namespace() {
 #[serial]
 #[test]
 fn skill_dirs_of_a_tap_without_skills_is_empty() {
-	let _data = DataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let tap = Tap {
 		name: "alice/tools".to_string(),
 		local_path: None,
@@ -358,7 +334,7 @@ fn skill_dirs_of_a_tap_without_skills_is_empty() {
 #[serial]
 #[test]
 fn tap_directory_helpers_use_standard_layout() {
-	let _data = DataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let tap = Tap {
 		name: "alice/tools".to_string(),
 		local_path: None,
@@ -429,7 +405,7 @@ fn parse_tap_arg_rejects_empty_halves() {
 #[serial]
 #[test]
 fn taps_file_roundtrip_and_missing_file_default() {
-	let _data = DataDirGuard::new();
+	let _data = SharedDataDir::new();
 	// No taps.toml yet → empty tap list, not an error.
 	assert!(read_taps_file().unwrap().taps.is_empty());
 	assert!(list_taps().unwrap().is_empty());
@@ -447,7 +423,7 @@ fn taps_file_roundtrip_and_missing_file_default() {
 #[serial]
 #[test]
 fn malformed_taps_file_is_an_error() {
-	let _data = DataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let path = taps_file_path().unwrap();
 	fs::write(&path, "not = [valid\ntoml").unwrap();
 	assert!(read_taps_file().is_err());
@@ -458,7 +434,7 @@ fn malformed_taps_file_is_an_error() {
 #[serial]
 #[test]
 fn get_taps_appends_builtin_default_last() {
-	let _data = DataDirGuard::new();
+	let _data = SharedDataDir::new();
 	write_taps(vec![Tap {
 		name: "alice/tools".to_string(),
 		local_path: None,
@@ -474,7 +450,7 @@ fn get_taps_appends_builtin_default_last() {
 #[serial]
 #[test]
 fn add_tap_rejects_invalid_names_default_and_duplicates() {
-	let _data = DataDirGuard::new();
+	let _data = SharedDataDir::new();
 
 	let err = add_tap("plainname").unwrap_err();
 	assert!(err.to_string().contains("user/repo"), "{err}");
@@ -491,7 +467,7 @@ fn add_tap_rejects_invalid_names_default_and_duplicates() {
 #[serial]
 #[test]
 fn add_tap_local_symlinks_and_persists() {
-	let _data = DataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let src = tempfile::tempdir().unwrap();
 	add_tap(&format!("alice/tools {}", src.path().display())).expect("add local tap");
 
@@ -510,7 +486,7 @@ fn add_tap_local_symlinks_and_persists() {
 #[serial]
 #[test]
 fn add_tap_local_relative_path_resolves_against_current_dir() {
-	let _data = DataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let src = tempfile::tempdir().unwrap();
 	let tap_src = src.path().join("my-tap");
 	fs::create_dir(&tap_src).unwrap();
@@ -544,7 +520,7 @@ fn add_tap_local_relative_path_resolves_against_current_dir() {
 #[serial]
 #[test]
 fn add_tap_local_missing_directory_errors() {
-	let _data = DataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let missing = std::env::temp_dir().join("octomind-definitely-missing-tap-src");
 	let err = add_tap(&format!("alice/tools {}", missing.display())).unwrap_err();
 	assert!(err.to_string().contains("does not exist"), "{err}");
@@ -554,7 +530,7 @@ fn add_tap_local_missing_directory_errors() {
 #[serial]
 #[test]
 fn add_tap_local_replaces_stale_symlink() {
-	let _data = DataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let dir = tap_dir_for("alice/tools");
 	fs::create_dir_all(dir.parent().unwrap()).expect("create tap parent dir");
 	// A dangling symlink left behind by a removed local tap: `exists()` is
@@ -575,7 +551,7 @@ fn add_tap_local_replaces_stale_symlink() {
 #[serial]
 #[test]
 fn remove_tap_rejects_default_and_unknown() {
-	let _data = DataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let err = remove_tap(&default_tap_name()).unwrap_err();
 	assert!(err.to_string().contains("cannot be removed"), "{err}");
 	let err = remove_tap("ghost/repo").unwrap_err();
@@ -585,7 +561,7 @@ fn remove_tap_rejects_default_and_unknown() {
 #[serial]
 #[test]
 fn remove_tap_local_removes_symlink_but_keeps_source() {
-	let _data = DataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let src = tempfile::tempdir().unwrap();
 	add_tap(&format!("alice/tools {}", src.path().display())).unwrap();
 	let dir = tap_dir_for("alice/tools");
@@ -599,7 +575,7 @@ fn remove_tap_local_removes_symlink_but_keeps_source() {
 #[serial]
 #[test]
 fn remove_tap_github_leaves_clone_on_disk() {
-	let _data = DataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let dir = tap_dir_for("gh/repo");
 	fs::create_dir_all(&dir).unwrap();
 	write_taps(vec![Tap {
@@ -617,7 +593,7 @@ fn remove_tap_github_leaves_clone_on_disk() {
 #[serial]
 #[test]
 fn list_agent_tags_discovers_sorts_and_skips_non_toml() {
-	let _data = DataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let src = tempfile::tempdir().unwrap();
 	let agents = src.path().join("agents");
 	fs::create_dir_all(&agents).unwrap();
@@ -639,7 +615,7 @@ fn list_agent_tags_discovers_sorts_and_skips_non_toml() {
 #[serial]
 #[test]
 fn list_agent_tags_first_tap_wins_on_duplicates() {
-	let _data = DataDirGuard::new();
+	let _data = SharedDataDir::new();
 	assert!(list_agent_tags().unwrap().is_empty(), "no taps → no tags");
 
 	let first = tempfile::tempdir().unwrap();
@@ -660,7 +636,7 @@ fn list_agent_tags_first_tap_wins_on_duplicates() {
 #[serial]
 #[test]
 fn symlinked_agent_directory_is_not_an_agent() {
-	let _data = DataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let src = tempfile::tempdir().unwrap();
 	write_agent(src.path(), "assistant", PLAIN_HEADER);
 	let dir = src.path().join("agents");
@@ -681,7 +657,7 @@ fn symlinked_agent_directory_is_not_an_agent() {
 #[serial]
 #[test]
 fn load_taps_lists_user_taps_then_default() {
-	let _data = DataDirGuard::new();
+	let _data = SharedDataDir::new();
 	create_default_tap();
 
 	let src = tempfile::tempdir().unwrap();
@@ -709,7 +685,7 @@ fn load_taps_lists_user_taps_then_default() {
 #[serial]
 #[test]
 fn fetch_workflow_reads_from_user_tap_before_default() {
-	let _data = DataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let default_dir = create_default_tap();
 	let default_wf = default_dir.join("workflows");
 	fs::create_dir_all(&default_wf).unwrap();
@@ -733,7 +709,7 @@ fn fetch_workflow_reads_from_user_tap_before_default() {
 #[serial]
 #[test]
 fn fetch_workflow_missing_reports_lookup_detail() {
-	let _data = DataDirGuard::new();
+	let _data = SharedDataDir::new();
 	create_default_tap();
 	let err = fetch_workflow("does-not-exist").unwrap_err();
 	let msg = err.to_string();
@@ -890,7 +866,7 @@ fn chmod(path: &std::path::Path, mode: u32) {
 #[test]
 #[serial]
 fn load_taps_skips_refresh_of_existing_github_tap_dirs_without_git() {
-	let _guard = DataDirGuard::new();
+	let _guard = SharedDataDir::new();
 	create_default_tap();
 	// A GitHub-format tap (no local_path) whose directory exists but is not a
 	// git repo: no refresh starts — load must still succeed.
@@ -914,7 +890,7 @@ fn load_taps_skips_refresh_of_existing_github_tap_dirs_without_git() {
 #[serial]
 #[cfg(unix)]
 fn list_agent_tags_skips_unreadable_and_non_utf8_entries() {
-	let _guard = DataDirGuard::new();
+	let _guard = SharedDataDir::new();
 	let default_tap = create_default_tap();
 
 	// A user tap whose agents dir cannot be read is skipped entirely.
@@ -957,7 +933,7 @@ fn list_agent_tags_skips_unreadable_and_non_utf8_entries() {
 #[test]
 #[serial]
 fn fetch_workflow_falls_back_past_a_tap_with_invalid_name() {
-	let _guard = DataDirGuard::new();
+	let _guard = SharedDataDir::new();
 	let default_tap = create_default_tap();
 	let workflows = default_tap.join("workflows");
 	fs::create_dir_all(&workflows).expect("create workflows dir");
@@ -980,7 +956,7 @@ fn fetch_workflow_falls_back_past_a_tap_with_invalid_name() {
 #[test]
 #[serial]
 fn add_tap_rejects_duplicate_names() {
-	let _guard = DataDirGuard::new();
+	let _guard = SharedDataDir::new();
 	create_default_tap();
 	write_taps(vec![Tap {
 		name: "probe/one".to_string(),
@@ -994,7 +970,7 @@ fn add_tap_rejects_duplicate_names() {
 #[test]
 #[serial]
 fn add_tap_local_errors_when_parent_dir_cannot_be_created() {
-	let _guard = DataDirGuard::new();
+	let _guard = SharedDataDir::new();
 	create_default_tap();
 	let data_dir = crate::directories::get_octomind_data_dir().expect("data dir");
 	// A file where `<data>/taps/probe` should be makes create_dir_all fail.
@@ -1013,7 +989,7 @@ fn add_tap_local_errors_when_parent_dir_cannot_be_created() {
 #[test]
 #[serial]
 fn add_tap_local_errors_when_existing_tap_path_cannot_be_removed() {
-	let _guard = DataDirGuard::new();
+	let _guard = SharedDataDir::new();
 	create_default_tap();
 	let tap_dir = tap_dir_for("probe/occupied");
 	// A non-empty directory at the tap path: remove_file (the unix link
@@ -1033,7 +1009,7 @@ fn add_tap_local_errors_when_existing_tap_path_cannot_be_removed() {
 #[serial]
 #[cfg(unix)]
 fn add_tap_local_errors_when_symlink_cannot_be_created() {
-	let _guard = DataDirGuard::new();
+	let _guard = SharedDataDir::new();
 	create_default_tap();
 	let data_dir = crate::directories::get_octomind_data_dir().expect("data dir");
 	// A read-only parent lets create_dir_all succeed (dir exists) but denies
@@ -1053,7 +1029,7 @@ fn add_tap_local_errors_when_symlink_cannot_be_created() {
 #[test]
 #[serial]
 fn add_tap_github_clone_failure_surfaces_git_error() {
-	let _guard = DataDirGuard::new();
+	let _guard = SharedDataDir::new();
 	create_default_tap();
 	let _prompt = EnvVarGuard::set("GIT_TERMINAL_PROMPT", "0");
 	let _count = EnvVarGuard::set("GIT_CONFIG_COUNT", "1");
@@ -1069,7 +1045,7 @@ fn add_tap_github_clone_failure_surfaces_git_error() {
 #[test]
 #[serial]
 fn add_tap_github_existing_dir_pulls_and_succeeds_on_non_repo() {
-	let _guard = DataDirGuard::new();
+	let _guard = SharedDataDir::new();
 	create_default_tap();
 	let tap_dir = tap_dir_for("probe/stale");
 	fs::create_dir_all(&tap_dir).expect("pre-create tap dir");
@@ -1087,7 +1063,7 @@ fn add_tap_github_existing_dir_pulls_and_succeeds_on_non_repo() {
 #[test]
 #[serial]
 fn remove_tap_deletes_the_local_tap_symlink() {
-	let _guard = DataDirGuard::new();
+	let _guard = SharedDataDir::new();
 	create_default_tap();
 	let target = tempfile::tempdir().expect("local tap source");
 	fs::write(target.path().join("marker.txt"), "x").expect("write marker");
@@ -1172,7 +1148,7 @@ fn write_due_github_tap(name: &str) -> PathBuf {
 #[test]
 #[serial]
 fn load_taps_returns_while_the_pull_is_still_running() {
-	let _guard = DataDirGuard::new();
+	let _guard = SharedDataDir::new();
 	create_default_tap();
 	let git_dir = write_due_github_tap("probe/slow");
 	let fake_git = FakeGit::install();
@@ -1203,7 +1179,7 @@ const SYNC_CALLS: &str = "fetch --depth 1 origin HEAD prompt=0\nreset --hard FET
 #[test]
 #[serial]
 fn back_to_back_load_taps_start_one_refresh() {
-	let _guard = DataDirGuard::new();
+	let _guard = SharedDataDir::new();
 	create_default_tap();
 	write_due_github_tap("probe/once");
 	let fake_git = FakeGit::install();
@@ -1224,7 +1200,7 @@ fn back_to_back_load_taps_start_one_refresh() {
 #[test]
 #[serial]
 fn missing_default_tap_is_cloned_at_the_configured_ref_before_load_taps_returns() {
-	let _guard = DataDirGuard::new();
+	let _guard = SharedDataDir::new();
 	let _ref = BuiltInRefGuard::set("flat-agents");
 	let remote_root = tempfile::tempdir().expect("remote root");
 	let remote = remote_root.path().join("muvon").join("octomind-tap");
@@ -1269,7 +1245,7 @@ const PLAIN_HEADER: &str = "# Title: T\n# Description: D\n";
 #[serial]
 #[test]
 fn list_agent_headers_reads_fields_sorted_and_first_tap_wins() {
-	let _data = DataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let first = tempfile::tempdir().unwrap();
 	let second = tempfile::tempdir().unwrap();
 	write_agent(first.path(), "shared", "# Title: First\n");
@@ -1292,7 +1268,7 @@ fn list_agent_headers_reads_fields_sorted_and_first_tap_wins() {
 #[serial]
 #[test]
 fn has_agent_finds_an_agent_by_its_flat_name() {
-	let _data = DataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let tap = tempfile::tempdir().unwrap();
 	write_agent(tap.path(), "developer", PLAIN_HEADER);
 	add_tap(&format!("alice/tools {}", tap.path().display())).unwrap();
@@ -1308,7 +1284,7 @@ fn has_agent_finds_an_agent_by_its_flat_name() {
 #[serial]
 #[test]
 fn user_tap_agent_wins_over_builtin_tap_agent() {
-	let _data = DataDirGuard::new();
+	let _data = SharedDataDir::new();
 	write_agent(&create_default_tap(), "developer", "# Title: Builtin\n");
 	let tap = tempfile::tempdir().unwrap();
 	write_agent(tap.path(), "developer", "# Title: User\n");
@@ -1325,7 +1301,7 @@ fn user_tap_agent_wins_over_builtin_tap_agent() {
 #[test]
 #[serial]
 fn concurrent_waiters_both_observe_one_in_flight_refresh() {
-	let _guard = DataDirGuard::new();
+	let _guard = SharedDataDir::new();
 	// Simulate a refresh in flight without git: the guard counts it until dropped.
 	let refresh = crate::agent::taps::RefreshEndGuard::start();
 

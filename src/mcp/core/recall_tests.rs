@@ -103,15 +103,13 @@ async fn recall_requires_an_active_session() {
 #[serial_test::serial]
 async fn recall_errors_when_nothing_was_archived_yet() {
 	let _guard = crate::session::chat::test_support::ENV_LOCK.lock().await;
-	let data_dir = tempfile::tempdir().expect("temp data dir");
-	std::env::set_var("OCTOMIND_DATA_DIR", data_dir.path());
+	let _data = crate::directories::test_support::SharedDataDir::new();
 
 	let session = format!("recall-empty-{}", std::process::id());
 	let result = crate::session::context::with_session_id(session, async {
 		execute_recall(&call(json!({"ids": ["b:1"]}))).await
 	})
 	.await;
-	std::env::remove_var("OCTOMIND_DATA_DIR");
 
 	let err = result.expect_err("registry is empty");
 	assert!(err.to_string().contains("no compressed blocks archived"), "err: {err}");
@@ -121,8 +119,7 @@ async fn recall_errors_when_nothing_was_archived_yet() {
 #[serial_test::serial]
 async fn recall_returns_archived_messages_verbatim() {
 	let _guard = crate::session::chat::test_support::ENV_LOCK.lock().await;
-	let data_dir = tempfile::tempdir().expect("temp data dir");
-	std::env::set_var("OCTOMIND_DATA_DIR", data_dir.path());
+	let data_dir = crate::directories::test_support::SharedDataDir::new();
 
 	let session = format!("recall-hit-{}", std::process::id());
 	write_sidecar(
@@ -137,7 +134,6 @@ async fn recall_returns_archived_messages_verbatim() {
 		execute_recall(&call(json!({"ids": ["b:alpha"]}))).await
 	})
 	.await;
-	std::env::remove_var("OCTOMIND_DATA_DIR");
 
 	let out = result.expect("block resolves");
 	assert_eq!(out.tool_id, "t1");
@@ -153,8 +149,7 @@ async fn recall_returns_archived_messages_verbatim() {
 #[serial_test::serial]
 async fn recall_rejects_unknown_block_ids() {
 	let _guard = crate::session::chat::test_support::ENV_LOCK.lock().await;
-	let data_dir = tempfile::tempdir().expect("temp data dir");
-	std::env::set_var("OCTOMIND_DATA_DIR", data_dir.path());
+	let data_dir = crate::directories::test_support::SharedDataDir::new();
 
 	let session = format!("recall-unknown-{}", std::process::id());
 	write_sidecar(
@@ -169,7 +164,6 @@ async fn recall_rejects_unknown_block_ids() {
 		execute_recall(&call(json!({"ids": ["b:alpha", "b:ghost"]}))).await
 	})
 	.await;
-	std::env::remove_var("OCTOMIND_DATA_DIR");
 
 	let err = result.expect_err("one ID is not in the registry");
 	assert!(err.to_string().contains("unknown block ID"), "err: {err}");
@@ -180,8 +174,7 @@ async fn recall_rejects_unknown_block_ids() {
 #[serial_test::serial]
 async fn recall_groups_ids_per_sidecar_index() {
 	let _guard = crate::session::chat::test_support::ENV_LOCK.lock().await;
-	let data_dir = tempfile::tempdir().expect("temp data dir");
-	std::env::set_var("OCTOMIND_DATA_DIR", data_dir.path());
+	let data_dir = crate::directories::test_support::SharedDataDir::new();
 
 	let session = format!("recall-groups-{}", std::process::id());
 	// Two compression cycles → two sidecar indexes, one block each.
@@ -204,7 +197,6 @@ async fn recall_groups_ids_per_sidecar_index() {
 		execute_recall(&call(json!({"ids": ["b:one", "b:two"]}))).await
 	})
 	.await;
-	std::env::remove_var("OCTOMIND_DATA_DIR");
 
 	let content = result.expect("both blocks resolve").extract_content();
 	let one = content.find("<recall ids=\"b:one\">").expect("group one: {content}");
@@ -220,8 +212,7 @@ async fn recall_groups_ids_per_sidecar_index() {
 #[serial_test::serial]
 async fn recall_filters_non_string_id_entries() {
 	let _guard = crate::session::chat::test_support::ENV_LOCK.lock().await;
-	let data_dir = tempfile::tempdir().expect("temp data dir");
-	std::env::set_var("OCTOMIND_DATA_DIR", data_dir.path());
+	let data_dir = crate::directories::test_support::SharedDataDir::new();
 
 	let session = format!("recall-filter-{}", std::process::id());
 	write_sidecar(
@@ -244,7 +235,6 @@ async fn recall_filters_non_string_id_entries() {
 		execute_recall(&call(json!({"ids": ["b:alpha", 42]}))).await
 	})
 	.await;
-	std::env::remove_var("OCTOMIND_DATA_DIR");
 
 	let content = result.expect("the string entry survives").extract_content();
 	assert!(content.contains("[user] kept"), "content: {content}");
@@ -254,9 +244,7 @@ async fn recall_filters_non_string_id_entries() {
 #[serial_test::serial]
 async fn readable_handle_and_legacy_hash_recall_the_same_verified_block() {
 	let _lock = crate::session::chat::test_support::ENV_LOCK.lock().await;
-	let tmp = tempfile::tempdir().unwrap();
-	let _env = crate::session::chat::test_support::EnvGuard::new(&["OCTOMIND_DATA_DIR"]);
-	std::env::set_var("OCTOMIND_DATA_DIR", tmp.path());
+	let tmp = crate::directories::test_support::SharedDataDir::new();
 	write_sidecar(
 		tmp.path(),
 		"one",

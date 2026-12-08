@@ -13,7 +13,8 @@
 // limitations under the License.
 
 use super::*;
-use crate::session::chat::test_support::{fake_provider_config, DataDirGuard};
+use crate::directories::test_support::SharedDataDir;
+use crate::session::chat::test_support::fake_provider_config;
 use crate::session::context::with_session_id;
 use serial_test::serial;
 
@@ -121,7 +122,7 @@ fn a_command_line_is_taken_only_when_a_process_would_see_the_same() {
 #[test]
 #[serial]
 fn an_unnamed_command_gets_the_name_its_session_will_have() {
-	let _data = DataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let command = AcpCommand::parse("octomind", &["acp", "developer"], &here()).expect("fits");
 	assert!(!command.scope.is_empty());
 	assert_eq!(command.args.name.as_deref(), Some(command.scope.as_str()));
@@ -156,7 +157,7 @@ async fn a_hosted_session_is_recognised_on_any_task_until_its_agent_is_released(
 #[tokio::test(flavor = "multi_thread")]
 #[serial]
 async fn a_stopped_agent_closes_its_pipe_and_frees_its_scope() {
-	let _data = DataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let dir = tempfile::tempdir().expect("tempdir");
 	let scope = "hosted-tests-stopped";
 
@@ -182,7 +183,7 @@ async fn a_stopped_agent_closes_its_pipe_and_frees_its_scope() {
 #[tokio::test(flavor = "multi_thread")]
 #[serial]
 async fn a_second_agent_under_the_same_id_is_left_to_a_process() {
-	let _data = DataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let dir = tempfile::tempdir().expect("tempdir");
 	let scope = "hosted-tests-twice";
 	let (mut first, _writer, _reader) = Agent::start(assistant_command(scope, dir.path()), || Ok(agent_config()))
@@ -227,7 +228,7 @@ async fn a_hosted_session_maps_its_tools_apart_from_the_process() {
 #[tokio::test(flavor = "multi_thread")]
 #[serial]
 async fn a_sandboxed_configuration_is_left_to_a_process() {
-	let _data = DataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let dir = tempfile::tempdir().expect("tempdir");
 	let scope = "hosted-tests-sandboxed";
 

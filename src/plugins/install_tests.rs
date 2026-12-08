@@ -13,6 +13,7 @@
 // limitations under the License.
 
 use super::*;
+use crate::directories::test_support::SharedDataDir;
 use serial_test::serial;
 
 const MANIFEST: &[u8] = include_bytes!("install_fixtures/manifest.json");
@@ -319,39 +320,16 @@ mod lookup_order {
 	}
 }
 
-/// Point the data directory at a temporary one for the length of a test.
-struct DataDir {
-	_dir: tempfile::TempDir,
-	path: PathBuf,
-}
-
-impl DataDir {
-	fn new() -> Self {
-		let dir = tempfile::tempdir().unwrap();
-		std::env::set_var("OCTOMIND_DATA_DIR", dir.path());
-		Self {
-			path: dir.path().to_path_buf(),
-			_dir: dir,
-		}
-	}
-}
-
-impl Drop for DataDir {
-	fn drop(&mut self) {
-		std::env::remove_var("OCTOMIND_DATA_DIR");
-	}
-}
-
 #[tokio::test]
 #[serial]
 async fn without_a_manifest_a_missing_program_names_the_places_looked_at() {
-	let data = DataDir::new();
+	let data = SharedDataDir::new();
 	let plugin = config("command = \"octomind-test-absent-program\"\n");
 	let error = resolve_command(&plugin).await.unwrap_err().to_string();
 	assert!(error.contains("octomind-test-absent-program"), "{error}");
 	assert!(error.contains("PATH"), "{error}");
 	assert!(
-		error.contains(&data.path.join("plugins").join("fake").display().to_string()),
+		error.contains(&data.path().join("plugins").join("fake").display().to_string()),
 		"{error}"
 	);
 	assert!(error.contains("install_manifest"), "{error}");
@@ -360,8 +338,8 @@ async fn without_a_manifest_a_missing_program_names_the_places_looked_at() {
 #[tokio::test]
 #[serial]
 async fn an_installed_copy_is_found_without_any_download() {
-	let data = DataDir::new();
-	let plugin_dir = data.path.join("plugins").join("fake");
+	let data = SharedDataDir::new();
+	let plugin_dir = data.path().join("plugins").join("fake");
 	std::fs::create_dir_all(&plugin_dir).unwrap();
 	// The installed file has the name the OS starts: with `.exe` on Windows.
 	let program = plugin_dir.join(program_file_name(
@@ -381,7 +359,7 @@ async fn an_installed_copy_is_found_without_any_download() {
 #[tokio::test]
 #[serial]
 async fn a_plugin_name_cannot_point_out_of_the_plugins_directory() {
-	let _data = DataDir::new();
+	let _data = SharedDataDir::new();
 	let mut plugin = config("command = \"octomind-test-absent-program\"\n");
 	plugin.name = "../escape".to_string();
 	assert!(resolve_command(&plugin).await.is_err());

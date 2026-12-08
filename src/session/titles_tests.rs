@@ -13,32 +13,7 @@
 // limitations under the License.
 
 use super::*;
-
-/// Point `OCTOMIND_DATA_DIR` at a fresh tempdir for the duration of a test,
-/// restoring the previous value on drop. Tests using it must be `#[serial]`
-/// because env vars are process-global.
-struct DataDirGuard {
-	previous: Option<std::ffi::OsString>,
-	_dir: tempfile::TempDir,
-}
-
-impl DataDirGuard {
-	fn new() -> Self {
-		let previous = std::env::var_os("OCTOMIND_DATA_DIR");
-		let dir = tempfile::tempdir().expect("failed to create tempdir");
-		std::env::set_var("OCTOMIND_DATA_DIR", dir.path());
-		Self { previous, _dir: dir }
-	}
-}
-
-impl Drop for DataDirGuard {
-	fn drop(&mut self) {
-		match self.previous.take() {
-			Some(v) => std::env::set_var("OCTOMIND_DATA_DIR", v),
-			None => std::env::remove_var("OCTOMIND_DATA_DIR"),
-		}
-	}
-}
+use crate::directories::test_support::SharedDataDir;
 
 #[test]
 fn default_meta_has_all_fields_none() {
@@ -78,14 +53,14 @@ fn meta_serde_round_trip_skips_none_fields() {
 #[test]
 #[serial_test::serial]
 fn missing_session_has_no_meta() {
-	let _guard = DataDirGuard::new();
+	let _guard = SharedDataDir::new();
 	assert!(get_session_meta("no-such-session").is_none());
 }
 
 #[test]
 #[serial_test::serial]
 fn set_session_title_trims_whitespace() {
-	let _guard = DataDirGuard::new();
+	let _guard = SharedDataDir::new();
 	let applied = set_session_title("s", Some("  hello world  "), None, None).unwrap();
 	assert_eq!(applied.as_deref(), Some("hello world"));
 	assert_eq!(get_session_meta("s").unwrap().title.as_deref(), Some("hello world"));
@@ -94,7 +69,7 @@ fn set_session_title_trims_whitespace() {
 #[test]
 #[serial_test::serial]
 fn set_session_title_caps_at_max_chars() {
-	let _guard = DataDirGuard::new();
+	let _guard = SharedDataDir::new();
 	let long = format!("  {}  ", "x".repeat(MAX_TITLE_CHARS + 40));
 	let applied = set_session_title("s", Some(long.as_str()), None, None)
 		.unwrap()
@@ -106,7 +81,7 @@ fn set_session_title_caps_at_max_chars() {
 #[test]
 #[serial_test::serial]
 fn set_session_title_caps_on_char_boundary_for_multibyte() {
-	let _guard = DataDirGuard::new();
+	let _guard = SharedDataDir::new();
 	let long = "é".repeat(MAX_TITLE_CHARS + 10);
 	let applied = set_session_title("s", Some(long.as_str()), None, None)
 		.unwrap()
@@ -119,7 +94,7 @@ fn set_session_title_caps_on_char_boundary_for_multibyte() {
 #[test]
 #[serial_test::serial]
 fn whitespace_only_title_clears() {
-	let _guard = DataDirGuard::new();
+	let _guard = SharedDataDir::new();
 	set_session_title("s", Some("real title"), None, None).unwrap();
 	let applied = set_session_title("s", Some("   "), None, None).unwrap();
 	assert_eq!(applied, None);
@@ -129,7 +104,7 @@ fn whitespace_only_title_clears() {
 #[test]
 #[serial_test::serial]
 fn none_title_clears_but_keeps_role_and_model() {
-	let _guard = DataDirGuard::new();
+	let _guard = SharedDataDir::new();
 	set_session_title("s", Some("title"), Some("developer"), Some("openrouter:m")).unwrap();
 	let applied = set_session_title("s", None, None, None).unwrap();
 	assert_eq!(applied, None);
@@ -142,7 +117,7 @@ fn none_title_clears_but_keeps_role_and_model() {
 #[test]
 #[serial_test::serial]
 fn set_session_title_updates_role_and_model_snapshots() {
-	let _guard = DataDirGuard::new();
+	let _guard = SharedDataDir::new();
 	set_session_title(
 		"s",
 		Some("t"),
@@ -158,7 +133,7 @@ fn set_session_title_updates_role_and_model_snapshots() {
 #[test]
 #[serial_test::serial]
 fn record_session_meta_stores_role_and_model_without_title() {
-	let _guard = DataDirGuard::new();
+	let _guard = SharedDataDir::new();
 	record_session_meta("s", "developer", "openrouter:m");
 	let meta = get_session_meta("s").unwrap();
 	assert!(meta.title.is_none());
@@ -169,7 +144,7 @@ fn record_session_meta_stores_role_and_model_without_title() {
 #[test]
 #[serial_test::serial]
 fn record_session_meta_preserves_existing_title() {
-	let _guard = DataDirGuard::new();
+	let _guard = SharedDataDir::new();
 	set_session_title("s", Some("keep me"), None, None).unwrap();
 	record_session_meta("s", "developer", "openrouter:m");
 	assert_eq!(get_session_meta("s").unwrap().title.as_deref(), Some("keep me"));
@@ -178,7 +153,7 @@ fn record_session_meta_preserves_existing_title() {
 #[test]
 #[serial_test::serial]
 fn corrupt_store_falls_back_to_empty_and_recovers() {
-	let _guard = DataDirGuard::new();
+	let _guard = SharedDataDir::new();
 	let sessions = crate::directories::get_sessions_dir().unwrap();
 	std::fs::write(sessions.join("titles.json"), "not valid json {{{").unwrap();
 	assert!(get_session_meta("s").is_none());

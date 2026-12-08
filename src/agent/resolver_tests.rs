@@ -13,6 +13,7 @@
 // limitations under the License.
 
 use super::*;
+use crate::directories::test_support::SharedDataDir;
 
 #[test]
 fn test_prepare_role_manifest_overrides_first_role() {
@@ -40,35 +41,6 @@ fn test_prepare_role_manifest_invalid_toml_errors() {
 // --- full tag resolution through a fabricated tap ---------------------------
 
 use serial_test::serial;
-
-/// Point `OCTOMIND_DATA_DIR` at a fresh tempdir for the duration of a test.
-/// Tests using it must be `#[serial]` (env is process-global).
-struct ResolverDataDir {
-	previous: Option<std::ffi::OsString>,
-	dir: tempfile::TempDir,
-}
-
-impl ResolverDataDir {
-	fn new() -> Self {
-		let previous = std::env::var_os("OCTOMIND_DATA_DIR");
-		let dir = tempfile::tempdir().expect("create temp data dir");
-		std::env::set_var("OCTOMIND_DATA_DIR", dir.path());
-		Self { previous, dir }
-	}
-
-	fn path(&self) -> &std::path::Path {
-		self.dir.path()
-	}
-}
-
-impl Drop for ResolverDataDir {
-	fn drop(&mut self) {
-		match self.previous.take() {
-			Some(old) => std::env::set_var("OCTOMIND_DATA_DIR", old),
-			None => std::env::remove_var("OCTOMIND_DATA_DIR"),
-		}
-	}
-}
 
 /// Create the default tap tree with one agent manifest named `zz` and a passing dep
 /// script, so `fetch_manifest`/`run_dep_entries` work fully offline.
@@ -103,7 +75,7 @@ fn base_config() -> Config {
 #[tokio::test]
 #[serial]
 async fn resolve_config_and_role_merges_tap_manifest_end_to_end() {
-	let guard = ResolverDataDir::new();
+	let guard = SharedDataDir::new();
 	install_default_tap_agent(
 		guard.path(),
 		"[[roles]]\nname = \"ignored\"\nsystem = \"You are the {{ENV:OCTOMIND_RESOLVER_PROBE}} agent.\"\nwelcome = \"Hi.\"\n\n[deps]\nrequire = [\"ztest/probe\"]\n",
@@ -157,7 +129,7 @@ async fn resolve_config_and_role_merges_tap_manifest_end_to_end() {
 #[tokio::test]
 #[serial]
 async fn resolve_config_and_role_applies_tap_model_override_keyed_by_the_agent_name() {
-	let guard = ResolverDataDir::new();
+	let guard = SharedDataDir::new();
 	install_default_tap_agent(
 		guard.path(),
 		"[[roles]]\nname = \"zz\"\nsystem = \"probe\"\nwelcome = \"Hi.\"\n\n[deps]\nrequire = [\"ztest/probe\"]\n",
@@ -181,7 +153,7 @@ async fn resolve_config_and_role_applies_tap_model_override_keyed_by_the_agent_n
 #[tokio::test]
 #[serial]
 async fn resolve_config_and_role_rejects_manifest_without_new_role() {
-	let guard = ResolverDataDir::new();
+	let guard = SharedDataDir::new();
 	install_default_tap_agent(guard.path(), "version = 1\n");
 
 	let err = resolve_config_and_role(Some("zz"), &base_config(), None)
@@ -226,7 +198,7 @@ const MANIFEST_HEADER: &str = "# Title: T\n# Description: D\n";
 #[tokio::test]
 #[serial]
 async fn flat_name_resolves_to_its_tap_agent() {
-	let guard = ResolverDataDir::new();
+	let guard = SharedDataDir::new();
 	install_default_tap_manifest(guard.path(), "zz", MANIFEST_HEADER);
 	install_default_tap_manifest(guard.path(), "other", MANIFEST_HEADER);
 
@@ -245,7 +217,7 @@ async fn flat_name_resolves_to_its_tap_agent() {
 #[tokio::test]
 #[serial]
 async fn the_default_variant_is_the_base_agent_for_the_local_role_check_and_the_taps_key() {
-	let guard = ResolverDataDir::new();
+	let guard = SharedDataDir::new();
 	install_default_tap_manifest(guard.path(), "ztest", MANIFEST_HEADER);
 
 	// A local role named like the base agent wins over the tap agent, however it is spelled.
@@ -271,7 +243,7 @@ async fn the_default_variant_is_the_base_agent_for_the_local_role_check_and_the_
 #[tokio::test]
 #[serial]
 async fn a_tag_that_is_not_valid_is_refused_before_any_path_is_built_from_it() {
-	let _guard = ResolverDataDir::new();
+	let _guard = SharedDataDir::new();
 	for bad in ["../../x", "a/b", "dev:../x", "Dev"] {
 		let err = resolve_config_and_role(Some(bad), &base_config(), None)
 			.await
@@ -285,7 +257,7 @@ async fn a_tag_that_is_not_valid_is_refused_before_any_path_is_built_from_it() {
 #[tokio::test]
 #[serial]
 async fn a_variant_tag_resolves_to_its_own_manifest_and_role() {
-	let guard = ResolverDataDir::new();
+	let guard = SharedDataDir::new();
 	install_default_tap_manifest(guard.path(), "ztest", MANIFEST_HEADER);
 	install_default_tap_variant(guard.path(), "ztest", "rust", MANIFEST_HEADER);
 
@@ -304,7 +276,7 @@ async fn a_variant_tag_resolves_to_its_own_manifest_and_role() {
 #[tokio::test]
 #[serial]
 async fn the_default_variant_is_the_base_agent() {
-	let guard = ResolverDataDir::new();
+	let guard = SharedDataDir::new();
 	install_default_tap_manifest(guard.path(), "ztest", MANIFEST_HEADER);
 
 	let (merged, role) = resolve_config_and_role(Some("ztest:default"), &base_config(), None)
@@ -319,7 +291,7 @@ async fn the_default_variant_is_the_base_agent() {
 #[tokio::test]
 #[serial]
 async fn a_namespace_with_variants_and_no_base_resolves_its_variants_only() {
-	let guard = ResolverDataDir::new();
+	let guard = SharedDataDir::new();
 	install_default_tap_variant(guard.path(), "private", "reviewer", MANIFEST_HEADER);
 
 	let (_, role) = resolve_config_and_role(Some("private:reviewer"), &base_config(), None)
@@ -338,7 +310,7 @@ async fn a_namespace_with_variants_and_no_base_resolves_its_variants_only() {
 #[tokio::test]
 #[serial]
 async fn an_unknown_variant_names_the_namespace_and_lists_the_agents_it_has() {
-	let guard = ResolverDataDir::new();
+	let guard = SharedDataDir::new();
 	install_default_tap_manifest(guard.path(), "ztest", MANIFEST_HEADER);
 	install_default_tap_variant(guard.path(), "ztest", "rust", MANIFEST_HEADER);
 	install_default_tap_variant(guard.path(), "ztest", "go", MANIFEST_HEADER);
@@ -355,7 +327,7 @@ async fn an_unknown_variant_names_the_namespace_and_lists_the_agents_it_has() {
 #[tokio::test]
 #[serial]
 async fn a_tag_with_a_colon_that_no_tap_has_is_an_error_and_a_plain_name_is_not() {
-	let guard = ResolverDataDir::new();
+	let guard = SharedDataDir::new();
 	install_default_tap_manifest(guard.path(), "ztest", MANIFEST_HEADER);
 
 	let err = resolve_config_and_role(Some("nowhere:x"), &base_config(), None)
@@ -372,7 +344,7 @@ async fn a_tag_with_a_colon_that_no_tap_has_is_an_error_and_a_plain_name_is_not(
 #[tokio::test]
 #[serial]
 async fn a_local_role_with_a_colon_wins_over_the_tap() {
-	let guard = ResolverDataDir::new();
+	let guard = SharedDataDir::new();
 	install_default_tap_variant(guard.path(), "acme", "reviewer", MANIFEST_HEADER);
 	let mut config = base_config();
 	config.roles.push(config.roles[0].clone());
@@ -389,7 +361,7 @@ async fn a_local_role_with_a_colon_wins_over_the_tap() {
 #[tokio::test]
 #[serial]
 async fn the_taps_model_override_of_a_variant_falls_back_to_its_namespace() {
-	let guard = ResolverDataDir::new();
+	let guard = SharedDataDir::new();
 	install_default_tap_manifest(guard.path(), "ztest", MANIFEST_HEADER);
 	install_default_tap_variant(guard.path(), "ztest", "rust", MANIFEST_HEADER);
 	install_default_tap_variant(guard.path(), "ztest", "go", MANIFEST_HEADER);
@@ -414,7 +386,7 @@ async fn the_taps_model_override_of_a_variant_falls_back_to_its_namespace() {
 #[tokio::test]
 #[serial]
 async fn an_alias_tag_resolves_to_its_target_and_keeps_its_own_model_key() {
-	let guard = ResolverDataDir::new();
+	let guard = SharedDataDir::new();
 	install_default_tap_manifest(guard.path(), "ztest", MANIFEST_HEADER);
 	// The tap renamed `ztest:chief` to the base agent `ztest` and kept the old name as a symlink.
 	let namespace_dir = guard
@@ -490,7 +462,7 @@ impl Drop for BuiltInRefGuard {
 #[test]
 #[serial]
 fn agent_lookup_clones_the_built_in_tap_at_its_ref_when_it_is_not_cloned_yet() {
-	let _guard = ResolverDataDir::new();
+	let _guard = SharedDataDir::new();
 	let _ref = BuiltInRefGuard::set("flat-agents");
 	let remote_root = tempfile::tempdir().expect("remote root");
 	let remote = remote_root.path().join("muvon").join("octomind-tap");
@@ -578,7 +550,7 @@ fn stale_default_tap_whose_refresh_adds_an_agent(data_dir: &std::path::Path) -> 
 #[test]
 #[serial]
 fn agent_lookup_waits_for_the_refresh_that_brings_the_agent() {
-	let guard = ResolverDataDir::new();
+	let guard = SharedDataDir::new();
 	let _fake_git = stale_default_tap_whose_refresh_adds_an_agent(guard.path());
 
 	assert!(
@@ -591,7 +563,7 @@ fn agent_lookup_waits_for_the_refresh_that_brings_the_agent() {
 #[tokio::test]
 #[serial]
 async fn tag_missing_from_a_stale_clone_is_fetched_after_the_refresh() {
-	let guard = ResolverDataDir::new();
+	let guard = SharedDataDir::new();
 	let _fake_git = stale_default_tap_whose_refresh_adds_an_agent(guard.path());
 
 	let (merged, role) = resolve_config_and_role(Some("late"), &base_config(), None)
@@ -605,7 +577,7 @@ async fn tag_missing_from_a_stale_clone_is_fetched_after_the_refresh() {
 #[tokio::test]
 #[serial]
 async fn local_config_role_wins_over_a_tap_agent_of_the_same_name() {
-	let guard = ResolverDataDir::new();
+	let guard = SharedDataDir::new();
 	let config = base_config();
 	let local_role = config.roles[0].name.clone();
 	install_default_tap_manifest(guard.path(), &local_role, MANIFEST_HEADER);
@@ -622,7 +594,7 @@ async fn local_config_role_wins_over_a_tap_agent_of_the_same_name() {
 #[tokio::test]
 #[serial]
 async fn a_versioned_tag_names_the_role_without_the_version() {
-	let guard = ResolverDataDir::new();
+	let guard = SharedDataDir::new();
 	install_default_tap_manifest(guard.path(), "zver", MANIFEST_HEADER);
 
 	let (merged, role) = resolve_config_and_role(Some("zver@1.2"), &base_config(), None)
@@ -637,7 +609,7 @@ async fn a_versioned_tag_names_the_role_without_the_version() {
 #[tokio::test]
 #[serial]
 async fn plain_name_that_is_not_an_agent_stays_a_plain_role() {
-	let guard = ResolverDataDir::new();
+	let guard = SharedDataDir::new();
 	// The built-in tap must exist, or the resolver would try to clone it.
 	install_default_tap_manifest(guard.path(), "ztest", MANIFEST_HEADER);
 
@@ -651,7 +623,7 @@ async fn plain_name_that_is_not_an_agent_stays_a_plain_role() {
 #[tokio::test]
 #[serial]
 async fn a_flat_manifest_file_fails_resolution_naming_the_tap_the_file_and_its_new_path() {
-	let guard = ResolverDataDir::new();
+	let guard = SharedDataDir::new();
 	// The built-in tap must exist, or the resolver would try to clone it.
 	install_default_tap_manifest(guard.path(), "ztest", MANIFEST_HEADER);
 	// Joined one part at a time so the expected path uses Windows separators, as the error message does.
@@ -681,7 +653,7 @@ async fn a_flat_manifest_file_fails_resolution_naming_the_tap_the_file_and_its_n
 #[tokio::test]
 #[serial]
 async fn a_directory_manifest_wins_over_a_flat_file_of_the_same_name() {
-	let guard = ResolverDataDir::new();
+	let guard = SharedDataDir::new();
 	install_default_tap_manifest(guard.path(), "zz", MANIFEST_HEADER);
 	let agents = guard.path().join("taps/muvon/octomind-tap/agents");
 	std::fs::write(agents.join("zz.toml"), "not read").expect("write flat manifest");
@@ -717,7 +689,7 @@ fn reachable_tags_as(tag: &str, caller_is_tap_agent: bool) -> Vec<String> {
 #[test]
 #[serial]
 fn tap_agent_without_uses_reaches_nobody() {
-	let guard = ResolverDataDir::new();
+	let guard = SharedDataDir::new();
 	install_default_tap_manifest(guard.path(), "zz", MANIFEST_HEADER);
 	install_default_tap_manifest(guard.path(), "mm", MANIFEST_HEADER);
 
@@ -727,7 +699,7 @@ fn tap_agent_without_uses_reaches_nobody() {
 #[test]
 #[serial]
 fn caller_outside_the_taps_reaches_every_agent() {
-	let guard = ResolverDataDir::new();
+	let guard = SharedDataDir::new();
 	install_default_tap_manifest(guard.path(), "zz", MANIFEST_HEADER);
 	install_default_tap_manifest(guard.path(), "yother", MANIFEST_HEADER);
 
@@ -737,7 +709,7 @@ fn caller_outside_the_taps_reaches_every_agent() {
 #[test]
 #[serial]
 fn a_local_role_named_like_a_tap_agent_reaches_the_others_not_that_agents_uses() {
-	let guard = ResolverDataDir::new();
+	let guard = SharedDataDir::new();
 	install_default_tap_manifest(guard.path(), "zz", MANIFEST_HEADER);
 	install_default_tap_manifest(guard.path(), "yother", MANIFEST_HEADER);
 
@@ -749,7 +721,7 @@ fn a_local_role_named_like_a_tap_agent_reaches_the_others_not_that_agents_uses()
 #[test]
 #[serial]
 fn a_base_agent_reaches_the_variants_of_its_namespace_without_a_header() {
-	let guard = ResolverDataDir::new();
+	let guard = SharedDataDir::new();
 	install_default_tap_manifest(guard.path(), "zz", MANIFEST_HEADER);
 	install_default_tap_variant(guard.path(), "zz", "rust", MANIFEST_HEADER);
 	install_default_tap_variant(guard.path(), "zz", "go", MANIFEST_HEADER);
@@ -762,7 +734,7 @@ fn a_base_agent_reaches_the_variants_of_its_namespace_without_a_header() {
 #[test]
 #[serial]
 fn a_variant_reaches_nobody_and_its_uses_header_is_not_read() {
-	let guard = ResolverDataDir::new();
+	let guard = SharedDataDir::new();
 	install_default_tap_manifest(guard.path(), "zz", MANIFEST_HEADER);
 	install_default_tap_variant(guard.path(), "zz", "rust", "# Description: D\n# Uses: missing-agent\n");
 	install_default_tap_variant(guard.path(), "zz", "go", MANIFEST_HEADER);
@@ -775,7 +747,7 @@ fn a_variant_reaches_nobody_and_its_uses_header_is_not_read() {
 #[test]
 #[serial]
 fn a_uses_entry_names_a_namespace_or_one_variant() {
-	let guard = ResolverDataDir::new();
+	let guard = SharedDataDir::new();
 	install_uses_agent(guard.path(), "# Uses: content:blog, seo:default\n");
 	install_default_tap_manifest(guard.path(), "content", "# Description: Runs content\n");
 	install_default_tap_variant(guard.path(), "content", "blog", "# Description: Writes blogs\n");
@@ -788,7 +760,7 @@ fn a_uses_entry_names_a_namespace_or_one_variant() {
 #[test]
 #[serial]
 fn uses_star_includes_the_variants_of_other_namespaces() {
-	let guard = ResolverDataDir::new();
+	let guard = SharedDataDir::new();
 	install_uses_agent(guard.path(), "# Uses: *\n");
 	install_default_tap_manifest(guard.path(), "content", "# Description: Runs content\n");
 	install_default_tap_variant(guard.path(), "content", "blog", "# Description: Writes blogs\n");
@@ -805,7 +777,7 @@ fn install_uses_agent(data_dir: &std::path::Path, uses: &str) {
 #[test]
 #[serial]
 fn uses_reaches_the_named_agents_sorted() {
-	let guard = ResolverDataDir::new();
+	let guard = SharedDataDir::new();
 	install_uses_agent(guard.path(), "# Uses: seo-audit, content\n");
 	install_default_tap_manifest(guard.path(), "email", MANIFEST_HEADER);
 	install_default_tap_manifest(guard.path(), "content", "# Description: Runs content\n");
@@ -817,7 +789,7 @@ fn uses_reaches_the_named_agents_sorted() {
 #[test]
 #[serial]
 fn uses_star_reaches_every_other_agent() {
-	let guard = ResolverDataDir::new();
+	let guard = SharedDataDir::new();
 	install_uses_agent(guard.path(), "# Uses: *\n");
 	install_default_tap_manifest(guard.path(), "x-y", "# Description: Runs x-y\n");
 	install_default_tap_manifest(guard.path(), "x", "# Description: Runs x\n");
@@ -829,7 +801,7 @@ fn uses_star_reaches_every_other_agent() {
 #[test]
 #[serial]
 fn uses_star_combined_with_exact_entries_has_no_duplicates() {
-	let guard = ResolverDataDir::new();
+	let guard = SharedDataDir::new();
 	install_uses_agent(guard.path(), "# Uses: *, content, seo-audit\n");
 	install_default_tap_manifest(guard.path(), "content", "# Description: Runs content\n");
 	install_default_tap_manifest(guard.path(), "seo-audit", "# Description: Audits pages\n");
@@ -840,7 +812,7 @@ fn uses_star_combined_with_exact_entries_has_no_duplicates() {
 #[test]
 #[serial]
 fn uses_missing_agent_is_an_error() {
-	let guard = ResolverDataDir::new();
+	let guard = SharedDataDir::new();
 	install_uses_agent(guard.path(), "# Uses: seo-audit\n");
 
 	let err = reach_error("mkt").expect("bad header");
@@ -850,7 +822,7 @@ fn uses_missing_agent_is_an_error() {
 #[test]
 #[serial]
 fn uses_empty_entry_is_an_error_only_for_its_declaring_agent() {
-	let guard = ResolverDataDir::new();
+	let guard = SharedDataDir::new();
 	install_uses_agent(guard.path(), "# Uses: content,,seo-audit\n");
 
 	let err = reach_error("mkt").expect("bad header");
@@ -866,7 +838,7 @@ fn uses_empty_entry_is_an_error_only_for_its_declaring_agent() {
 #[test]
 #[serial]
 fn uses_own_name_is_an_error() {
-	let guard = ResolverDataDir::new();
+	let guard = SharedDataDir::new();
 	install_uses_agent(guard.path(), "# Uses: mkt\n");
 
 	let err = reach_error("mkt").expect("bad header");

@@ -18,6 +18,7 @@
 //! switch persisted to a real session file.
 
 use super::*;
+use crate::directories::test_support::SharedDataDir;
 use serial_test::serial;
 
 fn template_config() -> Config {
@@ -26,29 +27,6 @@ fn template_config() -> Config {
 			.expect("parse default config template");
 	config.build_role_map();
 	config
-}
-
-struct TestDataDir {
-	previous: Option<std::ffi::OsString>,
-	_dir: tempfile::TempDir,
-}
-
-impl TestDataDir {
-	fn new() -> Self {
-		let dir = tempfile::tempdir().expect("temporary data dir");
-		let previous = std::env::var_os("OCTOMIND_DATA_DIR");
-		std::env::set_var("OCTOMIND_DATA_DIR", dir.path());
-		Self { previous, _dir: dir }
-	}
-}
-
-impl Drop for TestDataDir {
-	fn drop(&mut self) {
-		match self.previous.take() {
-			Some(value) => std::env::set_var("OCTOMIND_DATA_DIR", value),
-			None => std::env::remove_var("OCTOMIND_DATA_DIR"),
-		}
-	}
 }
 
 /// Run one `/role` invocation and return its typed output.
@@ -96,7 +74,7 @@ async fn test_invalid_plain_role_is_rejected_up_front() {
 	let _guard = crate::session::chat::test_support::ENV_LOCK.lock().await;
 	// A name that is not a local role may be a tap agent, so the lookup reads the default
 	// tap and clones it when it is missing. An empty tap directory keeps the test offline.
-	let _data = TestDataDir::new();
+	let _data = SharedDataDir::new();
 	let default_tap = crate::directories::get_octomind_data_dir()
 		.expect("data dir")
 		.join("taps")
@@ -150,7 +128,7 @@ async fn test_tap_tag_resolution_failure_leaves_session_untouched() {
 	let _guard = crate::session::chat::test_support::ENV_LOCK.lock().await;
 	// Throwaway data dir: no taps installed, no manifest cache — the resolver
 	// must fail fast offline instead of hitting the network.
-	let _data = TestDataDir::new();
+	let _data = SharedDataDir::new();
 	let mut session = ChatSession::for_tests(Vec::new());
 	session.role = "task_refiner".to_string();
 	let mut config = template_config();
@@ -174,7 +152,7 @@ async fn test_switch_without_session_file_fails_and_reverts() {
 	// Throwaway data dir: reinitializing for the new role touches the shared
 	// MCP registries under OCTOMIND_DATA_DIR — keep that off the real dir and
 	// serialized against the other role-switch tests.
-	let _data = TestDataDir::new();
+	let _data = SharedDataDir::new();
 	let mut session = ChatSession::for_tests(Vec::new());
 	session.role = "task_refiner".to_string();
 	let mut config = template_config();
@@ -201,8 +179,8 @@ async fn test_switch_without_session_file_fails_and_reverts() {
 #[serial]
 async fn test_switch_with_session_file_persists_new_role() {
 	let _guard = crate::session::chat::test_support::ENV_LOCK.lock().await;
-	let data = TestDataDir::new();
-	let sessions_dir = data._dir.path().join("sessions");
+	let data = SharedDataDir::new();
+	let sessions_dir = data.path().join("sessions");
 	std::fs::create_dir_all(&sessions_dir).expect("create sessions dir");
 
 	let mut session = ChatSession::for_tests(Vec::new());
@@ -252,9 +230,9 @@ async fn namespace_switch_retires_only_old_tap_bodies_and_grants() {
 	use crate::session::{context, inbox, Session};
 
 	let _guard = crate::session::chat::test_support::ENV_LOCK.lock().await;
-	let data = TestDataDir::new();
+	let data = SharedDataDir::new();
 	let sid = "role-switch-skill-ownership".to_string();
-	let path = data._dir.path().join("sessions");
+	let path = data.path().join("sessions");
 	std::fs::create_dir_all(&path).unwrap();
 
 	let mut config = template_config();

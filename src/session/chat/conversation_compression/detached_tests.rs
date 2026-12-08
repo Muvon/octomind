@@ -82,7 +82,7 @@ fn result() -> FoldResult {
 #[tokio::test]
 #[serial_test::serial]
 async fn pending_fold_sidecar_round_trip_preserves_payload_and_governance() {
-	let _data = crate::session::chat::test_support::DataDirGuard::new();
+	let _data = crate::directories::test_support::SharedDataDir::new();
 	let (session, ctx) = parked_briefing_fold("sidecar-round-trip").await;
 	let request = FoldRequest {
 		prepared: prepared_decision(),
@@ -249,7 +249,7 @@ async fn restored_fold_at_exit_leaves_child_files_alone() {
 #[tokio::test]
 #[serial_test::serial]
 async fn detached_spend_is_not_billed_twice() {
-	let _data = crate::session::chat::test_support::DataDirGuard::new();
+	let _data = crate::directories::test_support::SharedDataDir::new();
 	let dir = tempfile::tempdir().unwrap();
 	let journal = dir.path().join("session.jsonl.zst");
 	let sidecar = journal.with_added_extension("fold.json");

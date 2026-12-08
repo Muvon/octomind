@@ -18,6 +18,7 @@
 //! installed on the machine (list is asserted as "answers", not contents).
 
 use super::*;
+use crate::directories::test_support::SharedDataDir;
 use crate::session::chat::test_support::EnvGuard;
 use serial_test::serial;
 
@@ -179,25 +180,20 @@ async fn test_load_env_capabilities_reports_failures_per_name() {
 }
 
 // ---------------------------------------------------------------------------
-// Sandboxed tap fixtures — OCTOMIND_DATA_DIR points at a temp dir carrying
+// Sandboxed tap fixtures — the data dir is a temp dir carrying
 // a local tap, so enable/disable/list run against fixture capabilities only,
 // never against whatever taps happen to be installed on this machine.
 // ---------------------------------------------------------------------------
 
 struct CapSandbox {
-	_env: EnvGuard,
+	_data: SharedDataDir,
 	dir: std::path::PathBuf,
 }
 
 impl CapSandbox {
-	fn new(tag: &str) -> Self {
-		let env = EnvGuard::new(&["OCTOMIND_DATA_DIR"]);
-		let dir = std::env::temp_dir().join(format!("octomind-cap-{tag}-{}", std::process::id()));
-		if dir.exists() {
-			std::fs::remove_dir_all(&dir).expect("clear stale sandbox");
-		}
-		std::fs::create_dir_all(&dir).expect("create sandbox");
-		std::env::set_var("OCTOMIND_DATA_DIR", &dir);
+	fn new(_tag: &str) -> Self {
+		let data = SharedDataDir::new();
+		let dir = data.path().to_path_buf();
 		let tap_root = dir.join("taps").join("captest").join("octomind-tap");
 		std::fs::create_dir_all(tap_root.join("capabilities")).expect("tap capabilities dir");
 		std::fs::write(
@@ -208,7 +204,7 @@ impl CapSandbox {
 			),
 		)
 		.expect("write taps.toml");
-		Self { _env: env, dir }
+		Self { _data: data, dir }
 	}
 
 	/// Install a fixture capability: `config.toml` (triggers/domains) plus a
@@ -228,12 +224,6 @@ impl CapSandbox {
 
 	fn tap_root(&self) -> std::path::PathBuf {
 		self.dir.join("taps").join("captest").join("octomind-tap")
-	}
-}
-
-impl Drop for CapSandbox {
-	fn drop(&mut self) {
-		let _ = std::fs::remove_dir_all(&self.dir);
 	}
 }
 
@@ -1279,12 +1269,9 @@ async fn test_capability_list_marks_missing_env() {
 #[tokio::test]
 #[serial]
 async fn test_capability_enumeration_fails_when_taps_broken() {
-	let _env = EnvGuard::new(&["OCTOMIND_DATA_DIR"]);
-	let dir = std::env::temp_dir().join(format!("octomind-cap-broken-{}", std::process::id()));
-	let _ = std::fs::remove_dir_all(&dir);
-	std::fs::create_dir_all(&dir).expect("create sandbox");
+	let data = SharedDataDir::new();
+	let dir = data.path().to_path_buf();
 	std::fs::write(dir.join("taps.toml"), "not valid toml [[[").expect("broken taps.toml");
-	std::env::set_var("OCTOMIND_DATA_DIR", &dir);
 
 	let config = test_config();
 

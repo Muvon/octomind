@@ -18,6 +18,7 @@
 
 use super::*;
 use crate::config::Config;
+use crate::directories::test_support::SharedDataDir;
 use crate::session::cancellation::SessionCancellation;
 use crate::session::chat::session::ChatSession;
 use agent_client_protocol::v1::schema::{ExtRequest, ExtResponse};
@@ -290,35 +291,10 @@ async fn plugin_commands_are_advertised_without_slash_and_with_their_hint() {
 
 use crate::session::context;
 
-/// Points OCTOMIND_DATA_DIR at a unique temp dir and restores the previous
-/// value on drop. Session storage and the evolution registry live under it.
-struct TestDataDirGuard {
-	previous: Option<String>,
-	_dir: tempfile::TempDir,
-}
-
-impl TestDataDirGuard {
-	fn new() -> Self {
-		let dir = tempfile::tempdir().expect("tempdir");
-		let previous = std::env::var("OCTOMIND_DATA_DIR").ok();
-		std::env::set_var("OCTOMIND_DATA_DIR", dir.path());
-		Self { previous, _dir: dir }
-	}
-}
-
-impl Drop for TestDataDirGuard {
-	fn drop(&mut self) {
-		match &self.previous {
-			Some(value) => std::env::set_var("OCTOMIND_DATA_DIR", value),
-			None => std::env::remove_var("OCTOMIND_DATA_DIR"),
-		}
-	}
-}
-
 #[tokio::test]
 #[serial_test::serial]
 async fn execute_command_done_is_handled_and_wakes_the_inbox_monitor() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let (sessions, locks, config, cancellations) = harness();
 	context::with_session_id("s1".to_string(), async {
 		context::init_session_services("assistant", Default::default());

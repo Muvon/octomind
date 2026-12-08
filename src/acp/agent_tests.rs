@@ -13,6 +13,7 @@
 // limitations under the License.
 
 use super::*;
+use crate::directories::test_support::SharedDataDir;
 use crate::protocol::{
 	AssistantPayload, CostPayload, McpNotificationPayload, ThinkingPayload, ToolResultPayload, ToolUsePayload,
 };
@@ -912,7 +913,7 @@ async fn authenticate_rejects_an_unknown_method() {
 #[tokio::test(flavor = "current_thread")]
 #[serial_test::serial]
 async fn signed_out_sessions_open_but_model_prompts_ask_to_sign_in() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let _lock = ENV_LOCK.lock().await;
 	let _env = EnvGuard::new(&[crate::account::HUB_KEY_ENV, crate::account::HUB_URL_ENV]);
 	std::env::remove_var(crate::account::HUB_KEY_ENV);
@@ -1080,31 +1081,6 @@ use std::time::Duration;
 use crate::session::chat::test_support::{final_response, spawn_stub_with_status, ENV_LOCK};
 use crate::session::context;
 use crate::session::inbox::{push_inbox_message_for_session, InboxMessage, InboxSource};
-
-/// Points OCTOMIND_DATA_DIR at a unique temp dir and restores the previous
-/// value on drop. Session storage and the evolution registry live under it.
-struct TestDataDirGuard {
-	previous: Option<String>,
-	_dir: tempfile::TempDir,
-}
-
-impl TestDataDirGuard {
-	fn new() -> Self {
-		let dir = tempfile::tempdir().expect("tempdir");
-		let previous = std::env::var("OCTOMIND_DATA_DIR").ok();
-		std::env::set_var("OCTOMIND_DATA_DIR", dir.path());
-		Self { previous, _dir: dir }
-	}
-}
-
-impl Drop for TestDataDirGuard {
-	fn drop(&mut self) {
-		match &self.previous {
-			Some(value) => std::env::set_var("OCTOMIND_DATA_DIR", value),
-			None => std::env::remove_var("OCTOMIND_DATA_DIR"),
-		}
-	}
-}
 
 /// Holds ENV_LOCK and points OLLAMA_API_URL at a scripted stub for the
 /// duration of the test. Serial tests only — the env var is process-global.
@@ -1301,7 +1277,7 @@ fn injected_servers_are_added_to_the_role_entry_server_refs() {
 #[tokio::test(flavor = "current_thread")]
 #[serial_test::serial]
 async fn new_session_creates_and_registers_a_session_with_cancellation() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let agent = acp_agent();
 	let cwd = std::env::current_dir().expect("cwd");
 
@@ -1331,7 +1307,7 @@ async fn new_session_creates_and_registers_a_session_with_cancellation() {
 #[tokio::test(flavor = "current_thread")]
 #[serial_test::serial]
 async fn prompt_runs_a_full_turn_against_the_scripted_provider() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let _env = StubEnv::new(vec![final_response("ACP-TURN-OK")]).await;
 	let agent = acp_agent();
 	let cwd = std::env::current_dir().expect("cwd");
@@ -1365,7 +1341,7 @@ async fn prompt_runs_a_full_turn_against_the_scripted_provider() {
 #[tokio::test(flavor = "current_thread")]
 #[serial_test::serial]
 async fn prompt_activates_a_skill_whose_rule_matches_the_prompt() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let _env = StubEnv::new(vec![final_response("SKILL-TURN-OK")]).await;
 	let agent = acp_agent();
 	let workdir = tempfile::tempdir().expect("workdir");
@@ -1415,7 +1391,7 @@ async fn prompt_activates_a_skill_whose_rule_matches_the_prompt() {
 #[tokio::test(flavor = "current_thread")]
 #[serial_test::serial]
 async fn prompt_stores_every_acp_image_and_video_on_the_user_message() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let _env = StubEnv::new(vec![final_response("MEDIA-OK")]).await;
 	let agent = acp_agent();
 	let mut session = ChatSession::for_tests(vec![msg("system", "You are a helpful assistant.")]);
@@ -1448,7 +1424,7 @@ async fn prompt_stores_every_acp_image_and_video_on_the_user_message() {
 #[tokio::test(flavor = "current_thread")]
 #[serial_test::serial]
 async fn prompt_reports_request_spending_stop_in_response_meta() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let _env = StubEnv::new(vec![crate::session::chat::test_support::tool_call_response(
 		"no_such_tool_zzz",
 		serde_json::json!({}),
@@ -1485,7 +1461,7 @@ async fn prompt_reports_request_spending_stop_in_response_meta() {
 #[tokio::test(flavor = "current_thread")]
 #[serial_test::serial]
 async fn prompt_streams_tool_lifecycle_updates() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let _env = StubEnv::new(vec![
 		crate::session::chat::test_support::tool_call_response("no_such_tool_zzz", serde_json::json!({})),
 		final_response("TOOL-DONE"),
@@ -1524,7 +1500,7 @@ async fn prompt_streams_tool_lifecycle_updates() {
 #[tokio::test(flavor = "current_thread")]
 #[serial_test::serial]
 async fn prompt_done_with_instructions_compression_then_turn() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let _env = StubEnv::new(vec![final_response("AFTER-DONE")]).await;
 	let agent = acp_agent();
 	let cwd = std::env::current_dir().expect("cwd");
@@ -1565,7 +1541,7 @@ async fn prompt_done_with_instructions_compression_then_turn() {
 #[tokio::test(flavor = "current_thread")]
 #[serial_test::serial]
 async fn prompt_done_compresses_a_loaded_session() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let _env = StubEnv::new(vec![
 		final_response(&xml_summary_body()),
 		final_response(&xml_summary_body()),
@@ -1611,7 +1587,7 @@ async fn prompt_done_compresses_a_loaded_session() {
 #[tokio::test(flavor = "current_thread")]
 #[serial_test::serial]
 async fn prompt_slash_help_is_handled_without_a_model_call() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let agent = acp_agent();
 
 	let local = tokio::task::LocalSet::new();
@@ -1638,7 +1614,7 @@ async fn prompt_slash_help_is_handled_without_a_model_call() {
 #[tokio::test(flavor = "current_thread")]
 #[serial_test::serial]
 async fn prompt_slash_exit_ends_the_turn() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let agent = acp_agent();
 
 	let local = tokio::task::LocalSet::new();
@@ -1662,7 +1638,7 @@ async fn prompt_slash_exit_ends_the_turn() {
 #[tokio::test(flavor = "current_thread")]
 #[serial_test::serial]
 async fn prompt_unknown_slash_command_is_answered_not_forwarded() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let agent = acp_agent();
 
 	let local = tokio::task::LocalSet::new();
@@ -1689,7 +1665,7 @@ async fn prompt_unknown_slash_command_is_answered_not_forwarded() {
 #[tokio::test(flavor = "current_thread")]
 #[serial_test::serial]
 async fn load_session_resumes_a_saved_session() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let _env = StubEnv::new(vec![final_response("SAVE-ME")]).await;
 	let agent = acp_agent();
 	let cwd = std::env::current_dir().expect("cwd");
@@ -1726,7 +1702,7 @@ async fn load_session_resumes_a_saved_session() {
 #[tokio::test(flavor = "current_thread")]
 #[serial_test::serial]
 async fn cancel_during_a_prompt_returns_a_cancelled_stop_reason() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	// Reuse the same scoped environment owner as the other provider tests.
 	let environment = StubEnv {
 		_guard: ENV_LOCK.lock().await,
@@ -1788,7 +1764,7 @@ async fn cancel_during_idle_compaction_returns_a_cancelled_stop_reason() {
 	const CACHE_LIFETIME_SECS: u64 = 300;
 	const NEW_REQUEST: &str = "now please ship the release";
 
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let environment = StubEnv {
 		_guard: ENV_LOCK.lock().await,
 	};
@@ -1868,7 +1844,7 @@ async fn cancel_during_idle_compaction_returns_a_cancelled_stop_reason() {
 #[tokio::test(flavor = "current_thread")]
 #[serial_test::serial]
 async fn prompt_api_failure_maps_to_an_internal_error() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let failures: Vec<(u16, serde_json::Value)> = (0..6)
 		.map(|_| (500u16, serde_json::json!({"error": {"message": "boom"}})))
 		.collect();
@@ -1901,7 +1877,7 @@ async fn prompt_api_failure_maps_to_an_internal_error() {
 #[tokio::test(flavor = "current_thread")]
 #[serial_test::serial]
 async fn pre_user_drain_leaves_monitor_output_queued() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let _env = StubEnv::new(vec![final_response("USER-FIRST")]).await;
 	let agent = acp_agent();
 	tokio::task::LocalSet::new()
@@ -1946,7 +1922,7 @@ async fn pre_user_drain_leaves_monitor_output_queued() {
 #[tokio::test(flavor = "current_thread")]
 #[serial_test::serial]
 async fn acp_monitor_processes_inbox_messages_end_to_end() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let _env = StubEnv::new(vec![final_response("ACP-MON-DONE")]).await;
 	let agent = acp_agent();
 	let cwd = std::env::current_dir().expect("cwd");
@@ -1996,7 +1972,7 @@ async fn acp_monitor_processes_inbox_messages_end_to_end() {
 #[tokio::test(flavor = "current_thread")]
 #[serial_test::serial]
 async fn acp_monitor_breaks_when_the_session_is_removed_mid_drain() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let agent = acp_agent();
 	let cwd = std::env::current_dir().expect("cwd");
 
@@ -2039,7 +2015,7 @@ async fn acp_monitor_breaks_when_the_session_is_removed_mid_drain() {
 #[tokio::test(flavor = "current_thread")]
 #[serial_test::serial]
 async fn acp_monitor_breaks_when_the_inbox_is_emptied_by_another_consumer() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let agent = acp_agent();
 	let cwd = std::env::current_dir().expect("cwd");
 
@@ -2085,7 +2061,7 @@ async fn acp_monitor_breaks_when_the_inbox_is_emptied_by_another_consumer() {
 #[tokio::test(flavor = "current_thread")]
 #[serial_test::serial]
 async fn acp_monitor_exits_when_the_session_inbox_is_destroyed() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let agent = acp_agent();
 	let cwd = std::env::current_dir().expect("cwd");
 
@@ -2130,7 +2106,7 @@ async fn acp_monitor_exits_when_the_session_inbox_is_destroyed() {
 #[tokio::test(flavor = "current_thread")]
 #[serial_test::serial]
 async fn run_actor_dispatches_session_lifecycle_commands() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let agent = acp_agent();
 	let (tx, rx) = mpsc::unbounded_channel();
 
@@ -2414,7 +2390,7 @@ fn register_keepalive(agent: &OctomindAgent, session_id: &str, session: &ChatSes
 #[tokio::test(flavor = "current_thread")]
 #[serial_test::serial]
 async fn finish_keepalives_drains_handles_keeps_sessions_and_records_no_wait() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let agent = Rc::new(OctomindAgent::new(
 		keepalive_config(),
 		"assistant".to_string(),
@@ -2448,7 +2424,7 @@ async fn finish_keepalives_drains_handles_keeps_sessions_and_records_no_wait() {
 #[tokio::test(flavor = "current_thread")]
 #[serial_test::serial]
 async fn finish_keepalives_drops_a_handle_whose_session_is_gone() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let agent = Rc::new(OctomindAgent::new(
 		keepalive_config(),
 		"assistant".to_string(),
@@ -2482,7 +2458,7 @@ async fn the_end_of_the_connection_sends_session_end_once_per_session_and_keeps_
 	use crate::plugins::protocol::event;
 	use crate::plugins::test_support::{connect_stub, StubPlugin};
 
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let agent = Rc::new(OctomindAgent::new(
 		keepalive_config(),
 		"assistant".to_string(),
@@ -2507,7 +2483,7 @@ async fn the_end_of_the_connection_sends_session_end_once_per_session_and_keeps_
 #[tokio::test(flavor = "current_thread")]
 #[serial_test::serial]
 async fn prompt_registers_no_keepalive_without_a_provider_policy() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let _env = StubEnv::new(vec![final_response("NO-KEEPALIVE")]).await;
 	let agent = acp_agent();
 	// Keepalive is on, so only the provider gate (ollama has no policy) can refuse.

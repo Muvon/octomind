@@ -19,14 +19,13 @@
 //! `ENV_LOCK` for the duration of the awaited round trips.
 
 use super::*;
+use crate::directories::test_support::SharedDataDir;
 use crate::session::chat::test_support::EnvGuard;
 use serial_test::serial;
 use std::collections::VecDeque;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use crate::session::chat::test_support::ENV_LOCK;
-
-const DATA_DIR_KEY: &str = "OCTOMIND_DATA_DIR";
 
 /// A fresh per-test data dir under the system temp dir.
 fn sandbox(tag: &str) -> PathBuf {
@@ -138,9 +137,8 @@ fn api_url_defaults_without_env_and_trims_trailing_slashes() {
 #[test]
 #[serial]
 fn session_path_lives_in_the_config_dir() {
-	let _env = EnvGuard::new(&[DATA_DIR_KEY]);
 	let dir = sandbox("paths");
-	std::env::set_var(DATA_DIR_KEY, &dir);
+	let _data = SharedDataDir::at(&dir);
 	let path = session_path().expect("session path");
 	assert_eq!(path, dir.join("config").join("auth.json"));
 }
@@ -148,9 +146,8 @@ fn session_path_lives_in_the_config_dir() {
 #[test]
 #[serial]
 fn machine_id_is_created_once_and_stays_stable() {
-	let _env = EnvGuard::new(&[DATA_DIR_KEY]);
 	let dir = sandbox("machine-id");
-	std::env::set_var(DATA_DIR_KEY, &dir);
+	let _data = SharedDataDir::at(&dir);
 
 	let id = machine_id().expect("first machine id");
 	assert_eq!(id.len(), 12, "machine id is a 12-char uuid slice: {id}");
@@ -161,9 +158,8 @@ fn machine_id_is_created_once_and_stays_stable() {
 #[test]
 #[serial]
 fn machine_id_regenerates_when_the_stored_file_is_blank() {
-	let _env = EnvGuard::new(&[DATA_DIR_KEY]);
 	let dir = sandbox("machine-id-blank");
-	std::env::set_var(DATA_DIR_KEY, &dir);
+	let _data = SharedDataDir::at(&dir);
 	let config = dir.join("config");
 	std::fs::create_dir_all(&config).expect("config dir");
 	std::fs::write(config.join("machine-id"), "   \n").expect("seed blank file");
@@ -179,9 +175,9 @@ fn machine_id_regenerates_when_the_stored_file_is_blank() {
 #[test]
 #[serial]
 fn session_is_none_for_missing_garbage_empty_jwt_or_other_api() {
-	let _env = EnvGuard::new(&[DATA_DIR_KEY, API_URL_ENV]);
+	let _env = EnvGuard::new(&[API_URL_ENV]);
 	let dir = sandbox("session-none");
-	std::env::set_var(DATA_DIR_KEY, &dir);
+	let _data = SharedDataDir::at(&dir);
 	std::env::remove_var(API_URL_ENV);
 
 	assert!(session().is_none(), "no auth.json yet");
@@ -218,9 +214,9 @@ fn session_is_none_for_missing_garbage_empty_jwt_or_other_api() {
 #[test]
 #[serial]
 fn save_session_roundtrips_and_restricts_permissions() {
-	let _env = EnvGuard::new(&[DATA_DIR_KEY, API_URL_ENV]);
+	let _env = EnvGuard::new(&[API_URL_ENV]);
 	let dir = sandbox("save-session");
-	std::env::set_var(DATA_DIR_KEY, &dir);
+	let _data = SharedDataDir::at(&dir);
 	// session() only accepts a session minted for the CURRENT api_url.
 	std::env::set_var(API_URL_ENV, "https://api.example");
 
@@ -263,9 +259,9 @@ fn panel_url_passthrough_without_env_and_repoints_with_it() {
 #[serial]
 async fn post_public_parses_both_envelope_shapes() {
 	let _lock = ENV_LOCK.lock().await;
-	let _env = EnvGuard::new(&[DATA_DIR_KEY, API_URL_ENV]);
+	let _env = EnvGuard::new(&[API_URL_ENV]);
 	let dir = sandbox("post-public");
-	std::env::set_var(DATA_DIR_KEY, &dir);
+	let _data = SharedDataDir::at(&dir);
 	let url = spawn_api(vec![env_ok(serde_json::json!({"x": 1})), env_err("nope")]).await;
 	std::env::set_var(API_URL_ENV, &url);
 
@@ -282,9 +278,9 @@ async fn post_public_parses_both_envelope_shapes() {
 #[serial]
 async fn envelope_rejects_empty_and_non_json_bodies() {
 	let _lock = ENV_LOCK.lock().await;
-	let _env = EnvGuard::new(&[DATA_DIR_KEY, API_URL_ENV]);
+	let _env = EnvGuard::new(&[API_URL_ENV]);
 	let dir = sandbox("envelope-bad");
-	std::env::set_var(DATA_DIR_KEY, &dir);
+	let _data = SharedDataDir::at(&dir);
 	let url = spawn_api(vec!["[null, null]".to_string(), "hello there".to_string()]).await;
 	std::env::set_var(API_URL_ENV, &url);
 
@@ -303,9 +299,9 @@ async fn envelope_rejects_empty_and_non_json_bodies() {
 #[serial]
 async fn get_returns_none_when_not_signed_in() {
 	let _lock = ENV_LOCK.lock().await;
-	let _env = EnvGuard::new(&[DATA_DIR_KEY, HUB_KEY_ENV]);
+	let _env = EnvGuard::new(&[HUB_KEY_ENV]);
 	let dir = sandbox("get-anon");
-	std::env::set_var(DATA_DIR_KEY, &dir);
+	let _data = SharedDataDir::at(&dir);
 	std::env::remove_var(HUB_KEY_ENV);
 
 	assert!(get::<Account>("/auth/me").await.expect("call").is_none());
@@ -315,9 +311,9 @@ async fn get_returns_none_when_not_signed_in() {
 #[serial]
 async fn get_returns_the_payload_when_signed_in() {
 	let _lock = ENV_LOCK.lock().await;
-	let _env = EnvGuard::new(&[DATA_DIR_KEY, API_URL_ENV, HUB_KEY_ENV]);
+	let _env = EnvGuard::new(&[API_URL_ENV, HUB_KEY_ENV]);
 	let dir = sandbox("get-ok");
-	std::env::set_var(DATA_DIR_KEY, &dir);
+	let _data = SharedDataDir::at(&dir);
 	std::env::remove_var(HUB_KEY_ENV);
 	let url = spawn_api(vec![env_ok(account_json())]).await;
 	std::env::set_var(API_URL_ENV, &url);
@@ -337,9 +333,9 @@ async fn get_returns_the_payload_when_signed_in() {
 #[serial]
 async fn get_refreshes_once_on_unauthorized_and_retries() {
 	let _lock = ENV_LOCK.lock().await;
-	let _env = EnvGuard::new(&[DATA_DIR_KEY, API_URL_ENV, HUB_KEY_ENV]);
+	let _env = EnvGuard::new(&[API_URL_ENV, HUB_KEY_ENV]);
 	let dir = sandbox("get-refresh");
-	std::env::set_var(DATA_DIR_KEY, &dir);
+	let _data = SharedDataDir::at(&dir);
 	std::env::remove_var(HUB_KEY_ENV);
 	let url = spawn_api(vec![
 		env_err("unauthorized"),
@@ -366,9 +362,9 @@ async fn get_refreshes_once_on_unauthorized_and_retries() {
 #[serial]
 async fn get_returns_none_when_the_refresh_token_is_dead() {
 	let _lock = ENV_LOCK.lock().await;
-	let _env = EnvGuard::new(&[DATA_DIR_KEY, API_URL_ENV, HUB_KEY_ENV]);
+	let _env = EnvGuard::new(&[API_URL_ENV, HUB_KEY_ENV]);
 	let dir = sandbox("get-dead-refresh");
-	std::env::set_var(DATA_DIR_KEY, &dir);
+	let _data = SharedDataDir::at(&dir);
 	std::env::remove_var(HUB_KEY_ENV);
 	let url = spawn_api(vec![env_err("token_expired"), env_err("revoked")]).await;
 	std::env::set_var(API_URL_ENV, &url);
@@ -386,9 +382,9 @@ async fn get_returns_none_when_the_refresh_token_is_dead() {
 #[serial]
 async fn get_returns_none_when_still_unauthorized_after_refresh() {
 	let _lock = ENV_LOCK.lock().await;
-	let _env = EnvGuard::new(&[DATA_DIR_KEY, API_URL_ENV, HUB_KEY_ENV]);
+	let _env = EnvGuard::new(&[API_URL_ENV, HUB_KEY_ENV]);
 	let dir = sandbox("get-stale-again");
-	std::env::set_var(DATA_DIR_KEY, &dir);
+	let _data = SharedDataDir::at(&dir);
 	std::env::remove_var(HUB_KEY_ENV);
 	let url = spawn_api(vec![
 		env_err("unauthorized"),
@@ -411,9 +407,9 @@ async fn get_returns_none_when_still_unauthorized_after_refresh() {
 #[serial]
 async fn get_surfaces_api_error_codes() {
 	let _lock = ENV_LOCK.lock().await;
-	let _env = EnvGuard::new(&[DATA_DIR_KEY, API_URL_ENV, HUB_KEY_ENV]);
+	let _env = EnvGuard::new(&[API_URL_ENV, HUB_KEY_ENV]);
 	let dir = sandbox("get-error");
-	std::env::set_var(DATA_DIR_KEY, &dir);
+	let _data = SharedDataDir::at(&dir);
 	std::env::remove_var(HUB_KEY_ENV);
 	let url = spawn_api(vec![env_err("forbidden")]).await;
 	std::env::set_var(API_URL_ENV, &url);
@@ -432,9 +428,9 @@ async fn get_surfaces_api_error_codes() {
 #[serial]
 async fn refresh_persists_the_new_jwt_and_keeps_the_refresh_token() {
 	let _lock = ENV_LOCK.lock().await;
-	let _env = EnvGuard::new(&[DATA_DIR_KEY, API_URL_ENV]);
+	let _env = EnvGuard::new(&[API_URL_ENV]);
 	let dir = sandbox("refresh-direct");
-	std::env::set_var(DATA_DIR_KEY, &dir);
+	let _data = SharedDataDir::at(&dir);
 	let url = spawn_api(vec![env_ok(serde_json::json!({"jwt": "fresh"}))]).await;
 	std::env::set_var(API_URL_ENV, &url);
 	let s = Session {
@@ -453,9 +449,9 @@ async fn refresh_persists_the_new_jwt_and_keeps_the_refresh_token() {
 #[serial]
 async fn refresh_reports_a_dead_token_as_false() {
 	let _lock = ENV_LOCK.lock().await;
-	let _env = EnvGuard::new(&[DATA_DIR_KEY, API_URL_ENV]);
+	let _env = EnvGuard::new(&[API_URL_ENV]);
 	let dir = sandbox("refresh-dead");
-	std::env::set_var(DATA_DIR_KEY, &dir);
+	let _data = SharedDataDir::at(&dir);
 	let url = spawn_api(vec![env_err("revoked")]).await;
 	std::env::set_var(API_URL_ENV, &url);
 	let s = Session {
@@ -471,9 +467,9 @@ async fn refresh_reports_a_dead_token_as_false() {
 #[serial]
 async fn whoami_and_usage_read_the_signed_in_account() {
 	let _lock = ENV_LOCK.lock().await;
-	let _env = EnvGuard::new(&[DATA_DIR_KEY, API_URL_ENV, HUB_KEY_ENV]);
+	let _env = EnvGuard::new(&[API_URL_ENV, HUB_KEY_ENV]);
 	let dir = sandbox("whoami-session");
-	std::env::set_var(DATA_DIR_KEY, &dir);
+	let _data = SharedDataDir::at(&dir);
 	std::env::remove_var(HUB_KEY_ENV);
 	let url = spawn_api(vec![env_ok(account_json()), env_ok(usage_json())]).await;
 	std::env::set_var(API_URL_ENV, &url);
@@ -500,9 +496,9 @@ async fn whoami_and_usage_read_the_signed_in_account() {
 #[serial]
 async fn hub_usage_serves_a_bare_hub_key() {
 	let _lock = ENV_LOCK.lock().await;
-	let _env = EnvGuard::new(&[DATA_DIR_KEY, API_URL_ENV, HUB_KEY_ENV]);
+	let _env = EnvGuard::new(&[API_URL_ENV, HUB_KEY_ENV]);
 	let dir = sandbox("hub-key");
-	std::env::set_var(DATA_DIR_KEY, &dir);
+	let _data = SharedDataDir::at(&dir);
 	let mut payload = usage_json();
 	payload["account"] = account_json();
 	let url = spawn_api(vec![env_ok(payload.clone()), env_ok(payload)]).await;
@@ -522,9 +518,9 @@ async fn hub_usage_serves_a_bare_hub_key() {
 #[serial]
 async fn hub_usage_ignores_blank_keys_without_calling_the_api() {
 	let _lock = ENV_LOCK.lock().await;
-	let _env = EnvGuard::new(&[DATA_DIR_KEY, HUB_KEY_ENV]);
+	let _env = EnvGuard::new(&[HUB_KEY_ENV]);
 	let dir = sandbox("hub-blank");
-	std::env::set_var(DATA_DIR_KEY, &dir);
+	let _data = SharedDataDir::at(&dir);
 	std::env::set_var(HUB_KEY_ENV, "   ");
 
 	// No stub is spawned: a blank key must degrade before any request.
@@ -536,9 +532,9 @@ async fn hub_usage_ignores_blank_keys_without_calling_the_api() {
 #[serial]
 async fn start_login_returns_the_device_flow() {
 	let _lock = ENV_LOCK.lock().await;
-	let _env = EnvGuard::new(&[DATA_DIR_KEY, API_URL_ENV]);
+	let _env = EnvGuard::new(&[API_URL_ENV]);
 	let dir = sandbox("start-login");
-	std::env::set_var(DATA_DIR_KEY, &dir);
+	let _data = SharedDataDir::at(&dir);
 	let url = spawn_api(vec![env_ok(serde_json::json!({
 		"device_code": "dc-1",
 		"user_code": "AB12-CD34",
@@ -559,9 +555,9 @@ async fn start_login_returns_the_device_flow() {
 #[serial]
 async fn poll_login_waits_through_pending_then_claims() {
 	let _lock = ENV_LOCK.lock().await;
-	let _env = EnvGuard::new(&[DATA_DIR_KEY, API_URL_ENV]);
+	let _env = EnvGuard::new(&[API_URL_ENV]);
 	let dir = sandbox("poll-login");
-	std::env::set_var(DATA_DIR_KEY, &dir);
+	let _data = SharedDataDir::at(&dir);
 	let url = spawn_api(vec![
 		env_err("pending"),
 		env_ok(serde_json::json!({"api_key": "hk-1", "jwt": "j-1", "refresh_token": "r-1"})),
@@ -580,9 +576,9 @@ async fn poll_login_waits_through_pending_then_claims() {
 #[serial]
 async fn poll_login_maps_expired_and_other_errors() {
 	let _lock = ENV_LOCK.lock().await;
-	let _env = EnvGuard::new(&[DATA_DIR_KEY, API_URL_ENV]);
+	let _env = EnvGuard::new(&[API_URL_ENV]);
 	let dir = sandbox("poll-login-err");
-	std::env::set_var(DATA_DIR_KEY, &dir);
+	let _data = SharedDataDir::at(&dir);
 	let url = spawn_api(vec![env_err("expired"), env_err("denied")]).await;
 	std::env::set_var(API_URL_ENV, &url);
 
@@ -602,9 +598,9 @@ async fn poll_login_maps_expired_and_other_errors() {
 #[test]
 #[serial]
 fn finish_login_writes_the_env_file_and_the_session() {
-	let _env = EnvGuard::new(&[DATA_DIR_KEY, API_URL_ENV, HUB_KEY_ENV]);
+	let _env = EnvGuard::new(&[API_URL_ENV, HUB_KEY_ENV]);
 	let dir = sandbox("finish-login");
-	std::env::set_var(DATA_DIR_KEY, &dir);
+	let _data = SharedDataDir::at(&dir);
 	std::env::remove_var(API_URL_ENV);
 
 	let claim = LoginClaim {
@@ -628,9 +624,7 @@ fn finish_login_writes_the_env_file_and_the_session() {
 #[test]
 #[serial]
 fn configure_env_writer_appends_replaces_and_keeps_owner_only_permissions() {
-	let _env = EnvGuard::new(&[DATA_DIR_KEY]);
-	let dir = tempfile::tempdir().expect("temporary data directory");
-	std::env::set_var(DATA_DIR_KEY, dir.path());
+	let _data = SharedDataDir::new();
 	let path = write_env_var("SETUP_KEY", "first").expect("create env file");
 	assert_eq!(std::fs::read_to_string(&path).unwrap(), "SETUP_KEY=\"first\"\n");
 	std::fs::write(&path, "# keep\nOTHER=value\nexport SETUP_KEY=old\n").unwrap();
@@ -661,9 +655,7 @@ fn configure_env_writer_appends_replaces_and_keeps_owner_only_permissions() {
 #[test]
 #[serial]
 fn configure_env_writer_surfaces_read_errors() {
-	let _env = EnvGuard::new(&[DATA_DIR_KEY]);
-	let dir = tempfile::tempdir().expect("temporary data directory");
-	std::env::set_var(DATA_DIR_KEY, dir.path());
+	let _data = SharedDataDir::new();
 	let path = get_config_dir().unwrap().join(".env");
 	std::fs::create_dir(&path).expect("unreadable as a file");
 	let err = write_env_var("SETUP_KEY", "value").expect_err("must not overwrite an unreadable env file");

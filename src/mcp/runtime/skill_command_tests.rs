@@ -20,6 +20,7 @@
 //! session.
 
 use super::*;
+use crate::directories::test_support::SharedDataDir;
 use serial_test::serial;
 
 const SKILL_NAME: &str = "skilltest-widgets";
@@ -153,7 +154,7 @@ async fn tap_skill_tool_list_use_and_resources_follow_namespace_ownership() {
 	use crate::session::context::{cleanup_session, has_active_skill, set_session_role, with_session_id};
 
 	let _env = crate::session::chat::test_support::ENV_LOCK.lock().await;
-	let _data = DataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let tap = crate::directories::get_octomind_data_dir()
 		.unwrap()
 		.join("taps/muvon/octomind-tap");
@@ -591,31 +592,6 @@ async fn test_skill_use_and_forget_require_active_session() {
 		);
 	}
 }
-/// Point `OCTOMIND_DATA_DIR` at a tempdir so tap capability resolution sees
-/// only fixtures. Tests using it must be `#[serial]` (env is process-global).
-struct DataDirGuard {
-	previous: Option<std::ffi::OsString>,
-	_dir: tempfile::TempDir,
-}
-
-impl DataDirGuard {
-	fn new() -> Self {
-		let previous = std::env::var_os("OCTOMIND_DATA_DIR");
-		let dir = tempfile::tempdir().expect("tempdir");
-		std::env::set_var("OCTOMIND_DATA_DIR", dir.path());
-		Self { previous, _dir: dir }
-	}
-}
-
-impl Drop for DataDirGuard {
-	fn drop(&mut self) {
-		match self.previous.take() {
-			Some(v) => std::env::set_var("OCTOMIND_DATA_DIR", v),
-			None => std::env::remove_var("OCTOMIND_DATA_DIR"),
-		}
-	}
-}
-
 #[tokio::test]
 #[serial]
 async fn test_skill_use_warns_on_unavailable_allowed_tools() {
@@ -651,7 +627,7 @@ async fn test_skill_use_warns_on_unavailable_allowed_tools() {
 #[tokio::test]
 #[serial]
 async fn test_skill_use_loads_capability_with_config_level_server() {
-	let _guard = DataDirGuard::new();
+	let _guard = SharedDataDir::new();
 	let sid = "__skilltest_capload".to_string();
 
 	// A tap-provided capability whose server is ALSO a config-level server:
@@ -819,7 +795,7 @@ fn write_project_skill(workdir: &std::path::Path, name: &str, frontmatter: &str)
 #[tokio::test]
 #[serial]
 async fn test_find_skills_across_universal_and_plugin_sources() {
-	let _data = DataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let _home = HomeGuard::new();
 	let sid = "__skilltest_multisource".to_string();
 
@@ -873,7 +849,7 @@ async fn test_find_skills_across_universal_and_plugin_sources() {
 #[tokio::test]
 #[serial]
 async fn test_skill_list_empty_reports_no_skills() {
-	let _data = DataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let _home = HomeGuard::new();
 	let sid = "__skilltest_listempty".to_string();
 
@@ -898,7 +874,7 @@ async fn test_skill_list_empty_reports_no_skills() {
 #[tokio::test]
 #[serial]
 async fn test_skill_use_env_gated_capability_skips_with_warning() {
-	let _data = DataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let sid = "__skilltest_envcap".to_string();
 
 	write_tap_capability(
@@ -942,7 +918,7 @@ async fn test_skill_use_env_gated_capability_skips_with_warning() {
 #[tokio::test]
 #[serial]
 async fn test_skill_use_refcounts_already_enabled_server() {
-	let _data = DataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let sid = "__skilltest_refcap".to_string();
 
 	write_tap_capability(
@@ -995,7 +971,7 @@ async fn test_skill_use_refcounts_already_enabled_server() {
 #[tokio::test]
 #[serial]
 async fn test_skill_use_capability_enable_failures_fail_open() {
-	let _data = DataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let sid = "__skilltest_capfail".to_string();
 
 	// Empty command: registration itself is rejected.
@@ -1053,7 +1029,7 @@ async fn test_skill_use_capability_enable_failures_fail_open() {
 #[tokio::test]
 #[serial]
 async fn test_skill_use_plugin_servers_fail_open() {
-	let _data = DataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let _home = HomeGuard::new();
 	let sid = "__skilltest_plugfail".to_string();
 
@@ -1117,7 +1093,7 @@ async fn test_skill_use_plugin_servers_fail_open() {
 #[tokio::test]
 #[serial]
 async fn test_skill_use_appends_resource_catalog() {
-	let _data = DataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let _home = HomeGuard::new();
 	let sid = "__skilltest_resources".to_string();
 
@@ -1164,7 +1140,7 @@ async fn test_skill_use_appends_resource_catalog() {
 #[tokio::test]
 #[serial]
 async fn test_skill_forget_offload_failure_still_reports() {
-	let _data = DataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let _home = HomeGuard::new();
 	let sid = "__skilltest_ghostoffload".to_string();
 
@@ -1236,7 +1212,7 @@ const GRANT_TAP_ON_ORCHESTRATION: &str = "[[mcp.servers]]\nname = \"orchestratio
 #[tokio::test]
 #[serial]
 async fn test_skill_use_installs_capability_deps() {
-	let _data = DataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let sid = "__skilltest_capdeps".to_string();
 	let marker_dir = tempfile::tempdir().expect("marker dir");
 	let marker = marker_dir.path().join("installed");
@@ -1275,7 +1251,7 @@ async fn test_skill_use_installs_capability_deps() {
 #[tokio::test]
 #[serial]
 async fn test_skill_use_capability_install_failure_fails_open() {
-	let _data = DataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let sid = "__skilltest_capdepsfail".to_string();
 
 	write_tap_capability("skilltest-baddep", "[deps]\nrequire = [\"skilltest/broken\"]\n");
@@ -1316,7 +1292,7 @@ async fn test_skill_use_capability_install_failure_fails_open() {
 #[tokio::test]
 #[serial]
 async fn test_skill_use_grants_capability_tools_on_role_server() {
-	let _data = DataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let sid = "__skilltest_capgrant".to_string();
 	write_tap_capability("skilltest-grantcap", GRANT_TAP_ON_ORCHESTRATION);
 
@@ -1373,7 +1349,7 @@ async fn test_skill_use_grants_capability_tools_on_role_server() {
 #[tokio::test]
 #[serial]
 async fn test_skill_forget_keeps_tool_an_active_capability_grants() {
-	let _data = DataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let sid = "__skilltest_capgrantshared".to_string();
 	write_tap_capability("skilltest-grantcap", GRANT_TAP_ON_ORCHESTRATION);
 
@@ -1423,7 +1399,7 @@ async fn test_skill_forget_keeps_tool_an_active_capability_grants() {
 #[tokio::test]
 #[serial]
 async fn test_session_cleanup_drops_skill_tool_grants() {
-	let _data = DataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let sid = "__skilltest_capgrantcleanup".to_string();
 	write_tap_capability("skilltest-grantcap", GRANT_TAP_ON_ORCHESTRATION);
 
@@ -1468,7 +1444,7 @@ fn stub_server_capability(server_name: &str, allowed_tool: &str) -> String {
 #[tokio::test]
 #[serial]
 async fn test_skill_use_applies_capability_tool_filter_to_new_server() {
-	let _data = DataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let sid = "__skilltest_capfilter".to_string();
 	write_tap_capability(
 		"skilltest-stub-open",
@@ -1524,7 +1500,7 @@ async fn test_skill_use_applies_capability_tool_filter_to_new_server() {
 #[tokio::test]
 #[serial]
 async fn test_skill_use_capabilities_sharing_a_server_add_up_their_tools() {
-	let _data = DataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let sid = "__skilltest_capshared".to_string();
 	let server = "skilltest-stub-shared-srv";
 	write_tap_capability("skilltest-shared-none", &stub_server_capability(server, "not_echo"));
@@ -1669,7 +1645,7 @@ async fn foreign_tap_skills_list_load_and_forget_by_reference_in_both_surfaces()
 	};
 
 	let _env = crate::session::chat::test_support::ENV_LOCK.lock().await;
-	let _data = DataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let _home = HomeGuard::new();
 	let data_dir = crate::directories::get_octomind_data_dir().expect("data dir");
 	let tap = default_tap_dir();
@@ -1919,7 +1895,7 @@ fn routing_tap(name: &str) -> Tap {
 #[test]
 #[serial]
 fn tap_routing_texts_join_frontmatter_title_and_description() {
-	let _data = DataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let tap = routing_tap("acme/alt");
 	let root = tap.local_dir().expect("local dir");
 	install_tap_skill(&root, "developer", "skilltest-titled", "title: Titled Skill\n", "BODY");
@@ -1964,7 +1940,7 @@ fn tap_routing_texts_join_frontmatter_title_and_description() {
 #[test]
 #[serial]
 fn tap_routing_texts_follow_tap_order_and_path_ownership() {
-	let _data = DataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let user_tap = routing_tap("acme/alt");
 	let built_in = routing_tap("muvon/tap");
 	let user_root = user_tap.local_dir().expect("local dir");

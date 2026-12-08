@@ -17,9 +17,8 @@
 
 use super::*;
 use crate::acp::hosted::{AcpCommand, Agent};
-use crate::session::chat::test_support::{
-	fake_provider_config, final_response, spawn_stub, DataDirGuard, EnvGuard, ENV_LOCK,
-};
+use crate::directories::test_support::SharedDataDir;
+use crate::session::chat::test_support::{fake_provider_config, final_response, spawn_stub, EnvGuard, ENV_LOCK};
 use serial_test::serial;
 
 fn agent_config() -> crate::config::Config {
@@ -51,7 +50,7 @@ async fn open_hosted(command: AcpCommand, config: crate::config::Config) -> Resu
 #[serial]
 async fn a_hosted_agent_answers_the_task_and_frees_its_session() {
 	let _env_lock = ENV_LOCK.lock().await;
-	let _data = DataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let _env = EnvGuard::new(&["OLLAMA_API_URL"]);
 	let url = spawn_stub(vec![final_response("HOSTED-E2E-DONE")]).await;
 	std::env::set_var("OLLAMA_API_URL", &url);
@@ -84,7 +83,7 @@ async fn a_hosted_agent_answers_the_task_and_frees_its_session() {
 #[tokio::test(flavor = "multi_thread")]
 #[serial]
 async fn a_hosted_role_that_cannot_start_says_why_over_acp() {
-	let _data = DataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let (_cancel_tx, cancel_rx) = watch::channel(false);
 
 	// No manifest was pinned to this run id, so the role cannot be resolved.

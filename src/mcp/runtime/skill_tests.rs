@@ -14,6 +14,7 @@
 
 #[cfg(test)]
 mod tests {
+	use crate::directories::test_support::SharedDataDir;
 	use crate::mcp::runtime::skill::{
 		build_resource_catalog, has_activate_script, has_validate_script, parse_skill_meta,
 	};
@@ -785,11 +786,10 @@ mod tests {
 		use crate::mcp::runtime::skill::{find_all_skills_with_details, find_skill_by_name_pub};
 		use crate::session::context::{cleanup_session, set_session_role, with_session_id_sync};
 
-		let _env = EnvGuard::new(&["OCTOMIND_DATA_DIR"]);
-		let dir = tempfile::tempdir().unwrap();
-		std::env::set_var("OCTOMIND_DATA_DIR", dir.path());
+		let _data = SharedDataDir::new();
+		let dir = _data.path();
 
-		let tap = dir.path().join("taps/muvon/octomind-tap");
+		let tap = dir.join("taps/muvon/octomind-tap");
 		let skill = |base: &str, dir: &str, name: &str, domains: &str, body: &str| {
 			let path = tap.join(base).join(dir);
 			fs::create_dir_all(&path).unwrap();
@@ -1011,9 +1011,7 @@ mod tests {
 	#[tokio::test]
 	#[serial_test::serial]
 	async fn test_find_all_skills_dedupes_tap_over_project() {
-		let _env = EnvGuard::new(&["OCTOMIND_DATA_DIR"]);
-		let data = tempfile::tempdir().unwrap();
-		std::env::set_var("OCTOMIND_DATA_DIR", data.path());
+		let data = SharedDataDir::new();
 
 		let tap = data.path().join("taps").join("muvon").join("octomind-tap");
 		fs::create_dir_all(tap.join("agents/doctor/skills/skilltest-dup")).unwrap();

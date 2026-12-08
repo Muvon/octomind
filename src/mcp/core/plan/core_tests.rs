@@ -290,8 +290,7 @@ fn filesystem_observation_errors_do_not_prove_absence() {
 #[serial_test::serial]
 async fn advance_rejects_when_every_task_is_already_complete() {
 	let _guard = crate::session::chat::test_support::ENV_LOCK.lock().await;
-	let data_dir = tempfile::tempdir().expect("temp data dir");
-	std::env::set_var("OCTOMIND_DATA_DIR", data_dir.path());
+	let _data = crate::directories::test_support::SharedDataDir::new();
 
 	let session = unique_session("advance-exhausted");
 	crate::session::context::with_session_id(session, async {
@@ -302,15 +301,13 @@ async fn advance_rejects_when_every_task_is_already_complete() {
 		assert!(err.to_string().contains("already complete"), "err: {err}");
 	})
 	.await;
-	std::env::remove_var("OCTOMIND_DATA_DIR");
 }
 
 #[tokio::test]
 #[serial_test::serial]
 async fn revise_validates_input_and_preserves_completed_history() {
 	let _guard = crate::session::chat::test_support::ENV_LOCK.lock().await;
-	let data_dir = tempfile::tempdir().expect("temp data dir");
-	std::env::set_var("OCTOMIND_DATA_DIR", data_dir.path());
+	let _data = crate::directories::test_support::SharedDataDir::new();
 
 	let session = unique_session("revise");
 	crate::session::context::with_session_id(session, async {
@@ -331,7 +328,6 @@ async fn revise_validates_input_and_preserves_completed_history() {
 		assert_eq!(json["current_task"], 2);
 	})
 	.await;
-	std::env::remove_var("OCTOMIND_DATA_DIR");
 }
 
 #[test]
@@ -380,8 +376,7 @@ async fn restore_plan_puts_the_loaded_plan_into_session_storage() {
 #[serial_test::serial]
 async fn sidecar_transitions_persist_and_resume_as_a_cleared_plan() {
 	let _guard = crate::session::chat::test_support::ENV_LOCK.lock().await;
-	let data_dir = tempfile::tempdir().expect("temp data dir");
-	std::env::set_var("OCTOMIND_DATA_DIR", data_dir.path());
+	let _data = crate::directories::test_support::SharedDataDir::new();
 
 	let session = unique_session("sidecar-persist");
 	crate::session::context::with_session_id(session.clone(), async {
@@ -398,6 +393,5 @@ async fn sidecar_transitions_persist_and_resume_as_a_cleared_plan() {
 	let log = crate::session::logger::get_session_log_file(&session).unwrap();
 	let loaded = crate::session::persistence::load_session_with_runtime_state(&log).expect("load");
 	assert!(loaded.plan.is_none());
-	std::env::remove_var("OCTOMIND_DATA_DIR");
 	crate::session::context::clear_plan_storage(&session);
 }

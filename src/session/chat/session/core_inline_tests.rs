@@ -532,7 +532,7 @@ fn case12_compression_moves_second_marker_to_latest_preserved_message() {
 #[test]
 #[serial_test::serial]
 fn generate_session_name_format() {
-	let _data = crate::session::chat::test_support::DataDirGuard::new();
+	let _data = crate::directories::test_support::SharedDataDir::new();
 	// Format: YYMMDD-<basename>-HHMM-<adjective>-<noun>. The basename is
 	// the working directory name and may itself contain dashes, so parse from the
 	// ends instead of by dash position.

@@ -600,7 +600,7 @@ async fn inbox_head_that_becomes_a_user_turn_is_submitted_to_plugins() {
 async fn inbox_head_that_becomes_a_user_turn_activates_a_matching_skill() {
 	use crate::session::inbox::{InboxMessage, InboxSource};
 
-	let _data = crate::session::chat::test_support::DataDirGuard::new();
+	let _data = crate::directories::test_support::SharedDataDir::new();
 	let workdir = tempfile::tempdir().unwrap();
 	let skill_dir = workdir.path().join(".agents").join("skills").join("inbox-turn-skill");
 	std::fs::create_dir_all(&skill_dir).unwrap();

@@ -513,7 +513,7 @@ async fn settle_folds(session: &mut ChatSession, config: &crate::config::Config)
 #[serial_test::serial]
 #[tokio::test]
 async fn verify_turn_boundary_folds_on_crossing_the_line() {
-	let _data = crate::session::chat::test_support::DataDirGuard::new();
+	let _data = crate::directories::test_support::SharedDataDir::new();
 	let _guard = ENV_LOCK.lock().await;
 	let url = spawn_stub(vec![
 		final_response(&xml_summary_body()),
@@ -786,7 +786,7 @@ async fn verify_failed_background_fold_backs_off_for_a_runway() {
 #[serial_test::serial]
 #[tokio::test]
 async fn verify_turn_end_settle_applies_only_a_finished_fold() {
-	let _data = crate::session::chat::test_support::DataDirGuard::new();
+	let _data = crate::directories::test_support::SharedDataDir::new();
 	let _guard = ENV_LOCK.lock().await;
 	let url = spawn_stub(vec![
 		final_response(&xml_summary_body()),
@@ -865,7 +865,7 @@ async fn verify_turn_end_settle_applies_only_a_finished_fold() {
 #[serial_test::serial]
 #[tokio::test]
 async fn verify_background_fold_survives_the_operation_sender_being_dropped() {
-	let _data = crate::session::chat::test_support::DataDirGuard::new();
+	let _data = crate::directories::test_support::SharedDataDir::new();
 	let _guard = ENV_LOCK.lock().await;
 	let url = spawn_stub(vec![final_response(&xml_summary_body())]).await;
 	std::env::set_var("OLLAMA_API_URL", &url);
@@ -904,7 +904,7 @@ async fn verify_background_fold_survives_the_operation_sender_being_dropped() {
 #[serial_test::serial]
 #[tokio::test]
 async fn verify_exit_applies_an_already_finished_fold() {
-	let _data = crate::session::chat::test_support::DataDirGuard::new();
+	let _data = crate::directories::test_support::SharedDataDir::new();
 	let _guard = ENV_LOCK.lock().await;
 	let url = spawn_stub(vec![final_response(&xml_summary_body())]).await;
 	std::env::set_var("OLLAMA_API_URL", &url);
@@ -1055,7 +1055,7 @@ async fn verify_corroborated_deferral_holds_without_a_paid_call() {
 #[serial_test::serial]
 #[tokio::test]
 async fn verify_uncorroborated_deferral_is_overruled_and_the_fold_lands() {
-	let _data = crate::session::chat::test_support::DataDirGuard::new();
+	let _data = crate::directories::test_support::SharedDataDir::new();
 	let _guard = ENV_LOCK.lock().await;
 	let url = spawn_stub(vec![
 		final_response(&veto_summary_body()),
@@ -1112,7 +1112,7 @@ async fn verify_uncorroborated_deferral_is_overruled_and_the_fold_lands() {
 #[serial_test::serial]
 #[tokio::test]
 async fn verify_veto_is_not_offered_without_a_plan_step_to_check_it_against() {
-	let _data = crate::session::chat::test_support::DataDirGuard::new();
+	let _data = crate::directories::test_support::SharedDataDir::new();
 	let _guard = ENV_LOCK.lock().await;
 	let url = spawn_stub(vec![
 		final_response(&veto_summary_body()),
@@ -1248,7 +1248,7 @@ fn assert_new_message_follows_the_summary(session: &mut ChatSession) {
 #[serial_test::serial]
 #[tokio::test]
 async fn idle_compaction_folds_before_the_user_message_when_the_cache_expired() {
-	let _data = crate::session::chat::test_support::DataDirGuard::new();
+	let _data = crate::directories::test_support::SharedDataDir::new();
 	let _guard = ENV_LOCK.lock().await;
 	let url = spawn_stub(vec![
 		final_response(&xml_summary_body()),
@@ -1280,7 +1280,7 @@ async fn idle_compaction_folds_before_the_user_message_when_the_cache_expired() 
 #[serial_test::serial]
 #[tokio::test]
 async fn idle_compaction_folds_when_the_cache_belongs_to_another_model() {
-	let _data = crate::session::chat::test_support::DataDirGuard::new();
+	let _data = crate::directories::test_support::SharedDataDir::new();
 	let _guard = ENV_LOCK.lock().await;
 	let url = spawn_stub(vec![
 		final_response(&xml_summary_body()),
@@ -1309,7 +1309,7 @@ async fn idle_compaction_folds_when_the_cache_belongs_to_another_model() {
 #[serial_test::serial]
 #[tokio::test]
 async fn idle_compaction_surfaces_cancellation_and_leaves_the_transcript() {
-	let _data = crate::session::chat::test_support::DataDirGuard::new();
+	let _data = crate::directories::test_support::SharedDataDir::new();
 	let _guard = ENV_LOCK.lock().await;
 	// Cancellation is checked before the folder call: park the URL harmlessly.
 	std::env::set_var("OLLAMA_API_URL", "http://127.0.0.1:1/unreachable");
@@ -1339,7 +1339,7 @@ async fn idle_compaction_surfaces_cancellation_and_leaves_the_transcript() {
 #[serial_test::serial]
 #[tokio::test]
 async fn idle_compaction_skips_a_fold_that_costs_more_than_it_saves() {
-	let _data = crate::session::chat::test_support::DataDirGuard::new();
+	let _data = crate::directories::test_support::SharedDataDir::new();
 	let _guard = ENV_LOCK.lock().await;
 	let (url, requests) = crate::session::chat::test_support::spawn_recording_stub(vec![
 		final_response(&xml_summary_body()),

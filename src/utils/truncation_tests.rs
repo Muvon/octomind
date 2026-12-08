@@ -484,7 +484,7 @@ fn a_cut_inside_a_long_line_is_continued_by_character() {
 #[tokio::test]
 #[serial_test::serial]
 async fn a_saved_output_is_read_on_from_the_cut() {
-	let _data = crate::session::chat::test_support::DataDirGuard::new();
+	let _data = crate::directories::test_support::SharedDataDir::new();
 	crate::session::context::with_session_id("truncation-read-on".to_string(), async {
 		let content = (1..=400)
 			.map(|n| format!("output line {n}"))
@@ -513,7 +513,7 @@ async fn a_saved_output_is_read_on_from_the_cut() {
 #[tokio::test]
 #[serial_test::serial]
 async fn a_quoted_notice_does_not_name_a_saved_output() {
-	let _data = crate::session::chat::test_support::DataDirGuard::new();
+	let _data = crate::directories::test_support::SharedDataDir::new();
 	crate::session::context::with_session_id("truncation-quoted-path".to_string(), async {
 		let elsewhere = tempfile::NamedTempFile::new().expect("a file outside the session");
 		let quoted = format!(

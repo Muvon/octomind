@@ -19,6 +19,7 @@
 //! hold `ENV_LOCK` across the awaited round trips.
 
 use super::*;
+use crate::directories::test_support::SharedDataDir;
 use crate::session::chat::test_support::EnvGuard;
 use serial_test::serial;
 use std::collections::VecDeque;
@@ -26,8 +27,6 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use crate::account;
 use crate::session::chat::test_support::ENV_LOCK;
-
-const DATA_DIR_KEY: &str = "OCTOMIND_DATA_DIR";
 
 fn sandbox(tag: &str) -> std::path::PathBuf {
 	let dir = std::env::temp_dir().join(format!("octomind-usage-{tag}-{}", std::process::id()));
@@ -135,9 +134,9 @@ fn usage_output(result: CommandResult) -> Box<CommandOutput> {
 #[serial]
 async fn anonymous_state_reports_signed_out_with_zeroed_numbers() {
 	let _lock = ENV_LOCK.lock().await;
-	let _env = EnvGuard::new(&[DATA_DIR_KEY, account::API_URL_ENV, account::HUB_KEY_ENV]);
+	let _env = EnvGuard::new(&[account::API_URL_ENV, account::HUB_KEY_ENV]);
 	let dir = sandbox("anon");
-	std::env::set_var(DATA_DIR_KEY, &dir);
+	let _data = SharedDataDir::at(&dir);
 	// No auth.json and no hub key: both credential lookups return None without
 	// touching the network, so no stub is needed.
 	std::env::remove_var(account::API_URL_ENV);
@@ -172,9 +171,9 @@ async fn anonymous_state_reports_signed_out_with_zeroed_numbers() {
 #[serial]
 async fn signed_in_state_maps_the_window_and_the_account_label() {
 	let _lock = ENV_LOCK.lock().await;
-	let _env = EnvGuard::new(&[DATA_DIR_KEY, account::API_URL_ENV, account::HUB_KEY_ENV]);
+	let _env = EnvGuard::new(&[account::API_URL_ENV, account::HUB_KEY_ENV]);
 	let dir = sandbox("signed-in");
-	std::env::set_var(DATA_DIR_KEY, &dir);
+	let _data = SharedDataDir::at(&dir);
 	std::env::remove_var(account::HUB_KEY_ENV);
 	// /account/usage is queried first, then /auth/me for the label.
 	let url = spawn_api(vec![env_ok(usage_json()), env_ok(account_json())]).await;
@@ -224,9 +223,9 @@ async fn signed_in_state_maps_the_window_and_the_account_label() {
 #[serial]
 async fn pre_v2_server_still_renders_via_the_month_window() {
 	let _lock = ENV_LOCK.lock().await;
-	let _env = EnvGuard::new(&[DATA_DIR_KEY, account::API_URL_ENV, account::HUB_KEY_ENV]);
+	let _env = EnvGuard::new(&[account::API_URL_ENV, account::HUB_KEY_ENV]);
 	let dir = sandbox("legacy");
-	std::env::set_var(DATA_DIR_KEY, &dir);
+	let _data = SharedDataDir::at(&dir);
 	std::env::remove_var(account::HUB_KEY_ENV);
 	let url = spawn_api(vec![env_ok(legacy_usage_json()), env_ok(account_json())]).await;
 	std::env::set_var(account::API_URL_ENV, &url);
@@ -252,9 +251,9 @@ async fn pre_v2_server_still_renders_via_the_month_window() {
 #[serial]
 async fn api_error_surfaces_as_error_output_with_login_hint() {
 	let _lock = ENV_LOCK.lock().await;
-	let _env = EnvGuard::new(&[DATA_DIR_KEY, account::API_URL_ENV, account::HUB_KEY_ENV]);
+	let _env = EnvGuard::new(&[account::API_URL_ENV, account::HUB_KEY_ENV]);
 	let dir = sandbox("api-error");
-	std::env::set_var(DATA_DIR_KEY, &dir);
+	let _data = SharedDataDir::at(&dir);
 	std::env::remove_var(account::HUB_KEY_ENV);
 	let url = spawn_api(vec![env_err("boom")]).await;
 	std::env::set_var(account::API_URL_ENV, &url);

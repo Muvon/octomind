@@ -20,6 +20,7 @@
 //! `#[serial_test::serial]` because env vars are process-global.
 
 use super::*;
+use crate::directories::test_support::SharedDataDir;
 use serde_json::json;
 use std::io::BufRead;
 use std::path::{Path, PathBuf};
@@ -93,32 +94,6 @@ fn summary_json_line(info: &SessionInfo, timestamp: u64) -> String {
 
 fn msg_json_line(role: &str, content: &str) -> String {
 	serde_json::to_string(&plain_msg(role, content)).expect("serialize message")
-}
-
-/// Point `OCTOMIND_DATA_DIR` at a fresh tempdir for the duration of a test,
-/// restoring the previous value on drop. Tests using it must be
-/// `#[serial_test::serial]` because env vars are process-global.
-struct DataDirGuard {
-	previous: Option<std::ffi::OsString>,
-	_dir: tempfile::TempDir,
-}
-
-impl DataDirGuard {
-	fn new() -> Self {
-		let previous = std::env::var_os("OCTOMIND_DATA_DIR");
-		let dir = tempfile::tempdir().expect("failed to create tempdir");
-		std::env::set_var("OCTOMIND_DATA_DIR", dir.path());
-		Self { previous, _dir: dir }
-	}
-}
-
-impl Drop for DataDirGuard {
-	fn drop(&mut self) {
-		match self.previous.take() {
-			Some(v) => std::env::set_var("OCTOMIND_DATA_DIR", v),
-			None => std::env::remove_var("OCTOMIND_DATA_DIR"),
-		}
-	}
 }
 
 /// Append lines to `<sessions dir>/<name>.jsonl.zst` and return the path.
@@ -622,7 +597,7 @@ fn parse_log_lines_skips_noise_and_unparseable_lines() {
 #[test]
 #[serial_test::serial]
 fn list_available_sessions_empty_directory_returns_empty() {
-	let _guard = DataDirGuard::new();
+	let _guard = SharedDataDir::new();
 	let sessions = list_available_sessions().expect("list sessions");
 	assert!(sessions.is_empty());
 }
@@ -630,7 +605,7 @@ fn list_available_sessions_empty_directory_returns_empty() {
 #[test]
 #[serial_test::serial]
 fn list_available_sessions_collects_json_and_legacy_summaries_newest_first() {
-	let _guard = DataDirGuard::new();
+	let _guard = SharedDataDir::new();
 
 	let mut newer = test_session_info("s-json");
 	newer.created_at = 2_000;
@@ -663,7 +638,7 @@ fn list_available_sessions_collects_json_and_legacy_summaries_newest_first() {
 #[test]
 #[serial_test::serial]
 fn find_most_recent_session_empty_project_basename_returns_none() {
-	let _guard = DataDirGuard::new();
+	let _guard = SharedDataDir::new();
 	write_named_session(
 		"260101-120000-myproj-aaaa",
 		&[summary_json_line(&test_session_info("x"), 1)],
@@ -675,7 +650,7 @@ fn find_most_recent_session_empty_project_basename_returns_none() {
 #[test]
 #[serial_test::serial]
 fn find_most_recent_session_without_matches_returns_none() {
-	let _guard = DataDirGuard::new();
+	let _guard = SharedDataDir::new();
 	write_named_session(
 		"260101-120000-otherproj-aaaa",
 		&[summary_json_line(&test_session_info("x"), 1)],
@@ -687,7 +662,7 @@ fn find_most_recent_session_without_matches_returns_none() {
 #[test]
 #[serial_test::serial]
 fn find_most_recent_session_matches_dash_delimited_segment_only() {
-	let _guard = DataDirGuard::new();
+	let _guard = SharedDataDir::new();
 	write_named_session(
 		"260101-120000-myapp-aaaa",
 		&[summary_json_line(&test_session_info("x"), 1)],
@@ -712,7 +687,7 @@ fn find_most_recent_session_matches_dash_delimited_segment_only() {
 #[test]
 #[serial_test::serial]
 fn find_most_recent_session_returns_latest_modification_time() {
-	let _guard = DataDirGuard::new();
+	let _guard = SharedDataDir::new();
 	let older = write_named_session(
 		"260101-120000-proj-old",
 		&[summary_json_line(&test_session_info("x"), 1)],
@@ -734,7 +709,7 @@ fn find_most_recent_session_returns_latest_modification_time() {
 #[test]
 #[serial_test::serial]
 fn resume_recent_uses_the_whole_project_name_across_generated_id_formats() {
-	let _guard = DataDirGuard::new();
+	let _guard = SharedDataDir::new();
 	let project = Path::new("/work/cointrapper");
 	let old = "261129-cointrapper-1257-0188";
 	let new = "261201-cointrapper-1845-session114";
@@ -835,14 +810,14 @@ fn load_session_without_summary_recovers_stats_entries() {
 #[test]
 #[serial_test::serial]
 fn resume_role_missing_session_returns_none() {
-	let _guard = DataDirGuard::new();
+	let _guard = SharedDataDir::new();
 	assert_eq!(resume_role("no-such-session"), None);
 }
 
 #[test]
 #[serial_test::serial]
 fn resume_role_prefers_logged_role_command_over_summary() {
-	let _guard = DataDirGuard::new();
+	let _guard = SharedDataDir::new();
 	write_named_session(
 		"role-cmd",
 		&[
@@ -856,7 +831,7 @@ fn resume_role_prefers_logged_role_command_over_summary() {
 #[test]
 #[serial_test::serial]
 fn resume_role_falls_back_to_summary_role() {
-	let _guard = DataDirGuard::new();
+	let _guard = SharedDataDir::new();
 	let mut info = test_session_info("role-sum");
 	info.role = "analyst".to_string();
 	write_named_session("role-sum", &[summary_json_line(&info, 1)]);

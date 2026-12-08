@@ -936,13 +936,13 @@ struct PluginRig {
 	dir: tempfile::TempDir,
 	config: Config,
 	stub: StubPlugin,
-	_data: crate::session::chat::test_support::DataDirGuard,
+	_data: crate::directories::test_support::SharedDataDir,
 }
 
 impl PluginRig {
 	/// The stub is configured and, when `connected`, switched on for the session.
 	async fn new(label: &str, stub: StubPlugin, connected: bool) -> Self {
-		let data = crate::session::chat::test_support::DataDirGuard::new();
+		let data = crate::directories::test_support::SharedDataDir::new();
 		let id = format!("tool-round-{label}");
 		let dir = tempfile::tempdir().expect("tempdir");
 		let mut config = template_config();

@@ -19,31 +19,7 @@
 //! process-global; async ones also hold `ENV_LOCK`.
 
 use super::*;
-
-/// Point `OCTOMIND_DATA_DIR` at a fresh tempdir for the duration of a test,
-/// restoring the previous value on drop.
-struct DataDirGuard {
-	previous: Option<std::ffi::OsString>,
-	_dir: tempfile::TempDir,
-}
-
-impl DataDirGuard {
-	fn new() -> Self {
-		let previous = std::env::var_os("OCTOMIND_DATA_DIR");
-		let dir = tempfile::tempdir().expect("failed to create tempdir");
-		std::env::set_var("OCTOMIND_DATA_DIR", dir.path());
-		Self { previous, _dir: dir }
-	}
-}
-
-impl Drop for DataDirGuard {
-	fn drop(&mut self) {
-		match self.previous.take() {
-			Some(v) => std::env::set_var("OCTOMIND_DATA_DIR", v),
-			None => std::env::remove_var("OCTOMIND_DATA_DIR"),
-		}
-	}
-}
+use crate::directories::test_support::SharedDataDir;
 
 // --- key extraction ---------------------------------------------------------
 
@@ -108,7 +84,7 @@ async fn resolve_inputs_without_placeholders_is_passthrough() {
 #[serial_test::serial]
 async fn resolve_inputs_substitutes_stored_values() {
 	let _guard = crate::session::chat::test_support::ENV_LOCK.lock().await;
-	let _data = DataDirGuard::new();
+	let _data = SharedDataDir::new();
 	// Non-string values in the store are ignored by the loader.
 	fs::write(
 		inputs_file_path().unwrap(),
@@ -126,7 +102,7 @@ async fn resolve_inputs_substitutes_stored_values() {
 #[serial_test::serial]
 async fn resolve_inputs_missing_key_fails_closed_when_non_interactive() {
 	let _guard = crate::session::chat::test_support::ENV_LOCK.lock().await;
-	let _data = DataDirGuard::new();
+	let _data = SharedDataDir::new();
 	// Empty store + non-interactive scope → structured error, no stdin read.
 	let result = with_non_interactive(async { resolve_inputs("needs {{INPUT:MISSING_KEY}}").await }).await;
 	let err = result.unwrap_err();
@@ -216,7 +192,7 @@ async fn resolve_env_vars_names_every_missing_key_when_non_interactive() {
 #[tokio::test]
 #[serial_test::serial]
 async fn resolve_inputs_names_every_missing_key_when_non_interactive() {
-	let _data = DataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let err = with_non_interactive(async { resolve_inputs("{{INPUT:FIRST}} {{INPUT:SECOND}}").await })
 		.await
 		.unwrap_err();
@@ -272,7 +248,7 @@ impl Drop for StdinNullGuard {
 #[tokio::test]
 #[serial_test::serial]
 async fn resolve_inputs_prompts_on_missing_key_and_persists_the_eof_value() {
-	let _guard = DataDirGuard::new();
+	let data = SharedDataDir::new();
 	let _stdin = StdinNullGuard::new();
 
 	// No stored value → prompt_user runs; stdin is at EOF so the value is the
@@ -282,9 +258,8 @@ async fn resolve_inputs_prompts_on_missing_key_and_persists_the_eof_value() {
 		.expect("resolve with missing key");
 	assert_eq!(resolved, "token=");
 
-	let data_dir = std::env::var("OCTOMIND_DATA_DIR").expect("data dir is set");
-	let stored = std::fs::read_to_string(std::path::Path::new(&data_dir).join("inputs.toml"))
-		.expect("inputs.toml persisted after prompting");
+	let stored =
+		std::fs::read_to_string(data.path().join("inputs.toml")).expect("inputs.toml persisted after prompting");
 	assert!(
 		stored.contains("ProbeMissingKey"),
 		"prompted key must be persisted: {stored}"

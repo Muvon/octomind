@@ -30,6 +30,21 @@ use std::path::{Path, PathBuf};
 /// - Linux: ~/.local/share/octomind (following XDG Base Directory specification)
 /// - Windows: %LOCALAPPDATA%/octomind
 pub fn get_octomind_data_dir() -> Result<PathBuf> {
+	// Unit tests resolve a per-thread sandbox instead of the environment:
+	// parallel tests in one process cannot share one process-wide variable.
+	#[cfg(test)]
+	if let Some(dir) = test_support::sandboxed_dir() {
+		return ensure_data_dir(dir);
+	}
+
+	resolve_octomind_data_dir()
+}
+
+/// Resolve the data directory from `OCTOMIND_DATA_DIR` or the OS default.
+///
+/// Unit tests of the variable itself call this directly, so the per-thread
+/// sandbox in [`get_octomind_data_dir`] cannot answer for the environment.
+pub(crate) fn resolve_octomind_data_dir() -> Result<PathBuf> {
 	let data_dir = match std::env::var_os("OCTOMIND_DATA_DIR") {
 		// An empty value is treated as unset, like `XDG_RUNTIME_DIR` below.
 		Some(dir) if !dir.is_empty() => PathBuf::from(dir),
@@ -55,7 +70,11 @@ pub fn get_octomind_data_dir() -> Result<PathBuf> {
 		},
 	};
 
-	// Ensure the directory exists
+	ensure_data_dir(data_dir)
+}
+
+/// Create the data directory if it is missing, as every caller writes into it.
+fn ensure_data_dir(data_dir: PathBuf) -> Result<PathBuf> {
 	if !data_dir.exists() {
 		fs::create_dir_all(&data_dir).context(format!(
 			"Failed to create octomind data directory: {}",
@@ -301,6 +320,9 @@ pub fn expand_tilde(path: &str, home: Option<&Path>) -> PathBuf {
 	}
 	PathBuf::from(path)
 }
+
+#[cfg(test)]
+pub(crate) mod test_support;
 
 #[cfg(test)]
 #[path = "directories_tests.rs"]

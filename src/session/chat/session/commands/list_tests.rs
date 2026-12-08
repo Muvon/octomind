@@ -17,36 +17,10 @@
 //! empty output, markdown rendering, and the current-session marker.
 
 use super::*;
+use crate::directories::test_support::SharedDataDir;
 use crate::session::SessionInfo;
 use serial_test::serial;
 use zstd::stream::write::Encoder as ZstdEncoder;
-
-struct TestDataDir {
-	previous: Option<std::ffi::OsString>,
-	dir: tempfile::TempDir,
-}
-
-impl TestDataDir {
-	fn new() -> Self {
-		let dir = tempfile::tempdir().expect("temporary data dir");
-		let previous = std::env::var_os("OCTOMIND_DATA_DIR");
-		std::env::set_var("OCTOMIND_DATA_DIR", dir.path());
-		Self { previous, dir }
-	}
-
-	fn sessions_dir(&self) -> std::path::PathBuf {
-		self.dir.path().join("sessions")
-	}
-}
-
-impl Drop for TestDataDir {
-	fn drop(&mut self) {
-		match self.previous.take() {
-			Some(value) => std::env::set_var("OCTOMIND_DATA_DIR", value),
-			None => std::env::remove_var("OCTOMIND_DATA_DIR"),
-		}
-	}
-}
 
 fn test_config() -> Config {
 	let mut config: Config = toml::from_str(include_str!("../../../../../config-templates/default.toml"))
@@ -93,7 +67,7 @@ fn run(session: &ChatSession, config: &Config, params: &[&str]) -> CommandOutput
 #[serial]
 async fn test_empty_sessions_dir_reports_no_sessions() {
 	let _guard = crate::session::chat::test_support::ENV_LOCK.lock().await;
-	let _data = TestDataDir::new();
+	let _data = SharedDataDir::new();
 	let session = ChatSession::for_tests(Vec::new());
 	let config = test_config();
 
@@ -118,9 +92,9 @@ async fn test_empty_sessions_dir_reports_no_sessions() {
 #[serial]
 async fn test_lists_sessions_with_metadata() {
 	let _guard = crate::session::chat::test_support::ENV_LOCK.lock().await;
-	let data = TestDataDir::new();
-	write_session_file(&data.sessions_dir(), "alpha", &session_info("alpha", 2_000));
-	write_session_file(&data.sessions_dir(), "beta", &session_info("beta", 1_000));
+	let data = SharedDataDir::new();
+	write_session_file(&data.path().join("sessions"), "alpha", &session_info("alpha", 2_000));
+	write_session_file(&data.path().join("sessions"), "beta", &session_info("beta", 1_000));
 	let session = ChatSession::for_tests(Vec::new());
 	let config = test_config();
 
@@ -162,7 +136,7 @@ async fn test_lists_sessions_with_metadata() {
 #[serial]
 async fn test_page_parameter_must_be_positive_integer() {
 	let _guard = crate::session::chat::test_support::ENV_LOCK.lock().await;
-	let _data = TestDataDir::new();
+	let _data = SharedDataDir::new();
 	let session = ChatSession::for_tests(Vec::new());
 	let config = test_config();
 
@@ -179,8 +153,8 @@ async fn test_page_parameter_must_be_positive_integer() {
 #[serial]
 async fn test_page_out_of_range() {
 	let _guard = crate::session::chat::test_support::ENV_LOCK.lock().await;
-	let data = TestDataDir::new();
-	write_session_file(&data.sessions_dir(), "only", &session_info("only", 1_000));
+	let data = SharedDataDir::new();
+	write_session_file(&data.path().join("sessions"), "only", &session_info("only", 1_000));
 	let session = ChatSession::for_tests(Vec::new());
 	let config = test_config();
 
@@ -196,11 +170,11 @@ async fn test_page_out_of_range() {
 #[serial]
 async fn test_pagination_splits_pages_and_renders_navigation() {
 	let _guard = crate::session::chat::test_support::ENV_LOCK.lock().await;
-	let data = TestDataDir::new();
+	let data = SharedDataDir::new();
 	// 16 sessions: s01 oldest … s16 newest; 15 per page → 2 pages
 	for i in 1..=16 {
 		let name = format!("s{i:02}");
-		write_session_file(&data.sessions_dir(), &name, &session_info(&name, i * 100));
+		write_session_file(&data.path().join("sessions"), &name, &session_info(&name, i * 100));
 	}
 	let session = ChatSession::for_tests(Vec::new());
 	let config = test_config();
@@ -243,14 +217,14 @@ async fn test_pagination_splits_pages_and_renders_navigation() {
 #[serial]
 async fn test_current_session_is_marked() {
 	let _guard = crate::session::chat::test_support::ENV_LOCK.lock().await;
-	let data = TestDataDir::new();
-	write_session_file(&data.sessions_dir(), "alpha", &session_info("alpha", 2_000));
-	write_session_file(&data.sessions_dir(), "beta", &session_info("beta", 1_000));
+	let data = SharedDataDir::new();
+	write_session_file(&data.path().join("sessions"), "alpha", &session_info("alpha", 2_000));
+	write_session_file(&data.path().join("sessions"), "beta", &session_info("beta", 1_000));
 	let mut session = ChatSession::for_tests(Vec::new());
 	// handle_list marks the session whose file_stem equals the scanned name
 	// ("alpha" from "alpha.jsonl.zst"), so the current-session path must stem
 	// to "alpha".
-	session.session.session_file = Some(data.sessions_dir().join("alpha.jsonl"));
+	session.session.session_file = Some(data.path().join("sessions").join("alpha.jsonl"));
 	let config = test_config();
 
 	let output = run(&session, &config, &[]);

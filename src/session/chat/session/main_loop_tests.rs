@@ -14,6 +14,7 @@
 
 use super::super::core::SessionInitParams;
 use super::*;
+use crate::directories::test_support::SharedDataDir;
 use crate::session::chat::test_support::{fake_provider_config, spawn_stub, ENV_LOCK};
 use crate::session::Message;
 
@@ -26,31 +27,6 @@ fn template_config() -> crate::config::Config {
 
 fn session_args() -> super::super::GenericSessionArgs {
 	super::super::GenericSessionArgs::new("assistant".to_string())
-}
-
-/// Sandbox `OCTOMIND_DATA_DIR` at a fresh tempdir for the guard's lifetime.
-/// Tests using it must stay `#[serial]` — env vars are process-global.
-struct DataDirGuard {
-	_dir: tempfile::TempDir,
-	previous: Option<std::ffi::OsString>,
-}
-
-impl DataDirGuard {
-	fn new() -> Self {
-		let previous = std::env::var_os("OCTOMIND_DATA_DIR");
-		let dir = tempfile::tempdir().unwrap();
-		std::env::set_var("OCTOMIND_DATA_DIR", dir.path());
-		Self { _dir: dir, previous }
-	}
-}
-
-impl Drop for DataDirGuard {
-	fn drop(&mut self) {
-		match self.previous.take() {
-			Some(value) => std::env::set_var("OCTOMIND_DATA_DIR", value),
-			None => std::env::remove_var("OCTOMIND_DATA_DIR"),
-		}
-	}
 }
 
 /// The single `.jsonl.zst` file in the sandboxed sessions dir — e2e run tests
@@ -199,7 +175,7 @@ async fn background_task_left_running_at_turn_end_is_never_reported_however_long
 #[tokio::test]
 async fn a_job_nobody_could_observe_is_reported_lost_while_a_younger_one_still_delivers() {
 	let _guard = ENV_LOCK.lock().await;
-	let _data = DataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let session_id = "main-loop-lost-background-jobs";
 	let lost = "test-mcp://jobs/lost";
 	let young = "test-mcp://jobs/young";
@@ -414,7 +390,7 @@ async fn test_start_webhook_guards_starts_listener_for_valid_hook() {
 #[serial_test::serial]
 #[tokio::test]
 async fn test_init_session_runtime_without_hooks() {
-	let _data = DataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let config = template_config();
 	let args = session_args();
 	let chat_session = ChatSession::for_tests(Vec::new());
@@ -432,7 +408,7 @@ async fn test_init_session_runtime_without_hooks() {
 #[tokio::test]
 async fn test_run_session_with_input_plain_turn() {
 	let _guard = ENV_LOCK.lock().await;
-	let _data = DataDirGuard::new();
+	let _data = SharedDataDir::new();
 
 	let url = spawn_stub(vec![crate::session::chat::test_support::final_response(
 		"Hello from stub",
@@ -468,7 +444,7 @@ async fn test_run_session_with_input_plain_turn() {
 #[tokio::test]
 async fn test_run_session_with_input_done_command_exits_cleanly() {
 	let _guard = ENV_LOCK.lock().await;
-	let _data = DataDirGuard::new();
+	let _data = SharedDataDir::new();
 
 	// No stub needed: /done on a fresh session has nothing to compress and
 	// must return before any API call.
@@ -498,7 +474,7 @@ async fn test_run_session_with_input_done_command_exits_cleanly() {
 #[tokio::test]
 async fn test_run_session_with_input_done_with_instructions_processes_turn() {
 	let _guard = ENV_LOCK.lock().await;
-	let _data = DataDirGuard::new();
+	let _data = SharedDataDir::new();
 
 	let url = spawn_stub(vec![crate::session::chat::test_support::final_response("Wrapped up")]).await;
 	std::env::set_var("OLLAMA_API_URL", &url);
@@ -531,7 +507,7 @@ async fn test_run_session_with_input_done_with_instructions_processes_turn() {
 #[tokio::test]
 async fn test_run_session_with_input_info_command_handled() {
 	let _guard = ENV_LOCK.lock().await;
-	let _data = DataDirGuard::new();
+	let _data = SharedDataDir::new();
 
 	// /info is handled as a command: no API call, session saved, clean exit.
 	let config = fake_provider_config();
@@ -588,7 +564,7 @@ async fn test_print_command_output_jsonl_and_cli_branches() {
 #[tokio::test]
 async fn test_run_session_with_input_exit_command_saves_and_exits() {
 	let _guard = ENV_LOCK.lock().await;
-	let _data = DataDirGuard::new();
+	let _data = SharedDataDir::new();
 
 	let config = fake_provider_config();
 	run_interactive_session_with_input(&session_args(), &config, "/exit")
@@ -610,7 +586,7 @@ async fn test_run_session_with_input_exit_command_saves_and_exits() {
 #[tokio::test]
 async fn test_run_session_with_input_new_command_exits_with_note() {
 	let _guard = ENV_LOCK.lock().await;
-	let _data = DataDirGuard::new();
+	let _data = SharedDataDir::new();
 
 	let config = fake_provider_config();
 	run_interactive_session_with_input(&session_args(), &config, "/new")
@@ -625,7 +601,7 @@ async fn test_run_session_with_input_new_command_exits_with_note() {
 #[tokio::test]
 async fn test_run_session_with_input_unknown_slash_treated_as_user_input() {
 	let _guard = ENV_LOCK.lock().await;
-	let _data = DataDirGuard::new();
+	let _data = SharedDataDir::new();
 
 	let url = spawn_stub(vec![crate::session::chat::test_support::final_response(
 		"Hello from stub",
@@ -661,7 +637,7 @@ async fn test_run_session_with_input_unknown_slash_treated_as_user_input() {
 #[tokio::test]
 async fn test_run_session_with_input_api_error_propagates() {
 	let _guard = ENV_LOCK.lock().await;
-	let _data = DataDirGuard::new();
+	let _data = SharedDataDir::new();
 
 	let url = crate::session::chat::test_support::spawn_stub_with_status(vec![(
 		500,
@@ -686,7 +662,7 @@ async fn test_run_session_with_input_api_error_propagates() {
 #[tokio::test]
 async fn test_run_session_with_input_followup_api_error_propagates() {
 	let _guard = ENV_LOCK.lock().await;
-	let _data = DataDirGuard::new();
+	let _data = SharedDataDir::new();
 
 	// First call returns a tool call; the tool executes fine, but the
 	// follow-up completion fails — the run must surface that error.
@@ -716,7 +692,7 @@ async fn test_run_session_with_input_followup_api_error_propagates() {
 #[tokio::test]
 async fn test_run_session_with_input_jsonl_mode_completes_turn() {
 	let _guard = ENV_LOCK.lock().await;
-	let _data = DataDirGuard::new();
+	let _data = SharedDataDir::new();
 
 	let url = spawn_stub(vec![crate::session::chat::test_support::final_response(
 		"Hello from stub",
@@ -752,7 +728,7 @@ async fn test_run_session_with_input_jsonl_mode_completes_turn() {
 #[tokio::test]
 async fn test_run_session_with_input_due_schedule_drives_second_turn() {
 	let _guard = ENV_LOCK.lock().await;
-	let _data = DataDirGuard::new();
+	let _data = SharedDataDir::new();
 
 	// Turn 1: the model registers a schedule entry firing immediately
 	// (`when: "now"`). Turn 2: the flushed inbox message drives a second
@@ -795,7 +771,7 @@ async fn test_run_session_with_input_due_schedule_drives_second_turn() {
 #[tokio::test]
 async fn test_run_session_with_input_batches_two_due_schedules_into_one_turn() {
 	let _guard = ENV_LOCK.lock().await;
-	let _data = DataDirGuard::new();
+	let _data = SharedDataDir::new();
 
 	// Turn 1 registers TWO entries firing immediately. Both flush to the inbox
 	// and answer in a single turn, so only three scripted responses are needed —
@@ -891,7 +867,7 @@ async fn persisted_compressible_session(name: &str) {
 #[tokio::test]
 async fn test_run_session_with_input_done_compresses_resumed_session() {
 	let _guard = ENV_LOCK.lock().await;
-	let _data = DataDirGuard::new();
+	let _data = SharedDataDir::new();
 	persisted_compressible_session("cov-done-compress").await;
 
 	// The /done compression decision+summary call, then the wrap-up turn.
@@ -1001,7 +977,7 @@ async fn info_supervisor_usage_reaches_non_interactive_jsonl_and_cli() {
 #[tokio::test]
 #[serial_test::serial]
 async fn runtime_guard_drop_cancels_only_its_session_tasks() {
-	let _data = DataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let config = template_config();
 	let args = session_args();
 	let mut session = ChatSession::for_tests(Vec::new());
@@ -1035,7 +1011,7 @@ async fn runtime_guard_drop_cancels_only_its_session_tasks() {
 #[serial_test::serial]
 async fn new_session_releases_active_fixed_port_hook_before_runtime_init() {
 	use super::super::commands::CommandResult;
-	let _data = DataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let script_dir = tempfile::tempdir().unwrap();
 	let script = script_dir.path().join("hook.sh");
 	std::fs::write(&script, "#!/bin/sh\nexit 0\n").unwrap();
@@ -1151,7 +1127,7 @@ async fn test_run_session_with_input_commands_that_end_the_run_send_session_end_
 	use crate::plugins::test_support::{connect_stub, stub_config, StubPlugin};
 
 	let _guard = ENV_LOCK.lock().await;
-	let _data = DataDirGuard::new();
+	let _data = SharedDataDir::new();
 
 	let stub = StubPlugin::new(&[event::SESSION_END]);
 	// Registers the stub under its name; the run below connects it for its own session.

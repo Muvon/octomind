@@ -13,34 +13,9 @@
 // limitations under the License.
 
 use super::*;
+use crate::directories::test_support::SharedDataDir;
 use crate::mcp::orchestration::schedule::storage::ScheduleAction;
 use std::io::BufRead;
-
-/// Point `OCTOMIND_DATA_DIR` at a fresh tempdir for the duration of a test,
-/// restoring the previous value on drop. Tests using it must be `#[serial]`
-/// because env vars are process-global.
-struct DataDirGuard {
-	previous: Option<std::ffi::OsString>,
-	_dir: tempfile::TempDir,
-}
-
-impl DataDirGuard {
-	fn new() -> Self {
-		let previous = std::env::var_os("OCTOMIND_DATA_DIR");
-		let dir = tempfile::tempdir().expect("failed to create tempdir");
-		std::env::set_var("OCTOMIND_DATA_DIR", dir.path());
-		Self { previous, _dir: dir }
-	}
-}
-
-impl Drop for DataDirGuard {
-	fn drop(&mut self) {
-		match self.previous.take() {
-			Some(v) => std::env::set_var("OCTOMIND_DATA_DIR", v),
-			None => std::env::remove_var("OCTOMIND_DATA_DIR"),
-		}
-	}
-}
 
 /// Decode the multi-frame zstd session log and parse each JSONL line.
 /// Mirrors how `persistence` reads session files back on load.
@@ -67,7 +42,7 @@ fn msg(role: &str, content: &str) -> Message {
 #[test]
 #[serial_test::serial]
 fn session_log_file_ends_in_jsonl_zst() {
-	let _guard = DataDirGuard::new();
+	let _guard = SharedDataDir::new();
 	let path = get_session_log_file("s").unwrap();
 	assert!(path.to_string_lossy().ends_with(".jsonl.zst"));
 }
@@ -75,14 +50,14 @@ fn session_log_file_ends_in_jsonl_zst() {
 #[test]
 #[serial_test::serial]
 fn session_log_path_alias_matches_log_file() {
-	let _guard = DataDirGuard::new();
+	let _guard = SharedDataDir::new();
 	assert_eq!(get_session_log_path("s").unwrap(), get_session_log_file("s").unwrap());
 }
 
 #[test]
 #[serial_test::serial]
 fn restoration_point_writes_marker_with_payload() {
-	let _guard = DataDirGuard::new();
+	let _guard = SharedDataDir::new();
 	log_restoration_point("s", "do the thing", "did the thing").unwrap();
 	let lines = read_session_lines("s");
 	assert_eq!(lines.len(), 1);
@@ -95,7 +70,7 @@ fn restoration_point_writes_marker_with_payload() {
 #[test]
 #[serial_test::serial]
 fn compression_point_writes_marker_then_message_snapshot() {
-	let _guard = DataDirGuard::new();
+	let _guard = SharedDataDir::new();
 	let messages = [msg("user", "hello"), msg("assistant", "hi")];
 	log_compression_point("s", "conversation", 12, 3_000, &messages).unwrap();
 	let lines = read_session_lines("s");
@@ -114,7 +89,7 @@ fn compression_point_writes_marker_then_message_snapshot() {
 #[test]
 #[serial_test::serial]
 fn knowledge_entry_writes_content() {
-	let _guard = DataDirGuard::new();
+	let _guard = SharedDataDir::new();
 	log_knowledge_entry("s", "the cache lives in ~/.cache/foo").unwrap();
 	let lines = read_session_lines("s");
 	assert_eq!(lines.len(), 1);
@@ -125,7 +100,7 @@ fn knowledge_entry_writes_content() {
 #[test]
 #[serial_test::serial]
 fn session_command_writes_command_line() {
-	let _guard = DataDirGuard::new();
+	let _guard = SharedDataDir::new();
 	log_session_command("s", "/model anthropic:claude-sonnet-4-5").unwrap();
 	let lines = read_session_lines("s");
 	assert_eq!(lines.len(), 1);
@@ -136,7 +111,7 @@ fn session_command_writes_command_line() {
 #[test]
 #[serial_test::serial]
 fn plan_snapshot_writes_serialized_plan() {
-	let _guard = DataDirGuard::new();
+	let _guard = SharedDataDir::new();
 	let plan = ExecutionPlan {
 		title: "ship it".to_string(),
 		tasks: vec![],
@@ -154,7 +129,7 @@ fn plan_snapshot_writes_serialized_plan() {
 #[test]
 #[serial_test::serial]
 fn plan_cleared_writes_marker() {
-	let _guard = DataDirGuard::new();
+	let _guard = SharedDataDir::new();
 	log_plan_cleared("s").unwrap();
 	let lines = read_session_lines("s");
 	assert_eq!(lines.len(), 1);
@@ -164,7 +139,7 @@ fn plan_cleared_writes_marker() {
 #[test]
 #[serial_test::serial]
 fn schedule_snapshot_writes_entries() {
-	let _guard = DataDirGuard::new();
+	let _guard = SharedDataDir::new();
 	let entry = ScheduleEntry::new(
 		"schedule1".into(),
 		"check builds".to_string(),
@@ -186,7 +161,7 @@ fn schedule_snapshot_writes_entries() {
 #[test]
 #[serial_test::serial]
 fn schedule_snapshot_with_empty_entries_is_meaningful() {
-	let _guard = DataDirGuard::new();
+	let _guard = SharedDataDir::new();
 	log_schedule_snapshot("s", &[]).unwrap();
 	let lines = read_session_lines("s");
 	assert_eq!(lines.len(), 1);

@@ -13,6 +13,7 @@
 // limitations under the License.
 
 use super::*;
+use crate::directories::test_support::SharedDataDir;
 
 #[test]
 fn slow_client_output_is_bounded_by_count_and_closes_on_overflow() {
@@ -713,43 +714,6 @@ use std::time::Duration;
 use crate::session::chat::test_support::{fake_provider_config, final_response, spawn_stub_with_status, ENV_LOCK};
 use crate::session::inbox::{push_inbox_message_for_session, InboxMessage, InboxSource};
 
-/// Points OCTOMIND_DATA_DIR at a unique temp dir and restores the previous
-/// value on drop. Session storage, logs, and the evolution registry all live
-/// under it, so every test that creates real sessions must isolate it.
-struct TestDataDirGuard {
-	previous: Option<String>,
-	_dir: Option<tempfile::TempDir>,
-}
-
-impl TestDataDirGuard {
-	fn new() -> Self {
-		let dir = tempfile::tempdir().expect("tempdir");
-		let previous = std::env::var("OCTOMIND_DATA_DIR").ok();
-		std::env::set_var("OCTOMIND_DATA_DIR", dir.path());
-		Self {
-			previous,
-			_dir: Some(dir),
-		}
-	}
-
-	/// Like [`Self::new`] but for a caller-managed directory whose layout the
-	/// test sabotages on purpose. The caller keeps the TempDir alive.
-	fn at(path: &std::path::Path) -> Self {
-		let previous = std::env::var("OCTOMIND_DATA_DIR").ok();
-		std::env::set_var("OCTOMIND_DATA_DIR", path);
-		Self { previous, _dir: None }
-	}
-}
-
-impl Drop for TestDataDirGuard {
-	fn drop(&mut self) {
-		match &self.previous {
-			Some(value) => std::env::set_var("OCTOMIND_DATA_DIR", value),
-			None => std::env::remove_var("OCTOMIND_DATA_DIR"),
-		}
-	}
-}
-
 /// Holds ENV_LOCK and points OLLAMA_API_URL at a scripted stub for the
 /// duration of the test. Serial tests only — the env var is process-global.
 struct StubEnv {
@@ -1058,7 +1022,7 @@ async fn command_on_a_locked_session_reports_busy() {
 #[tokio::test]
 #[serial_test::serial]
 async fn session_message_creates_an_auto_named_session_and_persists_it() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let server = LoopbackServer::start(Arc::new(ws_fake_config())).await;
 	let mut ws = connect_ws(server.addr).await;
 	let _welcome = read_json(&mut ws).await;
@@ -1079,7 +1043,7 @@ async fn session_message_creates_an_auto_named_session_and_persists_it() {
 #[tokio::test]
 #[serial_test::serial]
 async fn named_session_resumes_from_disk_on_a_fresh_connection() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let server = LoopbackServer::start(Arc::new(ws_fake_config())).await;
 
 	// Connection 1: create the named session (persisted to disk).
@@ -1123,7 +1087,7 @@ async fn named_session_resumes_from_disk_on_a_fresh_connection() {
 #[tokio::test]
 #[serial_test::serial]
 async fn bind_ack_lists_session_commands_only_for_a_client_that_asks() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	// The shipped template's custom commands, so `/run <name>` entries are covered too.
 	let template: Config = toml::from_str(&crate::config::template_with_assistant_role::template_with_assistant_role())
 		.expect("default template parses");
@@ -1256,7 +1220,7 @@ fn assert_refused(frame: &serde_json::Value) {
 #[tokio::test]
 #[serial_test::serial]
 async fn role_switch_binds_each_session_to_its_own_tools() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let calls = [
 		("mcp", serde_json::json!({"action": "list"})),
 		("schedule", serde_json::json!({"command": "list"})),
@@ -1320,7 +1284,7 @@ async fn role_switch_binds_each_session_to_its_own_tools() {
 #[serial_test::serial]
 async fn role_switch_keeps_the_servers_other_sessions_use_running() {
 	const STUB: &str = "ws-role-shared-stub";
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let echo = || crate::session::chat::test_support::tool_call_response("echo", serde_json::json!({"msg": "hi"}));
 	let _env = StubEnv::new(vec![echo(), final_response("done"), echo(), final_response("done")]).await;
 	// Only the server role references the stdio server, so the switch away from
@@ -1378,7 +1342,7 @@ async fn role_switch_keeps_the_servers_other_sessions_use_running() {
 #[tokio::test]
 #[serial_test::serial]
 async fn restarted_server_resumes_a_switched_session_under_its_own_role() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let script = (0..2)
 		.flat_map(|_| {
 			[
@@ -1436,7 +1400,7 @@ async fn restarted_server_resumes_a_switched_session_under_its_own_role() {
 #[tokio::test]
 #[serial_test::serial]
 async fn session_saved_under_an_alias_of_the_server_role_resumes_on_the_server_role() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	// The tap renamed `ztest:chief` to the base agent `ztest` and kept the old name as a symlink.
 	let namespace_dir = crate::agent::taps::built_in_tap()
 		.expect("built-in tap")
@@ -1467,7 +1431,7 @@ async fn session_saved_under_an_alias_of_the_server_role_resumes_on_the_server_r
 #[tokio::test]
 #[serial_test::serial]
 async fn user_message_resumes_a_disk_session_without_a_session_handshake() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let _env = StubEnv::new(vec![final_response("DISK-TURN-OK")]).await;
 	let server = LoopbackServer::start(Arc::new(ws_fake_config())).await;
 
@@ -1519,7 +1483,7 @@ async fn user_message_resumes_a_disk_session_without_a_session_handshake() {
 #[tokio::test]
 #[serial_test::serial]
 async fn a_finished_turn_sends_exactly_one_cost_frame() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let _env = StubEnv::new(vec![final_response("ONE-COST-OK")]).await;
 	let server = LoopbackServer::start(Arc::new(ws_fake_config())).await;
 	let mut ws = connect_ws(server.addr).await;
@@ -1552,7 +1516,7 @@ async fn session_initialization_failure_is_reported_to_the_client() {
 	// The sessions path exists as a FILE, so session initialization cannot
 	// create its storage.
 	std::fs::write(data.path().join("sessions"), b"not a directory").expect("sabotage");
-	let _guard = TestDataDirGuard::at(data.path());
+	let _guard = SharedDataDir::at(data.path());
 
 	let server = LoopbackServer::start(Arc::new(ws_fake_config())).await;
 	let mut ws = connect_ws(server.addr).await;
@@ -1573,7 +1537,7 @@ async fn session_initialization_failure_is_reported_to_the_client() {
 #[tokio::test]
 #[serial_test::serial]
 async fn user_message_runs_a_full_turn_and_streams_assistant_and_cost() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let _env = StubEnv::new(vec![final_response("WS-TURN-OK")]).await;
 	let server = LoopbackServer::start(Arc::new(ws_fake_config())).await;
 	let mut ws = connect_ws(server.addr).await;
@@ -1612,7 +1576,7 @@ async fn user_message_runs_a_full_turn_and_streams_assistant_and_cost() {
 #[tokio::test]
 #[serial_test::serial]
 async fn user_message_activates_a_skill_whose_rule_matches_the_message() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let _env = StubEnv::new(vec![final_response("WS-SKILL-OK")]).await;
 	let workdir = tempfile::tempdir().expect("workdir");
 	let skill_dir = workdir.path().join(".agents").join("skills").join("ws-message-skill");
@@ -1710,7 +1674,7 @@ async fn attachment_failure_returns_a_request_scoped_error() {
 #[tokio::test]
 #[serial_test::serial]
 async fn api_failure_surfaces_as_an_error_frame() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let failures: Vec<(u16, serde_json::Value)> = (0..6)
 		.map(|_| (500u16, serde_json::json!({"error": {"message": "boom"}})))
 		.collect();
@@ -1740,7 +1704,7 @@ async fn api_failure_surfaces_as_an_error_frame() {
 #[tokio::test]
 #[serial_test::serial]
 async fn failing_pipe_blocks_the_user_message_with_an_error() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let workdir = tempfile::tempdir().expect("workdir");
 	std::fs::create_dir_all(workdir.path().join(".agents")).expect("agents dir");
 	std::fs::write(
@@ -1801,7 +1765,7 @@ command = "./definitely-missing-pipe-script.sh"
 #[tokio::test]
 #[serial_test::serial]
 async fn session_cwd_scopes_guardrails_without_chdir() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let workdir = tempfile::tempdir().expect("workdir");
 	std::fs::create_dir_all(workdir.path().join(".agents")).expect("agents dir");
 	std::fs::write(
@@ -1863,7 +1827,7 @@ command = "./definitely-missing-pipe-script.sh"
 #[tokio::test]
 #[serial_test::serial]
 async fn session_cwd_that_is_not_a_directory_is_refused() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	// Must be absolute on every OS (`/foo` is not on Windows) so it passes
 	// protocol validation and reaches the directory check.
 	let parent = tempfile::tempdir().expect("tempdir");
@@ -1926,7 +1890,7 @@ impl Drop for MediaRootGuard {
 #[tokio::test]
 #[serial_test::serial]
 async fn video_attachment_loads_and_the_turn_reaches_prepare() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let _media = MediaRootGuard::new();
 	let id = "VideoLoad0123456789AbCdE";
 	std::fs::write(
@@ -1976,7 +1940,7 @@ async fn video_attachment_loads_and_the_turn_reaches_prepare() {
 #[tokio::test]
 #[serial_test::serial]
 async fn unsupported_video_media_type_is_rejected() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let _media = MediaRootGuard::new();
 	let id = "VideoBadM0123456789AbCdE";
 	std::fs::write(
@@ -2026,7 +1990,7 @@ async fn unsupported_video_media_type_is_rejected() {
 #[tokio::test]
 #[serial_test::serial]
 async fn unreadable_audio_attachment_is_reported() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let _media = MediaRootGuard::new();
 	let id = "AudioBad0123456789AbCdEf";
 	let path =
@@ -2077,7 +2041,7 @@ async fn unreadable_audio_attachment_is_reported() {
 #[tokio::test]
 #[serial_test::serial]
 async fn done_command_reports_nothing_to_compress_and_saves() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let server = LoopbackServer::start(Arc::new(ws_fake_config())).await;
 	let mut ws = connect_ws(server.addr).await;
 	let _welcome = read_json(&mut ws).await;
@@ -2107,7 +2071,7 @@ async fn done_command_reports_nothing_to_compress_and_saves() {
 #[tokio::test]
 #[serial_test::serial]
 async fn done_command_compression_failure_is_reported() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let failures: Vec<(u16, serde_json::Value)> = (0..4)
 		.map(|_| (500u16, serde_json::json!({"error": {"message": "boom"}})))
 		.collect();
@@ -2145,7 +2109,7 @@ async fn done_command_compression_failure_is_reported() {
 #[tokio::test]
 #[serial_test::serial]
 async fn done_command_compresses_and_reports_the_save_failure_for_memory_sessions() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let _env = StubEnv::new(vec![
 		final_response(&xml_summary_body()),
 		final_response(&xml_summary_body()),
@@ -2198,7 +2162,7 @@ async fn done_command_compresses_and_reports_the_save_failure_for_memory_session
 #[tokio::test]
 #[serial_test::serial]
 async fn done_command_with_args_runs_the_instructions_as_a_user_turn() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let _env = StubEnv::new(vec![final_response("AFTER-DONE")]).await;
 	let server = LoopbackServer::start(Arc::new(ws_fake_config())).await;
 	let mut ws = connect_ws(server.addr).await;
@@ -2238,7 +2202,7 @@ async fn done_command_with_args_runs_the_instructions_as_a_user_turn() {
 #[tokio::test]
 #[serial_test::serial]
 async fn exit_command_ends_the_session() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let server = LoopbackServer::start(Arc::new(ws_fake_config())).await;
 	let mut ws = connect_ws(server.addr).await;
 	let _welcome = read_json(&mut ws).await;
@@ -2379,7 +2343,7 @@ async fn user_message_during_another_clients_turn_reports_busy() {
 #[tokio::test]
 #[serial_test::serial]
 async fn client_frames_wait_for_background_turns_on_completion_or_cancel() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let env = SlowStubEnv::new(Duration::from_secs(2)).await;
 	let server = LoopbackServer::start(Arc::new(ws_fake_config())).await;
 	let monitor = InboxSource::Monitor {
@@ -2484,7 +2448,7 @@ async fn client_frames_wait_for_background_turns_on_completion_or_cancel() {
 #[tokio::test]
 #[serial_test::serial]
 async fn cancelled_background_turn_leaves_the_next_batch_for_a_new_wakeup() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let env = SlowStubEnv::new(Duration::from_secs(2)).await;
 	let server = LoopbackServer::start(Arc::new(ws_fake_config())).await;
 	let mut ws = connect_ws(server.addr).await;
@@ -2533,7 +2497,7 @@ async fn cancelled_background_turn_leaves_the_next_batch_for_a_new_wakeup() {
 #[tokio::test]
 #[serial_test::serial]
 async fn pre_user_inbox_drain_batches_results_and_keeps_user_injections_separate() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let _env = StubEnv::new(vec![
 		final_response("INBOX-TURN"),
 		final_response("INBOX-TURN"),
@@ -2635,7 +2599,7 @@ async fn pre_user_inbox_drain_batches_results_and_keeps_user_injections_separate
 #[tokio::test]
 #[serial_test::serial]
 async fn inbox_monitor_processes_messages_in_the_background() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let _env = StubEnv::new(vec![final_response("MONITOR-TURN")]).await;
 	let server = LoopbackServer::start(Arc::new(ws_fake_config())).await;
 	let mut ws = connect_ws(server.addr).await;
@@ -2678,7 +2642,7 @@ async fn inbox_monitor_processes_messages_in_the_background() {
 #[tokio::test]
 #[serial_test::serial]
 async fn monitor_skips_processing_while_the_session_lock_is_held() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let server = LoopbackServer::start(Arc::new(ws_fake_config())).await;
 	let mut ws = connect_ws(server.addr).await;
 	let _welcome = read_json(&mut ws).await;
@@ -2738,7 +2702,7 @@ async fn stays_unanswered(ws: &mut ClientWs) -> bool {
 #[tokio::test]
 #[serial_test::serial]
 async fn a_bind_while_a_turn_runs_attaches_without_loading_a_copy() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let server = LoopbackServer::start(Arc::new(ws_fake_config())).await;
 	let mut first = connect_ws(server.addr).await;
 	let _welcome = read_json(&mut first).await;
@@ -2774,7 +2738,7 @@ async fn a_bind_while_a_turn_runs_attaches_without_loading_a_copy() {
 #[tokio::test]
 #[serial_test::serial]
 async fn a_bind_waits_out_a_brief_holder_of_the_session_then_binds() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let server = LoopbackServer::start(Arc::new(ws_fake_config())).await;
 	let mut first = connect_ws(server.addr).await;
 	let _welcome = read_json(&mut first).await;
@@ -2794,7 +2758,7 @@ async fn a_bind_waits_out_a_brief_holder_of_the_session_then_binds() {
 #[tokio::test]
 #[serial_test::serial]
 async fn a_bind_waiting_on_the_session_attaches_once_a_turn_takes_it() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let server = LoopbackServer::start(Arc::new(ws_fake_config())).await;
 	let mut first = connect_ws(server.addr).await;
 	let _welcome = read_json(&mut first).await;
@@ -2821,7 +2785,7 @@ async fn a_bind_waiting_on_the_session_attaches_once_a_turn_takes_it() {
 #[tokio::test]
 #[serial_test::serial]
 async fn monitor_requeues_the_message_when_the_session_vanishes_mid_drain() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let server = LoopbackServer::start(Arc::new(ws_fake_config())).await;
 	let mut ws = connect_ws(server.addr).await;
 	let _welcome = read_json(&mut ws).await;
@@ -2861,7 +2825,7 @@ async fn monitor_requeues_the_message_when_the_session_vanishes_mid_drain() {
 #[tokio::test]
 #[serial_test::serial]
 async fn monitor_defers_when_the_inbox_is_emptied_by_another_consumer() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let server = LoopbackServer::start(Arc::new(ws_fake_config())).await;
 	let mut ws = connect_ws(server.addr).await;
 	let _welcome = read_json(&mut ws).await;
@@ -2913,7 +2877,7 @@ async fn monitor_defers_when_the_inbox_is_emptied_by_another_consumer() {
 #[tokio::test]
 #[serial_test::serial]
 async fn a_handback_landing_after_the_socket_closed_runs_with_no_client_and_a_resume_replays_it() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let _env = StubEnv::new(vec![final_response("HANDBACK-TURN")]).await;
 	let server = LoopbackServer::start(Arc::new(ws_fake_config())).await;
 	let session_id = "handback-1";
@@ -3019,7 +2983,7 @@ async fn a_handback_landing_after_the_socket_closed_runs_with_no_client_and_a_re
 #[tokio::test]
 #[serial_test::serial]
 async fn a_turn_that_leaves_a_tap_run_going_says_so_on_its_cost_frame() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let _env = StubEnv::new(vec![final_response("ON-IT"), final_response("NOTHING-LEFT")]).await;
 	let server = LoopbackServer::start(Arc::new(ws_fake_config())).await;
 	let mut ws = connect_ws(server.addr).await;
@@ -3157,7 +3121,7 @@ async fn park_a_handback_behind_the_session_lock(server: &LoopbackServer, sessio
 #[tokio::test]
 #[serial_test::serial]
 async fn a_handback_parked_behind_a_client_frame_runs_once_that_frame_lets_go() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let _env = StubEnv::new(vec![final_response("HANDBACK-AFTER-LOCK")]).await;
 	let server = LoopbackServer::start(Arc::new(ws_fake_config())).await;
 	let mut ws = connect_ws(server.addr).await;
@@ -3189,7 +3153,7 @@ async fn a_handback_parked_behind_a_client_frame_runs_once_that_frame_lets_go() 
 #[tokio::test]
 #[serial_test::serial]
 async fn a_handback_answered_ahead_of_a_message_does_not_end_that_message_turn() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let _env = StubEnv::new(vec![final_response("HANDBACK-FIRST"), final_response("REPLY-SECOND")]).await;
 	let server = LoopbackServer::start(Arc::new(ws_fake_config())).await;
 	let mut ws = connect_ws(server.addr).await;
@@ -3230,7 +3194,7 @@ async fn a_handback_answered_ahead_of_a_message_does_not_end_that_message_turn()
 #[tokio::test]
 #[serial_test::serial]
 async fn a_failing_background_inbox_turn_reports_an_error_frame() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let failures: Vec<(u16, serde_json::Value)> = (0..6)
 		.map(|_| (500u16, serde_json::json!({"error": {"message": "boom"}})))
 		.collect();
@@ -3273,7 +3237,7 @@ async fn a_failing_background_inbox_turn_reports_an_error_frame() {
 #[tokio::test]
 #[serial_test::serial]
 async fn the_session_monitor_is_one_per_loaded_session_and_ends_only_when_it_unloads() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let _env = StubEnv::new(vec![]).await;
 	let server = LoopbackServer::start(Arc::new(ws_fake_config())).await;
 	// Baseline once any straggler from an earlier test has been reaped.
@@ -3341,7 +3305,7 @@ async fn the_session_monitor_is_one_per_loaded_session_and_ends_only_when_it_unl
 #[tokio::test]
 #[serial_test::serial]
 async fn a_session_loaded_lazily_by_a_command_gets_its_monitor() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let _env = StubEnv::new(vec![]).await;
 	let server = LoopbackServer::start(Arc::new(ws_fake_config())).await;
 	let before = wait_for_inbox_monitors(0).await;
@@ -3378,7 +3342,7 @@ async fn a_session_loaded_lazily_by_a_command_gets_its_monitor() {
 #[tokio::test]
 #[serial_test::serial]
 async fn user_turn_request_spending_stop_sends_the_stopped_status_before_cost() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	// The tool-call response carries usage cost 0.002 — over the 0.0001
 	// threshold, so the post-tool-result spending check stops the request
 	// before any follow-up call is made.
@@ -3424,7 +3388,7 @@ async fn user_turn_request_spending_stop_sends_the_stopped_status_before_cost() 
 #[tokio::test]
 #[serial_test::serial]
 async fn monitor_inbox_turn_request_spending_stop_sends_the_stopped_status() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let _env = StubEnv::new(vec![crate::session::chat::test_support::tool_call_response(
 		"schedule",
 		serde_json::json!({"command": "list"}),
@@ -3469,7 +3433,7 @@ async fn monitor_inbox_turn_request_spending_stop_sends_the_stopped_status() {
 #[tokio::test]
 #[serial_test::serial]
 async fn monitor_exits_when_cleanup_destroyed_the_inbox() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let _env = StubEnv::new(vec![]).await;
 	let server = LoopbackServer::start(Arc::new(ws_fake_config())).await;
 	let before = wait_for_inbox_monitors(0).await;
@@ -3505,7 +3469,7 @@ async fn monitor_exits_when_cleanup_destroyed_the_inbox() {
 #[tokio::test]
 #[serial_test::serial]
 async fn a_due_timed_schedule_fires_after_the_connection_closed() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let _env = StubEnv::new(vec![final_response("TIMER-TURN")]).await;
 	let server = LoopbackServer::start(Arc::new(ws_fake_config())).await;
 	let before = wait_for_inbox_monitors(0).await;
@@ -3692,7 +3656,7 @@ impl Drop for SlowStubEnv {
 #[tokio::test]
 #[serial_test::serial]
 async fn user_message_on_a_locked_session_is_reported_as_busy() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let _env = StubEnv::new(vec![]).await;
 	let server = LoopbackServer::start(Arc::new(ws_fake_config())).await;
 	let mut ws = connect_ws(server.addr).await;
@@ -3727,7 +3691,7 @@ async fn user_message_on_a_locked_session_is_reported_as_busy() {
 #[tokio::test]
 #[serial_test::serial]
 async fn unknown_command_is_refused_instead_of_treated_as_user_input() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let _env = StubEnv::new(vec![]).await;
 	let server = LoopbackServer::start(Arc::new(ws_fake_config())).await;
 	let mut ws = connect_ws(server.addr).await;
@@ -3756,7 +3720,7 @@ async fn unknown_command_is_refused_instead_of_treated_as_user_input() {
 #[tokio::test]
 #[serial_test::serial]
 async fn session_resume_with_a_variant_no_tap_has_reports_the_restore_failure() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 
 	// Forge a disk session whose role is a variant no tap has. The built-in tap directory
 	// exists, so the lookup stays offline.
@@ -3788,7 +3752,7 @@ async fn session_resume_with_a_variant_no_tap_has_reports_the_restore_failure() 
 #[tokio::test]
 #[serial_test::serial]
 async fn failing_command_on_a_memory_session_reports_the_save_failure() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	// /workflow (no args) enumerates taps; an unparseable taps.toml makes the
 	// command itself fail — offline and deterministic.
 	let data_dir = crate::directories::get_octomind_data_dir().expect("data dir");
@@ -3824,7 +3788,7 @@ async fn failing_command_on_a_memory_session_reports_the_save_failure() {
 #[tokio::test]
 #[serial_test::serial]
 async fn exit_command_on_a_memory_session_reports_the_save_failure() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let server = LoopbackServer::start(Arc::new(ws_fake_config())).await;
 	server
 		.sessions
@@ -3854,7 +3818,7 @@ async fn exit_command_on_a_memory_session_reports_the_save_failure() {
 #[tokio::test]
 #[serial_test::serial]
 async fn done_command_on_a_persisted_session_reports_the_compression_failure() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let _env = StubEnv::with_status(vec![
 		(200, final_response("first reply")),
 		(200, final_response("second reply")),
@@ -3899,7 +3863,7 @@ async fn done_command_on_a_persisted_session_reports_the_compression_failure() {
 #[tokio::test]
 #[serial_test::serial]
 async fn pre_user_drain_reports_inbox_and_user_persistence_failures() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let _env = StubEnv::new(vec![]).await;
 	let server = LoopbackServer::start(Arc::new(ws_fake_config())).await;
 	let mut ws = connect_ws(server.addr).await;
@@ -3966,7 +3930,7 @@ async fn pre_user_drain_reports_inbox_and_user_persistence_failures() {
 #[tokio::test]
 #[serial_test::serial]
 async fn monitor_closes_an_inbox_batch_it_cannot_persist_and_keeps_the_session() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let _env = StubEnv::new(vec![]).await;
 	let server = LoopbackServer::start(Arc::new(ws_fake_config())).await;
 	let mut ws = connect_ws(server.addr).await;
@@ -4020,7 +3984,7 @@ async fn monitor_closes_an_inbox_batch_it_cannot_persist_and_keeps_the_session()
 #[tokio::test]
 #[serial_test::serial]
 async fn monitor_finishing_a_turn_after_the_connection_closes_keeps_the_session_and_its_monitor() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let _env = SlowStubEnv::new(Duration::from_secs(2)).await;
 	let server = LoopbackServer::start(Arc::new(ws_fake_config())).await;
 	let before = wait_for_inbox_monitors(0).await;
@@ -4075,7 +4039,7 @@ async fn monitor_finishing_a_turn_after_the_connection_closes_keeps_the_session_
 #[tokio::test]
 #[serial_test::serial]
 async fn user_turn_save_failure_is_reported_before_the_cost_frame() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let _env = SlowStubEnv::new(Duration::from_secs(2)).await;
 	let server = LoopbackServer::start(Arc::new(ws_fake_config())).await;
 	let mut ws = connect_ws(server.addr).await;
@@ -4127,7 +4091,7 @@ async fn user_turn_save_failure_is_reported_before_the_cost_frame() {
 #[tokio::test]
 #[serial_test::serial]
 async fn start_binds_and_accepts_connections() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let _env = StubEnv::new(vec![]).await;
 
 	// Reserve then release a port so the real server can bind it.
@@ -4201,7 +4165,7 @@ async fn start_binds_and_accepts_connections() {
 #[tokio::test]
 #[serial_test::serial]
 async fn pre_user_drain_reports_a_failing_injected_turn_and_still_runs_the_user_turn() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let _env = StubEnv::with_status(vec![
 		(500, serde_json::json!({"error": {"message": "boom"}})),
 		(200, final_response("user reply")),
@@ -4301,7 +4265,7 @@ async fn frames_through_cost(ws: &mut ClientWs) -> Vec<serde_json::Value> {
 #[tokio::test]
 #[serial_test::serial]
 async fn cancel_stops_the_running_turn_and_later_frames_still_run_in_order() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let env = StubEnv {
 		_guard: ENV_LOCK.lock().await,
 	};
@@ -4422,7 +4386,7 @@ async fn spawn_hang_then_answer_stub(answer: &'static str) -> String {
 #[tokio::test]
 #[serial_test::serial]
 async fn a_turn_outlives_its_dropped_connection_and_a_resuming_bind_reads_the_rest() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let _env = SlowStubEnv::new(Duration::from_secs(2)).await;
 	let server = LoopbackServer::start(Arc::new(ws_fake_config())).await;
 	let session_id = "resume-1";
@@ -4552,7 +4516,7 @@ async fn connection_running_a_slow_turn(
 #[tokio::test]
 #[serial_test::serial]
 async fn a_bind_without_resume_does_not_take_a_running_turn_from_its_live_owner() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let env = SlowStubEnv::new(Duration::from_secs(2)).await;
 	let server = LoopbackServer::start(Arc::new(ws_fake_config())).await;
 	let mut owner = connection_running_a_slow_turn(&server, &env, "owned-1", "m1").await;
@@ -4585,7 +4549,7 @@ async fn a_bind_without_resume_does_not_take_a_running_turn_from_its_live_owner(
 #[tokio::test]
 #[serial_test::serial]
 async fn a_bind_without_resume_adopts_a_running_turn_nobody_owns() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let env = SlowStubEnv::new(Duration::from_secs(2)).await;
 	let server = LoopbackServer::start(Arc::new(ws_fake_config())).await;
 	let gone = connection_running_a_slow_turn(&server, &env, "ownerless-1", "m1").await;
@@ -4629,7 +4593,7 @@ async fn a_bind_without_resume_adopts_a_running_turn_nobody_owns() {
 #[tokio::test]
 #[serial_test::serial]
 async fn session_output_is_numbered_per_stream_and_a_reloaded_session_refuses_the_old_one() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let _env = StubEnv::new(vec![final_response("NUMBERED")]).await;
 	let server = LoopbackServer::start(Arc::new(ws_fake_config())).await;
 	let mut ws = connect_ws(server.addr).await;
@@ -4715,7 +4679,7 @@ async fn session_output_is_numbered_per_stream_and_a_reloaded_session_refuses_th
 #[tokio::test]
 #[serial_test::serial]
 async fn cancel_during_the_pre_user_drain_skips_the_user_turn_too() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let env = StubEnv {
 		_guard: ENV_LOCK.lock().await,
 	};
@@ -4791,7 +4755,7 @@ async fn cancel_during_the_pre_user_drain_skips_the_user_turn_too() {
 #[tokio::test]
 #[serial_test::serial]
 async fn only_the_requests_own_cost_echoes_its_request_id() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let _env = StubEnv::new(vec![final_response("injected reply"), final_response("user reply")]).await;
 	let server = LoopbackServer::start(Arc::new(ws_fake_config())).await;
 	let mut ws = connect_ws(server.addr).await;
@@ -4944,7 +4908,7 @@ async fn elicitation_response_is_handled_while_the_session_lock_is_held() {
 #[tokio::test]
 #[serial_test::serial]
 async fn close_unloads_the_session_and_a_later_bind_resumes_it_from_disk() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let server = LoopbackServer::start(Arc::new(ws_fake_config())).await;
 	let mut ws = connect_ws(server.addr).await;
 	let _welcome = read_json(&mut ws).await;
@@ -5011,7 +4975,7 @@ async fn close_of_a_busy_session_is_refused() {
 #[tokio::test]
 #[serial_test::serial]
 async fn bind_with_a_role_creates_the_session_under_that_role_and_resume_keeps_it() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let script = ["mcp", "schedule"]
 		.into_iter()
 		.flat_map(|tool| {
@@ -5068,7 +5032,7 @@ async fn bind_with_a_role_creates_the_session_under_that_role_and_resume_keeps_i
 #[tokio::test]
 #[serial_test::serial]
 async fn bind_with_an_unknown_tap_role_is_refused_without_creating_a_session() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let server = LoopbackServer::start(Arc::new(ws_fake_config())).await;
 	let mut ws = connect_ws(server.addr).await;
 	let _welcome = read_json(&mut ws).await;
@@ -5164,7 +5128,7 @@ fn child_text(text: &str) -> serde_json::Value {
 #[tokio::test]
 #[serial_test::serial]
 async fn run_events_reach_every_bound_client_between_turns() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let server = LoopbackServer::start(Arc::new(ws_fake_config())).await;
 	let mut first = connect_ws(server.addr).await;
 	read_json(&mut first).await;
@@ -5428,7 +5392,7 @@ async fn disconnected_run_subscribers_are_pruned_without_restoring_parent_forwar
 #[serial_test::serial]
 async fn run_log_disk_reply_and_missing_run_echo_request_id() {
 	use crate::protocol::RunLogMessage;
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let run_id = "tap-developer-cto-abcdef";
 	let path = crate::session::get_sessions_dir()
 		.unwrap()
@@ -5580,7 +5544,7 @@ async fn observed_turn(ws: &mut ClientWs, session_id: &str) -> Vec<serde_json::V
 #[tokio::test]
 #[serial_test::serial]
 async fn an_observer_receives_every_session_including_a_background_turn_with_no_client() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let _env = StubEnv::new(vec![final_response("DRIVEN-A"), final_response("BACKGROUND-B")]).await;
 	let server = LoopbackServer::start(Arc::new(ws_fake_config())).await;
 	let mut observer = connect_observer(server.addr, serde_json::json!([])).await;
@@ -5640,7 +5604,7 @@ async fn an_observer_receives_every_session_including_a_background_turn_with_no_
 #[tokio::test]
 #[serial_test::serial]
 async fn an_observer_reconnecting_with_a_mark_replays_only_what_it_missed() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let _env = StubEnv::new(vec![final_response("MARKED")]).await;
 	let server = LoopbackServer::start(Arc::new(ws_fake_config())).await;
 	let mut driver = connect_ws(server.addr).await;
@@ -5713,7 +5677,7 @@ async fn an_observer_reconnecting_with_a_mark_replays_only_what_it_missed() {
 #[tokio::test]
 #[serial_test::serial]
 async fn an_observer_hears_a_session_unload_and_refuses_every_frame_of_its_own() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let server = LoopbackServer::start(Arc::new(ws_fake_config())).await;
 	let mut observer = connect_observer(server.addr, serde_json::json!([])).await;
 	let mut driver = connect_ws(server.addr).await;
@@ -5762,7 +5726,7 @@ async fn an_observer_hears_a_session_unload_and_refuses_every_frame_of_its_own()
 #[tokio::test]
 #[serial_test::serial]
 async fn observe_after_a_bind_is_refused_and_the_connection_keeps_its_session() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let server = LoopbackServer::start(Arc::new(ws_fake_config())).await;
 	let mut driver = connect_ws(server.addr).await;
 	let _welcome = read_json(&mut driver).await;
@@ -6032,7 +5996,7 @@ async fn bare_done_command_restarts_the_sessions_keepalive() {
 #[tokio::test]
 #[serial_test::serial]
 async fn role_switch_restarts_the_keepalive_under_the_new_roles_config() {
-	let _data = TestDataDirGuard::new();
+	let _data = SharedDataDir::new();
 	let _env = StubEnv::new(Vec::new()).await;
 	let mut config = ws_fake_config();
 	config.cache_keepalive_enabled = true;

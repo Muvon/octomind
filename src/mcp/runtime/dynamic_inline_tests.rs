@@ -13,7 +13,7 @@
 // limitations under the License.
 
 use super::*;
-use crate::session::chat::test_support::DataDirGuard;
+use crate::directories::test_support::SharedDataDir;
 use serial_test::serial;
 
 #[tokio::test]
@@ -34,7 +34,7 @@ fn test_mcp_function_definition() {
 #[tokio::test]
 #[serial]
 async fn test_persist_enabled_server_stores_auto_bind() {
-	let _data = DataDirGuard::new();
+	let _data = SharedDataDir::new();
 	clear_all();
 
 	// Set the current role (uses global RwLock, survives across threads)
@@ -83,7 +83,7 @@ async fn test_persist_enabled_server_stores_auto_bind() {
 #[tokio::test]
 #[serial]
 async fn test_persist_disabled_server_clears_auto_bind() {
-	let _data = DataDirGuard::new();
+	let _data = SharedDataDir::new();
 	clear_all();
 
 	crate::config::set_thread_role("developer");
@@ -147,7 +147,7 @@ fn test_register_server_validation() {
 #[tokio::test]
 #[serial]
 async fn test_is_persisted_tracks_file_and_unpersist_missing_is_ok() {
-	let _guard = DataDirGuard::new();
+	let _guard = SharedDataDir::new();
 	clear_all();
 	crate::config::set_thread_role("developer");
 
@@ -177,7 +177,7 @@ async fn test_is_persisted_tracks_file_and_unpersist_missing_is_ok() {
 #[tokio::test]
 #[serial]
 async fn test_persist_server_config_fallback_and_not_found() {
-	let _guard = DataDirGuard::new();
+	let _guard = SharedDataDir::new();
 	clear_all();
 	crate::config::set_thread_role("developer");
 

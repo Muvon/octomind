@@ -18,6 +18,7 @@
 //! matched to an agent installed in a temp tap.
 
 use super::*;
+use crate::directories::test_support::SharedDataDir;
 use serial_test::serial;
 
 fn tap_call(params: serde_json::Value) -> McpToolCall {
@@ -59,36 +60,6 @@ fn unit_config() -> Config {
 		toml::from_str(include_str!("../../../config-templates/default.toml")).expect("parse default config template");
 	config.build_role_map();
 	config
-}
-
-/// Point `OCTOMIND_DATA_DIR` at a fresh temp dir for the lifetime of the guard,
-/// restoring the previous value on drop. `get_octomind_data_dir()` reads the
-/// env var on every call, so this fully sandboxes tap discovery.
-struct TempDataDir {
-	previous: Option<std::ffi::OsString>,
-	dir: tempfile::TempDir,
-}
-
-impl TempDataDir {
-	fn new() -> Self {
-		let previous = std::env::var_os("OCTOMIND_DATA_DIR");
-		let dir = tempfile::tempdir().expect("create temp data dir");
-		std::env::set_var("OCTOMIND_DATA_DIR", dir.path());
-		Self { previous, dir }
-	}
-
-	fn path(&self) -> &std::path::Path {
-		self.dir.path()
-	}
-}
-
-impl Drop for TempDataDir {
-	fn drop(&mut self) {
-		match self.previous.take() {
-			Some(old) => std::env::set_var("OCTOMIND_DATA_DIR", old),
-			None => std::env::remove_var("OCTOMIND_DATA_DIR"),
-		}
-	}
 }
 
 /// Install one agent in the default tap of `data_dir`.
@@ -338,7 +309,7 @@ fn format_job_info_maps_remaining_status_variants() {
 #[test]
 #[serial_test::serial]
 fn generate_id_formats_role_slug_with_scoped_sequence() {
-	let _data = crate::session::chat::test_support::DataDirGuard::new();
+	let _data = crate::directories::test_support::SharedDataDir::new();
 	let id = tap_runs::generate_id("Developer:General").unwrap();
 	assert!(id.starts_with("tap-developer-"), "id: {id}");
 	assert!(octolib::utils::scoped_id::strip_name(&id).is_some(), "id: {id}");
@@ -374,7 +345,7 @@ async fn wait_terminal_status(id: &str) -> TapJobStatus {
 #[tokio::test]
 #[serial]
 async fn run_fresh_registers_job_and_reports_started_payload() {
-	let guard = TempDataDir::new();
+	let guard = SharedDataDir::new();
 	install_rust_agent(guard.path());
 	let session_id = "__tapunit_fresh".to_string();
 	let out = crate::session::context::with_session_id(session_id.clone(), async {
@@ -448,7 +419,7 @@ async fn run_resume_restarts_a_finished_job_with_its_original_role() {
 #[tokio::test]
 #[serial]
 async fn run_without_workdir_defaults_to_thread_working_directory() {
-	let guard = TempDataDir::new();
+	let guard = SharedDataDir::new();
 	install_rust_agent(guard.path());
 	let session_id = "__tapunit_cwd_default".to_string();
 	let (out, expected) = crate::session::context::with_session_id(session_id.clone(), async {
@@ -488,7 +459,7 @@ async fn run_outside_session_scope_still_starts_and_reports() {
 	// background turn executes on the bare future (no with_session_id
 	// wrapper). The child is the test binary, which rejects `--name` and
 	// exits immediately, so nothing outlives the test.
-	let guard = TempDataDir::new();
+	let guard = SharedDataDir::new();
 	install_rust_agent(guard.path());
 	let out = execute_tap_command(
 		&tap_call(json!({
@@ -515,7 +486,7 @@ const FOREIGN_TASK: &str = "Plan a three-day vegetarian menu for a family of fou
 #[tokio::test]
 #[serial]
 async fn run_with_an_unrelated_task_starts_nothing_and_names_the_closest_agents() {
-	let guard = TempDataDir::new();
+	let guard = SharedDataDir::new();
 	install_rust_agent(guard.path());
 	let session_id = "__tapunit_no_match".to_string();
 	let (out, runs) = crate::session::context::with_session_id(session_id.clone(), async {
@@ -556,7 +527,7 @@ async fn run_with_an_unrelated_task_starts_nothing_and_names_the_closest_agents(
 #[tokio::test]
 #[serial]
 async fn owned_skill_rescues_a_route_but_an_unreachable_tie_blocks_it() {
-	let guard = TempDataDir::new();
+	let guard = SharedDataDir::new();
 	install_rust_agent(guard.path());
 	install_unit_agent(
 		guard.path(),
@@ -606,7 +577,7 @@ async fn owned_skill_rescues_a_route_but_an_unreachable_tie_blocks_it() {
 #[tokio::test]
 #[serial]
 async fn run_with_role_starts_that_agent_for_a_task_matching_refuses() {
-	let guard = TempDataDir::new();
+	let guard = SharedDataDir::new();
 	install_rust_agent(guard.path());
 	install_unit_agent(
 		guard.path(),
@@ -650,7 +621,7 @@ async fn run_with_role_starts_that_agent_for_a_task_matching_refuses() {
 #[tokio::test]
 #[serial]
 async fn run_with_a_role_outside_reach_starts_nothing_and_names_the_closest_agents() {
-	let guard = TempDataDir::new();
+	let guard = SharedDataDir::new();
 	install_rust_agent(guard.path());
 	let session_id = "__tapunit_unknown_role".to_string();
 	let (out, runs) = crate::session::context::with_session_id(session_id.clone(), async {
@@ -683,7 +654,7 @@ async fn run_with_a_role_outside_reach_starts_nothing_and_names_the_closest_agen
 #[tokio::test]
 #[serial]
 async fn run_reports_tap_enumeration_failures() {
-	let guard = TempDataDir::new();
+	let guard = SharedDataDir::new();
 	// A malformed taps.toml breaks tap loading; run must surface the
 	// enumeration failure instead of reporting that no agent fits.
 	std::fs::write(guard.path().join("taps.toml"), "not [valid toml").expect("write malformed taps.toml");
@@ -706,7 +677,7 @@ async fn run_reports_tap_enumeration_failures() {
 #[tokio::test]
 #[serial]
 async fn workflow_name_without_input_shows_definition_and_runs_nothing() {
-	let guard = TempDataDir::new();
+	let guard = SharedDataDir::new();
 	// Pre-create the default tap dir so `load_taps` never tries to clone it.
 	let wf_dir = guard
 		.path()
@@ -744,7 +715,7 @@ async fn workflow_name_without_input_shows_definition_and_runs_nothing() {
 async fn cross_workspace_tap_does_not_open_the_parent_log() {
 	use crate::session::delegation_context::DISPATCH;
 
-	let guard = TempDataDir::new();
+	let guard = SharedDataDir::new();
 	install_rust_agent(guard.path());
 	let parent = tempfile::tempdir().unwrap();
 	let other = tempfile::tempdir().unwrap();
@@ -843,7 +814,7 @@ async fn read_only_cannot_be_asked_of_a_run_that_started_writable() {
 #[tokio::test]
 #[serial]
 async fn authored_role_is_private_but_its_run_resumes_the_selected_manifest() {
-	let data = TempDataDir::new();
+	let data = SharedDataDir::new();
 	install_rust_agent(data.path());
 	let config = unit_config();
 	let session = "tap-author-owner".to_owned();

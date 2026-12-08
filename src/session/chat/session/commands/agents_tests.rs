@@ -17,8 +17,8 @@
 //! used by `/info`.
 
 use super::*;
+use crate::directories::test_support::SharedDataDir;
 
-use crate::session::chat::test_support::EnvGuard;
 use crate::session::tap_runs::{TapJob, TapJobStatus, TapLiveState, TapLiveUsage};
 use std::sync::{Arc, RwLock};
 use std::time::SystemTime;
@@ -221,8 +221,6 @@ fn elapsed_secs_saturates_on_future_clock() {
 // Snapshot reading (sandboxed data dir)
 // ---------------------------------------------------------------------------
 
-const DATA_DIR_KEY: &str = "OCTOMIND_DATA_DIR";
-
 fn sandbox(tag: &str) -> std::path::PathBuf {
 	let dir = std::env::temp_dir().join(format!("octomind-agents-{tag}-{}", std::process::id()));
 	if dir.exists() {
@@ -267,9 +265,8 @@ fn summary_line() -> String {
 #[test]
 #[serial_test::serial]
 fn read_agent_snapshot_parses_summary_and_last_action() {
-	let _env = EnvGuard::new(&[DATA_DIR_KEY]);
 	let data_dir = sandbox("snapshot");
-	std::env::set_var(DATA_DIR_KEY, &data_dir);
+	let _data = SharedDataDir::at(&data_dir);
 	let sessions_dir = crate::directories::get_sessions_dir().expect("sessions dir");
 	std::fs::create_dir_all(&sessions_dir).expect("create sessions dir");
 
@@ -313,9 +310,8 @@ fn read_agent_snapshot_parses_summary_and_last_action() {
 #[tokio::test]
 #[serial_test::serial]
 async fn detail_card_uses_snapshot_for_finished_job() {
-	let _env = EnvGuard::new(&[DATA_DIR_KEY]);
 	let data_dir = sandbox("detail");
-	std::env::set_var(DATA_DIR_KEY, &data_dir);
+	let _data = SharedDataDir::at(&data_dir);
 	let sessions_dir = crate::directories::get_sessions_dir().expect("sessions dir");
 	std::fs::create_dir_all(&sessions_dir).expect("create sessions dir");
 	write_snapshot(
@@ -363,9 +359,7 @@ async fn detail_card_uses_snapshot_for_finished_job() {
 #[tokio::test]
 #[serial_test::serial]
 async fn saved_agent_history_and_main_cost_survive_a_fresh_runtime() {
-	let dir = tempfile::tempdir().unwrap();
-	let _env = EnvGuard::new(&["OCTOMIND_DATA_DIR"]);
-	std::env::set_var("OCTOMIND_DATA_DIR", dir.path());
+	let _data = SharedDataDir::new();
 	let owner = "resume-accounting-history".to_string();
 	crate::session::context::with_session_id(owner.clone(), async {
 		tap_runs::init_for_session();

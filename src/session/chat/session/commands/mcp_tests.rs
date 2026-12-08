@@ -458,3 +458,108 @@ async fn test_local_tools_surface_as_local_server() {
 	})
 	.await;
 }
+
+// ---- on-demand health classification ----
+
+/// A loopback stub answering every request with `status`: the probe reads the
+/// status, never the body.
+async fn spawn_health_endpoint(status: &'static str) -> String {
+	use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+	let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+		.await
+		.expect("bind health stub");
+	let addr = listener.local_addr().expect("stub address");
+	tokio::spawn(async move {
+		while let Ok((mut sock, _)) = listener.accept().await {
+			let mut request = Vec::new();
+			let mut chunk = [0u8; 1024];
+			// Read the head, then exactly the declared body: the probe POSTs JSON, and
+			// answering before it arrives can reset the connection before the status is read.
+			let header_end = loop {
+				if let Some(position) = request.windows(4).position(|w| w == b"\r\n\r\n") {
+					break position + 4;
+				}
+				match sock.read(&mut chunk).await {
+					Ok(0) | Err(_) => break request.len(),
+					Ok(n) => request.extend_from_slice(&chunk[..n]),
+				}
+			};
+			let headers = String::from_utf8_lossy(&request[..header_end]).to_lowercase();
+			let content_length: usize = headers
+				.lines()
+				.find_map(|line| line.strip_prefix("content-length:"))
+				.and_then(|value| value.trim().parse().ok())
+				.unwrap_or(0);
+			while request.len() < header_end + content_length {
+				match sock.read(&mut chunk).await {
+					Ok(0) | Err(_) => break,
+					Ok(n) => request.extend_from_slice(&chunk[..n]),
+				}
+			}
+			let response = format!("HTTP/1.1 {status}\r\ncontent-length: 2\r\nconnection: close\r\n\r\n{{}}");
+			let _ = sock.write_all(response.as_bytes()).await;
+			let _ = sock.shutdown().await;
+		}
+	});
+	format!("http://{addr}/mcp")
+}
+
+#[tokio::test]
+async fn on_demand_health_reads_each_connection_type() {
+	use crate::config::McpServerConfig;
+	use crate::mcp::process::ServerHealth;
+
+	// Builtin servers run in-process: running, with no process to look for.
+	let builtin = McpServerConfig::builtin("core", 30, Vec::new());
+	assert_eq!(check_server_health_on_demand(&builtin).await, ServerHealth::Running);
+
+	// A stdio server that was never started has no process; the probe must not
+	// spawn one to find that out.
+	assert_eq!(
+		check_server_health_on_demand(&stdio_server("ghost")).await,
+		ServerHealth::Dead
+	);
+}
+
+#[tokio::test]
+async fn on_demand_health_probes_a_remote_http_server() {
+	use crate::config::McpServerConfig;
+	use crate::mcp::process::ServerHealth;
+
+	let answering = spawn_health_endpoint("200 OK").await;
+	assert_eq!(
+		check_server_health_on_demand(&McpServerConfig::http("remote", &answering, 30, Vec::new())).await,
+		ServerHealth::Running
+	);
+
+	// A 500 means the server is there but not serving: reported dead, not running.
+	let failing = spawn_health_endpoint("500 Internal Server Error").await;
+	assert_eq!(
+		check_server_health_on_demand(&McpServerConfig::http("failing", &failing, 30, Vec::new())).await,
+		ServerHealth::Dead
+	);
+
+	// Nothing listens on port 1, so a configured server that is gone reports dead offline.
+	let gone = McpServerConfig::http("gone", "http://127.0.0.1:1/mcp", 30, Vec::new());
+	assert_eq!(check_server_health_on_demand(&gone).await, ServerHealth::Dead);
+}
+
+#[tokio::test]
+async fn http_health_counts_a_client_error_as_a_responding_server() {
+	use crate::config::McpServerConfig;
+
+	// 4xx is the answer of a live MCP endpoint refusing an unauthenticated probe.
+	let url = spawn_health_endpoint("404 Not Found").await;
+	let server = McpServerConfig::http("remote", &url, 30, Vec::new());
+	assert!(perform_http_health_check_sync(&server).await.expect("probe"));
+}
+
+#[tokio::test]
+async fn http_health_without_a_url_is_an_error() {
+	// Only HTTP servers have a URL; asking any other kind for a health probe is a bug.
+	let err = perform_http_health_check_sync(&crate::config::McpServerConfig::builtin("core", 30, Vec::new()))
+		.await
+		.expect_err("no url to probe");
+	assert!(err.to_string().contains("No URL configured"), "{err}");
+}

@@ -18,6 +18,7 @@
 // Missing entries are never a blocker — a session without a metadata row
 // behaves exactly as before this store existed.
 
+use crate::utils::atomic_file;
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -25,6 +26,9 @@ use std::path::PathBuf;
 
 /// Hard cap on a session title (same spirit as a web page title).
 pub const MAX_TITLE_CHARS: usize = 160;
+
+const TITLES_FILE: &str = "titles.json";
+const TITLES_LOCK_FILE: &str = "titles.lock";
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct SessionMeta {
@@ -37,30 +41,30 @@ pub struct SessionMeta {
 }
 
 fn titles_file() -> Result<PathBuf> {
-	Ok(crate::directories::get_sessions_dir()?.join("titles.json"))
+	Ok(crate::directories::get_sessions_dir()?.join(TITLES_FILE))
 }
 
-fn load_map() -> HashMap<String, SessionMeta> {
-	let Ok(path) = titles_file() else {
-		return HashMap::new();
-	};
-	let Ok(content) = std::fs::read_to_string(path) else {
-		return HashMap::new();
-	};
-	// A corrupt store must not block session startup — fall back to empty.
-	serde_json::from_str(&content).unwrap_or_default()
-}
-
-fn save_map(map: &HashMap<String, SessionMeta>) -> Result<()> {
+/// Every session start rewrites the store, so many sessions starting at once
+/// write it together: the change runs under the store's lock, or a writer would
+/// save back a map that lacks what another one saved meanwhile.
+fn update_store(change: impl FnOnce(&mut HashMap<String, SessionMeta>)) -> Result<()> {
 	let path = titles_file()?;
-	let content = serde_json::to_string_pretty(map)?;
-	std::fs::write(path, content)?;
-	Ok(())
+	let _lock = atomic_file::lock(&path.with_file_name(TITLES_LOCK_FILE))?;
+	let mut map = atomic_file::read_json_map(&path)?;
+	change(&mut map);
+	atomic_file::write_json_map(&path, &map)
 }
 
-/// Look up metadata for a session. O(1) on the parsed map; missing → default.
+/// Look up metadata for a session. Takes no lock: the store is only ever
+/// replaced whole, so a reader sees one complete version of it.
 pub fn get_session_meta(session_name: &str) -> Option<SessionMeta> {
-	load_map().get(session_name).cloned()
+	match titles_file().and_then(|path| atomic_file::read_json_map::<SessionMeta>(&path)) {
+		Ok(mut map) => map.remove(session_name),
+		Err(e) => {
+			crate::log_debug!("Session titles unreadable: {:#}", e);
+			None
+		}
+	}
 }
 
 /// Set (or clear with None) the display title of a session, capped at
@@ -71,33 +75,33 @@ pub fn set_session_title(
 	role: Option<&str>,
 	model: Option<&str>,
 ) -> Result<Option<String>> {
-	let mut map = load_map();
-	let entry = map.entry(session_name.to_string()).or_default();
-	let applied = title.map(|t| {
-		let trimmed = t.trim();
-		trimmed.chars().take(MAX_TITLE_CHARS).collect::<String>()
-	});
-	entry.title = applied.clone().filter(|t| !t.is_empty());
-	if let Some(r) = role {
-		entry.role = Some(r.to_string());
-	}
-	if let Some(m) = model {
-		entry.model = Some(m.to_string());
-	}
-	save_map(&map)?;
-	Ok(applied.filter(|t| !t.is_empty()))
+	let applied = title
+		.map(|t| t.trim().chars().take(MAX_TITLE_CHARS).collect::<String>())
+		.filter(|t| !t.is_empty());
+	update_store(|map| {
+		let entry = map.entry(session_name.to_string()).or_default();
+		entry.title = applied.clone();
+		if let Some(r) = role {
+			entry.role = Some(r.to_string());
+		}
+		if let Some(m) = model {
+			entry.model = Some(m.to_string());
+		}
+	})?;
+	Ok(applied)
 }
 
 /// Record the role/model a session ran with (called on session start/resume
 /// so the picker can show and restore them even without an explicit title).
 pub fn record_session_meta(session_name: &str, role: &str, model: &str) {
-	let mut map = load_map();
-	let entry = map.entry(session_name.to_string()).or_default();
-	entry.role = Some(role.to_string());
-	entry.model = Some(model.to_string());
+	let recorded = update_store(|map| {
+		let entry = map.entry(session_name.to_string()).or_default();
+		entry.role = Some(role.to_string());
+		entry.model = Some(model.to_string());
+	});
 	// Best-effort bookkeeping — never fail session startup over the sidecar.
-	if let Err(e) = save_map(&map) {
-		crate::log_debug!("Failed to update titles.json: {}", e);
+	if let Err(e) = recorded {
+		crate::log_debug!("Failed to update titles.json: {:#}", e);
 	}
 }
 

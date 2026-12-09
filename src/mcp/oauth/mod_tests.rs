@@ -19,6 +19,7 @@
 
 use super::token_store::{clear_token, save_token, TokenMetadata};
 use super::*;
+use rmcp::model::{ElicitRequestParams, ElicitResult, ElicitationAction};
 use serial_test::serial;
 
 // ------------------------------------------------------------------
@@ -633,7 +634,16 @@ async fn processes_share_one_refresh() {
 	.await;
 	assert!(duplicate.is_err());
 	let body = r#"{"access_token":"renewed","refresh_token":"rotated","token_type":"Bearer","expires_in":3600}"#;
-	request.write_all(format!("HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",body.len()).as_bytes()).await.unwrap();
+	request
+		.write_all(
+			format!(
+				"HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+				body.len()
+			)
+			.as_bytes(),
+		)
+		.await
+		.unwrap();
 	drop(request);
 	drop(listener);
 	assert_eq!(lookup.await.unwrap().as_deref(), Some("renewed"));
@@ -642,4 +652,240 @@ async fn processes_share_one_refresh() {
 		load_token(SERVER).await.unwrap().unwrap().refresh_token.as_deref(),
 		Some("rotated")
 	);
+}
+
+// ------------------------------------------------------------------
+// Client-answered sign-in — the browser flow driven end to end
+// ------------------------------------------------------------------
+
+/// Upper bound for any single await — a hang fails fast.
+const WAIT: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// Enable debug logging on this thread so `log_debug!` arguments are evaluated
+/// (they sit behind `is_debug_enabled()`).
+fn enable_debug_logging() {
+	let mut config: crate::config::Config =
+		toml::from_str(include_str!("../../../config-templates/default.toml")).expect("parse default config template");
+	config.log_level = crate::config::LogLevel::Debug;
+	crate::config::set_thread_config(&config);
+}
+
+/// A session answered by a client, with the channel its frames arrive on.
+fn client_session(session: &str) -> tokio::sync::mpsc::UnboundedReceiver<crate::protocol::ServerMessage> {
+	let (frames_tx, frames) = tokio::sync::mpsc::unbounded_channel();
+	crate::session::context::set_notification_sender_for_session(&session.to_string(), frames_tx);
+	crate::mcp::elicitation::set_answerer(session, Some(crate::mcp::elicitation::Answerer::Client));
+	frames
+}
+
+fn forget(session: &str) {
+	crate::session::context::clear_notification_sender_for_session(&session.to_string());
+	crate::mcp::elicitation::clear_session(session);
+}
+
+async fn next_question(
+	frames: &mut tokio::sync::mpsc::UnboundedReceiver<crate::protocol::ServerMessage>,
+) -> crate::protocol::ElicitationPayload {
+	match tokio::time::timeout(WAIT, frames.recv()).await {
+		Ok(Some(crate::protocol::ServerMessage::Elicitation(question))) => question,
+		other => panic!("expected an elicitation frame, got {other:?}"),
+	}
+}
+
+/// A port nothing listens on yet: bound, then released.
+async fn free_port() -> u16 {
+	let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("bind");
+	let port = listener.local_addr().expect("address").port();
+	drop(listener);
+	port
+}
+
+/// Act as the browser: send the callback request the authorization server redirects to.
+async fn send_callback(callback_url: &str, query: &str) -> String {
+	use tokio::io::{AsyncReadExt, AsyncWriteExt};
+	let url = Url::parse(callback_url).expect("callback url");
+	let addr = format!("{}:{}", url.host_str().expect("host"), url.port().expect("port"));
+	let mut client = tokio::net::TcpStream::connect(&addr)
+		.await
+		.expect("connect to the callback server");
+	let request = format!("GET {}{} HTTP/1.1\r\nHost: {addr}\r\n\r\n", url.path(), query);
+	client
+		.write_all(request.as_bytes())
+		.await
+		.expect("write callback request");
+	let mut buf = vec![0u8; 8192];
+	let n = client.read(&mut buf).await.expect("read callback response");
+	String::from_utf8_lossy(&buf[..n]).into_owned()
+}
+
+/// The authorization URL a client was shown, with the state its callback must echo back.
+fn sign_in_url(question: &crate::protocol::ElicitationPayload) -> (String, HashMap<String, String>) {
+	let url = match &question.params {
+		ElicitRequestParams::UrlElicitationParams { url, message, .. } => {
+			assert!(message.contains(&question.server), "{message}");
+			url.clone()
+		}
+		other => panic!("expected a URL elicitation, got {other:?}"),
+	};
+	let parsed = Url::parse(&url).expect("authorization url");
+	let params: HashMap<String, String> = parsed
+		.query_pairs()
+		.map(|(key, value)| (key.to_string(), value.to_string()))
+		.collect();
+	(url, params)
+}
+
+#[serial]
+#[tokio::test]
+async fn get_access_token_signs_in_when_the_client_accepts() {
+	let server = unique_server("oauth-signin");
+	let session = unique_server("oauth-signin-session");
+	let port = free_port().await;
+	let (token_url, endpoint) = spawn_token_endpoint(
+		"200 OK",
+		r#"{"access_token":"signed-in-token","token_type":"Bearer","expires_in":3600}"#.to_string(),
+	)
+	.await;
+	let mut config = valid_config();
+	config.token_url = token_url;
+	config.callback_url = format!("http://127.0.0.1:{port}/oauth/callback");
+
+	let mut frames = client_session(&session);
+	let flow = crate::session::context::with_session_id(
+		session.clone(),
+		get_access_token(&server, TokenMode::AllowSignIn, || async { Ok(config.clone()) }),
+	);
+	let browser = async {
+		let question = next_question(&mut frames).await;
+		let (url, params) = sign_in_url(&question);
+		assert!(url.starts_with("https://auth.example.com/oauth/authorize"), "{url}");
+		assert_eq!(params["redirect_uri"], config.callback_url);
+		assert_eq!(params["code_challenge_method"], "S256");
+		assert!(crate::mcp::elicitation::resolve(
+			&session,
+			&question.id,
+			ElicitResult::new(ElicitationAction::Accept)
+		));
+		send_callback(
+			&config.callback_url,
+			&format!("?code=the-code&state={}", params["state"]),
+		)
+		.await
+	};
+
+	let (flow_result, page) = tokio::join!(flow, browser);
+
+	assert!(page.contains("OK - Authorization Successful"), "{page}");
+	let token = flow_result.expect("sign-in").expect("token");
+	assert_eq!(token, "signed-in-token");
+
+	// The exchanged token is stored under the server name the lookups use.
+	let stored = token_store::load_token(&server).await.unwrap().expect("token stored");
+	assert_eq!(stored.access_token, "signed-in-token");
+	endpoint.await.expect("token exchange served");
+
+	clear_token(&server, false, None, None, None).await.unwrap();
+	forget(&session);
+}
+
+#[serial]
+#[tokio::test]
+async fn get_access_token_reports_an_error_callback() {
+	let server = unique_server("oauth-signin-error");
+	let session = unique_server("oauth-signin-error-session");
+	let port = free_port().await;
+	let mut config = valid_config();
+	config.callback_url = format!("http://127.0.0.1:{port}/oauth/callback");
+
+	let mut frames = client_session(&session);
+	let flow = crate::session::context::with_session_id(
+		session.clone(),
+		get_access_token(&server, TokenMode::AllowSignIn, || async { Ok(config.clone()) }),
+	);
+	let browser = async {
+		let question = next_question(&mut frames).await;
+		assert!(crate::mcp::elicitation::resolve(
+			&session,
+			&question.id,
+			ElicitResult::new(ElicitationAction::Accept)
+		));
+		send_callback(&config.callback_url, "?error=access_denied&error_description=Nope").await
+	};
+
+	let (flow_result, page) = tokio::join!(flow, browser);
+
+	assert!(page.contains("ERROR - Authorization Failed"), "{page}");
+	let err = flow_result.expect_err("a denied authorization is an error");
+	assert_eq!(err.to_string(), "OAuth failed: access_denied - Nope");
+	assert_eq!(token_store::load_token(&server).await.unwrap(), None);
+
+	forget(&session);
+}
+
+#[serial]
+#[tokio::test]
+async fn get_access_token_returns_none_when_the_client_declines() {
+	let server = unique_server("oauth-signin-declined");
+	let session = unique_server("oauth-signin-declined-session");
+	let port = free_port().await;
+	let mut config = valid_config();
+	config.callback_url = format!("http://127.0.0.1:{port}/oauth/callback");
+
+	let mut frames = client_session(&session);
+	let flow = crate::session::context::with_session_id(
+		session.clone(),
+		get_access_token(&server, TokenMode::AllowSignIn, || async { Ok(config.clone()) }),
+	);
+	let client = async {
+		let question = next_question(&mut frames).await;
+		assert!(crate::mcp::elicitation::resolve(
+			&session,
+			&question.id,
+			ElicitResult::new(ElicitationAction::Decline)
+		));
+	};
+
+	let (flow_result, ()) = tokio::join!(flow, client);
+
+	assert_eq!(flow_result.expect("a declined sign-in is not an error"), None);
+	assert_eq!(token_store::load_token(&server).await.unwrap(), None);
+
+	forget(&session);
+}
+
+#[tokio::test]
+async fn start_oauth_flow_uses_the_terminal_channel_for_an_interactive_session() {
+	let session = unique_server("oauth-terminal-session");
+	crate::mcp::elicitation::set_answerer(&session, Some(crate::mcp::elicitation::Answerer::Terminal));
+	// The callback port is already taken: the flow picks the terminal channel and
+	// then fails to bind — before any browser is opened.
+	let taken = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("bind");
+	let port = taken.local_addr().expect("address").port();
+	let mut config = valid_config();
+	config.callback_url = format!("http://127.0.0.1:{port}/oauth/callback");
+
+	let err = crate::session::context::with_session_id(session.clone(), start_oauth_flow(&config, "srv"))
+		.await
+		.expect_err("the callback port is taken");
+
+	// An interactive session with a terminal answerer goes ahead instead of refusing.
+	assert!(!is_sign_in_unavailable(&err), "{err}");
+	assert!(!err.to_string().contains("callback_url"), "{err}");
+	crate::mcp::elicitation::clear_session(&session);
+	drop(taken);
+}
+
+#[serial]
+#[tokio::test]
+async fn get_access_token_returns_stored_token_with_debug_logging_enabled() {
+	enable_debug_logging();
+	let server = unique_server("oauth-valid-debug");
+	store_token(&server, "debug-stored-token", now_secs() + 3600).await;
+
+	let token = get_access_token(&server, TokenMode::AllowSignIn, || async { Ok(valid_config()) })
+		.await
+		.expect("valid stored token must be returned");
+	assert_eq!(token.as_deref(), Some("debug-stored-token"));
+
+	clear_token(&server, false, None, None, None).await.unwrap();
 }

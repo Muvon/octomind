@@ -227,3 +227,269 @@ fn oauth_error_response_deserializes() {
 		serde_json::from_str(r#"{"error":"invalid_grant","error_description":"code expired"}"#).unwrap();
 	assert_eq!(full.error_description.as_deref(), Some("code expired"));
 }
+
+// ------------------------------------------------------------------
+// exchange_code_for_token against a local token endpoint
+// ------------------------------------------------------------------
+
+/// Enable debug logging on this thread so `log_debug!` arguments are evaluated
+/// (they sit behind `is_debug_enabled()`).
+fn enable_debug_logging() {
+	let mut config: crate::config::Config =
+		toml::from_str(include_str!("../../../config-templates/default.toml")).expect("parse default config template");
+	config.log_level = crate::config::LogLevel::Debug;
+	crate::config::set_thread_config(&config);
+}
+
+/// Read one complete HTTP request (headers plus body) from `sock`.
+async fn read_request(sock: &mut tokio::net::TcpStream) -> String {
+	use tokio::io::AsyncReadExt;
+	let mut buf = Vec::new();
+	let mut tmp = [0u8; 4096];
+	let header_end = loop {
+		let n = sock.read(&mut tmp).await.expect("read request headers");
+		assert!(n > 0, "client closed before sending headers");
+		buf.extend_from_slice(&tmp[..n]);
+		if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+			break pos + 4;
+		}
+	};
+	let headers = String::from_utf8_lossy(&buf[..header_end]).to_lowercase();
+	let content_length: usize = headers
+		.lines()
+		.find_map(|line| line.strip_prefix("content-length:"))
+		.and_then(|value| value.trim().parse().ok())
+		.expect("token request carries content-length");
+	while buf.len() < header_end + content_length {
+		let n = sock.read(&mut tmp).await.expect("read request body");
+		assert!(n > 0, "client closed mid-body");
+		buf.extend_from_slice(&tmp[..n]);
+	}
+	String::from_utf8_lossy(&buf[header_end..header_end + content_length]).into_owned()
+}
+
+/// One-shot token endpoint: answers the single request it receives with `status`
+/// and `body`, and hands back the request body it was sent.
+async fn spawn_token_endpoint(
+	status: &'static str,
+	content_type: &'static str,
+	body: &'static str,
+) -> (String, tokio::task::JoinHandle<String>) {
+	use tokio::io::AsyncWriteExt;
+	let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+		.await
+		.expect("bind token listener");
+	let addr = listener.local_addr().expect("token listener address");
+	let handle = tokio::spawn(async move {
+		let (mut sock, _) = listener.accept().await.expect("accept token request");
+		// Drain the whole request before answering: closing a socket with unread
+		// data makes Windows send RST and the client never sees the response.
+		let request_body = read_request(&mut sock).await;
+		let response = format!(
+			"HTTP/1.1 {status}\r\ncontent-type: {content_type}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+			body.len()
+		);
+		sock.write_all(response.as_bytes()).await.expect("write token response");
+		sock.flush().await.expect("flush token response");
+		request_body
+	});
+	(format!("http://{addr}/token"), handle)
+}
+
+/// A port nothing listens on: bound, then released.
+async fn closed_port() -> String {
+	let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("bind");
+	let addr = listener.local_addr().expect("address");
+	drop(listener);
+	format!("http://{addr}/token")
+}
+
+#[tokio::test]
+async fn token_exchange_posts_the_form_encoded_grant() {
+	enable_debug_logging();
+	let (url, endpoint) = spawn_token_endpoint(
+		"200 OK",
+		"application/json",
+		r#"{"access_token":"at","token_type":"Bearer","expires_in":3600}"#,
+	)
+	.await;
+	let mut config = test_config();
+	config.token_url = url;
+	config.client_secret = "shhh".to_string();
+	config.resource = Some("https://api.example.com".to_string());
+
+	let token = exchange_code_for_token(&config, "the-code", "the-verifier", "http://127.0.0.1:1/cb")
+		.await
+		.expect("token exchange");
+
+	assert_eq!(token.access_token, "at");
+	assert_eq!(token.token_type, "Bearer");
+	assert_eq!(token.expires_in, 3600);
+
+	let body = endpoint.await.expect("token request served");
+	let params: std::collections::HashMap<String, String> = serde_urlencoded::from_str(&body).expect("form body");
+	assert_eq!(params["grant_type"], "authorization_code");
+	assert_eq!(params["client_id"], "flow-test-client");
+	assert_eq!(params["code"], "the-code");
+	assert_eq!(params["redirect_uri"], "http://127.0.0.1:1/cb");
+	assert_eq!(params["code_verifier"], "the-verifier");
+	assert_eq!(params["resource"], "https://api.example.com");
+	assert_eq!(params["client_secret"], "shhh");
+}
+
+#[tokio::test]
+async fn token_exchange_omits_secret_and_resource_for_a_public_client() {
+	let (url, endpoint) = spawn_token_endpoint("200 OK", "application/json", r#"{"access_token":"at"}"#).await;
+	let mut config = test_config();
+	config.token_url = url;
+
+	let token = exchange_code_for_token(&config, "c", "v", "http://127.0.0.1:1/cb")
+		.await
+		.expect("token exchange");
+
+	assert_eq!(token.access_token, "at");
+	assert_eq!(token.token_type, "");
+	assert_eq!(token.expires_in, 0);
+
+	let body = endpoint.await.expect("token request served");
+	let params: std::collections::HashMap<String, String> = serde_urlencoded::from_str(&body).expect("form body");
+	assert!(!params.contains_key("client_secret"), "public client sends no secret");
+	assert!(!params.contains_key("resource"), "no resource configured, none sent");
+}
+
+#[tokio::test]
+async fn token_exchange_reports_an_oauth_error_response() {
+	let (url, endpoint) = spawn_token_endpoint(
+		"400 Bad Request",
+		"application/json",
+		r#"{"error":"invalid_grant","error_description":"code expired"}"#,
+	)
+	.await;
+	let mut config = test_config();
+	config.token_url = url;
+
+	let err = exchange_code_for_token(&config, "c", "v", "http://127.0.0.1:1/cb")
+		.await
+		.expect_err("rejected exchange");
+
+	assert_eq!(err, "invalid_grant - code expired");
+	endpoint.await.expect("token request served");
+}
+
+#[tokio::test]
+async fn token_exchange_reports_an_oauth_error_without_description() {
+	let (url, endpoint) =
+		spawn_token_endpoint("401 Unauthorized", "application/json", r#"{"error":"invalid_client"}"#).await;
+	let mut config = test_config();
+	config.token_url = url;
+
+	let err = exchange_code_for_token(&config, "c", "v", "http://127.0.0.1:1/cb")
+		.await
+		.expect_err("rejected exchange");
+
+	assert_eq!(err, "invalid_client - ");
+	endpoint.await.expect("token request served");
+}
+
+#[tokio::test]
+async fn token_exchange_reports_a_body_that_is_not_an_oauth_error() {
+	let (url, endpoint) = spawn_token_endpoint("500 Internal Server Error", "text/plain", "boom").await;
+	let mut config = test_config();
+	config.token_url = url;
+
+	let err = exchange_code_for_token(&config, "c", "v", "http://127.0.0.1:1/cb")
+		.await
+		.expect_err("failed exchange");
+
+	assert_eq!(err, "Token request failed: 500 Internal Server Error - boom");
+	endpoint.await.expect("token request served");
+}
+
+#[tokio::test]
+async fn token_exchange_accepts_a_url_encoded_response() {
+	enable_debug_logging();
+	let (url, endpoint) = spawn_token_endpoint(
+		"200 OK",
+		"application/x-www-form-urlencoded",
+		"access_token=gh_at&token_type=bearer&expires_in=3600&refresh_token=gh_rt&scope=repo%2C+user",
+	)
+	.await;
+	let mut config = test_config();
+	config.token_url = url;
+
+	let token = exchange_code_for_token(&config, "c", "v", "http://127.0.0.1:1/cb")
+		.await
+		.expect("token exchange");
+
+	assert_eq!(token.access_token, "gh_at");
+	assert_eq!(token.token_type, "bearer");
+	assert_eq!(token.expires_in, 3600);
+	assert_eq!(token.refresh_token.as_deref(), Some("gh_rt"));
+	assert_eq!(token.scope, Some(vec!["repo".to_string(), "user".to_string()]));
+	endpoint.await.expect("token request served");
+}
+
+#[tokio::test]
+async fn token_exchange_url_encoded_response_defaults_missing_fields() {
+	let (url, endpoint) =
+		spawn_token_endpoint("200 OK", "application/x-www-form-urlencoded", "access_token=only").await;
+	let mut config = test_config();
+	config.token_url = url;
+
+	let token = exchange_code_for_token(&config, "c", "v", "http://127.0.0.1:1/cb")
+		.await
+		.expect("token exchange");
+
+	assert_eq!(token.access_token, "only");
+	assert_eq!(token.token_type, "Bearer");
+	assert_eq!(token.expires_in, 0);
+	assert_eq!(token.refresh_token, None);
+	assert_eq!(token.scope, None);
+	endpoint.await.expect("token request served");
+}
+
+#[tokio::test]
+async fn token_exchange_url_encoded_response_ignores_an_unparsable_expires_in() {
+	let (url, endpoint) = spawn_token_endpoint(
+		"200 OK",
+		"application/x-www-form-urlencoded",
+		"access_token=at&expires_in=soon",
+	)
+	.await;
+	let mut config = test_config();
+	config.token_url = url;
+
+	let token = exchange_code_for_token(&config, "c", "v", "http://127.0.0.1:1/cb")
+		.await
+		.expect("token exchange");
+
+	assert_eq!(token.expires_in, 0);
+	endpoint.await.expect("token request served");
+}
+
+#[tokio::test]
+async fn token_exchange_url_encoded_response_without_access_token_is_an_error() {
+	let (url, endpoint) =
+		spawn_token_endpoint("200 OK", "application/x-www-form-urlencoded", "token_type=bearer").await;
+	let mut config = test_config();
+	config.token_url = url;
+
+	let err = exchange_code_for_token(&config, "c", "v", "http://127.0.0.1:1/cb")
+		.await
+		.expect_err("response without an access token");
+
+	assert_eq!(err, "Missing access_token in response: token_type=bearer");
+	endpoint.await.expect("token request served");
+}
+
+#[tokio::test]
+async fn token_exchange_reports_a_network_failure() {
+	let mut config = test_config();
+	config.token_url = closed_port().await;
+
+	let err = exchange_code_for_token(&config, "c", "v", "http://127.0.0.1:1/cb")
+		.await
+		.expect_err("unreachable token endpoint");
+
+	assert!(err.starts_with("Network error: "), "{err}");
+}

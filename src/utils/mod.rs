@@ -14,6 +14,7 @@
 
 // Shared utilities module
 
+pub mod atomic_file;
 pub mod file_parser;
 pub mod file_renderer;
 pub mod glob;

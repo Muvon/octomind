@@ -112,6 +112,29 @@ fn test_handle_follow_up_cost_tracking_full_usage() {
 	assert!((session.estimated_cost - 0.5).abs() < 1e-9);
 }
 
+/// The spend list (Ctrl+S) follows every call of a turn, not only its first.
+#[cfg(feature = "tui")]
+#[test]
+#[serial_test::serial]
+fn follow_up_cost_tracking_refreshes_the_spend_list() {
+	let mut session = crate::session::chat::session::ChatSession::for_tests(Vec::new());
+	let config = template_config();
+	let area = crate::session::chat::tui::TestLiveArea::install(
+		&session.session.info.name,
+		std::sync::Arc::new(template_config()),
+	);
+	let exchange = crate::providers::ProviderExchange::new(
+		serde_json::json!({}),
+		serde_json::json!({}),
+		Some(full_usage()),
+		"test",
+	);
+
+	handle_follow_up_cost_tracking(&mut session, &exchange, &config);
+
+	assert_eq!(area.main_tokens(), Some((10, 20)));
+}
+
 #[test]
 fn test_handle_follow_up_cost_tracking_raw_cost_fallback() {
 	let mut session = crate::session::chat::session::ChatSession::for_tests(Vec::new());

@@ -152,12 +152,42 @@ fn record_session_meta_preserves_existing_title() {
 
 #[test]
 #[serial_test::serial]
-fn corrupt_store_falls_back_to_empty_and_recovers() {
+fn a_corrupt_store_is_never_overwritten() {
 	let _guard = SharedDataDir::new();
-	let sessions = crate::directories::get_sessions_dir().unwrap();
-	std::fs::write(sessions.join("titles.json"), "not valid json {{{").unwrap();
+	let store = crate::directories::get_sessions_dir().unwrap().join("titles.json");
+	std::fs::write(&store, "not valid json {{{").unwrap();
 	assert!(get_session_meta("s").is_none());
-	// The store still accepts writes after corruption
-	set_session_title("s", Some("fresh"), None, None).unwrap();
-	assert_eq!(get_session_meta("s").unwrap().title.as_deref(), Some("fresh"));
+	// Saving over it as an empty map would erase every title it held.
+	assert!(set_session_title("s", Some("fresh"), None, None).is_err());
+	record_session_meta("s", "developer", "openrouter:m");
+	assert_eq!(std::fs::read_to_string(&store).unwrap(), "not valid json {{{");
+}
+
+/// Sessions that start or rename at the same moment must not drop each other's titles.
+#[test]
+#[serial_test::serial]
+fn concurrent_writers_keep_every_title() {
+	const WRITERS: usize = 16;
+	let _guard = SharedDataDir::new();
+	set_session_title("existing", Some("kept"), None, None).unwrap();
+
+	let writers: Vec<_> = (0..WRITERS)
+		.map(|i| {
+			std::thread::spawn(move || {
+				let name = format!("s{i}");
+				set_session_title(&name, Some(&format!("title {i}")), None, None).unwrap();
+				record_session_meta(&name, "developer", "openrouter:m");
+			})
+		})
+		.collect();
+	for writer in writers {
+		writer.join().unwrap();
+	}
+
+	assert_eq!(get_session_meta("existing").unwrap().title.as_deref(), Some("kept"));
+	for i in 0..WRITERS {
+		let meta = get_session_meta(&format!("s{i}")).unwrap();
+		assert_eq!(meta.title, Some(format!("title {i}")));
+		assert_eq!(meta.role.as_deref(), Some("developer"));
+	}
 }

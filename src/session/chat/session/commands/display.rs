@@ -3327,3 +3327,11 @@ mod render_tests;
 #[cfg(test)]
 #[path = "display_plugin_tests.rs"]
 mod plugin_tests;
+
+#[cfg(test)]
+#[path = "display_report_tests.rs"]
+mod report_tests;
+
+#[cfg(test)]
+#[path = "display_status_tests.rs"]
+mod status_tests;

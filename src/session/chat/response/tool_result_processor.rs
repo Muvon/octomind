@@ -454,7 +454,7 @@ pub fn check_should_continue(
 fn handle_follow_up_cost_tracking(
 	chat_session: &mut ChatSession,
 	exchange: &crate::session::ProviderExchange,
-	_config: &Config,
+	config: &Config,
 ) {
 	if exchange.usage.is_none() {
 		chat_session.session.info.main_cost = None;
@@ -536,6 +536,9 @@ fn handle_follow_up_cost_tracking(
 			exchange.provider
 		);
 	}
+	// A turn with tools makes most of its calls here; without this the spend
+	// list (Ctrl+S) keeps the numbers of the turn's first call.
+	crate::utils::terminal_output::set_usage(&chat_session.session.info, config);
 }
 
 // Helper function to display rate limit information from provider response

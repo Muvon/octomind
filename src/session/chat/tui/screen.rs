@@ -165,6 +165,48 @@ pub(super) fn uninstall() {
 	*guard = None;
 }
 
+/// A live area for tests outside this module, installed for one session and
+/// removed when dropped.
+#[cfg(test)]
+pub(crate) struct TestLiveArea;
+
+#[cfg(test)]
+impl TestLiveArea {
+	pub(crate) fn install(session: &str, config: Arc<crate::config::Config>) -> Self {
+		let (submit, _submissions) = tokio::sync::mpsc::unbounded_channel();
+		install(Screen::new(
+			Composer::default(),
+			Completion::new(config, "assistant", Vec::new()),
+			crate::session::cancellation::SessionCancellation::new().handle(),
+			submit,
+			Arc::new(tokio::sync::Notify::new()),
+			session,
+			"assistant",
+		));
+		Self
+	}
+
+	/// Input and output tokens of the main agent's row in the spend list.
+	pub(crate) fn main_tokens(&self) -> Option<(u64, u64)> {
+		with_screen(|screen| {
+			screen
+				.spend
+				.rows
+				.iter()
+				.find(|row| row.kind == "main")
+				.map(|row| (row.input_tokens, row.output_tokens))
+		})
+		.flatten()
+	}
+}
+
+#[cfg(test)]
+impl Drop for TestLiveArea {
+	fn drop(&mut self) {
+		uninstall();
+	}
+}
+
 /// True while an interactive session shows the live area.
 pub fn is_active() -> bool {
 	lock().is_some()

@@ -21,13 +21,12 @@
 //! in WAL mode — safe on an NFS-mounted home. Tokens are keyed per MCP server
 //! name. A stable sibling lock serializes read-modify-write across processes.
 
-use anyhow::{anyhow, Context, Result};
-use serde::de::DeserializeOwned;
+use crate::utils::atomic_file::{self, read_json_map, write_json_map};
+use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs::File;
-use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct TokenMetadata {
@@ -50,26 +49,11 @@ pub enum TokenStoreError {
 	CredentialStoreError(#[from] anyhow::Error),
 	#[error("Token is expired")]
 	Expired,
-	#[error("Token serialization failed: {0}")]
-	SerializationError(#[from] serde_json::Error),
 }
 
-/// Never lock a JSON file itself: atomic replacement changes its inode.
 async fn lock_file(name: String) -> Result<File> {
 	let path = keystore_path()?.with_file_name(name);
-	tokio::task::spawn_blocking(move || {
-		std::fs::create_dir_all(path.parent().context("lock path has no parent")?)?;
-		let file = File::options()
-			.read(true)
-			.write(true)
-			.create(true)
-			.truncate(false)
-			.open(&path)?;
-		file.lock()
-			.with_context(|| format!("failed to lock {}", path.display()))?;
-		Ok(file)
-	})
-	.await?
+	tokio::task::spawn_blocking(move || atomic_file::lock(&path)).await?
 }
 
 pub(super) async fn lock_server(server_name: &str) -> Result<File> {
@@ -93,49 +77,6 @@ fn keystore_path() -> Result<PathBuf> {
 	}
 }
 
-fn read_all<T: DeserializeOwned>(path: &Path) -> Result<HashMap<String, T>, TokenStoreError> {
-	match std::fs::read_to_string(path) {
-		// A corrupt file surfaces as SerializationError — it must not silently
-		// degrade into an endless re-auth loop.
-		Ok(json) => Ok(serde_json::from_str(&json)?),
-		// No file yet — not an error, just no tokens stored.
-		Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(HashMap::new()),
-		Err(e) => Err(TokenStoreError::CredentialStoreError(anyhow!(
-			"failed to read keystore {}: {e}",
-			path.display()
-		))),
-	}
-}
-
-/// Atomically replace the keystore: write a private (0600) temp file in the
-/// same directory, then rename over the target. Rename is atomic on POSIX and
-/// on NFS, so readers never observe a partial file.
-fn write_all<T: Serialize>(path: &Path, records: &HashMap<String, T>) -> Result<()> {
-	let json = serde_json::to_string_pretty(records)?;
-	let dir = path.parent().context("keystore path has no parent")?;
-	std::fs::create_dir_all(dir)?;
-	let tmp = dir.join(format!(".keystore.{}.tmp", std::process::id()));
-
-	let mut opts = std::fs::OpenOptions::new();
-	opts.write(true).create_new(true);
-	#[cfg(unix)]
-	{
-		use std::os::unix::fs::OpenOptionsExt;
-		opts.mode(0o600);
-	}
-	// create_new never follows a pre-existing symlink; a leftover temp file
-	// from a crashed process is removed first.
-	let _ = std::fs::remove_file(&tmp);
-	let mut file = opts
-		.open(&tmp)
-		.with_context(|| format!("failed to create {}", tmp.display()))?;
-	file.write_all(json.as_bytes())?;
-	file.sync_all()?;
-	drop(file);
-	std::fs::rename(&tmp, path).with_context(|| format!("failed to replace keystore {}", path.display()))?;
-	Ok(())
-}
-
 pub async fn save_token(server_name: &str, metadata: &TokenMetadata) -> Result<()> {
 	crate::log_debug!(
 		"🔍 SAVE_TOKEN: server_name='{}', token_prefix='{}...'",
@@ -144,16 +85,16 @@ pub async fn save_token(server_name: &str, metadata: &TokenMetadata) -> Result<(
 	);
 	let path = keystore_path()?;
 	let _guard = lock_file("keystore.lock".into()).await?;
-	let mut tokens: HashMap<String, TokenMetadata> = read_all(&path)?;
+	let mut tokens: HashMap<String, TokenMetadata> = read_json_map(&path)?;
 	tokens.insert(server_name.to_string(), metadata.clone());
-	write_all(&path, &tokens)?;
+	write_json_map(&path, &tokens)?;
 	crate::log_debug!("✅ SAVE_TOKEN: stored token for server '{}'", server_name);
 	Ok(())
 }
 
 pub async fn load_token(server_name: &str) -> TokenResult {
 	let path = keystore_path().map_err(TokenStoreError::CredentialStoreError)?;
-	let tokens: HashMap<String, TokenMetadata> = read_all(&path)?;
+	let tokens: HashMap<String, TokenMetadata> = read_json_map(&path)?;
 	match tokens.get(server_name).cloned() {
 		Some(metadata) => {
 			crate::log_debug!(
@@ -185,9 +126,9 @@ pub async fn clear_token(
 
 	let path = keystore_path()?;
 	let _guard = lock_file("keystore.lock".into()).await?;
-	let mut tokens: HashMap<String, TokenMetadata> = read_all(&path)?;
+	let mut tokens: HashMap<String, TokenMetadata> = read_json_map(&path)?;
 	if tokens.remove(server_name).is_some() {
-		write_all(&path, &tokens)?;
+		write_json_map(&path, &tokens)?;
 	}
 
 	tracing::debug!("Cleared OAuth token for server: {}", server_name);
@@ -217,24 +158,24 @@ fn registrations_path() -> Result<PathBuf> {
 pub async fn save_registration(server_name: &str, registration: &ClientRegistration) -> Result<()> {
 	let path = registrations_path()?;
 	let _guard = lock_file("keystore.lock".into()).await?;
-	let mut registrations: HashMap<String, ClientRegistration> = read_all(&path)?;
+	let mut registrations: HashMap<String, ClientRegistration> = read_json_map(&path)?;
 	registrations.insert(server_name.to_string(), registration.clone());
-	write_all(&path, &registrations)?;
+	write_json_map(&path, &registrations)?;
 	crate::log_debug!("Stored client registration for server '{}'", server_name);
 	Ok(())
 }
 
 pub async fn load_registration(server_name: &str) -> Result<Option<ClientRegistration>> {
-	let registrations: HashMap<String, ClientRegistration> = read_all(&registrations_path()?)?;
+	let registrations: HashMap<String, ClientRegistration> = read_json_map(&registrations_path()?)?;
 	Ok(registrations.get(server_name).cloned())
 }
 
 pub async fn clear_registration(server_name: &str) -> Result<()> {
 	let path = registrations_path()?;
 	let _guard = lock_file("keystore.lock".into()).await?;
-	let mut registrations: HashMap<String, ClientRegistration> = read_all(&path)?;
+	let mut registrations: HashMap<String, ClientRegistration> = read_json_map(&path)?;
 	if registrations.remove(server_name).is_some() {
-		write_all(&path, &registrations)?;
+		write_json_map(&path, &registrations)?;
 		crate::log_debug!("Cleared client registration for server '{}'", server_name);
 	}
 	Ok(())

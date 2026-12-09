@@ -133,21 +133,6 @@ fn cache_path(name: &str, source: &str) -> Result<PathBuf> {
 	};
 	Ok(dir.join(format!("{}.{}.toml", file_part(name), file_part(source))))
 }
-/// Write the manifest cache atomically: temp file in the same directory, fsync, then rename over the destination.
-///
-/// A plain `fs::write` truncates the destination first, so a concurrent reader (another process refreshing the
-/// same manifest) can observe a half-written TOML and fail to parse it. `rename()` over the destination is atomic on
-/// POSIX, so readers always see either the old or the new content.
-fn write_cache_atomic(path: &Path, content: &str) -> Result<()> {
-	let dir = path.parent().context("cache path has no parent directory")?;
-	let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
-	use std::io::Write;
-	tmp.write_all(content.as_bytes())?;
-	tmp.flush()?;
-	tmp.as_file().sync_all()?;
-	tmp.persist(path).map_err(|e| e.error)?;
-	Ok(())
-}
 
 /// Check whether a cached file is stale (older than ttl).
 fn is_stale(path: &PathBuf, ttl_hours: u64) -> bool {
@@ -236,7 +221,7 @@ pub async fn fetch_manifest(tag: &str, registry: &RegistryConfig) -> Result<(Str
 		tokio::spawn(async move {
 			for tap in &taps_bg {
 				if let Ok(content) = fetch_from_tap(tap, &name_bg).await {
-					let _ = write_cache_atomic(&cache_path_bg, &content);
+					let _ = crate::utils::atomic_file::replace(&cache_path_bg, content.as_bytes());
 					return;
 				}
 			}
@@ -256,7 +241,7 @@ pub async fn fetch_manifest(tag: &str, registry: &RegistryConfig) -> Result<(Str
 				Ok(content) => {
 					let _ = cache_source(tap)
 						.and_then(|source| cache_path(&name, &source))
-						.and_then(|path| write_cache_atomic(&path, &content));
+						.and_then(|path| crate::utils::atomic_file::replace(&path, content.as_bytes()));
 					let root = tap.local_dir().unwrap_or_default();
 					return Ok((content, root));
 				}

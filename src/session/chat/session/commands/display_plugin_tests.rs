@@ -134,7 +134,10 @@ fn render_child() {
 		return;
 	};
 	crate::println!("@@begin@@");
-	display_plugin(&case_output(&case));
+	match case.as_str() {
+		"other-variant" => display_plugin(&CommandOutput::Help { commands: Vec::new() }),
+		other => display_plugin(&case_output(other)),
+	}
 	crate::println!("@@end@@");
 }
 
@@ -269,6 +272,13 @@ fn text_only_answer_is_the_plugin_text_in_one_frame() {
 	assert_eq!(plain.matches('╰').count(), 1, "{plain}");
 	assert!(plain.contains("╭ /learning · besydr"), "{plain}");
 	assert!(plain.contains("│ one lesson"), "{plain}");
+}
+
+/// Only a plugin's answer is drawn: any other output is left to its own
+/// renderer.
+#[test]
+fn another_output_is_not_drawn_as_a_plugin_answer() {
+	assert_eq!(render("other-variant", false), "");
 }
 
 /// The payload in `data` is for clients that draw it themselves: the terminal

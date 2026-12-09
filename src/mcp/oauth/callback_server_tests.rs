@@ -18,7 +18,7 @@
 //! `process_callback` query-shapes. Complements the inline `mod tests`.
 
 use super::*;
-use crate::mcp::oauth::token_store::clear_token;
+use crate::mcp::oauth::token_store::{clear_token, load_token};
 use serial_test::serial;
 
 // ------------------------------------------------------------------
@@ -326,5 +326,212 @@ async fn process_callback_token_exchange_failure_is_reported() {
 			assert!(description.unwrap().contains("Failed to exchange code"));
 		}
 		other => panic!("expected token_exchange_failed, got {other:?}"),
+	}
+}
+
+// ------------------------------------------------------------------
+// start_callback_server + present_sign_in — a client-answered sign-in
+// ------------------------------------------------------------------
+
+/// Upper bound for any single await — a hang fails fast.
+const WAIT: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// A session answered by a client, with the channel its frames arrive on.
+fn client_session(session: &str) -> tokio::sync::mpsc::UnboundedReceiver<crate::protocol::ServerMessage> {
+	let (frames_tx, frames) = tokio::sync::mpsc::unbounded_channel();
+	crate::session::context::set_notification_sender_for_session(&session.to_string(), frames_tx);
+	crate::mcp::elicitation::set_answerer(session, Some(crate::mcp::elicitation::Answerer::Client));
+	frames
+}
+
+fn forget(session: &str) {
+	crate::session::context::clear_notification_sender_for_session(&session.to_string());
+	crate::mcp::elicitation::clear_session(session);
+}
+
+async fn next_question(
+	frames: &mut tokio::sync::mpsc::UnboundedReceiver<crate::protocol::ServerMessage>,
+) -> crate::protocol::ElicitationPayload {
+	match tokio::time::timeout(WAIT, frames.recv()).await {
+		Ok(Some(crate::protocol::ServerMessage::Elicitation(question))) => question,
+		other => panic!("expected an elicitation frame, got {other:?}"),
+	}
+}
+
+/// A port nothing listens on yet: bound, then released.
+async fn free_port() -> u16 {
+	let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+	let port = listener.local_addr().unwrap().port();
+	drop(listener);
+	port
+}
+
+/// Act as the browser: send the callback request the authorization server redirects to.
+async fn send_callback(callback_url: &str, query: &str) -> String {
+	let url = Url::parse(callback_url).expect("callback url");
+	let addr = format!("{}:{}", url.host_str().expect("host"), url.port().expect("port"));
+	let mut client = tokio::net::TcpStream::connect(&addr)
+		.await
+		.expect("connect to the callback server");
+	send_and_read(
+		&mut client,
+		&format!("GET {}{} HTTP/1.1\r\nHost: {addr}\r\n\r\n", url.path(), query),
+	)
+	.await
+}
+
+#[serial]
+#[tokio::test]
+async fn start_callback_server_completes_a_client_accepted_sign_in() {
+	let server_name = format!("cb-flow-{}", uuid::Uuid::new_v4());
+	let session = format!("cb-flow-session-{}", uuid::Uuid::new_v4());
+	let token_url = spawn_token_stub(
+		r#"{"access_token":"flow-token","token_type":"bearer","expires_in":3600,"refresh_token":"flow-refresh","scope":["mcp:read"]}"#,
+	)
+	.await;
+	let port = free_port().await;
+	let mut config = config_with_callback(&format!("http://127.0.0.1:{port}/oauth/callback"));
+	config.token_url = token_url;
+
+	let mut frames = client_session(&session);
+	let flow_config = config.clone();
+	let flow_server = server_name.clone();
+	let flow_session = session.clone();
+	let flow = tokio::spawn(async move {
+		start_callback_server(
+			&flow_config,
+			&flow_server,
+			"flow-state".to_string(),
+			"flow-verifier".to_string(),
+			SignInChannel::Client {
+				session_id: flow_session,
+			},
+		)
+		.await
+	});
+
+	let question = next_question(&mut frames).await;
+	let url = match &question.params {
+		ElicitRequestParams::UrlElicitationParams { url, message, .. } => {
+			assert!(message.contains(&server_name), "{message}");
+			Url::parse(url).expect("authorization url")
+		}
+		other => panic!("expected a URL elicitation, got {other:?}"),
+	};
+	let params: std::collections::HashMap<String, String> = url
+		.query_pairs()
+		.map(|(key, value)| (key.to_string(), value.to_string()))
+		.collect();
+	assert_eq!(params["state"], "flow-state");
+	assert_eq!(params["redirect_uri"], config.callback_url);
+	assert_eq!(params["code_challenge_method"], "S256");
+	assert!(!params["code_challenge"].is_empty());
+	assert!(crate::mcp::elicitation::resolve(
+		&session,
+		&question.id,
+		rmcp::model::ElicitResult::new(ElicitationAction::Accept)
+	));
+
+	let response = send_callback(&config.callback_url, "?code=flow-code&state=flow-state").await;
+	assert!(response.contains("OK - Authorization Successful"), "{response}");
+
+	let result = flow.await.expect("flow task").expect("callback result");
+	match result {
+		OAuthCallbackResult::Success {
+			access_token,
+			refresh_token,
+			expires_in,
+			scopes,
+		} => {
+			assert_eq!(access_token, "flow-token");
+			assert_eq!(refresh_token.as_deref(), Some("flow-refresh"));
+			assert_eq!(expires_in, 3600);
+			assert_eq!(scopes, vec!["mcp:read".to_string()]);
+		}
+		other => panic!("expected Success, got {other:?}"),
+	}
+
+	// The token is stored under the server name — the key get_valid_token looks up.
+	let stored = load_token(&server_name).await.unwrap().expect("token stored");
+	assert_eq!(stored.access_token, "flow-token");
+	clear_token(&server_name, false, None, None, None).await.unwrap();
+	forget(&session);
+}
+
+#[serial]
+#[tokio::test]
+async fn start_callback_server_cancels_when_the_client_declines() {
+	let server_name = format!("cb-decline-{}", uuid::Uuid::new_v4());
+	let session = format!("cb-decline-session-{}", uuid::Uuid::new_v4());
+	let port = free_port().await;
+	let config = config_with_callback(&format!("http://127.0.0.1:{port}/oauth/callback"));
+
+	let mut frames = client_session(&session);
+	let flow_config = config.clone();
+	let flow_server = server_name.clone();
+	let flow_session = session.clone();
+	let flow = tokio::spawn(async move {
+		start_callback_server(
+			&flow_config,
+			&flow_server,
+			"declined-state".to_string(),
+			"verifier".to_string(),
+			SignInChannel::Client {
+				session_id: flow_session,
+			},
+		)
+		.await
+	});
+
+	let question = next_question(&mut frames).await;
+	assert!(crate::mcp::elicitation::resolve(
+		&session,
+		&question.id,
+		rmcp::model::ElicitResult::new(ElicitationAction::Decline)
+	));
+
+	let result = flow.await.expect("flow task").expect("callback result");
+	assert!(matches!(result, OAuthCallbackResult::Cancelled), "{result:?}");
+	assert_eq!(load_token(&server_name).await.unwrap(), None);
+	forget(&session);
+}
+
+#[tokio::test]
+async fn handle_request_accepts_a_request_line_without_a_protocol_version() {
+	let (server, mut client) = tcp_pair().await;
+	let state = state_with(Some("s1"), "https://auth.example.com/oauth/token");
+	let (tx, rx) = tokio::sync::oneshot::channel();
+	*state.result_tx.lock().await = Some(tx);
+	let handler = tokio::spawn(async move { handle_request(server, state).await });
+
+	// No " HTTP/1.1" after the query: the whole remainder is the query string.
+	let response = send_and_read(&mut client, "GET /oauth/callback?error=access_denied&state=s1").await;
+	handler.await.unwrap().unwrap();
+
+	assert!(response.contains("ERROR - Authorization Failed"), "{response}");
+	match rx.await.unwrap() {
+		OAuthCallbackResult::Error { error, .. } => assert_eq!(error, "access_denied"),
+		other => panic!("expected Error, got {other:?}"),
+	}
+}
+
+#[tokio::test]
+async fn handle_request_without_a_query_reports_a_missing_state() {
+	let (server, mut client) = tcp_pair().await;
+	let state = state_with(Some("s1"), "https://auth.example.com/oauth/token");
+	let (tx, rx) = tokio::sync::oneshot::channel();
+	*state.result_tx.lock().await = Some(tx);
+	let handler = tokio::spawn(async move { handle_request(server, state).await });
+
+	let response = send_and_read(&mut client, "GET /oauth/callback HTTP/1.1\r\nHost: localhost\r\n\r\n").await;
+	handler.await.unwrap().unwrap();
+
+	assert!(response.contains("ERROR - Authorization Failed"), "{response}");
+	match rx.await.unwrap() {
+		OAuthCallbackResult::Error { error, description } => {
+			assert_eq!(error, "missing_state");
+			assert_eq!(description.as_deref(), Some("State parameter missing from callback"));
+		}
+		other => panic!("expected Error, got {other:?}"),
 	}
 }

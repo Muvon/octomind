@@ -146,3 +146,145 @@ fn layer_config_deserializes_string_modes_from_config() {
 	assert_eq!(config.output_mode, OutputMode::Replace);
 	assert_eq!(config.output_role, OutputRole::User);
 }
+
+// ---- prepare_input: what each input mode hands to the layer ----
+
+use crate::session::{Message, SessionInfo};
+
+/// `prepare_input` is a provided method: it reads the config and the session and
+/// never runs the layer, so this layer has no process to drive.
+struct InputOnlyLayer {
+	config: LayerConfig,
+}
+
+#[async_trait]
+impl Layer for InputOnlyLayer {
+	fn name(&self) -> &str {
+		&self.config.name
+	}
+
+	fn config(&self) -> &LayerConfig {
+		&self.config
+	}
+
+	async fn process(
+		&self,
+		_input: &str,
+		_session: &Session,
+		_config: &Config,
+		_operation_cancelled: tokio::sync::watch::Receiver<bool>,
+	) -> Result<LayerResult> {
+		unreachable!("these tests only exercise prepare_input")
+	}
+}
+
+fn layer_with(input_mode: InputMode) -> InputOnlyLayer {
+	InputOnlyLayer {
+		config: LayerConfig {
+			input_mode,
+			..sample_config()
+		},
+	}
+}
+
+fn message(role: &str, content: &str) -> Message {
+	Message {
+		role: role.to_string(),
+		content: content.to_string(),
+		timestamp: 1_700_000_000,
+		..Default::default()
+	}
+}
+
+fn session_with(messages: Vec<Message>) -> Session {
+	Session {
+		info: SessionInfo::default(),
+		messages,
+		session_file: None,
+	}
+}
+
+#[test]
+fn last_mode_without_input_returns_the_last_assistant_message() {
+	let session = session_with(vec![
+		message("user", "ask"),
+		message("assistant", "first answer"),
+		message("user", "follow-up"),
+		message("assistant", "second answer"),
+	]);
+
+	assert_eq!(layer_with(InputMode::Last).prepare_input("", &session), "second answer");
+}
+
+#[test]
+fn last_mode_without_input_falls_back_to_the_last_real_user_message() {
+	let session = session_with(vec![
+		message("user", "the real ask"),
+		message("user", "<system-note>\ninjected status\n</system-note>"),
+	]);
+
+	assert_eq!(
+		layer_with(InputMode::Last).prepare_input("   ", &session),
+		"the real ask"
+	);
+}
+
+#[test]
+fn last_mode_without_input_and_without_a_usable_message_says_so() {
+	let session = session_with(vec![
+		message("system", "system prompt"),
+		message("user", "   "),
+		message("user", "<system-note>\ninjected status\n</system-note>"),
+	]);
+
+	assert_eq!(
+		layer_with(InputMode::Last).prepare_input("", &session),
+		"No previous messages found"
+	);
+	assert_eq!(
+		layer_with(InputMode::Last).prepare_input("", &session_with(Vec::new())),
+		"No previous messages found"
+	);
+}
+
+#[test]
+fn last_mode_with_input_puts_the_previous_response_first() {
+	let session = session_with(vec![message("assistant", "second answer")]);
+
+	assert_eq!(
+		layer_with(InputMode::Last).prepare_input("refine this", &session),
+		"Previous response:\nsecond answer\n\nCurrent input:\nrefine this"
+	);
+}
+
+#[test]
+fn last_mode_with_input_and_no_assistant_message_passes_the_input_through() {
+	let session = session_with(vec![message("user", "ask")]);
+
+	assert_eq!(
+		layer_with(InputMode::Last).prepare_input("refine this", &session),
+		"refine this"
+	);
+}
+
+#[test]
+fn all_mode_labels_the_transcript_and_skips_system_messages() {
+	let session = session_with(vec![
+		message("system", "system prompt"),
+		message("user", "ask"),
+		message("assistant", "answer"),
+		message("tool", "listing"),
+	]);
+
+	assert_eq!(
+		layer_with(InputMode::All).prepare_input("do it", &session),
+		"[User]\nask\n\n[Assistant]\nanswer\n\n[tool]\nlisting\n\n[Current task]\ndo it"
+	);
+}
+
+#[test]
+fn all_mode_without_a_transcript_returns_the_input_alone() {
+	let session = session_with(vec![message("system", "system prompt")]);
+
+	assert_eq!(layer_with(InputMode::All).prepare_input("do it", &session), "do it");
+}

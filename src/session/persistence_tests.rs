@@ -1039,3 +1039,64 @@ fn messages_past_a_truncation_point_are_recorded_as_withdrawn() {
 	assert!(withdrawn.contains_position(0, 1, withdrawal_fingerprint(&dropped)));
 	assert!(!withdrawn.contains_position(0, 1, withdrawal_fingerprint(&kept)));
 }
+
+// ---- a log without a SUMMARY: default metadata plus STATS recovery ----
+
+#[test]
+fn a_log_without_a_summary_recovers_its_counters_from_stats_entries() {
+	let stats = json!({
+		"type": "STATS",
+		"timestamp": 1_700_000_100u64,
+		"supervisor_accounting": {
+			"background_wall_time_ms": 0,
+			"turn_time": {
+				"completed": 2,
+				"total_time_ms": 0,
+				"main_api_time_ms": 0,
+				"blocking_supervisor_time_ms": 0
+			},
+			"background_runs": [],
+			"kinds": {},
+			"seams": {},
+			"blocking_wall_time_ms": 4_321
+		},
+		"total_cost": 1.5,
+		"input_tokens": 11,
+		"output_tokens": 22,
+		"cache_read_tokens": 33,
+		"cache_write_tokens": 44,
+		"reasoning_tokens": 55,
+		"tool_calls": 6,
+		"total_api_time_ms": 77,
+		"total_tool_time_ms": 88,
+		"total_layer_time_ms": 99
+	})
+	.to_string();
+
+	let message = serde_json::to_string(&msg("user", "hello")).expect("serialize message");
+	let file = write_session(&[&message, &stats]);
+	let path = file.path().to_path_buf();
+
+	let session = load_session(&path).expect("load session");
+
+	let stem = path.file_stem().and_then(|stem| stem.to_str()).expect("file stem");
+	let expected_name = stem
+		.strip_suffix(".jsonl")
+		.expect("a .jsonl.zst log keeps .jsonl in its stem");
+	assert_eq!(session.info.name, expected_name);
+	assert_eq!(session.info.model, "openrouter:anthropic/claude-sonnet-4");
+	assert_eq!(session.info.total_cost, 1.5);
+	assert_eq!(session.info.input_tokens, 11);
+	assert_eq!(session.info.output_tokens, 22);
+	assert_eq!(session.info.cache_read_tokens, 33);
+	assert_eq!(session.info.cache_write_tokens, 44);
+	assert_eq!(session.info.reasoning_tokens, 55);
+	assert_eq!(session.info.tool_calls, 6);
+	assert_eq!(session.info.total_api_time_ms, 77);
+	assert_eq!(session.info.total_tool_time_ms, 88);
+	assert_eq!(session.info.total_layer_time_ms, 99);
+	assert_eq!(session.info.supervisor_accounting.blocking_wall_time_ms, 4_321);
+	assert_eq!(session.info.supervisor_accounting.turn_time.completed, 2);
+	assert_eq!(session.messages.len(), 1);
+	assert_eq!(session.messages[0].content, "hello");
+}

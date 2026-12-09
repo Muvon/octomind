@@ -16,9 +16,9 @@
 //! its flags, the period's days with their projects, and the period totals.
 //! Rendered in a child process so the frame can be asserted on.
 
+use super::render_support;
 use super::*;
 use serde_json::{json, Value};
-use std::process::Command;
 
 /// Selects the case the child renders.
 const CASE_ENV: &str = "OCTOMIND_REPORT_RENDER_CASE";
@@ -41,6 +41,24 @@ fn project(name: &str, time_min: f64, code_min: f64, energy: f64, lines: f64, li
 		"lines": lines,
 		"lines_read": lines_read
 	})
+}
+
+/// The width `display_project_totals` pads a project name to.
+const PROJECT_NAME_WIDTH: usize = 24;
+
+/// Whether a line has the shape of a row of the project totals: the padded
+/// project column, the two-space gap between columns, and the time cells,
+/// which end in a read cell (`–` or a share).
+fn is_project_row(line: &str) -> bool {
+	let Some(rest) = line.strip_prefix("│ ") else {
+		return false;
+	};
+	let mut chars = rest.chars();
+	let name: String = chars.by_ref().take(PROJECT_NAME_WIDTH).collect();
+	let gap: String = chars.by_ref().take(2).collect();
+	let tail: String = chars.collect();
+	let read = tail.split_whitespace().next_back().unwrap_or_default();
+	name.chars().count() == PROJECT_NAME_WIDTH && gap == "  " && (read == "–" || read.ends_with('%'))
 }
 
 fn case_output(case: &str) -> CommandOutput {
@@ -221,28 +239,9 @@ fn render_child() {
 	crate::println!("@@end@@");
 }
 
+/// The frame of one case, drawn in a child process.
 fn render(case: &str) -> String {
-	let mut command = Command::new(std::env::current_exe().expect("test binary path"));
-	command
-		.args(["--exact", CHILD, "--nocapture", "--test-threads", "1"])
-		.env(CASE_ENV, case)
-		.env("CLICOLOR_FORCE", "0")
-		.env("TERM", "xterm-256color")
-		.env("NO_COLOR", "1");
-	let out = command.output().expect("spawn the test binary");
-	assert!(
-		out.status.success(),
-		"child failed for {case}: {}",
-		String::from_utf8_lossy(&out.stderr)
-	);
-	let stdout = String::from_utf8(out.stdout).expect("utf-8 output");
-	let (_, rest) = stdout
-		.split_once("@@begin@@\n")
-		.unwrap_or_else(|| panic!("child rendered nothing for {case}: {stdout:?}"));
-	let (frame, _) = rest
-		.split_once("@@end@@")
-		.unwrap_or_else(|| panic!("child did not close the frame for {case}: {rest:?}"));
-	frame.to_string()
+	render_support::render(CASE_ENV, CHILD, case, false)
 }
 
 #[test]
@@ -289,6 +288,7 @@ fn a_day_without_changes_or_flags_shows_placeholders() {
 	// Both sessions of the day carry zero cells and no read share to show.
 	let rows: Vec<String> = frame
 		.lines()
+		// Blind to column padding, decisive for the cells' content and order.
 		.map(|line| line.split_whitespace().collect::<Vec<_>>().join(" "))
 		.filter(|line| line.ends_with("0m 0m 0.00 0 –"))
 		.collect();
@@ -296,17 +296,26 @@ fn a_day_without_changes_or_flags_shows_placeholders() {
 	// The first name is not a string, so its row has none.
 	assert_eq!(rows[0], "│ 1 0 0m 0m 0.00 0 –", "{frame}");
 	assert_eq!(rows[1], "│ 2 260109-octomind-0900-quiet 0 0m 0m 0.00 0 –", "{frame}");
-	// Project totals that are not an array leave the header without rows.
-	let header = frame
-		.lines()
+	// Project totals that are not an array leave the header without rows: up to
+	// the block close, no line has the shape of a project row.
+	let lines: Vec<&str> = frame.lines().collect();
+	let header = lines
+		.iter()
 		.position(|line| line.contains("project"))
 		.unwrap_or_else(|| panic!("no project header: {frame}"));
+	let close = lines
+		.iter()
+		.position(|line| line.starts_with('╰'))
+		.unwrap_or_else(|| panic!("no block close: {frame}"));
+	assert!(header < close, "the header comes before the close: {frame}");
+	let project_rows: Vec<&str> = lines[header + 1..close]
+		.iter()
+		.copied()
+		.filter(|line| is_project_row(line))
+		.collect();
 	assert!(
-		frame
-			.lines()
-			.nth(header + 1)
-			.is_some_and(|line| line.contains("code review")),
-		"a project row followed the header: {frame}"
+		project_rows.is_empty(),
+		"project totals that are not an array drew rows: {project_rows:?} in {frame}"
 	);
 	assert!(frame.contains("╰ ✓ /report · day · 0m"), "{frame}");
 }

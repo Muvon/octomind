@@ -692,14 +692,6 @@ async fn next_question(
 	}
 }
 
-/// A port nothing listens on yet: bound, then released.
-async fn free_port() -> u16 {
-	let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("bind");
-	let port = listener.local_addr().expect("address").port();
-	drop(listener);
-	port
-}
-
 /// Act as the browser: send the callback request the authorization server redirects to.
 async fn send_callback(callback_url: &str, query: &str) -> String {
 	use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -740,7 +732,6 @@ fn sign_in_url(question: &crate::protocol::ElicitationPayload) -> (String, HashM
 async fn get_access_token_signs_in_when_the_client_accepts() {
 	let server = unique_server("oauth-signin");
 	let session = unique_server("oauth-signin-session");
-	let port = free_port().await;
 	let (token_url, endpoint) = spawn_token_endpoint(
 		"200 OK",
 		r#"{"access_token":"signed-in-token","token_type":"Bearer","expires_in":3600}"#.to_string(),
@@ -748,7 +739,9 @@ async fn get_access_token_signs_in_when_the_client_accepts() {
 	.await;
 	let mut config = valid_config();
 	config.token_url = token_url;
-	config.callback_url = format!("http://127.0.0.1:{port}/oauth/callback");
+	// Port 0: the callback server binds whatever the OS gives it and the
+	// authorization URL carries that real address.
+	config.callback_url = "http://127.0.0.1:0/oauth/callback".to_string();
 
 	let mut frames = client_session(&session);
 	let flow = crate::session::context::with_session_id(
@@ -759,18 +752,15 @@ async fn get_access_token_signs_in_when_the_client_accepts() {
 		let question = next_question(&mut frames).await;
 		let (url, params) = sign_in_url(&question);
 		assert!(url.starts_with("https://auth.example.com/oauth/authorize"), "{url}");
-		assert_eq!(params["redirect_uri"], config.callback_url);
+		let callback_url = params["redirect_uri"].clone();
+		assert_ne!(callback_url, config.callback_url, "the bound port must replace port 0");
 		assert_eq!(params["code_challenge_method"], "S256");
 		assert!(crate::mcp::elicitation::resolve(
 			&session,
 			&question.id,
 			ElicitResult::new(ElicitationAction::Accept)
 		));
-		send_callback(
-			&config.callback_url,
-			&format!("?code=the-code&state={}", params["state"]),
-		)
-		.await
+		send_callback(&callback_url, &format!("?code=the-code&state={}", params["state"])).await
 	};
 
 	let (flow_result, page) = tokio::join!(flow, browser);
@@ -793,9 +783,8 @@ async fn get_access_token_signs_in_when_the_client_accepts() {
 async fn get_access_token_reports_an_error_callback() {
 	let server = unique_server("oauth-signin-error");
 	let session = unique_server("oauth-signin-error-session");
-	let port = free_port().await;
 	let mut config = valid_config();
-	config.callback_url = format!("http://127.0.0.1:{port}/oauth/callback");
+	config.callback_url = "http://127.0.0.1:0/oauth/callback".to_string();
 
 	let mut frames = client_session(&session);
 	let flow = crate::session::context::with_session_id(
@@ -804,12 +793,13 @@ async fn get_access_token_reports_an_error_callback() {
 	);
 	let browser = async {
 		let question = next_question(&mut frames).await;
+		let (_, params) = sign_in_url(&question);
 		assert!(crate::mcp::elicitation::resolve(
 			&session,
 			&question.id,
 			ElicitResult::new(ElicitationAction::Accept)
 		));
-		send_callback(&config.callback_url, "?error=access_denied&error_description=Nope").await
+		send_callback(&params["redirect_uri"], "?error=access_denied&error_description=Nope").await
 	};
 
 	let (flow_result, page) = tokio::join!(flow, browser);
@@ -827,9 +817,8 @@ async fn get_access_token_reports_an_error_callback() {
 async fn get_access_token_returns_none_when_the_client_declines() {
 	let server = unique_server("oauth-signin-declined");
 	let session = unique_server("oauth-signin-declined-session");
-	let port = free_port().await;
 	let mut config = valid_config();
-	config.callback_url = format!("http://127.0.0.1:{port}/oauth/callback");
+	config.callback_url = "http://127.0.0.1:0/oauth/callback".to_string();
 
 	let mut frames = client_session(&session);
 	let flow = crate::session::context::with_session_id(

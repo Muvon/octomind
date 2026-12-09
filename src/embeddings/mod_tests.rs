@@ -15,6 +15,11 @@
 use super::*;
 use crate::directories::test_support::SharedDataDir;
 
+/// The model's position cap belongs to the weights' tokenizer, not to this
+/// module, so the test names it: the text must pass the point where the model
+/// would have truncated it.
+const MODEL_POSITION_CAP: usize = 512;
+
 /// Cache file bytes up to the entry list, as `save_disk_cache_locked` writes them.
 fn cache_header(model_name: &str, dim: u32, revision: &str, count: u32) -> Vec<u8> {
 	let mut buf = Vec::new();
@@ -43,13 +48,18 @@ fn write_cache_file(bytes: &[u8]) {
 	std::fs::write(&path, bytes).expect("write cache file");
 }
 
-/// Drop the keys a test put into the process-wide map, in both structures.
-fn forget_keys(keys: &[u64]) {
-	let mut map = cache().write().unwrap();
-	for key in keys {
-		map.vectors.remove(key);
+/// Drops the keys a test put into the process-wide map when the test ends,
+/// however it ends: a failed assertion must not leak keys into later tests.
+struct ForgetKeys(Vec<u64>);
+
+impl Drop for ForgetKeys {
+	fn drop(&mut self) {
+		let mut map = cache().write().unwrap();
+		for key in &self.0 {
+			map.vectors.remove(key);
+		}
+		map.order.retain(|key| !self.0.contains(key));
 	}
-	map.order.retain(|key| !keys.contains(key));
 }
 
 #[test]
@@ -239,6 +249,53 @@ fn chunk_by_chars_of_whitespace_only_text_is_empty() {
 	assert!(chunk_by_chars("  \n\t ", 10).is_empty());
 }
 
+/// A byte-level BPE can start a token on a continuation byte of a multi-byte
+/// character, so a cut taken at a token start must move back to the character
+/// start: slicing through a character would panic, and release builds abort on
+/// panic.
+#[test]
+fn split_at_token_offsets_never_cuts_inside_a_character() {
+	// "é☃x" is 2 + 3 + 1 bytes; one token per byte puts token starts inside
+	// both multi-byte characters.
+	let text = "é☃x";
+	let offsets: Vec<(usize, usize)> = (0..text.len()).map(|byte| (byte, byte + 1)).collect();
+	const CONTENT_CAP: usize = 3;
+
+	// One token per byte is also what a piece counts when it is encoded alone.
+	let pieces = split_at_token_offsets(text, &offsets, CONTENT_CAP, |piece| piece.len());
+
+	assert_eq!(pieces.concat(), text, "the pieces tile the text");
+	for piece in &pieces {
+		assert!(
+			piece.len() <= CONTENT_CAP,
+			"piece of {} tokens is past the {CONTENT_CAP}-token window: {piece}",
+			piece.len()
+		);
+	}
+}
+
+/// A piece is embedded on its own, so a window that fits in the text can still
+/// be too big out of its context: the cutter has to hand tokens back.
+#[test]
+fn split_at_token_offsets_shortens_a_window_until_the_piece_fits_alone() {
+	// One token per byte, and a piece counts double on its own, so a three-token
+	// window is over the cap until it is handed back to a single token.
+	let text = "abcdefghij";
+	let offsets: Vec<(usize, usize)> = (0..text.len()).map(|byte| (byte, byte + 1)).collect();
+	const CONTENT_CAP: usize = 3;
+
+	let pieces = split_at_token_offsets(text, &offsets, CONTENT_CAP, |piece| piece.len() * 2);
+
+	assert_eq!(pieces.concat(), text, "the pieces tile the text");
+	for piece in &pieces {
+		assert!(
+			piece.len() * 2 <= CONTENT_CAP,
+			"piece of {} tokens alone is past the {CONTENT_CAP}-token window: {piece}",
+			piece.len() * 2
+		);
+	}
+}
+
 /// The model's own tokenizer decides the cuts, so the service must be joined.
 #[tokio::test]
 #[serial_test::serial(embed_model)]
@@ -258,16 +315,17 @@ async fn chunk_to_token_limit_cuts_at_token_boundaries_and_drops_nothing() {
 	let encoded = tok.encode(trimmed, false).expect("encode text");
 	let offsets = encoded.get_offsets();
 	assert!(
-		encoded.len() > 3 * CONTENT_CAP && encoded.len() > 512,
+		encoded.len() > 3 * CONTENT_CAP && encoded.len() > MODEL_POSITION_CAP,
 		"the text must span three windows and pass the tokenizer's truncation point: {} tokens",
 		encoded.len()
 	);
 
 	let chunks = chunk_to_token_limit(&text, WINDOW);
-	assert_eq!(
+	assert!(
+		chunks.len() >= encoded.len().div_ceil(CONTENT_CAP),
+		"a window is never merged into its neighbour: {} chunks for {} tokens",
 		chunks.len(),
-		encoded.len().div_ceil(CONTENT_CAP),
-		"one chunk per window of the whole text"
+		encoded.len()
 	);
 
 	// Each chunk covers at most one window of the whole text's tokens, together
@@ -306,9 +364,45 @@ async fn chunk_to_token_limit_cuts_at_token_boundaries_and_drops_nothing() {
 	assert!(chunk_to_token_limit("   \n ", 64).is_empty());
 }
 
-#[test]
-#[serial_test::serial(embed_disk_cache)]
+/// A piece is embedded on its own, and the model's byte-level BPE counts it
+/// differently out of its context, so it must still fit the window it was cut
+/// for — for every script, not only the ASCII the other test uses.
+#[tokio::test]
 #[serial_test::serial(embed_model)]
+async fn chunk_to_token_limit_fits_every_multibyte_piece_when_encoded_alone() {
+	shared().await.expect("join the shared embedding service");
+	let tok = tokenizer().expect("service exposes the model tokenizer");
+
+	const SMALL_WINDOW: usize = 64;
+	for text in [
+		"привет мир как дела ".repeat(80),
+		"你好世界这是一个测试".repeat(80),
+		"🙂🚀🎉 ".repeat(80),
+	] {
+		for window in [EMBED_MAX_INPUT_TOKENS, SMALL_WINDOW] {
+			let content_cap = window - 2;
+			let chunks = chunk_to_token_limit(&text, window);
+			for piece in &chunks {
+				let alone = tok.encode(piece.as_str(), false).expect("encode piece").len();
+				assert!(
+					alone <= content_cap,
+					"piece of {alone} tokens is past the {content_cap}-token window: {piece}"
+				);
+			}
+			let without_whitespace = |value: &str| value.chars().filter(|c| !c.is_whitespace()).collect::<String>();
+			assert_eq!(
+				without_whitespace(&chunks.concat()),
+				without_whitespace(text.trim()),
+				"the chunks must keep the whole text"
+			);
+		}
+	}
+}
+
+// Both keys: the model tests resolve the same process-wide data dir, so none may
+// run while this sandbox is installed.
+#[test]
+#[serial_test::serial(embed_disk_cache, embed_model)]
 fn load_disk_cache_without_a_file_adds_nothing() {
 	let _data = SharedDataDir::new();
 
@@ -317,11 +411,11 @@ fn load_disk_cache_without_a_file_adds_nothing() {
 }
 
 #[test]
-#[serial_test::serial(embed_disk_cache)]
-#[serial_test::serial(embed_model)]
+#[serial_test::serial(embed_disk_cache, embed_model)]
 fn load_disk_cache_merges_entries_without_overwriting_in_memory_ones() {
 	let _data = SharedDataDir::new();
 	let (from_file, in_memory) = (0xB0B_u64, 0xA11CE_u64);
+	let _cleanup = ForgetKeys(vec![from_file, in_memory]);
 	let mut bytes = cache_header(MODEL_NAME, EMBED_DIM as u32, MODEL_REVISION, 2);
 	bytes.extend(cache_entry(in_memory, 0.25));
 	bytes.extend(cache_entry(from_file, 0.5));
@@ -337,16 +431,14 @@ fn load_disk_cache_merges_entries_without_overwriting_in_memory_ones() {
 		assert_eq!(map.vectors[&in_memory], vec![9.0; EMBED_DIM]);
 		assert_eq!(map.vectors[&from_file], vec![0.5; EMBED_DIM]);
 	}
-
-	forget_keys(&[in_memory, from_file]);
 }
 
 #[test]
-#[serial_test::serial(embed_disk_cache)]
-#[serial_test::serial(embed_model)]
+#[serial_test::serial(embed_disk_cache, embed_model)]
 fn load_disk_cache_rejects_a_foreign_file_and_adds_nothing() {
 	let _data = SharedDataDir::new();
 	let key = 0xDEAD_u64;
+	let _cleanup = ForgetKeys(vec![key]);
 	let entry = cache_entry(key, 0.5);
 	let other_revision = "z".repeat(MODEL_REVISION.len());
 
@@ -394,11 +486,11 @@ fn load_disk_cache_rejects_a_foreign_file_and_adds_nothing() {
 }
 
 #[test]
-#[serial_test::serial(embed_disk_cache)]
-#[serial_test::serial(embed_model)]
-fn load_disk_cache_fails_on_a_truncated_file() {
+#[serial_test::serial(embed_disk_cache, embed_model)]
+fn load_disk_cache_fails_on_a_truncated_file_and_keeps_the_entries_before_the_cut() {
 	let _data = SharedDataDir::new();
 	let (first, second) = (0xF1_u64, 0xF2_u64);
+	let _cleanup = ForgetKeys(vec![first, second]);
 	let mut bytes = cache_header(MODEL_NAME, EMBED_DIM as u32, MODEL_REVISION, 2);
 	bytes.extend(cache_entry(first, 0.1));
 	bytes.extend(&cache_entry(second, 0.2)[..10]);
@@ -406,18 +498,28 @@ fn load_disk_cache_fails_on_a_truncated_file() {
 
 	assert!(
 		load_disk_cache(MODEL_REVISION).is_err(),
-		"a file cut mid-entry is an error, not a partial load"
+		"a file cut mid-entry is an error"
 	);
 
-	forget_keys(&[first, second]);
+	// The loader merges each entry as it reads it, so the complete entry
+	// before the cut is already in memory; only the cut one is missing.
+	{
+		let map = cache().read().unwrap();
+		assert_eq!(
+			map.vectors[&first],
+			vec![0.1; EMBED_DIM],
+			"the entry before the cut is kept"
+		);
+		assert!(!map.vectors.contains_key(&second), "the cut entry contributes nothing");
+	}
 }
 
 #[test]
-#[serial_test::serial(embed_disk_cache)]
-#[serial_test::serial(embed_model)]
+#[serial_test::serial(embed_disk_cache, embed_model)]
 fn save_disk_cache_locked_skips_while_another_writer_holds_the_lock() {
 	let _data = SharedDataDir::new();
 	let key = 0x5AFE_u64;
+	let _cleanup = ForgetKeys(vec![key]);
 	cache().write().unwrap().insert(key, vec![0.75; EMBED_DIM]);
 
 	{
@@ -437,13 +539,10 @@ fn save_disk_cache_locked_skips_while_another_writer_holds_the_lock() {
 		0,
 		"the entry is already in memory, so the reload adds nothing"
 	);
-
-	forget_keys(&[key]);
 }
 
 #[test]
-#[serial_test::serial(embed_disk_cache)]
-#[serial_test::serial(embed_model)]
+#[serial_test::serial(embed_disk_cache, embed_model)]
 fn save_disk_cache_locked_gives_up_when_the_cache_path_cannot_resolve() {
 	// A data directory that is a file: nothing can be created under it
 	let dir = tempfile::tempdir().expect("tempdir");

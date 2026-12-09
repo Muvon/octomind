@@ -240,13 +240,56 @@ async fn second_participant_becomes_a_client_of_the_owner() {
 
 	// The client's tokenizer came over the wire; it must chunk like the owner's.
 	assert_eq!(
-		second.tokenizer.encode("shared model", false).unwrap().len(),
-		first.tokenizer.encode("shared model", false).unwrap().len()
+		second.whole_text_tokenizer.encode("shared model", false).unwrap().len(),
+		first.whole_text_tokenizer.encode("shared model", false).unwrap().len()
+	);
+
+	// Chunking counts a whole text, so neither role may expose the model's
+	// truncation.
+	assert!(
+		first.whole_text_tokenizer.get_truncation().is_none(),
+		"the owner must count a whole text"
+	);
+	assert!(
+		second.whole_text_tokenizer.get_truncation().is_none(),
+		"the client must count a whole text"
 	);
 
 	// Same text through the owner's local path must be bit-identical.
 	let local = super::super::embed_local(&texts).await.expect("local embed");
 	assert_eq!(local[0], remote[0]);
+}
+
+/// The handshake carries the owner's tokenizer as loaded, cap included, so the
+/// client has to clear truncation for itself or its chunks stop at the model's
+/// limit.
+#[tokio::test]
+#[serial_test::serial(embed_model)]
+async fn a_client_exposes_a_parsed_tokenizer_without_truncation() {
+	let model = super::super::model().await.expect("model");
+	let parsed: Tokenizer = model
+		.tokenizer
+		.to_string(false)
+		.expect("serialize tokenizer")
+		.parse()
+		.expect("parse tokenizer");
+	assert!(
+		parsed.get_truncation().is_some(),
+		"the handshake keeps the model's truncation"
+	);
+
+	let elected = Elected::new(
+		Role::Client(Client {
+			addr: SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::LOCALHOST, 1)),
+			token: String::new(),
+		}),
+		model.revision.clone(),
+		Arc::new(parsed),
+	);
+	assert!(
+		elected.whole_text_tokenizer.get_truncation().is_none(),
+		"the client must count a whole text"
+	);
 }
 
 /// An owner that died without cleaning up must not strand everyone else: the

@@ -296,13 +296,10 @@ async fn spawn_token_endpoint(
 	(format!("http://{addr}/token"), handle)
 }
 
-/// A port nothing listens on: bound, then released.
-async fn closed_port() -> String {
-	let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("bind");
-	let addr = listener.local_addr().expect("address");
-	drop(listener);
-	format!("http://{addr}/token")
-}
+/// An endpoint nothing listens on, and nothing can: port 1 is below the
+/// ephemeral range and binding it needs privileges, so no concurrent test's
+/// `bind(0)` can ever land there.
+const NOTHING_LISTENS: &str = "http://127.0.0.1:1/token";
 
 #[tokio::test]
 async fn token_exchange_posts_the_form_encoded_grant() {
@@ -387,7 +384,7 @@ async fn token_exchange_reports_an_oauth_error_without_description() {
 		.await
 		.expect_err("rejected exchange");
 
-	assert_eq!(err, "invalid_client - ");
+	assert_eq!(err, "invalid_client");
 	endpoint.await.expect("token request served");
 }
 
@@ -485,7 +482,7 @@ async fn token_exchange_url_encoded_response_without_access_token_is_an_error() 
 #[tokio::test]
 async fn token_exchange_reports_a_network_failure() {
 	let mut config = test_config();
-	config.token_url = closed_port().await;
+	config.token_url = NOTHING_LISTENS.to_string();
 
 	let err = exchange_code_for_token(&config, "c", "v", "http://127.0.0.1:1/cb")
 		.await

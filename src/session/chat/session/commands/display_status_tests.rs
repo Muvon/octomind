@@ -16,9 +16,9 @@
 //! jobs and monitors, the jobs and agents views, and every workflow answer.
 //! Rendered in a child process so the frame can be asserted on.
 
+use super::render_support;
 use super::*;
 use serde_json::json;
-use std::process::Command;
 
 /// Selects the case the child renders.
 const CASE_ENV: &str = "OCTOMIND_STATUS_RENDER_CASE";
@@ -154,28 +154,9 @@ fn render_child() {
 	crate::println!("@@end@@");
 }
 
+/// The frame of one case, drawn in a child process.
 fn render(case: &str) -> String {
-	let mut command = Command::new(std::env::current_exe().expect("test binary path"));
-	command
-		.args(["--exact", CHILD, "--nocapture", "--test-threads", "1"])
-		.env(CASE_ENV, case)
-		.env("CLICOLOR_FORCE", "0")
-		.env("TERM", "xterm-256color")
-		.env("NO_COLOR", "1");
-	let out = command.output().expect("spawn the test binary");
-	assert!(
-		out.status.success(),
-		"child failed for {case}: {}",
-		String::from_utf8_lossy(&out.stderr)
-	);
-	let stdout = String::from_utf8(out.stdout).expect("utf-8 output");
-	let (_, rest) = stdout
-		.split_once("@@begin@@\n")
-		.unwrap_or_else(|| panic!("child rendered nothing for {case}: {stdout:?}"));
-	let (frame, _) = rest
-		.split_once("@@end@@")
-		.unwrap_or_else(|| panic!("child did not close the frame for {case}: {rest:?}"));
-	frame.to_string()
+	render_support::render(CASE_ENV, CHILD, case, false)
 }
 
 #[test]

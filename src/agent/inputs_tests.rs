@@ -20,6 +20,8 @@
 
 use super::*;
 use crate::directories::test_support::SharedDataDir;
+#[cfg(unix)]
+use crate::session::chat::test_support::StdinNullGuard;
 
 // --- key extraction ---------------------------------------------------------
 
@@ -210,39 +212,6 @@ async fn resolve_env_vars_without_placeholders_is_passthrough() {
 }
 
 // --- interactive prompt paths (stdin at EOF) -------------------------------
-
-/// Replace fd 0 with `/dev/null` for the duration of a test so the blocking
-/// `prompt_user` stdin read returns EOF immediately and deterministically,
-/// whatever stdin the test harness inherited.
-#[cfg(unix)]
-struct StdinNullGuard {
-	saved_fd: i32,
-}
-
-#[cfg(unix)]
-impl StdinNullGuard {
-	#[cfg(unix)]
-	fn new() -> Self {
-		use std::os::unix::io::AsRawFd;
-		let saved_fd = unsafe { libc::dup(0) };
-		assert!(saved_fd >= 0, "failed to dup stdin for the guard");
-		let devnull = std::fs::File::open("/dev/null").expect("open /dev/null");
-		unsafe {
-			assert!(libc::dup2(devnull.as_raw_fd(), 0) == 0, "failed to redirect stdin");
-		}
-		Self { saved_fd }
-	}
-}
-
-#[cfg(unix)]
-impl Drop for StdinNullGuard {
-	fn drop(&mut self) {
-		unsafe {
-			assert!(libc::dup2(self.saved_fd, 0) == 0, "failed to restore stdin");
-			libc::close(self.saved_fd);
-		}
-	}
-}
 
 #[cfg(unix)]
 #[tokio::test]

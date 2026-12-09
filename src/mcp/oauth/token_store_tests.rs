@@ -266,24 +266,19 @@ async fn clear_token_survives_a_revocation_endpoint_that_rejects() {
 	assert_eq!(load_token(server).await.unwrap(), None);
 }
 
+/// An endpoint nothing listens on, and nothing can: port 1 is below the
+/// ephemeral range and binding it needs privileges, so no concurrent test's
+/// `bind(0)` can ever land there.
+const NOTHING_LISTENS: &str = "http://127.0.0.1:1/revoke";
+
 #[tokio::test]
 async fn clear_token_survives_an_unreachable_revocation_endpoint() {
 	let server = "revoke-unreachable";
 	save_token(server, &meta_for(server, 0)).await.unwrap();
-	// Bind and release: nothing listens on this port any more.
-	let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("bind");
-	let addr = listener.local_addr().expect("address");
-	drop(listener);
 
-	clear_token(
-		server,
-		true,
-		Some(&format!("http://{addr}/revoke")),
-		Some("client-1"),
-		Some("secret-1"),
-	)
-	.await
-	.expect("clear with an unreachable revocation endpoint");
+	clear_token(server, true, Some(NOTHING_LISTENS), Some("client-1"), Some("secret-1"))
+		.await
+		.expect("clear with an unreachable revocation endpoint");
 
 	assert_eq!(load_token(server).await.unwrap(), None);
 }

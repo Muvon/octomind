@@ -52,6 +52,9 @@ pub enum TokenStoreError {
 }
 
 async fn lock_file(name: String) -> Result<File> {
+	// Resolve on the calling thread: the test override of `keystore_path`
+	// (`tests::test_keystore_path`) is thread-local, so the blocking task must
+	// never resolve the path itself.
 	let path = keystore_path()?.with_file_name(name);
 	tokio::task::spawn_blocking(move || atomic_file::lock(&path)).await?
 }

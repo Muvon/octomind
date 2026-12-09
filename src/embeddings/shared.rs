@@ -167,10 +167,28 @@ pub(super) enum Role {
 pub(super) struct Elected {
 	pub(super) role: Role,
 	pub(super) revision: String,
-	pub(super) tokenizer: Arc<Tokenizer>,
+	/// The service tokenizer with truncation switched off, so a whole text is
+	/// counted and cut, not only the part the model accepts.
+	pub(super) whole_text_tokenizer: Arc<Tokenizer>,
 }
 
 impl Elected {
+	/// Adopt the service with the tokenizer it hands out: the owner serialized
+	/// the model's own, a client parsed that same one, so both sides cut text
+	/// identically. Truncation is cleared here, not in the handshake, so a new
+	/// client of an older owner keeps working.
+	pub(super) fn new(role: Role, revision: String, tokenizer: Arc<Tokenizer>) -> Self {
+		let mut whole_text_tokenizer = (*tokenizer).clone();
+		whole_text_tokenizer
+			.with_truncation(None)
+			.expect("clearing truncation parameters cannot fail");
+		Self {
+			role,
+			revision,
+			whole_text_tokenizer: Arc::new(whole_text_tokenizer),
+		}
+	}
+
 	pub(super) fn is_live(&self) -> bool {
 		match &self.role {
 			Role::Owner(task) => !task.is_finished(),
@@ -234,11 +252,7 @@ async fn join_at(path: &Path) -> Result<Elected> {
 					"embeddings: using shared model owned by pid {} (no local weights loaded)",
 					existing.pid
 				);
-				return Ok(Elected {
-					role: Role::Client(client),
-					revision: hello.revision,
-					tokenizer: Arc::new(tokenizer),
-				});
+				return Ok(Elected::new(Role::Client(client), hello.revision, Arc::new(tokenizer)));
 			}
 			Err(error) if is_disconnected(&error) => std::fs::remove_file(path)?,
 			Err(error) => return Err(error),
@@ -266,11 +280,11 @@ async fn join_at(path: &Path) -> Result<Elected> {
 		"embeddings: elected owner of the shared model on port {}",
 		endpoint.port
 	);
-	Ok(Elected {
-		role: Role::Owner(task),
-		revision: model.revision.clone(),
-		tokenizer: Arc::clone(&model.tokenizer),
-	})
+	Ok(Elected::new(
+		Role::Owner(task),
+		model.revision.clone(),
+		Arc::clone(&model.tokenizer),
+	))
 }
 
 fn serve(listener: TcpListener, token: String, hello: Hello) -> Result<AbortOnDropHandle<()>> {

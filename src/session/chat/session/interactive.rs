@@ -1003,7 +1003,7 @@ pub async fn run_interactive_session(args: &super::params::GenericSessionArgs, c
 
 					// Start animation early to provide visual feedback during pre-processing
 					// (skill activation, layer processing, compression checks)
-					// api_executor will stop and restart with proper cost/context values
+					// api_executor takes no values here: it restarts the animation for each request round
 					let animation_manager = crate::session::chat::animation_manager::get_animation_manager();
 					animation_manager.set_cancel_receiver(operation_rx.clone());
 					animation_manager

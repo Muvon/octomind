@@ -33,6 +33,9 @@ pub mod skill;
 pub mod skill_auto;
 
 #[cfg(test)]
+mod fake_mcp_server;
+
+#[cfg(test)]
 mod skill_tests;
 
 pub use capability::execute_capability_command;

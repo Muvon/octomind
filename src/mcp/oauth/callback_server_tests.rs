@@ -358,14 +358,6 @@ async fn next_question(
 	}
 }
 
-/// A port nothing listens on yet: bound, then released.
-async fn free_port() -> u16 {
-	let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-	let port = listener.local_addr().unwrap().port();
-	drop(listener);
-	port
-}
-
 /// Act as the browser: send the callback request the authorization server redirects to.
 async fn send_callback(callback_url: &str, query: &str) -> String {
 	let url = Url::parse(callback_url).expect("callback url");
@@ -389,8 +381,9 @@ async fn start_callback_server_completes_a_client_accepted_sign_in() {
 		r#"{"access_token":"flow-token","token_type":"bearer","expires_in":3600,"refresh_token":"flow-refresh","scope":["mcp:read"]}"#,
 	)
 	.await;
-	let port = free_port().await;
-	let mut config = config_with_callback(&format!("http://127.0.0.1:{port}/oauth/callback"));
+	// Port 0: the server binds whatever the OS gives it and the authorization
+	// URL carries that real address.
+	let mut config = config_with_callback("http://127.0.0.1:0/oauth/callback");
 	config.token_url = token_url;
 
 	let mut frames = client_session(&session);
@@ -423,7 +416,8 @@ async fn start_callback_server_completes_a_client_accepted_sign_in() {
 		.map(|(key, value)| (key.to_string(), value.to_string()))
 		.collect();
 	assert_eq!(params["state"], "flow-state");
-	assert_eq!(params["redirect_uri"], config.callback_url);
+	let callback_url = &params["redirect_uri"];
+	assert_ne!(callback_url, &config.callback_url, "the bound port must replace port 0");
 	assert_eq!(params["code_challenge_method"], "S256");
 	assert!(!params["code_challenge"].is_empty());
 	assert!(crate::mcp::elicitation::resolve(
@@ -432,7 +426,7 @@ async fn start_callback_server_completes_a_client_accepted_sign_in() {
 		rmcp::model::ElicitResult::new(ElicitationAction::Accept)
 	));
 
-	let response = send_callback(&config.callback_url, "?code=flow-code&state=flow-state").await;
+	let response = send_callback(callback_url, "?code=flow-code&state=flow-state").await;
 	assert!(response.contains("OK - Authorization Successful"), "{response}");
 
 	let result = flow.await.expect("flow task").expect("callback result");
@@ -463,8 +457,7 @@ async fn start_callback_server_completes_a_client_accepted_sign_in() {
 async fn start_callback_server_cancels_when_the_client_declines() {
 	let server_name = format!("cb-decline-{}", uuid::Uuid::new_v4());
 	let session = format!("cb-decline-session-{}", uuid::Uuid::new_v4());
-	let port = free_port().await;
-	let config = config_with_callback(&format!("http://127.0.0.1:{port}/oauth/callback"));
+	let config = config_with_callback("http://127.0.0.1:0/oauth/callback");
 
 	let mut frames = client_session(&session);
 	let flow_config = config.clone();

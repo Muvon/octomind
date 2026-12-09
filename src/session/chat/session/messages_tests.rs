@@ -106,7 +106,13 @@ fn disabled_spending_limits_continue_and_request_checkpoint_tracks_cost() {
 }
 
 #[test]
+#[serial_test::serial]
 fn spending_thresholds_stop_execution_only_when_exceeded() {
+	// Over a threshold the session asks the user: stdin at /dev/null so the
+	// answer is the non-interactive decline whatever stdin the harness inherited.
+	#[cfg(unix)]
+	let _stdin = crate::session::chat::test_support::StdinNullGuard::new();
+
 	let mut session = ChatSession::for_tests(Vec::new());
 	let mut config = crate::session::chat::test_support::fake_provider_config();
 
@@ -137,7 +143,13 @@ fn spending_thresholds_stop_execution_only_when_exceeded() {
 }
 
 #[test]
+#[serial_test::serial]
 fn session_spending_threshold_trips_at_the_limit_and_not_just_below() {
+	// At the limit the session asks the user: stdin at /dev/null so the answer
+	// is the non-interactive decline whatever stdin the harness inherited.
+	#[cfg(unix)]
+	let _stdin = crate::session::chat::test_support::StdinNullGuard::new();
+
 	let mut session = ChatSession::for_tests(Vec::new());
 	let mut config = crate::session::chat::test_support::fake_provider_config();
 	config.max_session_spending_threshold = 1.0;
@@ -173,6 +185,10 @@ fn request_spending_threshold_continues_while_under_its_limit() {
 #[test]
 fn mid_turn_user_message_attaches_media_a_permissive_model_accepts() {
 	let mut session = ChatSession::for_tests(Vec::new());
+	// Depends on octolib's reference table: `provider_supports_vision`
+	// (model_utils.rs) treats a model the table does not list as permissive. If
+	// this fails, octolib started listing this name — the permissive rule is
+	// what is under test, so pick another name it does not know.
 	session.model = "openrouter:vendor/totally-unknown-model-xyz".to_string();
 
 	session
@@ -195,6 +211,9 @@ fn mid_turn_user_message_attaches_media_a_permissive_model_accepts() {
 #[test]
 fn mid_turn_user_message_drops_media_a_text_only_model_refuses() {
 	let mut session = ChatSession::for_tests(Vec::new());
+	// Depends on octolib's reference table: it lists deepseek-v4-pro as
+	// text-only. If this fails the table changed — the drop path needs a model
+	// the table still refuses, not a change here.
 	session.model = "deepseek:deepseek-v4-pro".to_string();
 
 	session
@@ -237,24 +256,30 @@ fn assistant_message_calibrates_the_prompt_estimate_against_reported_tokens() {
 	session.cached_tools = Some(Vec::new());
 	session.add_user_message(&"word ".repeat(4000)).unwrap();
 
-	let exchange = ProviderExchange::new(
-		serde_json::json!({}),
-		serde_json::json!({}),
-		Some(usage(Some(0.1), 4000)),
-		"test",
-	);
+	// The estimate the reply is calibrated against is taken over the transcript
+	// as it stands before the reply is appended, and the provider reports the
+	// prompt it billed: input plus cache read plus cache write.
+	let estimate = session.raw_context_estimate().expect("tool definitions cached");
+	let reported = usage(Some(0.1), 4000);
+	let actual = reported.input_tokens + reported.cache_read_tokens + reported.cache_write_tokens;
+
+	let exchange = ProviderExchange::new(serde_json::json!({}), serde_json::json!({}), Some(reported), "test");
 	session
 		.add_assistant_message("answer", Some(exchange), &config, "assistant")
 		.unwrap();
 
+	// First sample: the factor is the clamped ratio itself, not a smoothed one.
 	let factor = session.prompt_calibration.expect("prompt calibration recorded");
-	assert!((0.5..=2.0).contains(&factor), "factor out of bounds: {factor}");
+	assert_eq!(factor, (actual as f64 / estimate as f64).clamp(0.5, 2.0));
 }
 
 #[test]
 fn assistant_message_moves_the_cache_marker_to_the_latest_user_message() {
 	let mut session = ChatSession::for_tests(Vec::new());
 	let config = crate::session::chat::test_support::fake_provider_config();
+	// Depends on octolib's reference table: the Anthropic provider reports
+	// claude-sonnet-4-6 as cacheable, which is what moves the marker. If this
+	// fails the table changed — pick a model it still marks cacheable.
 	session.session.info.model = "anthropic:claude-sonnet-4-6".to_string();
 	session.add_user_message("first").unwrap();
 

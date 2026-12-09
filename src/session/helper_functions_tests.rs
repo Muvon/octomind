@@ -210,6 +210,23 @@ async fn get_os_info_names_the_platform_it_runs_on() {
 			"os_info: {os_info}"
 		);
 	}
+
+	if cfg!(windows) {
+		// No OS-specific section is asserted on Windows because `get_os_info`
+		// adds one only when `wmic` or `uname -r` resolves, and neither does on
+		// current Windows: `wmic` is removed and `uname` is not a Windows
+		// command. The prefix is all the function produces there.
+		assert_eq!(
+			os_info,
+			format!(
+				"os: {}, arch: {}, family: {}",
+				env::consts::OS,
+				env::consts::ARCH,
+				env::consts::FAMILY
+			),
+			"os_info: {os_info}"
+		);
+	}
 }
 
 #[tokio::test]

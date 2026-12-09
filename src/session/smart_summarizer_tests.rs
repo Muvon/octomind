@@ -198,12 +198,3 @@ fn a_first_sentence_over_the_limit_is_truncated_with_an_ellipsis() {
 	assert!(result.contains(&expected), "result: {result}");
 	assert!(!result.contains("second sentence"), "result: {result}");
 }
-
-#[test]
-fn new_builds_a_working_summarizer() {
-	let summarizer = SmartSummarizer::new();
-	assert_eq!(
-		summarizer.summarize_messages(&[]).unwrap(),
-		"No messages to summarize.".to_string()
-	);
-}

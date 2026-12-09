@@ -1170,7 +1170,7 @@ pub fn display_prompt(output: &CommandOutput) {
 						} else {
 							block_close_ok("/prompt", None);
 						}
-					} else if let Some(error) = data.get("error").and_then(|v| v.as_str()) {
+					} else {
 						if let Some(available) = data.get("available_prompts").and_then(|v| v.as_array()) {
 							if !available.is_empty() {
 								block_section("available");
@@ -1181,6 +1181,9 @@ pub fn display_prompt(output: &CommandOutput) {
 								}
 							}
 						}
+						// Every failure closes the block it opened, with the error it carries
+						// or the same fallback `display_run` uses.
+						let error = data.get("error").and_then(|v| v.as_str()).unwrap_or(UNKNOWN_ERROR);
 						block_close_err("/prompt", error);
 					}
 					println!();
@@ -1265,7 +1268,7 @@ pub fn display_run(output: &CommandOutput, config: &Config, role: &str) {
 								}
 							}
 						}
-						let error = data.get("error").and_then(|v| v.as_str()).unwrap_or("unknown error");
+						let error = data.get("error").and_then(|v| v.as_str()).unwrap_or(UNKNOWN_ERROR);
 						block_close_err("/run", error);
 						println!();
 					} else if let Some(true) = data.get("success").and_then(|v| v.as_bool()) {
@@ -2389,7 +2392,7 @@ pub(super) fn display_schedule(output: &CommandOutput) {
 		match subcommand {
 			"error" => {
 				block_open("/schedule", None);
-				let msg = data.get("message").and_then(|v| v.as_str()).unwrap_or("unknown error");
+				let msg = data.get("message").and_then(|v| v.as_str()).unwrap_or(UNKNOWN_ERROR);
 				block_close_err("/schedule", msg);
 				println!();
 			}
@@ -2745,7 +2748,7 @@ pub(super) fn display_workflow(output: &CommandOutput) {
 		}
 		"error" => {
 			block_open("/workflow", None);
-			let msg = data.get("message").and_then(|v| v.as_str()).unwrap_or("unknown error");
+			let msg = data.get("message").and_then(|v| v.as_str()).unwrap_or(UNKNOWN_ERROR);
 			block_close_err("/workflow", msg);
 			println!();
 		}
@@ -2779,7 +2782,7 @@ pub(super) fn display_skill(output: &CommandOutput) {
 			}
 			"error" => {
 				block_open("/skill", None);
-				let msg = data.get("message").and_then(|v| v.as_str()).unwrap_or("unknown error");
+				let msg = data.get("message").and_then(|v| v.as_str()).unwrap_or(UNKNOWN_ERROR);
 				block_close_err("/skill", msg);
 				println!();
 			}
@@ -2923,8 +2926,8 @@ pub fn display_plugin(output: &CommandOutput) {
 	println!();
 }
 
-/// Closing summary of a view that failed without saying why.
-const UNKNOWN_VIEW_ERROR: &str = "unknown error";
+/// Closing summary of an answer that failed without saying why.
+const UNKNOWN_ERROR: &str = "unknown error";
 
 /// Draw what a plugin described: its rows between an opening and a closing line.
 fn display_view(command: &str, view: &View) {
@@ -2948,7 +2951,7 @@ fn display_view(command: &str, view: &View) {
 	}
 	match view.status {
 		ViewStatus::Ok => block_close_ok(title, view.summary.as_deref()),
-		ViewStatus::Error => block_close_err(title, view.summary.as_deref().unwrap_or(UNKNOWN_VIEW_ERROR)),
+		ViewStatus::Error => block_close_err(title, view.summary.as_deref().unwrap_or(UNKNOWN_ERROR)),
 	}
 	println!();
 }
@@ -3319,6 +3322,10 @@ fn display_agent_status(data: &serde_json::Value) {
 	block_close_ok("/status agents", Some(&format!("{} total", total)));
 	println!();
 }
+
+#[cfg(test)]
+#[path = "display_render_support.rs"]
+mod render_support;
 
 #[cfg(test)]
 #[path = "display_render_tests.rs"]

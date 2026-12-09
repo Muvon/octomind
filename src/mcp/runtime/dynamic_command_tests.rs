@@ -14,11 +14,12 @@
 
 //! Tests for the `mcp` tool command surface (`execute_mcp_command`): the
 //! add/list/remove lifecycle on the dynamic registry plus every parameter
-//! validation arm. Connection-making actions (enable) are exercised only on
-//! their error paths — nothing here spawns a real server process.
+//! validation arm. The success paths of `enable` and `refresh` talk to an
+//! in-process fake MCP server — no interpreter, no child process.
 
 use super::*;
 use crate::directories::test_support::SharedDataDir;
+use crate::mcp::runtime::fake_mcp_server::{spawn_fake_mcp_server, FAKE_TOOL};
 use serial_test::serial;
 
 fn call(params: serde_json::Value) -> crate::mcp::McpToolCall {
@@ -633,53 +634,6 @@ async fn test_disable_config_server_in_session_registers_shadow() {
 	clear_all();
 }
 
-// ---------------------------------------------------------------------------
-// Fake stdio MCP server — a real transport for the enable/refresh success paths
-// ---------------------------------------------------------------------------
-
-/// Newline-delimited JSON-RPC MCP server over stdio: `server/discover`, legacy
-/// `initialize`, `tools/list` with a single `echo` tool, and `ping`.
-const FAKE_STDIO_SERVER: &str = r#"
-import json, sys
-
-def result(rid, res):
-    return json.dumps({"jsonrpc": "2.0", "id": rid, "result": res})
-
-def handle(req):
-    method = req.get("method")
-    rid = req.get("id")
-    if method == "server/discover":
-        return result(rid, {"resultType": "complete", "supportedVersions": ["2026-07-28"], "capabilities": {}, "ttlMs": 0, "cacheScope": "private"})
-    if method == "initialize":
-        return result(rid, {"protocolVersion": "2025-03-26", "capabilities": {}, "serverInfo": {"name": "octomind-fake-stdio", "version": "1.0"}, "instructions": "fake"})
-    if method == "tools/list":
-        return result(rid, {"tools": [{"name": "echo", "description": "echo tool", "inputSchema": {"type": "object"}}]})
-    if method == "ping":
-        return result(rid, {})
-    if rid is not None:
-        return json.dumps({"jsonrpc": "2.0", "id": rid, "error": {"code": -32601, "message": "method not found"}})
-    return None
-
-for line in sys.stdin:
-    line = line.strip()
-    if not line:
-        continue
-    try:
-        req = json.loads(line)
-    except ValueError:
-        continue
-    out = handle(req)
-    if out is not None:
-        sys.stdout.write(out + "\n")
-        sys.stdout.flush()
-"#;
-
-fn fake_stdio_server(name: &str, tag: &str) -> McpServerConfig {
-	let script = std::env::temp_dir().join(format!("octomind-test-dyn-stdio-{tag}-{}.py", std::process::id()));
-	std::fs::write(&script, FAKE_STDIO_SERVER).expect("write fake stdio server script");
-	McpServerConfig::stdin(name, "python3", vec![script.to_string_lossy().into_owned()], 10, vec![])
-}
-
 fn stored_function(name: &str) -> McpFunction {
 	McpFunction {
 		name: name.to_string(),
@@ -694,6 +648,7 @@ fn stored_function(name: &str) -> McpFunction {
 #[serial]
 async fn test_list_reports_http_and_stdio_config_servers() {
 	let _data = SharedDataDir::new();
+	let _registry = RegistryGuard { server: None };
 	clear_all();
 
 	let mut config = test_config();
@@ -718,26 +673,43 @@ async fn test_list_reports_http_and_stdio_config_servers() {
 	let msg = text_of(&result);
 	assert!(msg.contains("__dyntest_list_http [http] ✓ active"), "got: {msg}");
 	assert!(msg.contains("__dyntest_list_stdio [stdio] ✓ active"), "got: {msg}");
+}
 
-	clear_all();
+/// Removes the server this test registered, if any, and clears the registry
+/// when the test ends — panic or not, so a failed assertion cannot leave a
+/// connected server behind for the next test.
+struct RegistryGuard {
+	server: Option<String>,
+}
+
+impl Drop for RegistryGuard {
+	fn drop(&mut self) {
+		if let Some(server) = self.server.take() {
+			remove_server(&server);
+		}
+		clear_all();
+	}
 }
 
 #[tokio::test]
 #[serial]
-async fn test_enable_connects_a_stdio_server_and_keeps_every_tool_of_an_empty_filter() {
+async fn test_enable_connects_a_server_and_keeps_every_tool_of_an_empty_filter() {
 	let _data = SharedDataDir::new();
+	let _registry = RegistryGuard {
+		server: Some("__dyntest_enable".to_string()),
+	};
 	clear_all();
 	let config = test_config();
 
-	let server = fake_stdio_server("__dyntest_enable_stdio", "enable");
-	register_server(server).expect("register");
+	let url = spawn_fake_mcp_server().await;
+	register_server(McpServerConfig::http("__dyntest_enable", &url, 10, vec![])).expect("register");
 
 	let result = tokio::time::timeout(
 		std::time::Duration::from_secs(30),
 		execute_mcp_command(
 			&call(serde_json::json!({
 				"action": "enable",
-				"name": "__dyntest_enable_stdio",
+				"name": "__dyntest_enable",
 				"tools": []
 			})),
 			&config,
@@ -749,38 +721,39 @@ async fn test_enable_connects_a_stdio_server_and_keeps_every_tool_of_an_empty_fi
 	assert!(!is_err(&result), "enable failed: {}", text_of(&result));
 
 	// Outside a session the global registry keeps the server and its tools.
-	let functions = get_functions("__dyntest_enable_stdio").expect("enabled server keeps its functions");
+	let functions = get_functions("__dyntest_enable").expect("enabled server keeps its functions");
 	assert_eq!(functions.len(), 1, "an empty filter must keep every tool");
 	let tool = functions[0].name.clone();
 	let msg = text_of(&result);
 	assert!(
-		msg.contains("Server '__dyntest_enable_stdio' enabled with 1 tools"),
+		msg.contains("Server '__dyntest_enable' enabled with 1 tools"),
 		"got: {msg}"
 	);
 	assert!(msg.contains(&tool), "got: {msg}");
 	assert_eq!(
 		get_dynamic_server_name_by_tool(&tool).as_deref(),
-		Some("__dyntest_enable_stdio")
+		Some("__dyntest_enable")
 	);
 	assert!(list_servers()
 		.iter()
-		.any(|(name, _, enabled)| name == "__dyntest_enable_stdio" && *enabled));
-
-	remove_server("__dyntest_enable_stdio");
-	clear_all();
+		.any(|(name, _, enabled)| name == "__dyntest_enable" && *enabled));
 }
 
 #[tokio::test]
 #[serial]
 async fn test_refresh_stored_functions_drops_a_tool_the_server_no_longer_exposes() {
 	let _data = SharedDataDir::new();
+	let _registry = RegistryGuard {
+		server: Some("__dyntest_refresh".to_string()),
+	};
 	clear_all();
 
-	let server = fake_stdio_server("__dyntest_refresh_stdio", "refresh");
+	let url = spawn_fake_mcp_server().await;
+	let server = McpServerConfig::http("__dyntest_refresh", &url, 10, vec![]);
 	register_server(server.clone()).expect("register");
 	get_manager().write().unwrap().functions.insert(
-		"__dyntest_refresh_stdio".to_string(),
-		vec![stored_function("echo"), stored_function("gone")],
+		"__dyntest_refresh".to_string(),
+		vec![stored_function(FAKE_TOOL), stored_function("gone")],
 	);
 
 	tokio::time::timeout(std::time::Duration::from_secs(30), refresh_stored_functions(&server))
@@ -788,24 +761,24 @@ async fn test_refresh_stored_functions_drops_a_tool_the_server_no_longer_exposes
 		.expect("refresh must not hang")
 		.expect("refresh must succeed");
 
-	let names: Vec<String> = get_functions("__dyntest_refresh_stdio")
+	let names: Vec<String> = get_functions("__dyntest_refresh")
 		.expect("stored functions")
 		.iter()
 		.map(|f| f.name.clone())
 		.collect();
 	assert_eq!(
 		names,
-		vec!["echo".to_string()],
+		vec![FAKE_TOOL.to_string()],
 		"stale tools must not survive a refresh"
 	);
-
-	remove_server("__dyntest_refresh_stdio");
-	clear_all();
 }
 
 #[tokio::test]
 #[serial]
 async fn test_remove_server_of_a_never_started_server_still_unregisters_it() {
+	let _registry = RegistryGuard {
+		server: Some("__dyntest_never_started".to_string()),
+	};
 	clear_all();
 	// The cleanup of a server that never ran fails by design and is logged at
 	// debug level, so the log argument only runs with debug logging on.
@@ -823,6 +796,4 @@ async fn test_remove_server_of_a_never_started_server_still_unregisters_it() {
 	.expect("register");
 	assert!(remove_server("__dyntest_never_started").is_some());
 	assert!(list_servers().is_empty());
-
-	clear_all();
 }

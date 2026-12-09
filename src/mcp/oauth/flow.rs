@@ -177,11 +177,12 @@ pub async fn exchange_code_for_token(
 	if !status.is_success() {
 		// Try to parse OAuth error
 		if let Ok(oauth_err) = serde_json::from_str::<OAuthErrorResponse>(&text) {
-			return Err(format!(
-				"{} - {}",
-				oauth_err.error,
-				oauth_err.error_description.unwrap_or_default()
-			));
+			// RFC 6749 §5.2 makes error_description optional: without it the error
+			// code stands alone rather than trailing a dangling separator.
+			return Err(match oauth_err.error_description {
+				Some(description) => format!("{} - {}", oauth_err.error, description),
+				None => oauth_err.error,
+			});
 		}
 		return Err(format!("Token request failed: {} - {}", status, text));
 	}

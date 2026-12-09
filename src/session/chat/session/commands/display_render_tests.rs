@@ -18,10 +18,10 @@
 //! child process and asserted on the frame its payload produces — the padding
 //! and truncation code here is exactly where malformed width math bites.
 
+use super::render_support;
 use super::*;
 use crate::session::chat::session::commands::UsageWindow;
 use serde_json::json;
-use std::process::Command;
 
 /// Selects the cases the child renders, comma separated.
 const CASE_ENV: &str = "OCTOMIND_RENDER_CASE";
@@ -46,20 +46,7 @@ fn render_child() {
 /// Render the named cases in a child process and return each frame with its
 /// case name.
 fn render(cases: &[&str]) -> Vec<(String, String)> {
-	let mut command = Command::new(std::env::current_exe().expect("test binary path"));
-	command
-		.args(["--exact", CHILD, "--nocapture", "--test-threads", "1"])
-		.env(CASE_ENV, cases.join(","))
-		.env("CLICOLOR_FORCE", "0")
-		.env("TERM", "xterm-256color")
-		.env("NO_COLOR", "1");
-	let out = command.output().expect("spawn the test binary");
-	assert!(
-		out.status.success(),
-		"child failed for {cases:?}: {}",
-		String::from_utf8_lossy(&out.stderr)
-	);
-	let stdout = String::from_utf8(out.stdout).expect("utf-8 output");
+	let stdout = render_support::child_stdout(CASE_ENV, CHILD, &cases.join(","), false);
 	let (_, mut rest) = stdout
 		.split_once("@@case:")
 		.unwrap_or_else(|| panic!("child rendered nothing for {cases:?}: {stdout:?}"));
@@ -108,6 +95,26 @@ fn row<'a>(frame: &'a str, needle: &str) -> &'a str {
 		.lines()
 		.find(|line| line.contains(needle))
 		.unwrap_or_else(|| panic!("no line with {needle}: {frame}"))
+}
+
+/// The indented rows that belong to the entry `name`, up to the next line that
+/// is not indented. The entry is matched exactly — the text after the rail and
+/// its padding, up to the line's first two-space gap — so `bare` never matches
+/// `barely`; a frame without the entry fails the test instead of yielding an
+/// empty region.
+fn rows_under<'a>(frame: &'a str, name: &str) -> Vec<&'a str> {
+	let mut lines = frame.lines();
+	lines
+		.find(|line| line.trim_start_matches(['│', ' ']).split("  ").next() == Some(name))
+		.unwrap_or_else(|| panic!("no entry {name}: {frame}"));
+	lines.take_while(|line| line.starts_with("│   ")).collect()
+}
+
+/// The value a row carries after `key` and its padding.
+fn field<'a>(line: &'a str, key: &str) -> &'a str {
+	line.split_once(key)
+		.map(|(_, value)| value.trim())
+		.unwrap_or_else(|| panic!("no {key} in {line}"))
 }
 
 /// An arm that is handed another command's output draws nothing at all.
@@ -329,6 +336,14 @@ fn render_case(case: &str) {
 		"prompt-error-missing" => display_prompt(&CommandOutput::Prompt {
 			data: json!({"action": "execute", "success": false}),
 		}),
+		// A failure that can list the prompts but carries no error string.
+		"prompt-failed-list-without-error" => display_prompt(&CommandOutput::Prompt {
+			data: json!({
+				"action": "execute",
+				"success": false,
+				"available_prompts": ["estimate", "review"]
+			}),
+		}),
 		"prompt-bogus" => display_prompt(&CommandOutput::Prompt {
 			data: json!({"action": "bogus"}),
 		}),
@@ -480,6 +495,816 @@ fn render_case(case: &str) {
 		"usage-other" => display_usage(&CommandOutput::Help { commands: Vec::new() }),
 		"login-other" => display_login(&CommandOutput::Help { commands: Vec::new() }),
 		"share-other" => display_share(&CommandOutput::Help { commands: Vec::new() }),
+		// ── /done ──────────────────────────────────────────────────────
+		"done-all" => display_done(&CommandOutput::Done {
+			done: true,
+			memorized: Some(true),
+			summarized: Some(true),
+			saved: Some(true),
+		}),
+		"done-none" => display_done(&CommandOutput::Done {
+			done: false,
+			memorized: None,
+			summarized: None,
+			saved: None,
+		}),
+		// ── /run ───────────────────────────────────────────────────────
+		"run-list" => display_run(
+			&CommandOutput::Run {
+				command_executed: "list".to_string(),
+				data: json!({"action": "list", "commands": ["estimate", "review"]}),
+			},
+			&test_config(),
+			"assistant",
+		),
+		"run-list-empty" => display_run(
+			&CommandOutput::Run {
+				command_executed: "list".to_string(),
+				data: json!({"action": "list", "commands": []}),
+			},
+			&test_config(),
+			"assistant",
+		),
+		// A result with nothing for the markdown printer to style keeps the frame plain.
+		"run-success" => display_run(
+			&CommandOutput::Run {
+				command_executed: "estimate".to_string(),
+				data: json!({"action": "execute", "success": true, "result": "All good."}),
+			},
+			&test_config(),
+			"assistant",
+		),
+		"run-failed-list" => display_run(
+			&CommandOutput::Run {
+				command_executed: "bogus".to_string(),
+				data: json!({
+					"action": "execute",
+					"success": false,
+					"error": "unknown command",
+					"available_commands": ["estimate"]
+				}),
+			},
+			&test_config(),
+			"assistant",
+		),
+		// ── /prompt ────────────────────────────────────────────────────
+		"prompt-list" => display_prompt(&CommandOutput::Prompt {
+			data: json!({"action": "list", "prompts": [
+				{"name": "estimate", "description": "estimate a task"},
+				{"name": "review", "description": "review a diff"}
+			]}),
+		}),
+		"prompt-list-empty" => display_prompt(&CommandOutput::Prompt {
+			data: json!({"action": "list", "prompts": []}),
+		}),
+		"prompt-applied-name" => display_prompt(&CommandOutput::Prompt {
+			data: json!({"action": "execute", "success": true, "prompt_name": "estimate"}),
+		}),
+		"prompt-failed-list" => display_prompt(&CommandOutput::Prompt {
+			data: json!({
+				"action": "execute",
+				"success": false,
+				"error": "no such template",
+				"available_prompts": ["estimate", "review"]
+			}),
+		}),
+		// ── /plan ──────────────────────────────────────────────────────
+		"plan-full" => display_plan(&CommandOutput::Plan {
+			has_plan: true,
+			plan: None,
+			display: Some("Task 1: build\nTask 2: test".to_string()),
+			knowledge: vec![
+				"first knowledge entry\nwith a continuation line".to_string(),
+				"second entry".to_string(),
+			],
+		}),
+		"plan-empty" => display_plan(&CommandOutput::Plan {
+			has_plan: false,
+			plan: None,
+			display: None,
+			knowledge: Vec::new(),
+		}),
+		// ── /image and /video ──────────────────────────────────────────
+		"image-path" => display_image(&CommandOutput::Image {
+			image_attached: true,
+			path: Some("shot.png".to_string()),
+			error: None,
+		}),
+		"image-error" => display_image(&CommandOutput::Image {
+			image_attached: false,
+			path: None,
+			error: Some("no such file".to_string()),
+		}),
+		"image-clipboard" => display_image(&CommandOutput::Image {
+			image_attached: true,
+			path: Some("clipboard".to_string()),
+			error: None,
+		}),
+		"image-usage" => display_image(&CommandOutput::Image {
+			image_attached: false,
+			path: None,
+			error: None,
+		}),
+		"video-path" => display_video(&CommandOutput::Video {
+			video_attached: true,
+			path: Some("clip.mp4".to_string()),
+			error: None,
+		}),
+		"video-error" => display_video(&CommandOutput::Video {
+			video_attached: false,
+			path: None,
+			error: Some("unsupported codec".to_string()),
+		}),
+		"video-usage" => display_video(&CommandOutput::Video {
+			video_attached: false,
+			path: None,
+			error: None,
+		}),
+		// ── /model, /effort, /role, /loglevel ──────────────────────────
+		"model-changed" => display_model(&CommandOutput::Model {
+			old_model: Some("ollama:old".to_string()),
+			new_model: "ollama:new".to_string(),
+			changed: true,
+			saved: Some(false),
+			save_error: Some("config file is read-only".to_string()),
+		}),
+		"model-set-unsaved" => display_model(&CommandOutput::Model {
+			old_model: None,
+			new_model: "ollama:new".to_string(),
+			changed: true,
+			saved: None,
+			save_error: None,
+		}),
+		"effort-changed" => display_effort(&CommandOutput::Effort {
+			old_effort: Some("low".to_string()),
+			new_effort: "high".to_string(),
+			changed: true,
+			saved: Some(false),
+			save_error: Some("could not persist".to_string()),
+		}),
+		"role-changed" => display_role(&CommandOutput::Role {
+			old_role: Some("assistant".to_string()),
+			new_role: "task_refiner".to_string(),
+			current_role: None,
+			available_roles: None,
+			changed: true,
+			saved: Some(false),
+			save_error: Some("could not persist".to_string()),
+		}),
+		"role-available" => display_role(&CommandOutput::Role {
+			old_role: None,
+			new_role: String::new(),
+			current_role: Some("assistant".to_string()),
+			available_roles: Some(vec!["assistant".to_string(), "reduce".to_string()]),
+			changed: false,
+			saved: None,
+			save_error: None,
+		}),
+		"loglevel-changed" => display_loglevel(&CommandOutput::Loglevel {
+			old_level: Some("info".to_string()),
+			new_level: Some("debug".to_string()),
+			current_level: None,
+			available_levels: vec!["none".to_string(), "info".to_string(), "debug".to_string()],
+			changed: true,
+		}),
+		"loglevel-changed-bare" => display_loglevel(&CommandOutput::Loglevel {
+			old_level: None,
+			new_level: None,
+			current_level: None,
+			available_levels: Vec::new(),
+			changed: true,
+		}),
+		"loglevel-current" => display_loglevel(&CommandOutput::Loglevel {
+			old_level: None,
+			new_level: None,
+			current_level: Some("debug".to_string()),
+			available_levels: vec!["none".to_string(), "info".to_string(), "debug".to_string()],
+			changed: false,
+		}),
+		"loglevel-none" => display_loglevel(&CommandOutput::Loglevel {
+			old_level: None,
+			new_level: None,
+			current_level: None,
+			available_levels: Vec::new(),
+			changed: false,
+		}),
+		// ── /help ──────────────────────────────────────────────────────
+		"help-custom" => {
+			use crate::session::layers::layer_trait::{InputMode, LayerConfig, OutputMode, OutputRole};
+
+			let mut config = test_config();
+			config.commands = Some(vec![LayerConfig {
+				name: "estimate".to_string(),
+				description: "estimate a task".to_string(),
+				command: "task-estimator".to_string(),
+				workdir: ".".to_string(),
+				input_mode: InputMode::Last,
+				output_mode: OutputMode::None,
+				output_role: OutputRole::Assistant,
+			}]);
+			display_help(
+				&CommandOutput::Help { commands: Vec::new() },
+				&config,
+				"no-plugin-session",
+			);
+		}
+		// The default template ships a command of its own; without any the custom
+		// section is gone.
+		"help-builtin" => {
+			let mut config = test_config();
+			config.commands = None;
+			display_help(
+				&CommandOutput::Help { commands: Vec::new() },
+				&config,
+				"no-plugin-session",
+			);
+		}
+		// ── /usage, /login, /share, /analyze ───────────────────────────
+		"usage-signed-in" => display_usage(&CommandOutput::Usage {
+			signed_in: true,
+			account: Some("dev@example.com".to_string()),
+			windows: vec![UsageWindow {
+				label: "billing period".to_string(),
+				spent_usd: 16.0,
+				reserved_usd: Some(0.75),
+				allowance_usd: 20.0,
+				resets_at: "2026-08-24T00:00:00Z".to_string(),
+			}],
+			balance_usd: 12.34,
+			storage_gb: 1.5,
+			storage_quota_gb: 10.0,
+			network_used_gb: 120.0,
+			network_included_gb: 100.0,
+		}),
+		"usage-signed-out" => display_usage(&CommandOutput::Usage {
+			signed_in: false,
+			account: None,
+			windows: Vec::new(),
+			balance_usd: 0.0,
+			storage_gb: 0.0,
+			storage_quota_gb: 0.0,
+			network_used_gb: 0.0,
+			network_included_gb: 0.0,
+		}),
+		"login-signed-in" => display_login(&CommandOutput::Login {
+			already_signed_in: true,
+			account: Some("dev@example.com".to_string()),
+			verification_url: None,
+			user_code: None,
+		}),
+		"login-verify" => display_login(&CommandOutput::Login {
+			already_signed_in: false,
+			account: None,
+			verification_url: Some("https://octomind.run/verify".to_string()),
+			user_code: Some("ABCD-1234".to_string()),
+		}),
+		"share-remote" => display_share(&CommandOutput::Share {
+			id: "sh-1".to_string(),
+			url: "https://octomind.run/s/sh-1".to_string(),
+		}),
+		"share-local" => display_share(&CommandOutput::Share {
+			id: "sh-2".to_string(),
+			url: "http://localhost:8080/s/sh-2".to_string(),
+		}),
+		"analyze-url" => display_analyze(&CommandOutput::Analyze {
+			url: "http://127.0.0.1:4321/?token=tok".to_string(),
+			port: 4321,
+			token: "tok".to_string(),
+		}),
+		// ── /schedule ──────────────────────────────────────────────────
+		"schedule-help" => display_schedule(&CommandOutput::Schedule {
+			data: json!({"subcommand": "help"}),
+		}),
+		"schedule-error" => display_schedule(&CommandOutput::Schedule {
+			data: json!({"subcommand": "error", "message": "bad when= expression"}),
+		}),
+		"schedule-list-empty" => display_schedule(&CommandOutput::Schedule {
+			data: json!({"subcommand": "list", "is_error": false, "message": "No scheduled entries."}),
+		}),
+		"schedule-list" => display_schedule(&CommandOutput::Schedule {
+			data: json!({"subcommand": "list", "is_error": false, "message": "2 scheduled entries:\n\n[1] 2026-08-19 11:00:00 (in 5m)\n  Message: check build\n[2] 2026-08-19 12:00:00 (in 1h)\n  Message: run tests"}),
+		}),
+		"schedule-list-failed" => display_schedule(&CommandOutput::Schedule {
+			data: json!({"subcommand": "list", "is_error": true, "message": "scheduler unavailable"}),
+		}),
+		"schedule-add" => display_schedule(&CommandOutput::Schedule {
+			data: json!({"subcommand": "add", "is_error": false, "message": "scheduled #3"}),
+		}),
+		"schedule-generic-error" => display_schedule(&CommandOutput::Schedule {
+			data: json!({"subcommand": "remove", "is_error": true, "message": "no such entry"}),
+		}),
+		// ── /status ────────────────────────────────────────────────────
+		"status-error" => display_status(&CommandOutput::Status {
+			data: json!({"view": "error", "message": "no such status item"}),
+		}),
+		"status-overview-idle" => display_status(&CommandOutput::Status {
+			data: json!({"view": "overview", "active": 0, "agents": [], "jobs": [], "monitors": []}),
+		}),
+		"status-monitors" => display_status(&CommandOutput::Status {
+			data: json!({"view": "monitors", "active": 1, "monitors": [{
+				"id": "mon-1", "description": "watching the build log", "command": "tail -f build.log",
+				"workdir": "/tmp", "elapsed_secs": 2, "flush_interval_secs": 5,
+				"max_batch_bytes": 4096, "timeout_ms": null
+			}]}),
+		}),
+		"status-agents-empty" => display_status(&CommandOutput::Status {
+			data: json!({"view": "agents", "running": [], "finished": [], "detail": null, "total": 0}),
+		}),
+		"status-agents-millions" => display_status(&CommandOutput::Status {
+			data: json!({
+				"view": "agents",
+				"running": [],
+				"finished": [json!({
+					"id": "run-0",
+					"role": "researcher",
+					"status": "done",
+					"ago_secs": 600,
+					"tokens_input": 3_000_000,
+					"tokens_output": 1_000,
+					"cost": 1.25
+				})],
+				"detail": null,
+				"total": 1
+			}),
+		}),
+		"status-agents-sparse" => display_status(&CommandOutput::Status {
+			data: json!({
+				"view": "agents",
+				"running": [json!({"id": "r-min", "role": "researcher", "elapsed_secs": 3})],
+				"finished": [json!({
+					"id": "f-cancel",
+					"role": "developer",
+					"status": "cancelled",
+					"ago_secs": 45
+				})],
+				"detail": null,
+				"total": 2
+			}),
+		}),
+		"status-agent-detail-minimal" => display_status(&CommandOutput::Status {
+			data: json!({
+				"view": "agents",
+				"running": [],
+				"finished": [],
+				"detail": json!({
+					"id": "d-min",
+					"role": "developer",
+					"status": "running",
+					"elapsed_secs": 7
+				}),
+				"total": 1
+			}),
+		}),
+		// ── /skill ─────────────────────────────────────────────────────
+		"skill-list-two" => display_skill(&CommandOutput::Skill {
+			data: json!({
+				"subcommand": "list",
+				"total": 2,
+				"active_count": 1,
+				"page": 1,
+				"total_pages": 2,
+				"pattern": "",
+				"skills": [
+					{
+						"name": "code-review",
+						"description": "Reviews code with a very long description that should be truncated because it goes far past the eighty character display ceiling for a single line",
+						"active": true,
+						"capabilities": ["review"],
+						"domains": ["rust"],
+						"scripts": ["lint.sh"]
+					},
+					{"name": "bare", "description": "", "active": false}
+				]
+			}),
+		}),
+		"skill-list-empty" => display_skill(&CommandOutput::Skill {
+			data: json!({"subcommand": "list", "total": 0, "active_count": 0, "skills": []}),
+		}),
+		"skill-list-filter" => display_skill(&CommandOutput::Skill {
+			data: json!({
+				"subcommand": "list",
+				"total": 40,
+				"active_count": 1,
+				"page": 2,
+				"total_pages": 3,
+				"pattern": "cov*",
+				"skills": [
+					{"name": "coverage", "description": "Measures coverage", "active": true,
+					 "scripts": ["activate", "validate"]},
+					{"name": "cov-report", "description": "", "active": false}
+				]
+			}),
+		}),
+		"skill-use" => display_skill(&CommandOutput::Skill {
+			data: json!({"subcommand": "use", "name": "code-review"}),
+		}),
+		"skill-forget" => display_skill(&CommandOutput::Skill {
+			data: json!({"subcommand": "forget", "name": "code-review"}),
+		}),
+		"skill-error" => display_skill(&CommandOutput::Skill {
+			data: json!({"subcommand": "error", "message": "no such skill"}),
+		}),
+		// ── /report and /list ──────────────────────────────────────────
+		"report-cells" => display_report(
+			&CommandOutput::Report {
+				entries: vec![json!({
+					"user_request": "a multi\nline request\twith tabs that is quite long and will be truncated in the table cell",
+					"cost": "$0.0421",
+					"tool_calls": 7,
+					"task_time": "1.2s",
+					"ai_time": "800ms",
+					"processing_time": "400ms"
+				})],
+				totals: json!({
+					"cost": "$0.0421",
+					"tool_calls": 7,
+					"task_time": "1.2s",
+					"ai_time": "800ms",
+					"processing_time": "400ms"
+				}),
+			},
+			&test_config(),
+		),
+		"report-empty" => display_report(
+			&CommandOutput::Report {
+				entries: Vec::new(),
+				totals: json!({}),
+			},
+			&test_config(),
+		),
+		"report-sparse" => display_report(
+			&CommandOutput::Report {
+				entries: vec![
+					json!({"user_request": "sparse row"}),
+					json!({"user_request": "only cost", "cost": "$0.10"}),
+				],
+				totals: json!({"cost": "$0.10"}),
+			},
+			&test_config(),
+		),
+		"list-rows" => display_list(
+			&CommandOutput::List {
+				sessions: vec![
+					json!({
+						"name": "a-session-with-an-extremely-long-name-that-truncates",
+						"created": "2026-08-18 10:00",
+						"model": "openrouter:anthropic/claude-sonnet-5",
+						"tokens": 123_456,
+						"cost": 1.2345,
+						"is_current": true
+					}),
+					json!({"name": "bare", "model": "plain-model", "tokens": 10, "cost": 0.0}),
+				],
+				total_sessions: 2,
+				page: 1,
+				total_pages: 1,
+				plain_text: None,
+			},
+			&test_config(),
+		),
+		"list-empty" => display_list(
+			&CommandOutput::List {
+				sessions: Vec::new(),
+				total_sessions: 0,
+				page: 1,
+				total_pages: 1,
+				plain_text: None,
+			},
+			&test_config(),
+		),
+		"list-mid-page" => display_list(
+			&CommandOutput::List {
+				sessions: vec![json!({
+					"name": "mid-page",
+					"created": "2026-08-19 11:00",
+					"model": "ollama:fake-model",
+					"tokens": 500,
+					"cost": 0.5,
+					"is_current": false
+				})],
+				total_sessions: 40,
+				page: 2,
+				total_pages: 3,
+				plain_text: None,
+			},
+			&test_config(),
+		),
+		"list-plain-text" => display_list(
+			&CommandOutput::List {
+				sessions: Vec::new(),
+				total_sessions: 1,
+				page: 1,
+				total_pages: 1,
+				plain_text: Some("just-a-session-name".to_string()),
+			},
+			&test_config(),
+		),
+		// ── /mcp ───────────────────────────────────────────────────────
+		"mcp-list" => display_mcp(&CommandOutput::Mcp {
+			mcp_command: "list".to_string(),
+			data: json!({"subcommand": "list", "servers": {
+				"developer": ["shell", "text_edit"],
+				"orchestration": ["schedule", "monitor"]
+			}}),
+		}),
+		"mcp-list-empty" => display_mcp(&CommandOutput::Mcp {
+			mcp_command: "list".to_string(),
+			data: json!({"subcommand": "list", "servers": {}}),
+		}),
+		"mcp-list-bare" => display_mcp(&CommandOutput::Mcp {
+			mcp_command: "list".to_string(),
+			data: json!({"subcommand": "list"}),
+		}),
+		"mcp-info-servers" => display_mcp(&CommandOutput::Mcp {
+			mcp_command: "info".to_string(),
+			data: json!({
+				"subcommand": "info",
+				"servers": [
+					{"name": "developer", "health": "healthy", "connection_type": "builtin",
+					 "tools": [{"name": "shell", "description": "Run a command"}]},
+					{"name": "flaky", "health": "dead", "connection_type": "stdio",
+					 "restart_count": 3, "consecutive_failures": 2,
+					 "tools": [{"name": "probe", "description": "Probe things"}]}
+				]
+			}),
+		}),
+		"mcp-info-configured" => display_mcp(&CommandOutput::Mcp {
+			mcp_command: "info".to_string(),
+			data: json!({
+				"subcommand": "info",
+				"servers": [
+					{"name": "configured", "health": "healthy", "connection_type": "stdio",
+					 "tools": ["alpha", "beta"]},
+					{"name": "bare", "health": "healthy", "connection_type": "http", "tools": []}
+				]
+			}),
+		}),
+		"mcp-info-message" => display_mcp(&CommandOutput::Mcp {
+			mcp_command: "info".to_string(),
+			data: json!({"subcommand": "info", "servers": [], "message": "No MCP servers configured"}),
+		}),
+		"mcp-info-empty-tools" => display_mcp(&CommandOutput::Mcp {
+			mcp_command: "info".to_string(),
+			data: json!({"subcommand": "info", "servers": [], "tools": {}}),
+		}),
+		"mcp-full-servers" => display_mcp(&CommandOutput::Mcp {
+			mcp_command: "full".to_string(),
+			data: json!({
+				"subcommand": "full",
+				"servers": [
+					{"name": "developer", "health": "healthy", "connection_type": "builtin",
+					 "tools": ["shell", "text_edit"]},
+					{"name": "flaky", "health": "dead", "connection_type": "stdio",
+					 "restart_count": 2, "consecutive_failures": 1}
+				],
+				"tools": {"developer": [{
+					"name": "shell",
+					"description": "Run a command",
+					"parameters": {"type": "object", "properties": {"cmd": {"type": "string"}}}
+				}]}
+			}),
+		}),
+		"mcp-full-schema" => display_mcp(&CommandOutput::Mcp {
+			mcp_command: "full".to_string(),
+			data: json!({
+				"subcommand": "full",
+				"servers": [
+					{"name": "cov", "health": "healthy", "connection_type": "builtin",
+					 "tools": ["t1", "t2", "t3"]},
+					{"name": "empty", "health": "healthy", "connection_type": "builtin", "tools": []}
+				],
+				"tools": {
+					"cov": [
+						{"name": "t1", "description": "",
+						 "parameters": {"type": "object",
+							"properties": {"mode": {"type": "string", "enum": ["fast", "slow"],
+								"default": "fast", "description": "How to run"}},
+							"required": ["mode"]}},
+						{"name": "t2", "description": "Non-object schema",
+						 "parameters": {"type": "string"}},
+						{"name": "t3", "description": "Plain",
+						 "parameters": {"type": "object", "properties": {"n": {"type": "number"}}}}
+					],
+					"empty": []
+				}
+			}),
+		}),
+		"mcp-health-servers" => display_mcp(&CommandOutput::Mcp {
+			mcp_command: "health".to_string(),
+			data: json!({
+				"subcommand": "health",
+				"monitor_running": true,
+				"servers": [
+					{"name": "developer", "health": "healthy", "last_checked_secs_ago": 12},
+					{"name": "flaky", "health": "dead", "restart_count": 3, "consecutive_failures": 2}
+				]
+			}),
+		}),
+		"mcp-health-bare" => display_mcp(&CommandOutput::Mcp {
+			mcp_command: "health".to_string(),
+			data: json!({
+				"subcommand": "health",
+				"monitor_running": true,
+				"servers": [{"name": "z", "health": "running", "last_checked_secs_ago": null}]
+			}),
+		}),
+		"mcp-health-message" => display_mcp(&CommandOutput::Mcp {
+			mcp_command: "health".to_string(),
+			data: json!({"subcommand": "health", "message": "MCP disabled for this role"}),
+		}),
+		"mcp-health-error" => display_mcp(&CommandOutput::Mcp {
+			mcp_command: "health".to_string(),
+			data: json!({"subcommand": "health", "monitor_running": false, "error": "monitor not reachable"}),
+		}),
+		"mcp-health-stopped" => display_mcp(&CommandOutput::Mcp {
+			mcp_command: "health".to_string(),
+			data: json!({"subcommand": "health", "monitor_running": false}),
+		}),
+		"mcp-dump" => display_mcp(&CommandOutput::Mcp {
+			mcp_command: "dump".to_string(),
+			data: json!({"subcommand": "dump", "tools": [
+				{"name": "shell", "description": "Run a command",
+				 "parameters": {"type": "object", "properties": {"cmd": {"type": "string"}}}}
+			]}),
+		}),
+		"mcp-dump-empty" => display_mcp(&CommandOutput::Mcp {
+			mcp_command: "dump".to_string(),
+			data: json!({"subcommand": "dump", "tools": []}),
+		}),
+		"mcp-dump-missing" => display_mcp(&CommandOutput::Mcp {
+			mcp_command: "dump".to_string(),
+			data: json!({"subcommand": "dump"}),
+		}),
+		"mcp-validate-mixed" => display_mcp(&CommandOutput::Mcp {
+			mcp_command: "validate".to_string(),
+			data: json!({
+				"subcommand": "validate",
+				"all_valid": false,
+				"tools": [
+					{"name": "good_tool", "valid": true},
+					{"name": "bad_tool", "valid": false, "issues": ["missing description"]}
+				]
+			}),
+		}),
+		"mcp-validate-valid" => display_mcp(&CommandOutput::Mcp {
+			mcp_command: "validate".to_string(),
+			data: json!({"subcommand": "validate", "all_valid": true, "tools": [{"name": "good_tool", "valid": true}]}),
+		}),
+		"mcp-validate-empty" => display_mcp(&CommandOutput::Mcp {
+			mcp_command: "validate".to_string(),
+			data: json!({"subcommand": "validate", "all_valid": true, "tools": []}),
+		}),
+		"mcp-invalid" => display_mcp(&CommandOutput::Mcp {
+			mcp_command: "bogus".to_string(),
+			data: json!({"subcommand": "invalid"}),
+		}),
+		"mcp-unknown" => display_mcp(&CommandOutput::Mcp {
+			mcp_command: "other".to_string(),
+			data: json!({"subcommand": "??", "message": "unknown mcp subcommand"}),
+		}),
+		// ── /info ──────────────────────────────────────────────────────
+		"info-full" => {
+			let mut info = crate::session::SessionInfo::default();
+			info.supervisor_accounting.kinds.insert(
+				crate::session::accounting::CallKind::Gate,
+				crate::session::accounting::Usage {
+					calls: 2,
+					input_tokens: 50,
+					output_tokens: 10,
+					reasoning_tokens: 5,
+					api_time_ms: 100,
+					blocking_wall_time_ms: 250,
+					cost: 0.02,
+					..Default::default()
+				},
+			);
+			info.supervisor_accounting.seams.insert(
+				crate::session::accounting::Seam::Gate,
+				crate::session::accounting::Usage {
+					calls: 1,
+					background_wall_time_ms: 100,
+					..Default::default()
+				},
+			);
+			info.supervisor_accounting.turn_time = crate::session::accounting::TurnTime {
+				completed: 3,
+				total_time_ms: 240_000,
+				main_api_time_ms: 180_000,
+				blocking_supervisor_time_ms: 20_000,
+			};
+			display_info(&CommandOutput::Info {
+				session_name: "info-full-render".to_string(),
+				model: "ollama:fake-model".to_string(),
+				role: "assistant".to_string(),
+				tokens_input: 120_000,
+				tokens_output: 8_500,
+				tokens_used: 224_000,
+				tokens_cached: 90_000,
+				tokens_cache_write: 4_000,
+				tokens_reasoning: 1_500,
+				total_cost: 1.2345,
+				main_cost: Some(1.2345),
+				cache_savings: 0.42,
+				tokens_per_second: 55.5,
+				timing: crate::session::chat::session::commands::InfoTiming {
+					model_time_ms: 180_000,
+					turn_model_time_ms: 180_000,
+					split_turns: 3,
+					split_time_ms: 240_000,
+					supervisor_blocking_time_ms: 20_000,
+					tools_runtime_time_ms: 40_000,
+					requests: 12,
+					avg_request_time_ms: 15_000,
+					completed_turns: 3,
+					total_turn_time_ms: 240_000,
+					avg_turn_time_ms: 80_000,
+					last_turn_time_ms: 65_000,
+				},
+				avg_tokens_per_compression: 4_500.0,
+				avg_tokens_per_tool: 800.0,
+				avg_tokens_per_response: 1_200.0,
+				avg_input_tokens: 20_000.0,
+				compression_stats: None,
+				cache_markers_system: 1,
+				cache_markers_tool: 2,
+				cache_markers_content: 2,
+				cache_non_cached_tokens: 12_000,
+				keepalive: Some(crate::session::cache_keepalive::KeepaliveReport {
+					pings_sent: 3,
+					ping_cost: 0.0027,
+					last_budget: crate::session::cache_keepalive::BudgetDecision {
+						kind: crate::session::cache_keepalive::WaitKind::Reply,
+						pings: 4,
+						bound: 24,
+						basis: crate::session::cache_keepalive::BudgetBasis::Learned,
+					},
+				}),
+				agents_stats: None,
+				supervisor_accounting: crate::session::accounting::report::SupervisorReport::for_session(&info),
+				plugins: Vec::new(),
+			});
+		}
+		"info-minimal" => display_info(&CommandOutput::Info {
+			session_name: "info-minimal-render".to_string(),
+			model: "m".to_string(),
+			role: "assistant".to_string(),
+			tokens_input: 0,
+			tokens_output: 0,
+			tokens_used: 0,
+			tokens_cached: 0,
+			tokens_cache_write: 0,
+			tokens_reasoning: 0,
+			total_cost: 0.0,
+			main_cost: Some(0.0),
+			cache_savings: 0.0,
+			tokens_per_second: 0.0,
+			timing: Default::default(),
+			avg_tokens_per_compression: 0.0,
+			avg_tokens_per_tool: 0.0,
+			avg_tokens_per_response: 0.0,
+			avg_input_tokens: 0.0,
+			compression_stats: None,
+			cache_markers_system: 0,
+			cache_markers_tool: 0,
+			cache_markers_content: 0,
+			cache_non_cached_tokens: 0,
+			keepalive: None,
+			agents_stats: None,
+			supervisor_accounting: Default::default(),
+			plugins: Vec::new(),
+		}),
+		"info-partial" => display_info(&CommandOutput::Info {
+			session_name: "info-partial-render".to_string(),
+			model: "ollama:fake-model".to_string(),
+			role: "assistant".to_string(),
+			tokens_input: 10,
+			tokens_output: 5,
+			tokens_used: 15,
+			tokens_cached: 0,
+			tokens_cache_write: 0,
+			tokens_reasoning: 0,
+			total_cost: 0.01,
+			main_cost: Some(0.01),
+			cache_savings: 0.0,
+			tokens_per_second: 0.0,
+			timing: Default::default(),
+			avg_tokens_per_compression: 0.0,
+			avg_tokens_per_tool: 0.0,
+			avg_tokens_per_response: 0.0,
+			avg_input_tokens: 0.0,
+			compression_stats: Some(crate::session::CompressionStats::default()),
+			cache_markers_system: 0,
+			cache_markers_tool: 0,
+			cache_markers_content: 0,
+			cache_non_cached_tokens: 0,
+			keepalive: None,
+			agents_stats: Some(json!({
+				"total": 1, "running": 0, "done": 1, "failed": 0,
+				"tokens_input": 10, "tokens_output": 2, "tokens_cached": 0, "total_cost": 0.01
+			})),
+			supervisor_accounting: Default::default(),
+			plugins: Vec::new(),
+		}),
 		other => panic!("unknown render case: {other}"),
 	}
 }
@@ -526,664 +1351,635 @@ fn test_bar_handles_zero_and_over_limit() {
 
 #[test]
 fn test_render_done_all_flags() {
-	display_done(&CommandOutput::Done {
-		done: true,
-		memorized: Some(true),
-		summarized: Some(true),
-		saved: Some(true),
-	});
-	display_done(&CommandOutput::Done {
-		done: false,
-		memorized: None,
-		summarized: None,
-		saved: None,
-	});
+	let frames = render(&["done-all", "done-none"]);
+
+	// Every layer the command ran is named, then the reset note closes the block.
+	let all = frame(&frames, "done-all");
+	assert!(all.contains("╭ /done"), "{all}");
+	assert!(row(all, "memorized").contains("insights persisted"), "{all}");
+	assert!(row(all, "summarized").contains("session compressed"), "{all}");
+	assert!(row(all, "saved").contains("session written to disk"), "{all}");
+	assert!(all.contains("Layered processing reset for next task."), "{all}");
+	assert!(all.contains("╰ ✓ /done · task finalized"), "{all}");
+
+	// Nothing was finalized: no block at all.
+	assert_silent(&frames, "done-none");
 }
 
 #[test]
 fn test_render_run_list_and_execute() {
-	let config = test_config();
-	display_run(
-		&CommandOutput::Run {
-			command_executed: "list".to_string(),
-			data: json!({"action": "list", "commands": ["estimate", "review"]}),
-		},
-		&config,
-		"assistant",
+	let frames = render(&["run-list", "run-list-empty", "run-success", "run-failed-list"]);
+
+	let list = frame(&frames, "run-list");
+	assert!(list.contains("╭ /run"), "{list}");
+	assert!(list.contains("│ commands"), "{list}");
+	assert_eq!(row(list, "/run estimate"), "│   /run estimate", "{list}");
+	assert_eq!(row(list, "/run review"), "│   /run review", "{list}");
+	assert!(list.contains("Usage: /run <command_name>"), "{list}");
+	assert!(list.contains("╰ ✓ /run · 2 command(s)"), "{list}");
+
+	let empty = frame(&frames, "run-list-empty");
+	assert!(empty.contains("No command layers configured."), "{empty}");
+	assert!(
+		empty.contains("Define in the global [[commands]] section of your config."),
+		"{empty}"
 	);
-	display_run(
-		&CommandOutput::Run {
-			command_executed: "list".to_string(),
-			data: json!({"action": "list", "commands": []}),
-		},
-		&config,
-		"assistant",
-	);
-	display_run(
-		&CommandOutput::Run {
-			command_executed: "estimate".to_string(),
-			data: json!({"action": "execute", "success": true, "result": "# Done\nAll good."}),
-		},
-		&config,
-		"assistant",
-	);
-	display_run(
-		&CommandOutput::Run {
-			command_executed: "bogus".to_string(),
-			data: json!({
-				"action": "execute",
-				"success": false,
-				"error": "unknown command",
-				"available_commands": ["estimate"]
-			}),
-		},
-		&config,
-		"assistant",
-	);
+	assert!(empty.contains("╰ ✓ /run · empty"), "{empty}");
+
+	// A run that succeeded prints its result as an answer, not as a block.
+	let success = frame(&frames, "run-success");
+	assert!(success.contains("All good."), "{success}");
+	assert!(!success.contains("╭ /run"), "a result is not a block: {success}");
+
+	let failed = frame(&frames, "run-failed-list");
+	assert!(failed.contains("│ available"), "{failed}");
+	assert_eq!(row(failed, "estimate"), "│   estimate", "{failed}");
+	assert!(failed.contains("╰ ✗ /run · unknown command"), "{failed}");
 }
 
 #[test]
 fn test_render_mcp_health_variants() {
-	display_mcp(&CommandOutput::Mcp {
-		mcp_command: "health".to_string(),
-		data: json!({
-			"subcommand": "health",
-			"monitor_running": true,
-			"servers": [
-				{"name": "developer", "health": "healthy", "last_checked_secs_ago": 12},
-				{"name": "flaky", "health": "dead", "restart_count": 3, "consecutive_failures": 2}
-			]
-		}),
-	});
-	display_mcp(&CommandOutput::Mcp {
-		mcp_command: "health".to_string(),
-		data: json!({"subcommand": "health", "message": "MCP disabled for this role"}),
-	});
-	display_mcp(&CommandOutput::Mcp {
-		mcp_command: "health".to_string(),
-		data: json!({"subcommand": "health", "monitor_running": false, "error": "monitor not reachable"}),
-	});
+	let frames = render(&["mcp-health-servers", "mcp-health-message", "mcp-health-error"]);
+
+	let servers = frame(&frames, "mcp-health-servers");
+	assert!(servers.contains("╭ /mcp health"), "{servers}");
+	assert!(row(servers, "monitor").contains("running"), "{servers}");
+	assert!(servers.contains("│ servers"), "{servers}");
+	assert!(row(servers, "developer").contains("healthy"), "{servers}");
+	assert!(row(servers, "developer").contains("checked 12s ago"), "{servers}");
+	// A dead server carries its restart counters.
+	let dead = row(servers, "flaky");
+	assert!(dead.contains("✗ dead"), "{servers}");
+	assert!(dead.contains("restarts: 3"), "{servers}");
+	assert!(dead.contains("failures: 2"), "{servers}");
+	assert!(servers.contains("╰ ✓ /mcp health · 2 server(s)"), "{servers}");
+
+	// A message instead of servers closes the block without a count.
+	let message = frame(&frames, "mcp-health-message");
+	assert!(message.contains("MCP disabled for this role"), "{message}");
+	assert!(
+		message.lines().any(|line| line.trim_end() == "╰ ✓ /mcp health"),
+		"{message}"
+	);
+
+	// A monitor that cannot be reached closes on its error.
+	let error = frame(&frames, "mcp-health-error");
+	assert!(row(error, "monitor").contains("stopped"), "{error}");
+	assert!(error.contains("╰ ✗ /mcp health · monitor not reachable"), "{error}");
 }
 
 #[test]
 fn test_render_skill_variants() {
-	display_skill(&CommandOutput::Skill {
-		data: json!({
-			"subcommand": "list",
-			"total": 2,
-			"active_count": 1,
-			"page": 1,
-			"total_pages": 2,
-			"pattern": "",
-			"skills": [
-				{
-					"name": "code-review",
-					"description": "Reviews code with a very long description that should be truncated because it goes far past the eighty character display ceiling for a single line",
-					"active": true,
-					"capabilities": ["review"],
-					"domains": ["rust"],
-					"scripts": ["lint.sh"]
-				},
-				{"name": "bare", "description": "", "active": false}
-			]
-		}),
-	});
-	display_skill(&CommandOutput::Skill {
-		data: json!({"subcommand": "list", "total": 0, "active_count": 0, "skills": []}),
-	});
-	display_skill(&CommandOutput::Skill {
-		data: json!({"subcommand": "use", "name": "code-review"}),
-	});
-	display_skill(&CommandOutput::Skill {
-		data: json!({"subcommand": "forget", "name": "code-review"}),
-	});
-	display_skill(&CommandOutput::Skill {
-		data: json!({"subcommand": "error", "message": "no such skill"}),
-	});
+	let frames = render(&[
+		"skill-list-two",
+		"skill-list-empty",
+		"skill-use",
+		"skill-forget",
+		"skill-error",
+	]);
+
+	let list = frame(&frames, "skill-list-two");
+	assert!(list.contains("╭ /skill · 2 available · 1 active"), "{list}");
+	// An active skill says so in its section header.
+	assert!(list.contains("│ code-review · active"), "{list}");
+	// A description past the ceiling is cut and marked.
+	let description = row(list, "Reviews code with");
+	assert!(description.trim_end().ends_with('…'), "{list}");
+	assert!(!list.contains("for a single line"), "the tail was cut: {list}");
+	assert!(
+		list.contains("capabilities: review | domains: rust | scripts: lint.sh"),
+		"{list}"
+	);
+	// A skill without a description or metadata keeps its section only: the rows
+	// that belong to it are the indented lines under its header, up to the next
+	// section, and there are none.
+	let bare_rows = rows_under(list, "bare");
+	assert!(bare_rows.is_empty(), "no metadata was reported: {list}");
+	// Page one of two offers the next page.
+	assert!(list.contains("Page 1/2  /skill 2"), "{list}");
+	assert!(list.contains("╰ ✓ /skill · 2 skill(s) · 1 active"), "{list}");
+
+	let empty = frame(&frames, "skill-list-empty");
+	assert!(empty.contains("╭ /skill · 0 available · 0 active"), "{empty}");
+	assert!(empty.contains("No skills found."), "{empty}");
+	assert!(empty.contains("╰ ✓ /skill · empty"), "{empty}");
+
+	let used = frame(&frames, "skill-use");
+	assert!(row(used, "enabled").contains("code-review"), "{used}");
+	assert!(used.contains("╰ ✓ /skill · code-review"), "{used}");
+
+	let forgotten = frame(&frames, "skill-forget");
+	assert!(row(forgotten, "disabled").contains("code-review"), "{forgotten}");
+	assert!(forgotten.contains("╰ ✓ /skill · code-review"), "{forgotten}");
+
+	let error = frame(&frames, "skill-error");
+	assert!(error.contains("╰ ✗ /skill · no such skill"), "{error}");
 }
 
 #[test]
 fn test_render_usage_signed_in_and_out() {
-	display_usage(&CommandOutput::Usage {
-		signed_in: true,
-		account: Some("dev@example.com".to_string()),
-		windows: vec![UsageWindow {
-			label: "billing period".to_string(),
-			spent_usd: 16.0,
-			reserved_usd: Some(0.75),
-			allowance_usd: 20.0,
-			resets_at: "2026-08-24T00:00:00Z".to_string(),
-		}],
-		balance_usd: 12.34,
-		storage_gb: 1.5,
-		storage_quota_gb: 10.0,
-		network_used_gb: 120.0,
-		network_included_gb: 100.0,
-	});
-	display_usage(&CommandOutput::Usage {
-		signed_in: false,
-		account: None,
-		windows: Vec::new(),
-		balance_usd: 0.0,
-		storage_gb: 0.0,
-		storage_quota_gb: 0.0,
-		network_used_gb: 0.0,
-		network_included_gb: 0.0,
-	});
+	let frames = render(&["usage-signed-in", "usage-signed-out"]);
+
+	let signed_in = frame(&frames, "usage-signed-in");
+	assert!(signed_in.contains("╭ /usage"), "{signed_in}");
+	assert!(row(signed_in, "account").contains("dev@example.com"), "{signed_in}");
+	assert!(signed_in.contains("│ spend"), "{signed_in}");
+	// The reserved part of the allowance is shown next to what was spent.
+	let window = row(signed_in, "billing period");
+	assert!(window.contains("80.0%"), "{signed_in}");
+	assert!(window.contains("$16.00 / $20.00"), "{signed_in}");
+	assert!(window.contains("+$0.75 reserved"), "{signed_in}");
+	assert!(signed_in.contains("│ resources"), "{signed_in}");
+	assert!(row(signed_in, "balance").contains("$12.34"), "{signed_in}");
+	assert!(row(signed_in, "storage").contains("1.50 / 10 GB"), "{signed_in}");
+	// Over the included network: the bar is full.
+	assert!(row(signed_in, "network").contains("100.0%"), "{signed_in}");
+	assert!(row(signed_in, "network").contains("120.00 / 100 GB"), "{signed_in}");
+	// The summary counts what is committed, not what was spent.
+	assert!(signed_in.contains("╰ ✓ /usage · 84% of allowance"), "{signed_in}");
+
+	let signed_out = frame(&frames, "usage-signed-out");
+	assert!(signed_out.contains("Not signed in to Octomind."), "{signed_out}");
+	assert!(
+		signed_out.contains("Run `octomind login` to see your allowances."),
+		"{signed_out}"
+	);
+	assert!(signed_out.contains("╰ ✓ /usage · signed out"), "{signed_out}");
 }
 
 #[test]
 fn test_render_login_share_analyze() {
-	display_login(&CommandOutput::Login {
-		already_signed_in: true,
-		account: Some("dev@example.com".to_string()),
-		verification_url: None,
-		user_code: None,
-	});
-	display_login(&CommandOutput::Login {
-		already_signed_in: false,
-		account: None,
-		verification_url: Some("https://octomind.run/verify".to_string()),
-		user_code: Some("ABCD-1234".to_string()),
-	});
-	display_share(&CommandOutput::Share {
-		id: "sh-1".to_string(),
-		url: "https://octomind.run/s/sh-1".to_string(),
-	});
-	display_share(&CommandOutput::Share {
-		id: "sh-2".to_string(),
-		url: "http://localhost:8080/s/sh-2".to_string(),
-	});
-	display_analyze(&CommandOutput::Analyze {
-		url: "http://127.0.0.1:4321/?token=tok".to_string(),
-		port: 4321,
-		token: "tok".to_string(),
-	});
+	let frames = render(&[
+		"login-signed-in",
+		"login-verify",
+		"share-remote",
+		"share-local",
+		"analyze-url",
+	]);
+
+	let signed_in = frame(&frames, "login-signed-in");
+	assert!(signed_in.contains("╭ /login · octomind account"), "{signed_in}");
+	assert!(row(signed_in, "dev@example.com").contains("account"), "{signed_in}");
+	assert!(signed_in.contains("╰ ✓ /login · already signed in"), "{signed_in}");
+
+	let verify = frame(&frames, "login-verify");
+	assert!(row(verify, "code").contains("ABCD-1234"), "{verify}");
+	assert!(row(verify, "url").contains("https://octomind.run/verify"), "{verify}");
+	assert!(
+		verify.contains("Confirm the code in your browser to finish signing in."),
+		"{verify}"
+	);
+	assert!(verify.contains("╰ ✓ /login · waiting…"), "{verify}");
+
+	let remote = frame(&frames, "share-remote");
+	assert!(row(remote, "url").contains("https://octomind.run/s/sh-1"), "{remote}");
+	assert!(row(remote, "id").contains("sh-1"), "{remote}");
+	assert!(!remote.contains("Local share"), "a public URL is not local: {remote}");
+	assert!(remote.contains("╰ ✓ /share · sh-1"), "{remote}");
+
+	let local = frame(&frames, "share-local");
+	assert!(
+		local.contains("⚠  Local share — visible only from this machine."),
+		"{local}"
+	);
+	assert!(
+		local.contains("Unset OCTOMIND_SHARE_URL (or set to https://octomind.run) to share publicly."),
+		"{local}"
+	);
+	assert!(local.contains("╰ ✓ /share · sh-2"), "{local}");
+
+	let analyze = frame(&frames, "analyze-url");
+	assert!(
+		row(analyze, "url").contains("http://127.0.0.1:4321/?token=tok"),
+		"{analyze}"
+	);
+	assert!(
+		row(analyze, "port").contains("127.0.0.1:4321 (loopback only)"),
+		"{analyze}"
+	);
+	assert!(analyze.contains("╰ ✓ /analyze · :4321"), "{analyze}");
 }
 
 #[test]
 fn test_render_agents_list_and_detail() {
-	display_status(&CommandOutput::Status {
-		data: json!({
-			"view": "agents",
-			"running": [json!({
-				"id": "run-1",
-				"role": "developer",
-				"elapsed_secs": 95,
-				"tokens_input": 12_400,
-				"tokens_output": 850,
-				"cost": 0.0421,
-				"last_action": "editing src/main.rs"
-			})],
-			"finished": [json!({
-				"id": "run-0",
-				"role": "researcher",
-				"status": "done",
-				"elapsed_secs": 30,
-				"finished_secs_ago": 600,
-				"tokens_input": 3_000_000,
-				"tokens_output": 1_000,
-				"cost": 1.25
-			})],
-			"detail": null,
-			"total": 2,
-		}),
-	});
-	display_status(&CommandOutput::Status {
-		data: json!({
-			"view": "agents", "running": [], "finished": [], "detail": null, "total": 0,
-		}),
-	});
-	display_status(&CommandOutput::Status {
-		data: json!({
-			"view": "agents", "running": [], "finished": [],
-			"detail": json!({
-				"id": "run-1",
-				"role": "developer",
-				"status": "failed",
-				"elapsed_secs": 120,
-				"workdir": "/tmp/w",
-				"model": "ollama:fake-model",
-				"tokens_input": 500,
-				"tokens_output": 200,
-				"cost": 0.01,
-				"last_action": "cargo build failed"
-			}),
-			"total": 1,
-		}),
-	});
+	let frames = render(&["status-agents-empty", "status-agents-millions"]);
+
+	// Nothing was offloaded: the list says so instead of drawing sections.
+	let empty = frame(&frames, "status-agents-empty");
+	assert!(empty.contains("╭ /status agents · 0 running · 0 recent"), "{empty}");
+	assert!(empty.contains("No agents offloaded in this session."), "{empty}");
+	assert!(empty.contains("╰ ✓ /status agents · 0 agents"), "{empty}");
+
+	// A finished run's tokens are scaled, and its age is read from `ago_secs`.
+	let millions = frame(&frames, "status-agents-millions");
+	assert!(
+		millions.contains("╭ /status agents · 0 running · 1 recent"),
+		"{millions}"
+	);
+	assert!(millions.contains("✓ researcher  done · 10m ago"), "{millions}");
+	assert!(millions.contains("3.0M in 1.0k out · $1.2500"), "{millions}");
+	assert!(millions.contains("╰ ✓ /status agents · 1 total"), "{millions}");
 }
 
 #[test]
 fn test_render_report_and_list_tables() {
-	let config = test_config();
-	display_report(
-		&CommandOutput::Report {
-			entries: vec![json!({
-				"user_request": "a multi\nline request\twith tabs that is quite long and will be truncated in the table cell",
-				"cost": "$0.0421",
-				"tool_calls": 7,
-				"task_time": "1.2s",
-				"ai_time": "800ms",
-				"processing_time": "400ms"
-			})],
-			totals: json!({
-				"cost": "$0.0421",
-				"tool_calls": 7,
-				"task_time": "1.2s",
-				"ai_time": "800ms",
-				"processing_time": "400ms"
-			}),
-		},
-		&config,
-	);
-	display_report(
-		&CommandOutput::Report {
-			entries: Vec::new(),
-			totals: json!({}),
-		},
-		&config,
-	);
+	let frames = render(&["report-cells", "report-empty", "list-rows", "list-empty"]);
 
-	display_list(
-		&CommandOutput::List {
-			sessions: vec![
-				json!({
-					"name": "a-session-with-an-extremely-long-name-that-truncates",
-					"title": "investigating the coverage gap in the websocket layer",
-					"created": "2026-08-18 10:00",
-					"model": "openrouter:anthropic/claude-sonnet-5",
-					"tokens": 123_456,
-					"cost": 1.2345,
-					"is_current": true
-				}),
-				json!({"name": "bare", "model": "plain-model", "tokens": 10, "cost": 0.0}),
-			],
-			total_sessions: 2,
-			page: 1,
-			total_pages: 1,
-			plain_text: None,
-		},
-		&config,
-	);
-	display_list(
-		&CommandOutput::List {
-			sessions: Vec::new(),
-			total_sessions: 0,
-			page: 1,
-			total_pages: 1,
-			plain_text: None,
-		},
-		&config,
-	);
+	// A request cell is one line, cut to the column and marked when it was cut.
+	let report = frame(&frames, "report-cells");
+	assert!(report.contains("╭ /report"), "{report}");
+	let cell = row(report, "a multi line request");
+	assert!(cell.contains('…'), "{report}");
+	assert!(!report.contains("table cell"), "the cell is cut: {report}");
+	assert!(cell.contains("$0.0421"), "{report}");
+	assert!(cell.contains("1.2s"), "{report}");
+	assert!(cell.contains("800ms"), "{report}");
+	assert!(cell.contains("400ms"), "{report}");
+	// Totals that do not carry the keys the footer reads count as zero.
+	assert!(report.contains("1 request(s)"), "{report}");
+	assert!(report.contains("╰ ✓ /report · 1 request(s) · $0.00000"), "{report}");
+
+	let empty = frame(&frames, "report-empty");
+	assert!(empty.contains("No requests recorded yet."), "{empty}");
+	assert!(empty.contains("╰ ✓ /report · empty"), "{empty}");
+
+	let list = frame(&frames, "list-rows");
+	assert!(list.contains("╭ /list"), "{list}");
+	// The current session is marked, and its name is cut to the column.
+	let current = row(list, "a-session-with-an-extremely");
+	assert!(current.contains('→'), "{list}");
+	assert!(current.contains('…'), "{list}");
+	// The provider and vendor prefixes are stripped from the model.
+	assert!(current.contains("claude-sonnet-5"), "{list}");
+	assert!(current.contains("123K"), "{list}");
+	assert!(current.contains("$1.23450"), "{list}");
+	// A row without a title, created or provider keeps its cells empty.
+	let bare = row(list, "bare");
+	assert!(bare.contains("plain-model"), "{list}");
+	assert!(bare.contains("$0.00000"), "{list}");
+	assert!(list.contains("╰ ✓ /list · 2 session(s) · page 1/1"), "{list}");
+
+	let no_sessions = frame(&frames, "list-empty");
+	assert!(no_sessions.contains("No sessions found."), "{no_sessions}");
+	assert!(no_sessions.contains("╰ ✓ /list · empty"), "{no_sessions}");
 }
 
 #[test]
 fn test_render_schedule_and_status_arms() {
-	display_schedule(&CommandOutput::Schedule {
-		data: json!({"subcommand": "help"}),
-	});
-	display_schedule(&CommandOutput::Schedule {
-		data: json!({"subcommand": "error", "message": "bad when= expression"}),
-	});
-	display_status(&CommandOutput::Status {
-		data: json!({"view": "error", "message": "no such status item"}),
-	});
-	display_status(&CommandOutput::Status {
-		data: json!({"view": "overview", "active": 0, "agents": [], "jobs": [], "monitors": []}),
-	});
+	let frames = render(&[
+		"schedule-help",
+		"schedule-error",
+		"status-error",
+		"status-overview-idle",
+	]);
+
+	let help = frame(&frames, "schedule-help");
+	assert!(help.contains("╭ /schedule · inject a user message later"), "{help}");
+	assert!(help.contains("│ usage"), "{help}");
+	assert!(row(help, "/schedule remove <id>").contains("cancel an entry"), "{help}");
+	assert!(help.contains("│ keys (add/edit)"), "{help}");
+	assert!(help.contains("in 1h30m"), "{help}");
+	assert!(help.contains("╰ ✓ /schedule · help"), "{help}");
+
+	let error = frame(&frames, "schedule-error");
+	assert!(error.contains("╭ /schedule"), "{error}");
+	assert!(error.contains("╰ ✗ /schedule · bad when= expression"), "{error}");
+
+	// A status view that does not exist closes on the message it was given.
+	let status = frame(&frames, "status-error");
+	assert!(status.contains("╭ /status"), "{status}");
+	assert!(status.contains("╰ ✗ /status · no such status item"), "{status}");
+
+	let idle = frame(&frames, "status-overview-idle");
+	assert!(idle.contains("╭ /status · 0 active"), "{idle}");
+	assert!(
+		idle.contains("No active agents, MCP jobs, or command monitors."),
+		"{idle}"
+	);
+	assert!(idle.contains("╰ ✓ /status · 0 active"), "{idle}");
 }
 
 #[test]
 fn test_render_mcp_list_full_validate_payloads() {
-	display_mcp(&CommandOutput::Mcp {
-		mcp_command: "list".to_string(),
-		data: json!({"subcommand": "list", "servers": {
-			"developer": ["shell", "text_edit"],
-			"orchestration": ["schedule", "monitor"]
-		}}),
-	});
-	display_mcp(&CommandOutput::Mcp {
-		mcp_command: "list".to_string(),
-		data: json!({"subcommand": "list", "servers": {}}),
-	});
-	display_mcp(&CommandOutput::Mcp {
-		mcp_command: "full".to_string(),
-		data: json!({
-			"subcommand": "full",
-			"servers": [
-				{"name": "developer", "health": "healthy", "connection_type": "builtin",
-				 "tools": ["shell", "text_edit"]},
-				{"name": "flaky", "health": "dead", "connection_type": "stdio",
-				 "restart_count": 2, "consecutive_failures": 1}
-			],
-			"tools": {"developer": [{
-				"name": "shell",
-				"description": "Run a command",
-				"parameters": {"type": "object", "properties": {"cmd": {"type": "string"}}}
-			}]}
-		}),
-	});
-	display_mcp(&CommandOutput::Mcp {
-		mcp_command: "validate".to_string(),
-		data: json!({
-			"subcommand": "validate",
-			"all_valid": false,
-			"tools": [
-				{"name": "good_tool", "valid": true},
-				{"name": "bad_tool", "valid": false, "issues": ["missing description"]}
-			]
-		}),
-	});
-	display_mcp(&CommandOutput::Mcp {
-		mcp_command: "validate".to_string(),
-		data: json!({"subcommand": "validate", "all_valid": true, "tools": [{"name": "good_tool", "valid": true}]}),
-	});
-	display_mcp(&CommandOutput::Mcp {
-		mcp_command: "info".to_string(),
-		data: json!({
-			"subcommand": "info",
-			"servers": [
-				{"name": "developer", "health": "healthy", "connection_type": "builtin",
-				 "tools": [{"name": "shell", "description": "Run a command"}]},
-				{"name": "flaky", "health": "dead", "connection_type": "stdio",
-				 "restart_count": 3, "consecutive_failures": 2,
-				 "tools": [{"name": "probe", "description": "Probe things"}]}
-			]
-		}),
-	});
-	// Unknown subcommand falls through to the generic message arm
-	display_mcp(&CommandOutput::Mcp {
-		mcp_command: "other".to_string(),
-		data: json!({"subcommand": "??", "message": "unknown mcp subcommand"}),
-	});
+	let frames = render(&[
+		"mcp-list",
+		"mcp-list-empty",
+		"mcp-full-servers",
+		"mcp-validate-mixed",
+		"mcp-validate-valid",
+		"mcp-info-servers",
+		"mcp-unknown",
+	]);
+
+	let list = frame(&frames, "mcp-list");
+	assert!(list.contains("╭ /mcp list"), "{list}");
+	assert!(list.contains("│ developer"), "{list}");
+	assert_eq!(row(list, "shell"), "│   shell", "{list}");
+	assert!(list.contains("│ orchestration"), "{list}");
+	assert!(list.contains("╰ ✓ /mcp list · 2 server(s) · 4 tool(s)"), "{list}");
+
+	let empty = frame(&frames, "mcp-list-empty");
+	assert!(empty.contains("No tools available."), "{empty}");
+	assert!(empty.contains("╰ ✓ /mcp list · empty"), "{empty}");
+
+	let full = frame(&frames, "mcp-full-servers");
+	assert!(full.contains("╭ /mcp full"), "{full}");
+	assert!(full.contains("│ servers"), "{full}");
+	assert!(full.contains("configured: shell, text_edit"), "{full}");
+	assert!(full.contains("restarts: 2 · failures: 1"), "{full}");
+	assert!(full.contains("│ tools · developer"), "{full}");
+	assert!(full.contains("Run a command"), "{full}");
+	assert!(full.contains("cmd: string"), "{full}");
+	assert!(full.contains("╰ ✓ /mcp full · 2 server(s) · 1 tool(s)"), "{full}");
+
+	let mixed = frame(&frames, "mcp-validate-mixed");
+	assert!(mixed.contains("╭ /mcp validate"), "{mixed}");
+	assert!(mixed.contains("✓ good_tool"), "{mixed}");
+	assert!(mixed.contains("✗ bad_tool"), "{mixed}");
+	assert!(mixed.contains("- missing description"), "{mixed}");
+	assert!(mixed.contains("╰ ✗ /mcp validate · 1 invalid, 1 valid"), "{mixed}");
+
+	let valid = frame(&frames, "mcp-validate-valid");
+	assert!(valid.contains("✓ good_tool"), "{valid}");
+	assert!(valid.contains("╰ ✓ /mcp validate · all 1 schema(s) valid"), "{valid}");
+
+	let info = frame(&frames, "mcp-info-servers");
+	assert!(info.contains("╭ /mcp info"), "{info}");
+	assert!(row(info, "developer").contains("(builtin)"), "{info}");
+	assert!(row(info, "flaky").contains("✗ dead"), "{info}");
+	// A tool list of objects is not a configured-name list.
+	assert!(!info.contains("configured:"), "{info}");
+	assert!(info.contains("╰ ✓ /mcp info · 2 server(s) · 0 tool(s)"), "{info}");
+
+	// A subcommand the renderer does not know still gets its message.
+	let unknown = frame(&frames, "mcp-unknown");
+	assert!(unknown.contains("╭ /mcp"), "{unknown}");
+	assert!(unknown.contains("unknown mcp subcommand"), "{unknown}");
+	assert!(unknown.lines().any(|line| line.trim_end() == "╰ ✓ /mcp"), "{unknown}");
 }
 
 #[test]
 fn test_render_plan_variants() {
-	display_plan(&CommandOutput::Plan {
-		has_plan: true,
-		plan: Some(json!({"title": "ship it"})),
-		display: Some("Task 1: build\nTask 2: test".to_string()),
-		knowledge: vec![
-			"first knowledge entry\nwith a continuation line".to_string(),
-			"second entry".to_string(),
-		],
-	});
-	display_plan(&CommandOutput::Plan {
-		has_plan: false,
-		plan: None,
-		display: None,
-		knowledge: Vec::new(),
-	});
+	let frames = render(&["plan-full", "plan-empty"]);
+
+	let full = frame(&frames, "plan-full");
+	assert!(full.contains("╭ /plan"), "{full}");
+	assert!(full.contains("│ plan"), "{full}");
+	assert!(full.contains("Task 1: build"), "{full}");
+	assert!(full.contains("Task 2: test"), "{full}");
+	assert!(full.contains("│ knowledge (2 entries)"), "{full}");
+	assert!(full.contains("1. first knowledge entry"), "{full}");
+	// A continuation line is indented under its entry, not renumbered.
+	assert!(full.contains("with a continuation line"), "{full}");
+	assert!(full.contains("2. second entry"), "{full}");
+	assert!(full.contains("╰ ✓ /plan · active · 2 knowledge"), "{full}");
+
+	let empty = frame(&frames, "plan-empty");
+	assert!(empty.contains("No active plan."), "{empty}");
+	assert!(empty.contains("╰ ✓ /plan · empty"), "{empty}");
 }
 
 #[test]
 fn test_render_image_video_variants() {
-	display_image(&CommandOutput::Image {
-		image_attached: true,
-		path: Some("shot.png".to_string()),
-		error: None,
-	});
-	display_image(&CommandOutput::Image {
-		image_attached: false,
-		path: None,
-		error: Some("no such file".to_string()),
-	});
-	display_video(&CommandOutput::Video {
-		video_attached: true,
-		path: Some("clip.mp4".to_string()),
-		error: None,
-	});
-	display_video(&CommandOutput::Video {
-		video_attached: false,
-		path: None,
-		error: Some("unsupported codec".to_string()),
-	});
+	let frames = render(&["image-path", "image-error", "video-path", "video-error"]);
+
+	let image = frame(&frames, "image-path");
+	assert!(image.contains("╭ /image"), "{image}");
+	assert!(row(image, "path").contains("shot.png"), "{image}");
+	assert!(
+		row(image, "note").contains("will be attached to next message"),
+		"{image}"
+	);
+	assert!(image.contains("╰ ✓ /image · attached"), "{image}");
+
+	let image_error = frame(&frames, "image-error");
+	assert!(image_error.contains("╭ /image"), "{image_error}");
+	assert!(image_error.contains("╰ ✗ /image · no such file"), "{image_error}");
+	assert!(!image_error.contains("note"), "nothing was attached: {image_error}");
+
+	let video = frame(&frames, "video-path");
+	assert!(row(video, "path").contains("clip.mp4"), "{video}");
+	assert!(video.contains("╰ ✓ /video · attached"), "{video}");
+
+	let video_error = frame(&frames, "video-error");
+	assert!(video_error.contains("╰ ✗ /video · unsupported codec"), "{video_error}");
 }
 
 #[test]
 fn test_render_info_full_and_minimal() {
-	let cstats = crate::session::CompressionStats {
-		conversation_compressions: 2,
-		total_messages_removed: 14,
-		total_tokens_saved: 9_000,
-		input_tokens: 1_200,
-		..Default::default()
-	};
+	let frames = render(&["info-full", "info-minimal"]);
 
-	display_info(&CommandOutput::Info {
-		session_name: "info-render".to_string(),
-		model: "ollama:fake-model".to_string(),
-		role: "assistant".to_string(),
-		tokens_input: 120_000,
-		tokens_output: 8_500,
-		tokens_used: 224_000,
-		tokens_cached: 90_000,
-		tokens_cache_write: 4_000,
-		tokens_reasoning: 1_500,
-		total_cost: 1.2345,
-		main_cost: Some(1.2345),
-		cache_savings: 0.42,
-		tokens_per_second: 55.5,
-		timing: crate::session::chat::session::commands::InfoTiming {
-			model_time_ms: 180_000,
-			turn_model_time_ms: 180_000,
-			split_turns: 3,
-			split_time_ms: 240_000,
-			supervisor_blocking_time_ms: 20_000,
-			tools_runtime_time_ms: 40_000,
-			requests: 12,
-			avg_request_time_ms: 15_000,
-			completed_turns: 3,
-			total_turn_time_ms: 240_000,
-			avg_turn_time_ms: 80_000,
-			last_turn_time_ms: 65_000,
-		},
-		avg_tokens_per_compression: 4_500.0,
-		avg_tokens_per_tool: 800.0,
-		avg_tokens_per_response: 1_200.0,
-		avg_input_tokens: 20_000.0,
-		compression_stats: Some(cstats),
-		cache_markers_system: 1,
-		cache_markers_tool: 2,
-		cache_markers_content: 2,
-		cache_non_cached_tokens: 12_000,
-		keepalive: Some(crate::session::cache_keepalive::KeepaliveReport {
-			pings_sent: 3,
-			ping_cost: 0.0027,
-			last_budget: crate::session::cache_keepalive::BudgetDecision {
-				kind: crate::session::cache_keepalive::WaitKind::Reply,
-				pings: 4,
-				bound: 24,
-				basis: crate::session::cache_keepalive::BudgetBasis::Learned,
-			},
-		}),
-		agents_stats: Some(json!({
-			"total": 3, "running": 1, "done": 1, "failed": 1,
-			"tokens_input": 50_000, "tokens_output": 4_000,
-			"tokens_cached": 30_000, "total_cost": 0.55
-		})),
-		supervisor_accounting: {
-			let mut info = crate::session::SessionInfo::default();
-			info.supervisor_accounting.kinds.insert(
-				crate::session::accounting::CallKind::Gate,
-				crate::session::accounting::Usage {
-					calls: 2,
-					input_tokens: 50,
-					output_tokens: 10,
-					reasoning_tokens: 5,
-					api_time_ms: 100,
-					blocking_wall_time_ms: 250,
-					cost: 0.02,
-					..Default::default()
-				},
-			);
-			info.supervisor_accounting.seams.insert(
-				crate::session::accounting::Seam::Gate,
-				crate::session::accounting::Usage {
-					calls: 1,
-					background_wall_time_ms: 100,
-					..Default::default()
-				},
-			);
-			info.supervisor_accounting.turn_time = crate::session::accounting::TurnTime {
-				completed: 3,
-				total_time_ms: 240_000,
-				main_api_time_ms: 180_000,
-				blocking_supervisor_time_ms: 20_000,
-			};
-			crate::session::accounting::report::SupervisorReport::for_session(&info)
-		},
-		plugins: Vec::new(),
-	});
+	let full = frame(&frames, "info-full");
+	assert!(full.contains("╭ /info"), "{full}");
+	assert!(full.contains("│ session · info-full-render"), "{full}");
+	assert!(row(full, "model").contains("ollama:fake-model"), "{full}");
+	assert!(row(full, "tokens").contains("224K total"), "{full}");
+	assert!(
+		row(full, "breakdown").contains("120K in · 8.5K out · 90K cache rd · 4K cache wr · 1.5K reasoning"),
+		"{full}"
+	);
+	assert!(row(full, "cost").contains("$1.23450 total · $1.23450 main"), "{full}");
+	// The model time was measured, so the throughput row names it.
+	assert!(row(full, "throughput").contains("55.5 tok/s · 3m model time"), "{full}");
+	// Timing rows exist only because the session measured them.
+	assert!(full.contains("│ timing"), "{full}");
+	assert!(row(full, "requests").contains("12 · 15s avg"), "{full}");
+	assert!(row(full, "turns").contains("3 completed · 4m active"), "{full}");
+	assert!(row(full, "avg turn").contains("1m 20s · 1m 5s last"), "{full}");
+	assert!(row(full, "main API").contains("3m"), "{full}");
+	assert!(
+		row(full, "supervisor").contains("20s blocking · 8% of turn time"),
+		"{full}"
+	);
+	assert!(row(full, "tools + runtime").contains("40s"), "{full}");
+	assert!(full.contains("│ averages"), "{full}");
+	assert!(row(full, "saved / compression").contains("4.5K tok"), "{full}");
+	assert!(full.contains("│ cache"), "{full}");
+	assert_eq!(field(row(full, "system markers"), "system markers"), "1", "{full}");
+	assert!(
+		row(full, "keepalive").contains("3 ping(s) · $0.00270 · last budget 4/24 (Learned, Reply wait)"),
+		"{full}"
+	);
+	assert!(full.contains("│ supervisor · this session"), "{full}");
+	assert!(full.contains("╰ ✓ /info · info-full-render"), "{full}");
 
-	// Minimal: fresh session, nothing optional present
-	display_info(&CommandOutput::Info {
-		session_name: "empty".to_string(),
-		model: "m".to_string(),
-		role: "assistant".to_string(),
-		tokens_input: 0,
-		tokens_output: 0,
-		tokens_used: 0,
-		tokens_cached: 0,
-		tokens_cache_write: 0,
-		tokens_reasoning: 0,
-		total_cost: 0.0,
-		main_cost: Some(0.0),
-		cache_savings: 0.0,
-		tokens_per_second: 0.0,
-		timing: Default::default(),
-		avg_tokens_per_compression: 0.0,
-		avg_tokens_per_tool: 0.0,
-		avg_tokens_per_response: 0.0,
-		avg_input_tokens: 0.0,
-		compression_stats: None,
-		cache_markers_system: 0,
-		cache_markers_tool: 0,
-		cache_markers_content: 0,
-		cache_non_cached_tokens: 0,
-		keepalive: None,
-		agents_stats: None,
-		supervisor_accounting: Default::default(),
-		plugins: Vec::new(),
-	});
+	let minimal = frame(&frames, "info-minimal");
+	assert!(minimal.contains("│ session · info-minimal-render"), "{minimal}");
+	assert!(row(minimal, "tokens").contains("0 total"), "{minimal}");
+	// Nothing was measured, so no timing, averages, compression, agents or supervisor.
+	assert!(!minimal.contains("│ timing"), "{minimal}");
+	assert!(!minimal.contains("│ averages"), "{minimal}");
+	assert!(!minimal.contains("│ compression"), "{minimal}");
+	assert!(!minimal.contains("│ agents"), "{minimal}");
+	assert!(!minimal.contains("│ supervisor"), "{minimal}");
+	assert!(!minimal.contains("keepalive"), "{minimal}");
+	// The cache section is always drawn.
+	assert!(minimal.contains("│ cache"), "{minimal}");
+	assert!(minimal.contains("╰ ✓ /info · info-minimal-render"), "{minimal}");
 }
 
 #[test]
 fn test_render_change_variants_model_effort_role() {
-	display_model(&CommandOutput::Model {
-		old_model: Some("ollama:old".to_string()),
-		new_model: "ollama:new".to_string(),
-		changed: true,
-		saved: Some(false),
-		save_error: Some("config file is read-only".to_string()),
-	});
-	display_model(&CommandOutput::Model {
-		old_model: None,
-		new_model: "ollama:new".to_string(),
-		changed: true,
-		saved: None,
-		save_error: None,
-	});
-	display_effort(&CommandOutput::Effort {
-		old_effort: Some("low".to_string()),
-		new_effort: "high".to_string(),
-		changed: true,
-		saved: Some(false),
-		save_error: Some("could not persist".to_string()),
-	});
-	display_role(&CommandOutput::Role {
-		old_role: Some("assistant".to_string()),
-		new_role: "task_refiner".to_string(),
-		current_role: None,
-		available_roles: None,
-		changed: true,
-		saved: Some(false),
-		save_error: Some("could not persist".to_string()),
-	});
-	display_role(&CommandOutput::Role {
-		old_role: None,
-		new_role: String::new(),
-		current_role: Some("assistant".to_string()),
-		available_roles: Some(vec!["assistant".to_string(), "reduce".to_string()]),
-		changed: false,
-		saved: None,
-		save_error: None,
-	});
+	let frames = render(&[
+		"model-changed",
+		"model-set-unsaved",
+		"effort-changed",
+		"role-changed",
+		"role-available",
+	]);
+
+	// A change from a previous value shows both ends and why it was not saved.
+	let model = frame(&frames, "model-changed");
+	assert!(model.contains("╭ /model"), "{model}");
+	assert!(row(model, "from").contains("ollama:old"), "{model}");
+	assert!(row(model, "to").contains("ollama:new"), "{model}");
+	assert!(row(model, "warning").contains("config file is read-only"), "{model}");
+	assert!(!model.contains("note"), "nothing was saved to the session: {model}");
+	assert!(model.contains("╰ ✓ /model · ollama:old → ollama:new"), "{model}");
+
+	// A first set whose save result was never reported says nothing about it.
+	let unsaved = frame(&frames, "model-set-unsaved");
+	assert!(row(unsaved, "set to").contains("ollama:new"), "{unsaved}");
+	assert!(!unsaved.contains("note"), "{unsaved}");
+	assert!(!unsaved.contains("warning"), "{unsaved}");
+	assert!(unsaved.contains("╰ ✓ /model · ollama:new"), "{unsaved}");
+
+	let effort = frame(&frames, "effort-changed");
+	assert!(row(effort, "from").contains("low"), "{effort}");
+	assert!(row(effort, "to").contains("high"), "{effort}");
+	assert!(row(effort, "note").contains("runtime only — not saved"), "{effort}");
+	assert!(row(effort, "warning").contains("could not persist"), "{effort}");
+	assert!(effort.contains("╰ ✓ /effort · low → high"), "{effort}");
+
+	let role = frame(&frames, "role-changed");
+	assert!(row(role, "from").contains("assistant"), "{role}");
+	assert!(row(role, "to").contains("task_refiner"), "{role}");
+	assert!(row(role, "warning").contains("could not persist"), "{role}");
+	assert!(role.contains("╰ ✓ /role · assistant → task_refiner"), "{role}");
+
+	// The current role is marked in the list of the ones that exist.
+	let available = frame(&frames, "role-available");
+	assert!(row(available, "current").contains("assistant"), "{available}");
+	assert!(available.contains("│ available"), "{available}");
+	assert!(available.contains("→ assistant"), "{available}");
+	assert!(available.contains("  reduce"), "{available}");
+	assert!(available.contains("╰ ✓ /role · assistant"), "{available}");
 }
 
 #[test]
 fn test_render_prompt_arms() {
-	display_prompt(&CommandOutput::Prompt {
-		data: json!({"action": "list", "prompts": [
-			{"name": "estimate", "description": "estimate a task"},
-			{"name": "review", "description": "review a diff"}
-		]}),
-	});
-	display_prompt(&CommandOutput::Prompt {
-		data: json!({"action": "list", "prompts": []}),
-	});
-	display_prompt(&CommandOutput::Prompt {
-		data: json!({"action": "execute", "success": true, "prompt_name": "estimate"}),
-	});
-	display_prompt(&CommandOutput::Prompt {
-		data: json!({
-			"action": "execute",
-			"success": false,
-			"error": "no such template",
-			"available_prompts": ["estimate", "review"]
-		}),
-	});
+	let frames = render(&[
+		"prompt-list",
+		"prompt-list-empty",
+		"prompt-applied-name",
+		"prompt-failed-list",
+	]);
+
+	let list = frame(&frames, "prompt-list");
+	assert!(list.contains("╭ /prompt"), "{list}");
+	assert!(list.contains("│ templates"), "{list}");
+	assert!(row(list, "estimate").contains("estimate a task"), "{list}");
+	assert!(row(list, "review").contains("review a diff"), "{list}");
+	assert!(list.contains("Usage: /prompt <template_name>"), "{list}");
+	assert!(list.contains("╰ ✓ /prompt · 2 template(s)"), "{list}");
+
+	let empty = frame(&frames, "prompt-list-empty");
+	assert!(empty.contains("No prompt templates configured."), "{empty}");
+	assert!(
+		empty.contains("Define in the [[prompts]] section of your config."),
+		"{empty}"
+	);
+	assert!(empty.contains("╰ ✓ /prompt · empty"), "{empty}");
+
+	let applied = frame(&frames, "prompt-applied-name");
+	assert!(row(applied, "applied").contains("estimate"), "{applied}");
+	assert!(applied.contains("╰ ✓ /prompt · estimate"), "{applied}");
+
+	let failed = frame(&frames, "prompt-failed-list");
+	assert!(failed.contains("│ available"), "{failed}");
+	assert_eq!(row(failed, "estimate"), "│   estimate", "{failed}");
+	assert_eq!(row(failed, "review"), "│   review", "{failed}");
+	assert!(failed.contains("╰ ✗ /prompt · no such template"), "{failed}");
 }
 
 #[test]
 fn test_render_schedule_and_monitor_list_arms() {
-	// Empty list → onboarding examples
-	display_schedule(&CommandOutput::Schedule {
-		data: json!({"subcommand": "list", "is_error": false, "message": "No scheduled entries."}),
-	});
-	// Populated list → raw rows
-	display_schedule(&CommandOutput::Schedule {
-		data: json!({"subcommand": "list", "is_error": false,
-			"message": "1: in 5m — check build\n2: 9am — run tests"}),
-	});
-	// Failed list
-	display_schedule(&CommandOutput::Schedule {
-		data: json!({"subcommand": "list", "is_error": true, "message": "scheduler unavailable"}),
-	});
-	// Any other subcommand falls through to the generic message arm
-	display_schedule(&CommandOutput::Schedule {
-		data: json!({"subcommand": "add", "is_error": false, "message": "scheduled #3"}),
-	});
-	display_status(&CommandOutput::Status {
-		data: json!({"view": "monitors", "active": 1, "monitors": [{
-			"id": "mon-1", "description": "watching the build log", "command": "tail -f build.log",
-			"workdir": "/tmp", "elapsed_secs": 2, "flush_interval_secs": 5,
-			"max_batch_bytes": 4096, "timeout_ms": null
-		}]}),
-	});
+	let frames = render(&[
+		"schedule-list-empty",
+		"schedule-list",
+		"schedule-list-failed",
+		"schedule-add",
+		"status-monitors",
+	]);
+
+	// Nothing scheduled: the block explains how to add an entry.
+	let empty = frame(&frames, "schedule-list-empty");
+	assert!(empty.contains("╭ /schedule · nothing scheduled yet"), "{empty}");
+	assert!(
+		empty.contains("Schedule a message to be injected as a user message later."),
+		"{empty}"
+	);
+	assert!(empty.contains("│ examples"), "{empty}");
+	assert!(empty.contains("│ manage"), "{empty}");
+	assert!(empty.contains("╰ ✓ /schedule · 0 scheduled"), "{empty}");
+
+	// Entries are drawn as they came, and the close counts them.
+	let list = frame(&frames, "schedule-list");
+	assert!(list.contains("2 scheduled entries:"), "{list}");
+	assert!(list.contains("[1] 2026-08-19 11:00:00 (in 5m)"), "{list}");
+	assert!(list.contains("Message: run tests"), "{list}");
+	assert!(list.contains("Manage: /schedule remove <id>"), "{list}");
+	assert!(list.contains("╰ ✓ /schedule · 2 scheduled"), "{list}");
+
+	let failed = frame(&frames, "schedule-list-failed");
+	assert!(failed.contains("scheduler unavailable"), "{failed}");
+	assert!(failed.contains("╰ ✗ /schedule · failed"), "{failed}");
+
+	// Any other subcommand shows its message and closes without a count.
+	let add = frame(&frames, "schedule-add");
+	assert!(add.contains("scheduled #3"), "{add}");
+	assert!(add.lines().any(|line| line.trim_end() == "╰ ✓ /schedule"), "{add}");
+
+	let monitors = frame(&frames, "status-monitors");
+	assert!(monitors.contains("╭ /status monitors · 1 active"), "{monitors}");
+	assert!(monitors.contains("│ watching the build log · 0m02s"), "{monitors}");
+	assert!(row(monitors, "id").contains("mon-1"), "{monitors}");
+	assert!(row(monitors, "command").contains("tail -f build.log"), "{monitors}");
+	assert!(row(monitors, "workdir").contains("/tmp"), "{monitors}");
+	assert!(
+		row(monitors, "delivery").contains("every 5s · max 4096 bytes"),
+		"{monitors}"
+	);
+	// Without a timeout the monitor lives as long as the session.
+	assert!(row(monitors, "lifetime").contains("persistent"), "{monitors}");
+	assert!(monitors.contains("╰ ✓ /status monitors · 1 active"), "{monitors}");
 }
 
 #[test]
 fn test_render_mcp_info_string_tools_and_empty() {
-	// String tool lists (configured, not discovered) and an empty-tools server
-	display_mcp(&CommandOutput::Mcp {
-		mcp_command: "info".to_string(),
-		data: json!({
-			"subcommand": "info",
-			"servers": [
-				{"name": "configured", "health": "healthy", "connection_type": "stdio",
-				 "tools": ["alpha", "beta"]},
-				{"name": "bare", "health": "healthy", "connection_type": "http", "tools": []}
-			]
-		}),
-	});
-	// Empty-config message arm
-	display_mcp(&CommandOutput::Mcp {
-		mcp_command: "info".to_string(),
-		data: json!({"subcommand": "info", "servers": [], "message": "No MCP servers configured"}),
-	});
+	let frames = render(&["mcp-info-configured", "mcp-info-message"]);
+
+	let configured = frame(&frames, "mcp-info-configured");
+	assert!(configured.contains("╭ /mcp info"), "{configured}");
+	assert!(configured.contains("configured: alpha, beta"), "{configured}");
+	// A server that was configured without tools draws no configured line: the
+	// rows that belong to it are the indented lines under its row, up to the
+	// next section, and there are none.
+	assert!(row(configured, "bare").contains("(http)"), "{configured}");
+	let bare_rows = rows_under(configured, "bare");
+	assert!(bare_rows.is_empty(), "no tools were configured: {configured}");
+	assert!(
+		configured.contains("╰ ✓ /mcp info · 2 server(s) · 0 tool(s)"),
+		"{configured}"
+	);
+
+	// A message instead of servers closes the block without a count.
+	let message = frame(&frames, "mcp-info-message");
+	assert!(message.contains("No MCP servers configured"), "{message}");
+	assert!(
+		message.lines().any(|line| line.trim_end() == "╰ ✓ /mcp info"),
+		"{message}"
+	);
 }
 
 #[test]
@@ -1202,168 +1998,129 @@ fn test_render_mcp_servers_count() {
 
 #[test]
 fn test_render_mcp_full_schema_edge_cases() {
-	display_mcp(&CommandOutput::Mcp {
-		mcp_command: "full".to_string(),
-		data: json!({
-			"subcommand": "full",
-			"servers": [
-				{"name": "cov", "health": "healthy", "connection_type": "builtin",
-				 "tools": ["t1", "t2", "t3"]},
-				{"name": "empty", "health": "healthy", "connection_type": "builtin", "tools": []}
-			],
-			"tools": {
-				"cov": [
-					// Enum + default + required parameter rendering
-					{"name": "t1", "description": "",
-					 "parameters": {"type": "object",
-						"properties": {"mode": {"type": "string", "enum": ["fast", "slow"],
-							"default": "fast", "description": "How to run"}},
-						"required": ["mode"]}},
-					// Non-object schema falls back to raw display
-					{"name": "t2", "description": "Non-object schema",
-					 "parameters": {"type": "string"}},
-					// Plain object schema, no enum/default
-					{"name": "t3", "description": "Plain",
-					 "parameters": {"type": "object", "properties": {"n": {"type": "number"}}}}
-				],
-				"empty": []
-			}
-		}),
-	});
+	let frames = render(&["mcp-full-schema"]);
+	let full = frame(&frames, "mcp-full-schema");
+
+	assert!(full.contains("╭ /mcp full"), "{full}");
+	assert!(full.contains("configured: t1, t2, t3"), "{full}");
+	// A required parameter is starred, with its options and default under it.
+	assert!(full.contains("*mode: string"), "{full}");
+	assert!(full.contains("How to run"), "{full}");
+	assert!(full.contains("options: fast, slow"), "{full}");
+	assert!(row(full, "default:").contains("fast"), "{full}");
+	// A plain object parameter has no marker, options or default.
+	assert!(full.contains(" n: number"), "{full}");
+	assert!(full.contains("Legend: * required parameter"), "{full}");
+	assert!(full.contains("╰ ✓ /mcp full · 2 server(s) · 3 tool(s)"), "{full}");
 }
 
 #[test]
 fn test_render_mcp_health_zero_extras() {
-	// A server row with only name+health: no restart counters, never checked
-	display_mcp(&CommandOutput::Mcp {
-		mcp_command: "health".to_string(),
-		data: json!({
-			"subcommand": "health",
-			"monitor_running": true,
-			"servers": [
-				{"name": "z", "health": "running", "last_checked_secs_ago": null}
-			]
-		}),
-	});
+	let frames = render(&["mcp-health-bare"]);
+	let health = frame(&frames, "mcp-health-bare");
+
+	assert!(health.contains("╭ /mcp health"), "{health}");
+	// A server that was never checked and never restarted carries no extras.
+	let server = row(health, "z");
+	assert!(server.contains("✓ running"), "{health}");
+	assert!(!server.contains('·'), "no extras were reported: {health}");
+	assert!(health.contains("╰ ✓ /mcp health · 1 server(s)"), "{health}");
 }
 
 #[test]
 fn test_render_skill_pattern_and_mid_page() {
-	display_skill(&CommandOutput::Skill {
-		data: json!({
-			"subcommand": "list",
-			"total": 40,
-			"active_count": 1,
-			"page": 2,
-			"total_pages": 3,
-			"pattern": "cov*",
-			"skills": [
-				{"name": "coverage", "description": "Measures coverage", "active": true,
-				 "scripts": ["activate", "validate"]},
-				{"name": "cov-report", "description": "", "active": false}
-			]
-		}),
-	});
+	let frames = render(&["skill-list-filter"]);
+	let list = frame(&frames, "skill-list-filter");
+
+	assert!(
+		list.contains("╭ /skill · filter 'cov*' · 40 found · 1 active"),
+		"{list}"
+	);
+	assert!(list.contains("│ coverage · active"), "{list}");
+	assert!(list.contains("scripts: activate validate"), "{list}");
+	// A middle page offers both neighbours, with the filter kept in the command.
+	assert!(list.contains("Page 2/3  /skill cov* 1  /skill cov* 3"), "{list}");
+	assert!(list.contains("╰ ✓ /skill · 40 skill(s) · 1 active"), "{list}");
 }
 
 #[test]
 fn test_render_list_mid_page_nav_and_plain_text() {
-	let config = test_config();
-	display_list(
-		&CommandOutput::List {
-			sessions: vec![json!({
-				"name": "mid-page",
-				"title": "a session on page two",
-				"created": "2026-08-19 11:00",
-				"model": "ollama:fake-model",
-				"tokens": 500,
-				"cost": 0.5,
-				"is_current": false
-			})],
-			total_sessions: 40,
-			page: 2,
-			total_pages: 3,
-			plain_text: None,
-		},
-		&config,
-	);
-	// plain_text overrides the table rendering entirely
-	display_list(
-		&CommandOutput::List {
-			sessions: Vec::new(),
-			total_sessions: 1,
-			page: 1,
-			total_pages: 1,
-			plain_text: Some("just-a-session-name".to_string()),
-		},
-		&config,
-	);
+	let frames = render(&["list-mid-page", "list-plain-text"]);
+
+	let mid = frame(&frames, "list-mid-page");
+	assert!(mid.contains("╭ /list"), "{mid}");
+	assert!(row(mid, "mid-page").contains("fake-model"), "{mid}");
+	// A middle page offers both neighbours.
+	assert!(mid.contains("Page 2/3  /list 1  /list 3"), "{mid}");
+	assert!(mid.contains("╰ ✓ /list · 40 session(s) · page 2/3"), "{mid}");
+
+	// The legacy plain text is not drawn: the table replaces it.
+	let plain = frame(&frames, "list-plain-text");
+	assert!(!plain.contains("just-a-session-name"), "{plain}");
+	assert!(plain.contains("No sessions found."), "{plain}");
+	assert!(plain.contains("╰ ✓ /list · empty"), "{plain}");
 }
 
 #[test]
 fn test_render_status_agents_and_minimal_detail() {
-	// Finished rows carry a status; running rows may lack usage entirely
-	display_status(&CommandOutput::Status {
-		data: json!({
-			"view": "agents", "running": [json!({
-				"id": "r-min",
-				"role": "researcher",
-				"elapsed_secs": 3
-			})], "finished": [json!({
-				"id": "f-cancel",
-				"role": "developer",
-				"status": "cancelled",
-				"ago_secs": 45
-			})], "detail": null, "total": 2,
-		}),
-	});
-	// Minimal detail card: no model/tokens/cost/last_action → placeholder text
-	display_status(&CommandOutput::Status {
-		data: json!({
-			"view": "agents", "running": [], "finished": [], "detail": json!({
-				"id": "d-min",
-				"role": "developer",
-				"status": "running",
-				"elapsed_secs": 7
-			}), "total": 1,
-		}),
-	});
+	let frames = render(&["status-agents-sparse", "status-agent-detail-minimal"]);
+
+	let sparse = frame(&frames, "status-agents-sparse");
+	assert!(sparse.contains("╭ /status agents · 1 running · 1 recent"), "{sparse}");
+	// A running row that reported no usage has no token line.
+	assert!(sparse.contains("● researcher  0m03s"), "{sparse}");
+	assert!(!sparse.contains(" in 0 out"), "no usage was reported: {sparse}");
+	// A cancelled run gets its own glyph and its age.
+	assert!(sparse.contains("⊘ developer  cancelled · 45s ago"), "{sparse}");
+	assert!(sparse.contains("╰ ✓ /status agents · 2 total"), "{sparse}");
+
+	let detail = frame(&frames, "status-agent-detail-minimal");
+	assert!(detail.contains("╭ /status agents · d-min"), "{detail}");
+	assert!(row(detail, "role").contains("developer"), "{detail}");
+	assert!(row(detail, "running · 0m07s").contains("status"), "{detail}");
+	// Rows the run did not report are left out; the last one has a placeholder.
+	assert!(!detail.contains("model"), "{detail}");
+	assert!(!detail.contains("tokens"), "{detail}");
+	assert!(!detail.contains("cost"), "{detail}");
+	assert!(row(detail, "last").contains("(no activity yet)"), "{detail}");
+	assert!(detail.contains("╰ ✓ /status agents · running"), "{detail}");
 }
 
 #[test]
 fn test_render_loglevel_direct_arms() {
-	// changed + old → from/to/note rows
-	display_loglevel(&CommandOutput::Loglevel {
-		old_level: Some("info".to_string()),
-		new_level: Some("debug".to_string()),
-		current_level: None,
-		available_levels: vec!["none".to_string(), "info".to_string(), "debug".to_string()],
-		changed: true,
-	});
-	// changed but no new level → bare "changed" close
-	display_loglevel(&CommandOutput::Loglevel {
-		old_level: None,
-		new_level: None,
-		current_level: None,
-		available_levels: Vec::new(),
-		changed: true,
-	});
-	// unchanged + current → current/available rows
-	display_loglevel(&CommandOutput::Loglevel {
-		old_level: None,
-		new_level: None,
-		current_level: Some("debug".to_string()),
-		available_levels: vec!["none".to_string(), "info".to_string(), "debug".to_string()],
-		changed: false,
-	});
-	// unchanged + no current → fallback arm
-	display_loglevel(&CommandOutput::Loglevel {
-		old_level: None,
-		new_level: None,
-		current_level: None,
-		available_levels: Vec::new(),
-		changed: false,
-	});
+	let frames = render(&[
+		"loglevel-changed",
+		"loglevel-changed-bare",
+		"loglevel-current",
+		"loglevel-none",
+	]);
+
+	let changed = frame(&frames, "loglevel-changed");
+	assert!(changed.contains("╭ /loglevel"), "{changed}");
+	assert!(row(changed, "from").contains("info"), "{changed}");
+	assert!(row(changed, "to").contains("debug"), "{changed}");
+	assert!(row(changed, "note").contains("runtime only — not saved"), "{changed}");
+	assert!(changed.contains("╰ ✓ /loglevel · set to debug"), "{changed}");
+
+	// A change without a level closes on the bare fact.
+	let bare = frame(&frames, "loglevel-changed-bare");
+	assert!(bare.contains("╭ /loglevel"), "{bare}");
+	assert!(!bare.contains("note"), "{bare}");
+	assert!(bare.contains("╰ ✓ /loglevel · changed"), "{bare}");
+
+	let current = frame(&frames, "loglevel-current");
+	assert!(row(current, "current").contains("debug"), "{current}");
+	assert!(row(current, "available").contains("none, info, debug"), "{current}");
+	assert!(
+		current.contains("Usage: /loglevel <level> (e.g., /loglevel debug)"),
+		"{current}"
+	);
+	assert!(current.contains("╰ ✓ /loglevel · debug"), "{current}");
+
+	// Nothing to report at all: the block opens and closes.
+	let none = frame(&frames, "loglevel-none");
+	assert!(none.contains("╭ /loglevel"), "{none}");
+	assert!(none.lines().any(|line| line.trim_end() == "╰ ✓ /loglevel"), "{none}");
 }
 
 #[test]
@@ -1387,160 +2144,157 @@ fn test_help_rows_mention_aliases() {
 
 #[test]
 fn test_render_help_with_custom_commands() {
-	use crate::session::layers::layer_trait::{InputMode, LayerConfig, OutputMode, OutputRole};
+	let frames = render(&["help-custom", "help-builtin"]);
+	let builtins = help_builtin_rows().len();
 
-	let mut config = test_config();
-	config.commands = Some(vec![LayerConfig {
-		name: "estimate".to_string(),
-		description: "estimate a task".to_string(),
-		command: "task-estimator".to_string(),
-		workdir: ".".to_string(),
-		input_mode: InputMode::Last,
-		output_mode: OutputMode::None,
-		output_role: OutputRole::Assistant,
-	}]);
-	display_help(
-		&CommandOutput::Help { commands: Vec::new() },
-		&config,
-		"no-plugin-session",
+	// The custom command is listed under its own section and counted.
+	let custom = frame(&frames, "help-custom");
+	assert!(custom.contains("╭ /help"), "{custom}");
+	assert!(custom.contains("│ commands"), "{custom}");
+	assert!(custom.contains("│ custom"), "{custom}");
+	assert!(row(custom, "/run estimate").contains("estimate a task"), "{custom}");
+	assert!(
+		custom.contains(&format!("╰ ✓ /help · {} commands", builtins + 1)),
+		"{custom}"
 	);
 
-	// No custom commands configured → builtin listing only
-	let config = test_config();
-	display_help(
-		&CommandOutput::Help { commands: Vec::new() },
-		&config,
-		"no-plugin-session",
+	// Without custom commands the section is gone and the count drops.
+	let builtin = frame(&frames, "help-builtin");
+	assert!(!builtin.contains("│ custom"), "{builtin}");
+	assert!(
+		builtin.contains(&format!("╰ ✓ /help · {} commands", builtins)),
+		"{builtin}"
 	);
 }
 
 #[test]
 fn test_render_report_sparse_rows() {
-	let config = test_config();
-	// Rows missing optional cells must fall back to placeholders, not panic
-	display_report(
-		&CommandOutput::Report {
-			entries: vec![
-				json!({"user_request": "sparse row"}),
-				json!({"user_request": "only cost", "cost": "$0.10"}),
-			],
-			totals: json!({"cost": "$0.10"}),
-		},
-		&config,
-	);
+	let frames = render(&["report-sparse"]);
+	let report = frame(&frames, "report-sparse");
+
+	assert!(report.contains("╭ /report"), "{report}");
+	// A row that reports nothing but the request falls back to placeholders.
+	let sparse = row(report, "sparse row");
+	assert!(sparse.contains("$0"), "{report}");
+	assert!(sparse.contains("0ms"), "{report}");
+	assert!(sparse.contains('–'), "{report}");
+	// The second row keeps the cost it reported.
+	assert!(row(report, "only cost").contains("$0.10"), "{report}");
+	assert!(report.contains("2 request(s)"), "{report}");
+	assert!(report.contains("╰ ✓ /report · 2 request(s) · $0.00000"), "{report}");
 }
 
 #[test]
 fn test_render_info_partial_sections() {
-	// Some sections present, others absent; failed learning outcome
-	display_info(&CommandOutput::Info {
-		session_name: "partial".to_string(),
-		model: "ollama:fake-model".to_string(),
-		role: "assistant".to_string(),
-		tokens_input: 10,
-		tokens_output: 5,
-		tokens_used: 15,
-		tokens_cached: 0,
-		tokens_cache_write: 0,
-		tokens_reasoning: 0,
-		total_cost: 0.01,
-		main_cost: Some(0.01),
-		cache_savings: 0.0,
-		tokens_per_second: 0.0,
-		timing: Default::default(),
-		avg_tokens_per_compression: 0.0,
-		avg_tokens_per_tool: 0.0,
-		avg_tokens_per_response: 0.0,
-		avg_input_tokens: 0.0,
-		compression_stats: Some(crate::session::CompressionStats::default()),
-		cache_markers_system: 0,
-		cache_markers_tool: 0,
-		cache_markers_content: 0,
-		cache_non_cached_tokens: 0,
-		keepalive: None,
-		agents_stats: Some(json!({
-			"total": 1, "running": 0, "done": 1, "failed": 0,
-			"tokens_input": 10, "tokens_output": 2, "tokens_cached": 0, "total_cost": 0.01
-		})),
-		supervisor_accounting: Default::default(),
-		plugins: Vec::new(),
-	});
+	let frames = render(&["info-partial"]);
+	let info = frame(&frames, "info-partial");
+
+	assert!(info.contains("│ session · info-partial-render"), "{info}");
+	// A compression record that never ran draws its section and no rows.
+	assert!(info.contains("│ compression"), "{info}");
+	assert!(!info.contains("runs"), "{info}");
+	assert!(!info.contains("tokens saved"), "{info}");
+	// The agents it did offload are counted, and only the counts that are not zero.
+	assert!(info.contains("│ agents"), "{info}");
+	assert!(info.contains("1 total · 1 done"), "{info}");
+	assert!(info.contains("10 in · 2 out · 0 cache rd"), "{info}");
+	assert!(info.contains("$0.01000"), "{info}");
+	// Nothing was measured, so there is no timing section.
+	assert!(!info.contains("│ timing"), "{info}");
+	assert!(info.contains("╰ ✓ /info · info-partial-render"), "{info}");
 }
 
 #[test]
 fn test_render_mcp_dump_variants() {
-	// Populated dump: numbered sections with pretty JSON bodies
-	display_mcp(&CommandOutput::Mcp {
-		mcp_command: "dump".to_string(),
-		data: json!({"subcommand": "dump", "tools": [
-			{"name": "shell", "description": "Run a command",
-			 "parameters": {"type": "object", "properties": {"cmd": {"type": "string"}}}}
-		]}),
-	});
-	// Empty tool list
-	display_mcp(&CommandOutput::Mcp {
-		mcp_command: "dump".to_string(),
-		data: json!({"subcommand": "dump", "tools": []}),
-	});
-	// tools key missing entirely
-	display_mcp(&CommandOutput::Mcp {
-		mcp_command: "dump".to_string(),
-		data: json!({"subcommand": "dump"}),
-	});
+	let frames = render(&["mcp-dump", "mcp-dump-empty", "mcp-dump-missing"]);
+
+	let dump = frame(&frames, "mcp-dump");
+	assert!(dump.contains("╭ /mcp dump"), "{dump}");
+	assert!(dump.contains("│ 1. shell"), "{dump}");
+	assert!(dump.contains("Run a command"), "{dump}");
+	assert!(dump.contains("cmd"), "{dump}");
+	assert!(dump.contains("╰ ✓ /mcp dump · 1 tool(s)"), "{dump}");
+
+	let empty = frame(&frames, "mcp-dump-empty");
+	assert!(empty.contains("No tools available."), "{empty}");
+	assert!(empty.contains("╰ ✓ /mcp dump · empty"), "{empty}");
+
+	// No tools key at all closes the block without a line.
+	let missing = frame(&frames, "mcp-dump-missing");
+	assert!(missing.contains("╭ /mcp dump"), "{missing}");
+	assert!(!missing.contains("No tools available."), "{missing}");
+	assert!(missing.contains("╰ ✓ /mcp dump · empty"), "{missing}");
 }
 
 #[test]
 fn test_render_mcp_invalid_validate_empty_and_bare_list() {
-	// Explicit invalid-subcommand payload → subcommand menu
-	display_mcp(&CommandOutput::Mcp {
-		mcp_command: "bogus".to_string(),
-		data: json!({"subcommand": "invalid"}),
-	});
-	// validate with no tools → early empty close
-	display_mcp(&CommandOutput::Mcp {
-		mcp_command: "validate".to_string(),
-		data: json!({"subcommand": "validate", "all_valid": true, "tools": []}),
-	});
-	// list without a servers key at all
-	display_mcp(&CommandOutput::Mcp {
-		mcp_command: "list".to_string(),
-		data: json!({"subcommand": "list"}),
-	});
+	let frames = render(&["mcp-invalid", "mcp-validate-empty", "mcp-list-bare"]);
+
+	let invalid = frame(&frames, "mcp-invalid");
+	assert!(invalid.contains("╭ /mcp"), "{invalid}");
+	assert!(invalid.contains("Invalid subcommand."), "{invalid}");
+	assert!(invalid.contains("│ subcommands"), "{invalid}");
+	assert!(
+		row(invalid, "dump").contains("Dump raw tool definitions in JSON"),
+		"{invalid}"
+	);
+	assert!(invalid.contains("╰ ✗ /mcp · unknown subcommand"), "{invalid}");
+
+	let validate = frame(&frames, "mcp-validate-empty");
+	assert!(validate.contains("No tools available to validate."), "{validate}");
+	assert!(validate.contains("╰ ✓ /mcp validate · empty"), "{validate}");
+
+	// A list without a servers key closes without a line.
+	let bare = frame(&frames, "mcp-list-bare");
+	assert!(bare.contains("╭ /mcp list"), "{bare}");
+	assert!(!bare.contains("No tools available."), "{bare}");
+	assert!(bare.contains("╰ ✓ /mcp list · empty"), "{bare}");
 }
 
 #[test]
 fn test_render_mcp_info_empty_tools_map_and_health_stopped() {
-	// tools present but an empty map → "No tools available." section
-	display_mcp(&CommandOutput::Mcp {
-		mcp_command: "info".to_string(),
-		data: json!({"subcommand": "info", "servers": [], "tools": {}}),
-	});
-	// Monitor stopped, no error, no servers → zero-count close
-	display_mcp(&CommandOutput::Mcp {
-		mcp_command: "health".to_string(),
-		data: json!({"subcommand": "health", "monitor_running": false}),
-	});
+	let frames = render(&["mcp-info-empty-tools", "mcp-health-stopped"]);
+
+	let info = frame(&frames, "mcp-info-empty-tools");
+	assert!(info.contains("│ tools"), "{info}");
+	assert!(info.contains("No tools available."), "{info}");
+	assert!(info.contains("╰ ✓ /mcp info · 0 server(s) · 0 tool(s)"), "{info}");
+
+	let health = frame(&frames, "mcp-health-stopped");
+	assert!(row(health, "monitor").contains("stopped"), "{health}");
+	assert!(
+		health.contains("Dead servers will be automatically restarted by the monitor."),
+		"{health}"
+	);
+	assert!(health.contains("╰ ✓ /mcp health · 0 server(s)"), "{health}");
 }
 
 #[test]
 fn test_render_image_video_usage_and_clipboard() {
-	// clipboard path renders the friendly label instead of a path
-	display_image(&CommandOutput::Image {
-		image_attached: true,
-		path: Some("clipboard".to_string()),
-		error: None,
-	});
-	// not attached, no error → usage/examples arm
-	display_image(&CommandOutput::Image {
-		image_attached: false,
-		path: None,
-		error: None,
-	});
-	display_video(&CommandOutput::Video {
-		video_attached: false,
-		path: None,
-		error: None,
-	});
+	let frames = render(&["image-clipboard", "image-usage", "video-usage"]);
+
+	let clipboard = frame(&frames, "image-clipboard");
+	assert!(row(clipboard, "path").contains("clipboard"), "{clipboard}");
+	assert!(clipboard.contains("╰ ✓ /image · attached"), "{clipboard}");
+
+	let image = frame(&frames, "image-usage");
+	assert!(image.contains("│ usage"), "{image}");
+	assert!(image.contains("/image <path_or_url>"), "{image}");
+	assert!(image.contains("│ examples"), "{image}");
+	assert!(image.contains("/image screenshot.png"), "{image}");
+	assert!(
+		image.contains("Formats: PNG, JPEG, GIF, WebP — or clipboard"),
+		"{image}"
+	);
+	assert!(image.contains("╰ ✓ /image · usage"), "{image}");
+
+	let video = frame(&frames, "video-usage");
+	assert!(video.contains("/video <path_or_url>"), "{video}");
+	assert!(
+		video.contains("Formats: MP4, MOV, AVI, WebM, MKV, M4V, 3GP — max 100MB"),
+		"{video}"
+	);
+	assert!(video.contains("╰ ✓ /video · usage"), "{video}");
 }
 
 #[test]
@@ -1550,9 +2304,13 @@ fn test_gb_bar_zero_limit_is_unlimited() {
 
 #[test]
 fn test_render_schedule_generic_error_close() {
-	display_schedule(&CommandOutput::Schedule {
-		data: json!({"subcommand": "remove", "is_error": true, "message": "no such entry"}),
-	});
+	let frames = render(&["schedule-generic-error"]);
+	let error = frame(&frames, "schedule-generic-error");
+
+	// A subcommand that is not `error` still closes red when it failed.
+	assert!(error.contains("╭ /schedule"), "{error}");
+	assert!(error.contains("no such entry"), "{error}");
+	assert!(error.contains("╰ ✗ /schedule · failed"), "{error}");
 }
 
 #[test]
@@ -2673,6 +3431,7 @@ fn test_render_prompt_and_run_arms_without_their_payloads() {
 		"prompt-applied",
 		"prompt-error",
 		"prompt-error-missing",
+		"prompt-failed-list-without-error",
 		"prompt-bogus",
 		"prompt-empty",
 		"done-other",
@@ -2702,10 +3461,21 @@ fn test_render_prompt_and_run_arms_without_their_payloads() {
 	assert!(run_error.contains("╰ ✗ /run · unknown command"), "{run_error}");
 	assert!(!run_error.contains("available"), "the list was empty: {run_error}");
 
-	// A failure without an error opens the block and closes nothing.
-	let dangling = frame(&frames, "prompt-error-missing");
-	assert!(dangling.contains("╭ /prompt"), "{dangling}");
-	assert!(!dangling.contains('╰'), "nothing closed the block: {dangling}");
+	// A failure without an error string still closes the block it opened, on
+	// the fallback text `/run` uses for the same shape.
+	let no_error = frame(&frames, "prompt-error-missing");
+	assert!(no_error.contains("╭ /prompt"), "{no_error}");
+	assert!(no_error.contains("╰ ✗ /prompt · unknown error"), "{no_error}");
+
+	// The prompts it can offer are drawn before the block closes.
+	let listed = frame(&frames, "prompt-failed-list-without-error");
+	assert!(listed.contains("╭ /prompt"), "{listed}");
+	assert!(listed.contains("│ available"), "{listed}");
+	assert_eq!(row(listed, "estimate"), "│   estimate", "{listed}");
+	assert_eq!(row(listed, "review"), "│   review", "{listed}");
+	let section = listed.find("│ available").expect("the section is drawn");
+	let close = listed.find("╰ ✗ /prompt · unknown error").expect("the block is closed");
+	assert!(section < close, "the list must be drawn before the close: {listed}");
 
 	// Every other arm is missing the payload it draws from.
 	for case in [

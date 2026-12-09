@@ -198,3 +198,36 @@ impl Drop for EnvGuard {
 		}
 	}
 }
+
+/// Replace fd 0 with `/dev/null` for the duration of a test so a blocking
+/// stdin read returns EOF immediately and deterministically, whatever stdin
+/// the test harness inherited. fd 0 is process-global: the test using it must
+/// be `serial_test::serial`.
+#[cfg(unix)]
+pub(crate) struct StdinNullGuard {
+	saved_fd: i32,
+}
+
+#[cfg(unix)]
+impl StdinNullGuard {
+	pub(crate) fn new() -> Self {
+		use std::os::unix::io::AsRawFd;
+		let saved_fd = unsafe { libc::dup(0) };
+		assert!(saved_fd >= 0, "failed to dup stdin for the guard");
+		let devnull = std::fs::File::open("/dev/null").expect("open /dev/null");
+		unsafe {
+			assert!(libc::dup2(devnull.as_raw_fd(), 0) == 0, "failed to redirect stdin");
+		}
+		Self { saved_fd }
+	}
+}
+
+#[cfg(unix)]
+impl Drop for StdinNullGuard {
+	fn drop(&mut self) {
+		unsafe {
+			assert!(libc::dup2(self.saved_fd, 0) == 0, "failed to restore stdin");
+			libc::close(self.saved_fd);
+		}
+	}
+}

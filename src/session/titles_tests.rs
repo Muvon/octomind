@@ -154,13 +154,38 @@ fn record_session_meta_preserves_existing_title() {
 #[serial_test::serial]
 fn a_corrupt_store_is_never_overwritten() {
 	let _guard = SharedDataDir::new();
-	let store = crate::directories::get_sessions_dir().unwrap().join("titles.json");
+	let dir = crate::directories::get_sessions_dir().unwrap();
+	let store = dir.join("titles.json");
 	std::fs::write(&store, "not valid json {{{").unwrap();
 	assert!(get_session_meta("s").is_none());
-	// Saving over it as an empty map would erase every title it held.
-	assert!(set_session_title("s", Some("fresh"), None, None).is_err());
+
+	// Saving over it as an empty map would erase every title it held, so the
+	// unreadable bytes are moved aside and the sidecar starts again from empty.
+	set_session_title("s", Some("fresh"), None, None).unwrap();
 	record_session_meta("s", "developer", "openrouter:m");
-	assert_eq!(std::fs::read_to_string(&store).unwrap(), "not valid json {{{");
+	assert_eq!(
+		std::fs::read_to_string(dir.join("titles.json.corrupt")).unwrap(),
+		"not valid json {{{"
+	);
+	assert_eq!(get_session_meta("s").unwrap().title.as_deref(), Some("fresh"));
+}
+
+/// A directory in place of the store is an IO error, not a parse failure:
+/// quarantining it would rename the directory and hide the real problem.
+#[test]
+#[serial_test::serial]
+fn an_unreadable_store_is_not_quarantined() {
+	let _guard = SharedDataDir::new();
+	let dir = crate::directories::get_sessions_dir().unwrap();
+	let store = dir.join("titles.json");
+	std::fs::create_dir(&store).unwrap();
+
+	assert!(set_session_title("s", Some("fresh"), None, None).is_err());
+	assert!(store.is_dir(), "the store must be left exactly as it was");
+	assert!(
+		!dir.join("titles.json.corrupt").exists(),
+		"an IO error must not quarantine"
+	);
 }
 
 /// Sessions that start or rename at the same moment must not drop each other's titles.

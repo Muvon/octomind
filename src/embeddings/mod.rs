@@ -192,8 +192,10 @@ fn disk_cache_path() -> Result<std::path::PathBuf> {
 /// In-memory entries take precedence on key collision (they reflect the
 /// current process's freshly-computed work).
 ///
-/// Best-effort: any failure (missing file, magic mismatch, model-name change,
-/// dim change, truncation, IO error) returns silently with no entries added.
+/// A header for another model, dim or revision is ignored: `Ok(0)` with
+/// nothing added. A read that fails part-way (truncated file, IO error) returns
+/// the error with the entries read before the failure already merged — each is
+/// complete, so nothing wrong is kept and the next save rewrites the file.
 /// The model name and dim in the header are validated to defend against the
 /// theoretical case where the path filter is bypassed (e.g. user copies the
 /// file across machines with different model installs).
@@ -680,34 +682,22 @@ pub fn cosine(a: &[f32], b: &[f32]) -> f32 {
 	}
 }
 
-/// The model's own tokenizer, so our token counts match the model exactly, with
-/// its truncation switched off: a whole text must be counted and cut, not only
-/// the part the model accepts. The tokenizer in `shared.rs` keeps the model's
-/// 512-position cap, because that one encodes text for inference. The owner takes
-/// its tokenizer from the loaded weights and clients receive the same serialized
-/// tokenizer at handshake, so both sides chunk identically. Built once — the
-/// pinned weights, and so the tokenizer, never change within a process. `None`
-/// until the service is joined; callers then fall back to a char estimate.
+/// The model's own tokenizer with truncation switched off: a whole text must be
+/// counted and cut, not only the part the model accepts. The elected service
+/// derives it from the tokenizer the owner serialized into the handshake and
+/// its clients parse, so both sides chunk identically. `None` until the
+/// service is joined; callers then fall back to a char estimate.
 fn tokenizer() -> Option<Arc<Tokenizer>> {
-	static WHOLE_TEXT_TOKENIZER: OnceLock<Arc<Tokenizer>> = OnceLock::new();
-	if let Some(tok) = WHOLE_TEXT_TOKENIZER.get() {
-		return Some(Arc::clone(tok));
-	}
-	let service_tokenizer = SHARED.read().unwrap().as_ref().map(|s| Arc::clone(&s.tokenizer))?;
-	let mut whole = (*service_tokenizer).clone();
-	whole
-		.with_truncation(None)
-		.expect("clearing truncation parameters cannot fail");
-	let tok = Arc::new(whole);
-	let _ = WHOLE_TEXT_TOKENIZER.set(Arc::clone(&tok));
-	Some(tok)
+	Some(Arc::clone(&SHARED.read().unwrap().as_ref()?.whole_text_tokenizer))
 }
 
-/// Split `text` into chunks that each fit MiniLM-L6's token window, cutting at
-/// exact token boundaries via the model's own tokenizer (reserving 2 tokens for
-/// the [CLS]/[SEP] the model adds at embed time). Text within the window returns
-/// as one chunk; nothing is dropped. Falls back to a char window only if the
-/// tokenizer can't be loaded.
+/// Split `text` into chunks that each fit MiniLM-L6's token window (reserving 2
+/// tokens for the [CLS]/[SEP] the model adds at embed time); nothing is
+/// dropped. A cut is moved back to the start of a character a token begins
+/// inside, and a window is shortened until the piece fits when encoded alone;
+/// one character is the floor. Text within the window returns as one chunk. The
+/// char-window fallback is taken when there is no tokenizer, when the encode
+/// fails, or when the split comes back empty.
 pub fn chunk_to_token_limit(text: &str, max_tokens: usize) -> Vec<String> {
 	let trimmed = text.trim();
 	if trimmed.is_empty() {
@@ -721,29 +711,79 @@ pub fn chunk_to_token_limit(text: &str, max_tokens: usize) -> Vec<String> {
 	let Ok(enc) = tok.encode(trimmed, false) else {
 		return chunk_by_chars(trimmed, fallback_chars);
 	};
-	let n = enc.len();
-	if n <= content_cap {
+	if enc.len() <= content_cap {
 		return vec![trimmed.to_string()];
 	}
-	// `offsets[i]` is the byte span of token i in `trimmed`; cut at the start
-	// byte of each window's first token so chunks tile the text with no gap.
-	let offsets = enc.get_offsets();
-	let mut chunks = Vec::new();
-	let mut start = 0usize;
-	while start < n {
-		let end = (start + content_cap).min(n);
-		let start_byte = offsets[start].0;
-		let end_byte = if end < n { offsets[end].0 } else { trimmed.len() };
-		let piece = trimmed.get(start_byte..end_byte).map(str::trim).unwrap_or("");
-		if !piece.is_empty() {
-			chunks.push(piece.to_string());
-		}
-		start = end;
-	}
-	if chunks.is_empty() {
+	// A piece is embedded on its own, so it must fit the window when counted
+	// alone; a piece that cannot be counted is treated as too big and shrinks
+	// to the floor.
+	let pieces = split_at_token_offsets(trimmed, enc.get_offsets(), content_cap, |piece| {
+		tok.encode(piece, false).map_or(usize::MAX, |alone| alone.len())
+	});
+	if pieces.is_empty() {
 		return chunk_by_chars(trimmed, fallback_chars);
 	}
-	chunks
+	pieces
+}
+
+/// Cut `text` into pieces that tile it by byte position, each within
+/// `content_cap` tokens when `count_alone` counts it out of its context.
+///
+/// Token offsets come from a byte-level BPE, which can start a token on a
+/// continuation byte of a multi-byte character, so a cut taken at a token start
+/// moves back to the start of the character it falls in: the leading bytes go to
+/// the next piece, never to both and never to neither. Every offset used for
+/// slicing is therefore a character boundary.
+fn split_at_token_offsets(
+	text: &str,
+	offsets: &[(usize, usize)],
+	content_cap: usize,
+	count_alone: impl Fn(&str) -> usize,
+) -> Vec<String> {
+	// The end of a window is where the first token that does not belong starts,
+	// or the end of the text for the last window, moved back to a character
+	// boundary. A window that falls inside one character takes it whole.
+	let window_end = |end_token: usize, start_byte: usize| {
+		let mut end = if end_token < offsets.len() {
+			offsets[end_token].0
+		} else {
+			text.len()
+		};
+		while end > start_byte && !text.is_char_boundary(end) {
+			end -= 1;
+		}
+		if end == start_byte {
+			end = start_byte + 1;
+			while !text.is_char_boundary(end) {
+				end += 1;
+			}
+		}
+		end
+	};
+
+	let mut pieces = Vec::new();
+	let mut start_byte = 0usize;
+	let mut first_token = 0usize;
+	while start_byte < text.len() {
+		while first_token < offsets.len() && offsets[first_token].0 < start_byte {
+			first_token += 1;
+		}
+		let mut end_token = (first_token + content_cap).min(offsets.len());
+		let mut end_byte = window_end(end_token, start_byte);
+		// Out of its context a piece can count more tokens than it spans in the
+		// text, so hand tokens back until it fits the window it was cut for. One
+		// character is the floor: half a character is not text.
+		while end_token > first_token && count_alone(text[start_byte..end_byte].trim()) > content_cap {
+			end_token -= 1;
+			end_byte = window_end(end_token, start_byte);
+		}
+		let piece = text[start_byte..end_byte].trim();
+		if !piece.is_empty() {
+			pieces.push(piece.to_string());
+		}
+		start_byte = end_byte;
+	}
+	pieces
 }
 
 /// Simple char-window splitter — the tokenizer-unavailable fallback. A text

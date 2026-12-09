@@ -45,3 +45,7 @@ pub async fn handle_share(session: &ChatSession) -> Result<CommandResult> {
 		}))),
 	}
 }
+
+#[cfg(test)]
+#[path = "share_tests.rs"]
+mod tests;

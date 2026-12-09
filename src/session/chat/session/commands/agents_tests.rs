@@ -504,3 +504,62 @@ async fn history_capture_uses_the_owner_even_under_another_session_context() {
 	tap_runs::clear_for_session(&first);
 	tap_runs::clear_for_session(&second);
 }
+
+/// Drop the session's tap jobs when the test ends, panic or not.
+struct JobsGuard(String);
+
+impl Drop for JobsGuard {
+	fn drop(&mut self) {
+		tap_runs::clear_for_session(&self.0);
+	}
+}
+
+#[tokio::test]
+async fn active_status_lists_only_running_jobs_newest_first() {
+	let owner = "active-agents-status".to_string();
+	crate::session::context::with_session_id(owner.clone(), async {
+		let _jobs = JobsGuard(owner.clone());
+		tap_runs::init_for_session();
+
+		let mut old = job(
+			"active-old",
+			TapJobStatus::Running,
+			TapLiveState {
+				last_action: Some("old step".into()),
+				..Default::default()
+			},
+		);
+		old.started_at = SystemTime::now() - std::time::Duration::from_secs(600);
+		tap_runs::register_job(old);
+
+		let mut new = job(
+			"active-new",
+			TapJobStatus::Running,
+			TapLiveState {
+				last_action: Some("new step".into()),
+				..Default::default()
+			},
+		);
+		new.started_at = SystemTime::now() - std::time::Duration::from_secs(5);
+		tap_runs::register_job(new);
+
+		// A finished job is not active, whatever it did while it ran.
+		tap_runs::register_job(job("active-done", TapJobStatus::Done, TapLiveState::default()));
+
+		let active = active_agents_status();
+
+		assert_eq!(active.len(), 2, "only running jobs are active: {active:?}");
+		assert_eq!(active[0]["id"], "active-new", "newest first: {active:?}");
+		assert_eq!(active[1]["id"], "active-old");
+		assert_eq!(active[0]["status"], "running");
+		assert_eq!(active[0]["source"], "tap");
+		assert_eq!(active[0]["role"], "developer:general");
+		assert_eq!(active[0]["last_action"], "new step");
+		assert_eq!(active[1]["last_action"], "old step");
+		// No live usage and no session file: the cost stays unknown, not zero.
+		assert!(active[0]["cost"].is_null(), "cost: {}", active[0]["cost"]);
+		assert!(active[0]["elapsed_secs"].as_u64().expect("elapsed") >= 5);
+		assert!(active[1]["elapsed_secs"].as_u64().expect("elapsed") >= 600);
+	})
+	.await;
+}

@@ -217,3 +217,33 @@ async fn test_remove_nonexistent_id_errors() {
 	})
 	.await;
 }
+
+#[tokio::test]
+async fn test_edit_rejects_a_second_bare_token() {
+	let data = run("/schedule edit some-id bareword").await;
+	assert_eq!(data["subcommand"], "error");
+	assert_eq!(
+		data["message"],
+		"parse error: expected key=value token, got 'bareword' (use key=\"value with spaces\")"
+	);
+}
+
+#[tokio::test]
+async fn test_arguments_are_dropped_when_the_raw_input_lacks_the_subcommand() {
+	crate::session::context::with_session_id("sched-cmd-no-raw".to_string(), async {
+		// The raw input carries no `add` token, so nothing is sliced out of it
+		// and the tool receives a bare add request.
+		let result = handle_schedule("/schedule", &["add"]).await.expect("dispatch");
+		let CommandResult::HandledWithOutput(output) = result else {
+			panic!("expected typed output");
+		};
+		let CommandOutput::Schedule { data } = *output else {
+			panic!("expected Schedule output");
+		};
+
+		assert_eq!(data["subcommand"], "add");
+		assert_eq!(data["is_error"], true);
+		assert_eq!(data["message"], "add requires exactly one of 'message' or 'tool_call'");
+	})
+	.await;
+}

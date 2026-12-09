@@ -50,3 +50,7 @@ pub async fn handle_video(session: &mut ChatSession, params: &[&str]) -> Result<
 		}))),
 	}
 }
+
+#[cfg(test)]
+#[path = "video_tests.rs"]
+mod tests;

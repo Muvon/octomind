@@ -60,3 +60,7 @@ pub async fn handle_image(session: &mut ChatSession, params: &[&str]) -> Result<
 		}))),
 	}
 }
+
+#[cfg(test)]
+#[path = "image_tests.rs"]
+mod tests;

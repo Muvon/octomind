@@ -53,3 +53,7 @@ pub async fn handle_analyze(session: &ChatSession) -> Result<CommandResult> {
 		}))),
 	}
 }
+
+#[cfg(test)]
+#[path = "analyze_tests.rs"]
+mod tests;

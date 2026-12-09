@@ -158,3 +158,60 @@ async fn unknown_scope_reports_the_valid_ones() {
 		.expect("valid_scopes listed");
 	assert_eq!(scopes, serde_json::json!(["last", "assistant", "user", "all"]));
 }
+
+#[test]
+fn no_params_defaults_to_the_last_response_scope() {
+	let session = transcript();
+	let payload = build_payload(&session, CopyScope::Last).expect("last response payload");
+	assert_eq!(payload, "Tests pass.");
+
+	let result = handle_copy(&session, &[]).expect("dispatch");
+	let CommandResult::HandledWithOutput(output) = result else {
+		panic!("expected typed output");
+	};
+	let CommandOutput::Copy { copied, length, scope } = *output else {
+		panic!("expected Copy output");
+	};
+	assert_eq!(scope, "last");
+	// The clipboard may be unavailable (headless box, or a build without the
+	// `tui` feature): the report must match whichever happened, and a length
+	// must never be reported without a copy.
+	assert_eq!(length, copied.then_some(payload.len()));
+}
+
+#[test]
+fn nothing_to_copy_reports_nothing_copied() {
+	let mut session = session_with(Vec::new());
+	session.last_response = String::new();
+
+	let result = handle_copy(&session, &[]).expect("dispatch");
+	let CommandResult::HandledWithOutput(output) = result else {
+		panic!("expected typed output");
+	};
+	let CommandOutput::Copy { copied, length, scope } = *output else {
+		panic!("expected Copy output");
+	};
+	// No payload means no clipboard access at all.
+	assert!(!copied);
+	assert_eq!(length, None);
+	assert_eq!(scope, "last");
+}
+
+#[test]
+fn all_scope_reports_the_rendered_transcript_length() {
+	let session = transcript();
+	let payload = build_payload(&session, CopyScope::All).expect("transcript payload");
+	assert!(payload.contains("**User:**"), "payload: {payload}");
+	assert!(payload.contains("**Assistant:**"), "payload: {payload}");
+	assert!(!payload.contains("file contents"), "tool results stay out: {payload}");
+
+	let result = handle_copy(&session, &["all"]).expect("dispatch");
+	let CommandResult::HandledWithOutput(output) = result else {
+		panic!("expected typed output");
+	};
+	let CommandOutput::Copy { copied, length, scope } = *output else {
+		panic!("expected Copy output");
+	};
+	assert_eq!(scope, "all");
+	assert_eq!(length, copied.then_some(payload.len()));
+}

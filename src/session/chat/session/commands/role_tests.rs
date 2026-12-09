@@ -344,3 +344,36 @@ async fn namespace_switch_retires_only_old_tap_bodies_and_grants() {
 	.await;
 	context::cleanup_session(&sid);
 }
+
+#[tokio::test]
+async fn bound_tap_run_refuses_a_role_switch() {
+	let mut session = ChatSession::for_tests(Vec::new());
+	session.role = "task_refiner".to_string();
+	let mut config = template_config();
+	config.bound_tap_run = true;
+
+	let output = run(&mut session, &mut config, &["assistant"]).await;
+	let CommandOutput::Error { error, context } = output else {
+		panic!("expected Error output");
+	};
+	assert_eq!(error, "This run is bound to its tap role");
+	assert_eq!(context, None);
+	assert_eq!(session.role, "task_refiner", "the role must stay unchanged");
+}
+
+#[tokio::test]
+async fn authored_grants_refuse_a_role_switch() {
+	let mut session = ChatSession::for_tests(Vec::new());
+	session.role = "task_refiner".to_string();
+	let mut config = template_config();
+	config.authored_grants = Some([("alpha".into(), "testsrv".into())].into());
+
+	let output = run(&mut session, &mut config, &["assistant"]).await;
+	let CommandOutput::Error { error, context } = output else {
+		panic!("expected Error output");
+	};
+	// An authored role must not be broadened by a switch, so the switch is refused.
+	assert_eq!(error, "This run is bound to its tap role");
+	assert_eq!(context, None);
+	assert_eq!(session.role, "task_refiner", "the role must stay unchanged");
+}

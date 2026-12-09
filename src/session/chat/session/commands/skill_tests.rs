@@ -269,3 +269,69 @@ async fn filtered_list_pages_past_first_page() {
 	})
 	.await;
 }
+
+/// Clear the session's services when the test ends, panic or not.
+struct SessionCleanup(String);
+
+impl Drop for SessionCleanup {
+	fn drop(&mut self) {
+		crate::session::context::cleanup_session(&self.0);
+	}
+}
+
+#[tokio::test]
+#[serial_test::serial]
+async fn use_without_an_active_session_reports_the_tool_error() {
+	let workdir = skill_workdir("no-session");
+	let mut session = ChatSession::for_tests(Vec::new());
+	// No session id in context: the skill still resolves from the scoped
+	// directory and the toggle reaches the tool — which needs a session.
+	let result =
+		crate::mcp::workdir::with_working_directory(workdir, handle_skill(&mut session, &test_config(), &[SKILL_NAME]))
+			.await
+			.expect("use");
+	let data = skill_data(result);
+
+	assert_eq!(data["subcommand"], "error");
+	assert_eq!(data["message"], "skill use requires an active session");
+	assert!(
+		!session.session.messages.iter().any(|m| m.content.contains(SKILL_NAME)),
+		"nothing may be injected without a session"
+	);
+}
+
+#[tokio::test]
+#[serial_test::serial]
+async fn use_reports_an_injection_failure_instead_of_success() {
+	let session_id = format!("skill-cmd-inject-fail-{}", std::process::id());
+	let workdir = skill_workdir("inject-fail");
+	crate::session::context::with_session_id(session_id.clone(), async {
+		let _cleanup = SessionCleanup(session_id.clone());
+		crate::session::context::init_session_services("developer", Default::default());
+		crate::mcp::workdir::set_session_working_directory(workdir.clone());
+
+		let mut session = ChatSession::for_tests(Vec::new());
+		// The session log's parent directory does not exist, so persisting the
+		// injected instructions fails — and the command must not claim success.
+		let dir = tempfile::tempdir().expect("tempdir");
+		session.session.session_file = Some(dir.path().join("no-such-dir").join("session.jsonl"));
+
+		let data = skill_data(
+			handle_skill(&mut session, &test_config(), &[SKILL_NAME])
+				.await
+				.expect("use"),
+		);
+
+		assert_eq!(data["subcommand"], "error");
+		let message = data["message"].as_str().expect("message");
+		assert!(
+			message.starts_with(&format!("Failed to inject skill '{SKILL_NAME}':")),
+			"unexpected message: {message}"
+		);
+		assert!(
+			!session.session.messages.iter().any(|m| m.content.contains(SKILL_NAME)),
+			"the instructions must not reach the session"
+		);
+	})
+	.await;
+}

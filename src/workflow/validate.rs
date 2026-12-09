@@ -355,6 +355,9 @@ fn structural_check(step: &Step) -> Result<()> {
 }
 
 fn validate_fields(s: &Sequential) -> Result<()> {
+	if s.role.trim().is_empty() {
+		bail!("step '{}': role must not be empty", s.name);
+	}
 	if let Some(model) = &s.model {
 		if model.trim().is_empty() {
 			bail!("step '{}': model must not be empty when specified", s.name);

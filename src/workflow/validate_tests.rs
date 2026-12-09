@@ -1117,6 +1117,26 @@ fn empty_model_and_workdir_are_rejected() {
 }
 
 #[test]
+fn empty_role_is_rejected() {
+	for role in ["", "   "] {
+		let wf = parse(&format!(
+			r#"
+			name = "wf"
+			[[steps]]
+			name = "s1"
+			role = "{role}"
+			prompt = "{{{{input}}}}"
+			"#
+		));
+		let err = validate(&wf).expect_err("empty role must fail");
+		assert!(
+			err.to_string().contains("step 's1': role must not be empty"),
+			"got: {err}"
+		);
+	}
+}
+
+#[test]
 fn step_with_explicit_workdir_validates() {
 	let wf = parse(
 		r#"

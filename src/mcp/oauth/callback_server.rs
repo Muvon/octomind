@@ -65,6 +65,10 @@ pub enum OAuthCallbackResult {
 	Timeout,
 }
 
+const DEFAULT_CALLBACK_TIMEOUT_SECS: u64 = 300;
+const REQUEST_READ_CHUNK_BYTES: usize = 4096;
+const MAX_REQUEST_BYTES: usize = 16 * 1024;
+
 pub async fn start_callback_server(
 	config: &OAuthConfig,
 	server_name: &str,
@@ -77,8 +81,9 @@ pub async fn start_callback_server(
 	let parsed_url = Url::parse(callback_url).map_err(|e| anyhow!("Invalid callback_url '{}': {}", callback_url, e))?;
 
 	let host = parsed_url
-		.host_str()
-		.ok_or_else(|| anyhow!("callback_url must have a host"))?;
+		.host()
+		.ok_or_else(|| anyhow!("callback_url must have a host"))?
+		.to_owned();
 
 	let port = parsed_url
 		.port()
@@ -95,7 +100,12 @@ pub async fn start_callback_server(
 	// Bind to the configured host:port. A port of 0 asks the OS for a free one
 	// (RFC 8252 §7.3 lets a native client use any port on a loopback redirect),
 	// and the authorization server must be told the port actually bound.
-	let listener = TcpListener::bind((host, port)).await?;
+	// Bind parsed IP literals directly so IPv6 hosts like "[::1]" are not passed to DNS with brackets.
+	let listener = match host {
+		url::Host::Ipv4(ip) => TcpListener::bind(std::net::SocketAddr::from((ip, port))).await?,
+		url::Host::Ipv6(ip) => TcpListener::bind(std::net::SocketAddr::from((ip, port))).await?,
+		url::Host::Domain(domain) => TcpListener::bind((domain.as_str(), port)).await?,
+	};
 	let bound_port = listener.local_addr()?.port();
 
 	let redirect_uri = if bound_port == port {
@@ -147,20 +157,20 @@ pub async fn start_callback_server(
 		return Ok(OAuthCallbackResult::Cancelled);
 	}
 
-	let timeout_seconds = 300;
-	let result = tokio::time::timeout(std::time::Duration::from_secs(timeout_seconds), async {
+	let timeout = std::time::Duration::from_secs(DEFAULT_CALLBACK_TIMEOUT_SECS);
+	let result = tokio::time::timeout(timeout, async {
 		result_rx.await.map_err(|e| anyhow!("Result channel closed: {}", e))
 	})
-	.await
-	.map_err(|_| {
-		callback_state.shutdown.store(true, Ordering::Relaxed);
-		anyhow!("OAuth callback timed out after {} seconds", timeout_seconds)
-	})?;
+	.await;
 
 	callback_state.shutdown.store(true, Ordering::Relaxed);
 	let _ = tokio::time::timeout(std::time::Duration::from_secs(5), server_handle).await;
 
-	result.map_err(|e| anyhow!("Failed to receive OAuth result: {}", e))
+	match result {
+		Ok(Ok(callback_result)) => Ok(callback_result),
+		Ok(Err(e)) => Err(anyhow!("Failed to receive OAuth result: {}", e)),
+		Err(_) => Err(anyhow!("OAuth callback timed out after {} seconds", timeout.as_secs())),
+	}
 }
 
 async fn run_http_server(listener: &TcpListener, state: CallbackServerState) {
@@ -184,14 +194,61 @@ async fn run_http_server(listener: &TcpListener, state: CallbackServerState) {
 	}
 }
 
+fn parse_callback_query<'a>(request_line: &'a str, expected_path: &str) -> Option<&'a str> {
+	let mut parts = request_line.split_ascii_whitespace();
+	if parts.next()? != "GET" {
+		return None;
+	}
+	let target = parts.next()?;
+	let (path, query) = match target.split_once('?') {
+		Some((path, query)) => (path, query),
+		None => (target, ""),
+	};
+	(path == expected_path).then_some(query)
+}
+
+fn escape_html(input: &str) -> String {
+	let mut escaped = String::with_capacity(input.len());
+	for ch in input.chars() {
+		match ch {
+			'&' => escaped.push_str("&amp;"),
+			'<' => escaped.push_str("&lt;"),
+			'>' => escaped.push_str("&gt;"),
+			'"' => escaped.push_str("&quot;"),
+			'\'' => escaped.push_str("&#39;"),
+			_ => escaped.push(ch),
+		}
+	}
+	escaped
+}
+
+async fn read_request_head(stream: &mut tokio::net::TcpStream) -> Result<Vec<u8>> {
+	let mut request = Vec::new();
+	let mut chunk = [0u8; REQUEST_READ_CHUNK_BYTES];
+	while request.len() < MAX_REQUEST_BYTES {
+		let limit = (MAX_REQUEST_BYTES - request.len()).min(chunk.len());
+		let bytes_read = stream.read(&mut chunk[..limit]).await?;
+		if bytes_read == 0 {
+			break;
+		}
+		request.extend_from_slice(&chunk[..bytes_read]);
+		// A long authorization code (>4 KiB) or a slow network splits the request line
+		// across reads: keep reading until it ends. A client that never ends it stalls
+		// only its own connection task.
+		if request.contains(&b'\n') {
+			break;
+		}
+	}
+	Ok(request)
+}
+
 async fn handle_request(mut stream: tokio::net::TcpStream, state: CallbackServerState) -> Result<()> {
-	let mut buf = [0u8; 4096];
-	let bytes_read = stream.read(&mut buf).await?;
-	if bytes_read == 0 {
+	let raw_request = read_request_head(&mut stream).await?;
+	if raw_request.is_empty() {
 		return Ok(());
 	}
 
-	let request = String::from_utf8_lossy(&buf[..bytes_read]);
+	let request = String::from_utf8_lossy(&raw_request);
 
 	// Parse the request line to extract path and query
 	// Format: "GET /path?query HTTP/1.1"
@@ -200,20 +257,8 @@ async fn handle_request(mut stream: tokio::net::TcpStream, state: CallbackServer
 		None => return Ok(()),
 	};
 
-	if request_line.starts_with("GET /oauth/callback") {
-		// Extract query parameters - stop at HTTP protocol (space before HTTP/1.1)
-		let query = if let Some(q_pos) = request_line.find('?') {
-			let after_q = &request_line[q_pos + 1..];
-			// Stop at space (end of query string, before HTTP/1.1)
-			if let Some(space_pos) = after_q.find(' ') {
-				&after_q[..space_pos]
-			} else {
-				after_q
-			}
-		} else {
-			""
-		};
-
+	let redirect_uri = Url::parse(&state.redirect_uri).expect("redirect_uri is built from a parsed callback_url");
+	if let Some(query) = parse_callback_query(request_line, redirect_uri.path()) {
 		crate::log_debug!("OAuth callback query: {:?}", query);
 		let result = process_callback(query, &state).await;
 
@@ -230,8 +275,8 @@ async fn handle_request(mut stream: tokio::net::TcpStream, state: CallbackServer
 					<h1 style='color: #dc3545;'>ERROR - Authorization Failed</h1>\
 					<p style='color: #dc3545;'>{}</p>\
 					<p>{}</p></body></html>",
-					error,
-					description.as_deref().unwrap_or("")
+					escape_html(error),
+					escape_html(description.as_deref().unwrap_or(""))
 				)
 			}
 			OAuthCallbackResult::Cancelled => {
@@ -277,18 +322,20 @@ async fn process_callback(query: &str, state: &CallbackServerState) -> OAuthCall
 	let mut error_description = None;
 
 	for pair in query.split('&') {
-		let parts: Vec<&str> = pair.splitn(2, '=').collect();
-		if parts.len() == 2 {
-			let key = parts[0];
-			let value = urlencoding::decode(parts[1]).unwrap_or_default().into_owned();
-			crate::log_debug!("OAuth callback param: {} = {:?}", key, value);
-			match key {
-				"code" => code = Some(value),
-				"state" => callback_state = Some(value),
-				"error" => error = Some(value),
-				"error_description" => error_description = Some(value),
-				_ => {}
-			}
+		if !pair.contains('=') {
+			continue;
+		}
+		let Some((key, value)) = url::form_urlencoded::parse(pair.as_bytes()).next() else {
+			continue;
+		};
+		let value = value.into_owned();
+		crate::log_debug!("OAuth callback param: {} = {:?}", key, value);
+		match key.as_ref() {
+			"code" => code = Some(value),
+			"state" => callback_state = Some(value),
+			"error" => error = Some(value),
+			"error_description" => error_description = Some(value),
+			_ => {}
 		}
 	}
 

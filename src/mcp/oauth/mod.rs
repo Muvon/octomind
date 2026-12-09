@@ -299,9 +299,8 @@ pub async fn get_access_token<F: std::future::Future<Output = anyhow::Result<OAu
 	match result {
 		OAuthCallbackResult::Success { access_token, .. } => Ok(Some(access_token)),
 		OAuthCallbackResult::Error { error, description } => Err(anyhow::anyhow!(
-			"OAuth failed: {} - {}",
-			error,
-			description.unwrap_or_default()
+			"OAuth failed: {}",
+			flow::render_oauth_error(&error, description.as_deref())
 		)),
 		OAuthCallbackResult::Cancelled => Ok(None),
 		OAuthCallbackResult::Timeout => Err(anyhow::anyhow!("OAuth timed out")),
@@ -389,6 +388,12 @@ pub async fn is_authenticated(server_name: &str, refresh_buffer_seconds: u64) ->
 		.map(|m| m.is_some())
 		.unwrap_or(false)
 }
+
+/// An endpoint no test listens on and none can pick: port 1 is below the
+/// ephemeral range, so a concurrent test's `bind(0)` can never land there.
+/// Each test appends its own path.
+#[cfg(test)]
+const NOTHING_LISTENS: &str = "http://127.0.0.1:1";
 
 #[cfg(test)]
 #[path = "mod_inline_tests.rs"]

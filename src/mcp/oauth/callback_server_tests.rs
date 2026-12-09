@@ -17,6 +17,7 @@
 //! `handle_request`, the accept loop in `run_http_server`, and the remaining
 //! `process_callback` query-shapes. Complements the inline `mod tests`.
 
+use super::super::NOTHING_LISTENS;
 use super::*;
 use crate::mcp::oauth::token_store::{clear_token, load_token};
 use serial_test::serial;
@@ -315,11 +316,8 @@ async fn process_callback_state_matching_trims_surrounding_whitespace() {
 
 #[tokio::test]
 async fn process_callback_token_exchange_failure_is_reported() {
-	// Token endpoint on a closed port → exchange fails → token_exchange_failed.
-	let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-	let port = listener.local_addr().unwrap().port();
-	drop(listener);
-	let state = state_with(Some("s1"), &format!("http://127.0.0.1:{port}/oauth/token"));
+	// Token endpoint nothing listens on → exchange fails → token_exchange_failed.
+	let state = state_with(Some("s1"), &format!("{}/oauth/token", NOTHING_LISTENS));
 	match process_callback("code=abc&state=s1", &state).await {
 		OAuthCallbackResult::Error { error, description } => {
 			assert_eq!(error, "token_exchange_failed");

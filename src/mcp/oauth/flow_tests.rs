@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+use super::super::NOTHING_LISTENS;
 use super::*;
 
 fn test_config() -> OAuthConfig {
@@ -296,11 +297,6 @@ async fn spawn_token_endpoint(
 	(format!("http://{addr}/token"), handle)
 }
 
-/// An endpoint nothing listens on, and nothing can: port 1 is below the
-/// ephemeral range and binding it needs privileges, so no concurrent test's
-/// `bind(0)` can ever land there.
-const NOTHING_LISTENS: &str = "http://127.0.0.1:1/token";
-
 #[tokio::test]
 async fn token_exchange_posts_the_form_encoded_grant() {
 	enable_debug_logging();
@@ -386,6 +382,16 @@ async fn token_exchange_reports_an_oauth_error_without_description() {
 
 	assert_eq!(err, "invalid_client");
 	endpoint.await.expect("token request served");
+}
+
+#[test]
+fn render_oauth_error_drops_a_description_that_says_nothing() {
+	assert_eq!(render_oauth_error("invalid_client", None), "invalid_client");
+	assert_eq!(render_oauth_error("invalid_client", Some("   ")), "invalid_client");
+	assert_eq!(
+		render_oauth_error("invalid_client", Some("client unknown")),
+		"invalid_client - client unknown"
+	);
 }
 
 #[tokio::test]
@@ -482,7 +488,7 @@ async fn token_exchange_url_encoded_response_without_access_token_is_an_error() 
 #[tokio::test]
 async fn token_exchange_reports_a_network_failure() {
 	let mut config = test_config();
-	config.token_url = NOTHING_LISTENS.to_string();
+	config.token_url = format!("{}/token", NOTHING_LISTENS);
 
 	let err = exchange_code_for_token(&config, "c", "v", "http://127.0.0.1:1/cb")
 		.await

@@ -16,6 +16,7 @@
 //! strategy selection and DCR registration against a loopback stub.
 //! Complements the inline `mod tests` (which covers `build_client_metadata` only).
 
+use super::super::NOTHING_LISTENS;
 use super::*;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
@@ -79,14 +80,6 @@ async fn spawn_http_stub(status: &'static str, body: &'static str) -> String {
 	format!("http://{addr}/register")
 }
 
-/// Bind and drop a listener to obtain a guaranteed-closed local port.
-async fn closed_port_url(path: &str) -> String {
-	let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-	let port = listener.local_addr().unwrap().port();
-	drop(listener);
-	format!("http://127.0.0.1:{port}/{path}")
-}
-
 // ------------------------------------------------------------------
 // Serialization shapes
 // ------------------------------------------------------------------
@@ -134,10 +127,10 @@ async fn resolve_client_id_uses_published_document_when_cimd_supported() {
 	assert!(config.client_secret.is_empty(), "CIMD clients are public");
 }
 
-// MCP priority order: CIMD before DCR. The closed port proves no registration is attempted.
+// MCP priority order: CIMD before DCR. The port nothing listens on proves no registration is attempted.
 #[tokio::test]
 async fn resolve_client_id_prefers_cimd_over_dcr() {
-	let metadata = auth_metadata(Some(true), Some(closed_port_url("register").await));
+	let metadata = auth_metadata(Some(true), Some(format!("{}/register", NOTHING_LISTENS)));
 	let config = resolve_client_id(oauth_config(), &metadata, &unique_server("cimd"))
 		.await
 		.expect("CIMD resolution must succeed");
@@ -178,7 +171,7 @@ async fn resolve_client_id_surfaces_dcr_http_failure() {
 
 #[tokio::test]
 async fn resolve_client_id_surfaces_dcr_connection_failure() {
-	let endpoint = closed_port_url("register").await;
+	let endpoint = format!("{}/register", NOTHING_LISTENS);
 	let metadata = auth_metadata(None, Some(endpoint));
 	let err = resolve_client_id(oauth_config(), &metadata, &unique_server("cimd"))
 		.await

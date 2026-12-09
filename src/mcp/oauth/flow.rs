@@ -177,12 +177,10 @@ pub async fn exchange_code_for_token(
 	if !status.is_success() {
 		// Try to parse OAuth error
 		if let Ok(oauth_err) = serde_json::from_str::<OAuthErrorResponse>(&text) {
-			// RFC 6749 §5.2 makes error_description optional: without it the error
-			// code stands alone rather than trailing a dangling separator.
-			return Err(match oauth_err.error_description {
-				Some(description) => format!("{} - {}", oauth_err.error, description),
-				None => oauth_err.error,
-			});
+			return Err(render_oauth_error(
+				&oauth_err.error,
+				oauth_err.error_description.as_deref(),
+			));
 		}
 		return Err(format!("Token request failed: {} - {}", status, text));
 	}
@@ -353,6 +351,17 @@ struct OAuthErrorResponse {
 	error: String,
 	#[serde(default)]
 	error_description: Option<String>,
+}
+
+/// Renders an OAuth error for a person: the code alone when the description is
+/// absent or blank, because RFC 6749 §5.2 makes `error_description` optional
+/// and a dangling separator says nothing; otherwise `code - description`.
+/// Callers add their own context around it.
+pub(super) fn render_oauth_error(error: &str, description: Option<&str>) -> String {
+	match description {
+		Some(description) if !description.trim().is_empty() => format!("{} - {}", error, description),
+		_ => error.to_string(),
+	}
 }
 
 #[cfg(test)]

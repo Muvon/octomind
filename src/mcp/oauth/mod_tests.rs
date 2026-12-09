@@ -814,6 +814,77 @@ async fn get_access_token_reports_an_error_callback() {
 
 #[serial]
 #[tokio::test]
+async fn get_access_token_reports_an_error_callback_without_a_description() {
+	let server = unique_server("oauth-signin-error-nodesc");
+	let session = unique_server("oauth-signin-error-nodesc-session");
+	let mut config = valid_config();
+	config.callback_url = "http://127.0.0.1:0/oauth/callback".to_string();
+
+	let mut frames = client_session(&session);
+	let flow = crate::session::context::with_session_id(
+		session.clone(),
+		get_access_token(&server, TokenMode::AllowSignIn, || async { Ok(config.clone()) }),
+	);
+	let browser = async {
+		let question = next_question(&mut frames).await;
+		let (_, params) = sign_in_url(&question);
+		assert!(crate::mcp::elicitation::resolve(
+			&session,
+			&question.id,
+			ElicitResult::new(ElicitationAction::Accept)
+		));
+		// RFC 6749 §5.2 makes error_description optional: the code stands alone.
+		send_callback(&params["redirect_uri"], "?error=access_denied").await
+	};
+
+	let (flow_result, page) = tokio::join!(flow, browser);
+
+	assert!(page.contains("ERROR - Authorization Failed"), "{page}");
+	let err = flow_result.expect_err("a denied authorization is an error");
+	assert_eq!(err.to_string(), "OAuth failed: access_denied");
+	assert_eq!(token_store::load_token(&server).await.unwrap(), None);
+
+	forget(&session);
+}
+
+#[serial]
+#[tokio::test]
+async fn get_access_token_reports_an_error_callback_with_an_empty_description() {
+	let server = unique_server("oauth-signin-error-emptydesc");
+	let session = unique_server("oauth-signin-error-emptydesc-session");
+	let mut config = valid_config();
+	config.callback_url = "http://127.0.0.1:0/oauth/callback".to_string();
+
+	let mut frames = client_session(&session);
+	let flow = crate::session::context::with_session_id(
+		session.clone(),
+		get_access_token(&server, TokenMode::AllowSignIn, || async { Ok(config.clone()) }),
+	);
+	let browser = async {
+		let question = next_question(&mut frames).await;
+		let (_, params) = sign_in_url(&question);
+		assert!(crate::mcp::elicitation::resolve(
+			&session,
+			&question.id,
+			ElicitResult::new(ElicitationAction::Accept)
+		));
+		// The callback server yields `Some("")` for a present but empty value,
+		// which says nothing the code does not.
+		send_callback(&params["redirect_uri"], "?error=access_denied&error_description=").await
+	};
+
+	let (flow_result, page) = tokio::join!(flow, browser);
+
+	assert!(page.contains("ERROR - Authorization Failed"), "{page}");
+	let err = flow_result.expect_err("a denied authorization is an error");
+	assert_eq!(err.to_string(), "OAuth failed: access_denied");
+	assert_eq!(token_store::load_token(&server).await.unwrap(), None);
+
+	forget(&session);
+}
+
+#[serial]
+#[tokio::test]
 async fn get_access_token_returns_none_when_the_client_declines() {
 	let server = unique_server("oauth-signin-declined");
 	let session = unique_server("oauth-signin-declined-session");

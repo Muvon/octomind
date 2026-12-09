@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+use super::super::NOTHING_LISTENS;
 use super::*;
 
 thread_local! {
@@ -266,19 +267,21 @@ async fn clear_token_survives_a_revocation_endpoint_that_rejects() {
 	assert_eq!(load_token(server).await.unwrap(), None);
 }
 
-/// An endpoint nothing listens on, and nothing can: port 1 is below the
-/// ephemeral range and binding it needs privileges, so no concurrent test's
-/// `bind(0)` can ever land there.
-const NOTHING_LISTENS: &str = "http://127.0.0.1:1/revoke";
-
 #[tokio::test]
 async fn clear_token_survives_an_unreachable_revocation_endpoint() {
 	let server = "revoke-unreachable";
 	save_token(server, &meta_for(server, 0)).await.unwrap();
 
-	clear_token(server, true, Some(NOTHING_LISTENS), Some("client-1"), Some("secret-1"))
-		.await
-		.expect("clear with an unreachable revocation endpoint");
+	let revocation_url = format!("{}/revoke", NOTHING_LISTENS);
+	clear_token(
+		server,
+		true,
+		Some(revocation_url.as_str()),
+		Some("client-1"),
+		Some("secret-1"),
+	)
+	.await
+	.expect("clear with an unreachable revocation endpoint");
 
 	assert_eq!(load_token(server).await.unwrap(), None);
 }

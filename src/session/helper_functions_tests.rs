@@ -178,7 +178,8 @@ async fn test_get_command_version_outcomes() {
 /// `get_os_info` probes the OS it runs on: `sw_vers` on macOS, `lsb_release`
 /// plus `/etc/os-release` on Linux, `wmic` on Windows, and `uname -r` wherever
 /// it exists. Only the parts every platform reports are asserted; the
-/// OS-specific section is checked on the OS that produces it.
+/// OS-specific section is checked by content where every image produces it and
+/// by shape on Windows, where the tools it reads may or may not resolve.
 #[tokio::test]
 async fn get_os_info_names_the_platform_it_runs_on() {
 	let os_info = get_os_info().await;
@@ -212,21 +213,56 @@ async fn get_os_info_names_the_platform_it_runs_on() {
 	}
 
 	if cfg!(windows) {
-		// No OS-specific section is asserted on Windows because `get_os_info`
-		// adds one only when `wmic` or `uname -r` resolves, and neither does on
-		// current Windows: `wmic` is removed and `uname` is not a Windows
-		// command. The prefix is all the function produces there.
-		assert_eq!(
-			os_info,
-			format!(
-				"os: {}, arch: {}, family: {}",
-				env::consts::OS,
-				env::consts::ARCH,
-				env::consts::FAMILY
-			),
-			"os_info: {os_info}"
+		// Which of `wmic` and `uname -r` resolve depends on the Windows image,
+		// so the section is asserted by shape, never by its presence.
+		assert_windows_os_info(&os_info, env::consts::ARCH);
+	}
+}
+
+/// The shape `get_os_info` produces on Windows: the platform prefix, then zero
+/// or more parts from `wmic` (`caption`, `version`) or `uname -r` (`kernel`).
+/// A part counts by its key and a non-empty value, so the same assertion holds
+/// on an image where none of those tools resolve and on one where they do.
+fn assert_windows_os_info(os_info: &str, arch: &str) {
+	let prefix = format!("os: windows, arch: {}, family: windows", arch);
+	let rest = os_info
+		.strip_prefix(&prefix)
+		.unwrap_or_else(|| panic!("os_info must start with {:?}: {}", prefix, os_info));
+	if rest.is_empty() {
+		return;
+	}
+	let parts = rest
+		.strip_prefix(", ")
+		.unwrap_or_else(|| panic!("os_info parts must follow {:?}: {}", prefix, os_info));
+	for part in parts.split(", ") {
+		let value = ["caption: ", "version: ", "kernel: "]
+			.into_iter()
+			.find_map(|key| part.strip_prefix(key))
+			.unwrap_or_else(|| panic!("unexpected part {:?} in os_info: {}", part, os_info));
+		assert!(
+			!value.is_empty(),
+			"part {:?} carries no value in os_info: {}",
+			part,
+			os_info
 		);
 	}
+}
+
+/// The Windows shape over strings real images produced: no OS-specific
+/// section at all, and the `uname -r` kernel one Windows CI image reported. A
+/// part with no value is not a section.
+#[test]
+fn windows_os_info_shape_holds_for_every_image() {
+	assert_windows_os_info("os: windows, arch: x86_64, family: windows", "x86_64");
+	assert_windows_os_info(
+		"os: windows, arch: x86_64, family: windows, kernel: 3.6.10-5a1665c8.x86_64",
+		"x86_64",
+	);
+
+	let empty_value = std::panic::catch_unwind(|| {
+		assert_windows_os_info("os: windows, arch: x86_64, family: windows, kernel: ", "x86_64")
+	});
+	assert!(empty_value.is_err(), "a part with no value must not satisfy the shape");
 }
 
 #[tokio::test]

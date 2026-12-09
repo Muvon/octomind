@@ -68,6 +68,27 @@ export CUSTOM_API_TOKEN='token-issued-by-your-server'
 octomind run
 ```
 
+#### Example: Floo
+
+[Floo](https://getfloo.com/docs/guides/mcp) lets your agent build and run production web apps: hosting, Postgres,
+auth, scheduled jobs and storage, managed through MCP. Its MCP server is remote, so it connects as an HTTP server
+with your Floo API key in the `FLOO_KEY` environment variable:
+
+```toml
+[[mcp.servers]]
+name = "floo"
+type = "http"
+url = "https://api.getfloo.com/mcp"
+headers = { Authorization = "Bearer {{ENV:FLOO_KEY}}" }
+timeout_seconds = 30
+tools = []
+```
+
+```bash
+export FLOO_KEY='your-floo-api-key'
+octomind run
+```
+
 ### Adding Stdio Servers
 
 This example requires your Python MCP module `my_mcp_server` to be installed. `env` passes values to the child, and

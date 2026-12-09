@@ -219,18 +219,30 @@ async fn spawn_revocation_endpoint(status: &'static str) -> (String, tokio::task
 #[tokio::test]
 async fn clear_token_revokes_the_token_at_the_endpoint() {
 	let server = "revoke-success";
-	save_token(server, &meta_for(server, 0)).await.unwrap();
+	let meta = TokenMetadata {
+		server_name: server.to_string(),
+		access_token: "access-1".to_string(),
+		refresh_token: Some("refresh-1".to_string()),
+		expires_at: 0,
+		scopes: Vec::new(),
+	};
+	save_token(server, &meta).await.unwrap();
 	let (url, endpoint) = spawn_revocation_endpoint("200 OK").await;
 
 	clear_token(server, true, Some(&url), Some("client-1"), Some("secret-1"))
 		.await
 		.expect("clear with revocation");
 
-	let body = endpoint.await.expect("revocation request served");
+	let body = tokio::time::timeout(std::time::Duration::from_secs(5), endpoint)
+		.await
+		.expect("revocation request arrived")
+		.expect("revocation request served");
 	let params: std::collections::HashMap<String, String> =
 		serde_urlencoded::from_str(&body).expect("form-encoded body");
-	// `token` carries the server name: the stored access token is never read here.
-	assert_eq!(params["token"], server);
+	// RFC 7009: the provider is asked to revoke the token it issued, and a refresh
+	// token revokes the whole grant.
+	assert_eq!(params["token"], "refresh-1");
+	assert_eq!(params["token_type_hint"], "refresh_token");
 	assert_eq!(params["client_id"], "client-1");
 	assert_eq!(params["client_secret"], "secret-1");
 	assert_eq!(load_token(server).await.unwrap(), None);
@@ -247,7 +259,10 @@ async fn clear_token_survives_a_revocation_endpoint_that_rejects() {
 		.await
 		.expect("clear with a rejected revocation");
 
-	endpoint.await.expect("revocation request served");
+	tokio::time::timeout(std::time::Duration::from_secs(5), endpoint)
+		.await
+		.expect("revocation request arrived")
+		.expect("revocation request served");
 	assert_eq!(load_token(server).await.unwrap(), None);
 }
 
@@ -270,6 +285,66 @@ async fn clear_token_survives_an_unreachable_revocation_endpoint() {
 	.await
 	.expect("clear with an unreachable revocation endpoint");
 
+	assert_eq!(load_token(server).await.unwrap(), None);
+}
+
+/// Endpoint that reports whether anything connects within `window`: a regression
+/// that posts a request for a server with no stored token shows up as `true`
+/// instead of hanging the test forever.
+async fn spawn_silent_endpoint(window: std::time::Duration) -> (String, tokio::task::JoinHandle<bool>) {
+	let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+		.await
+		.expect("bind silent revocation listener");
+	let addr = listener.local_addr().expect("silent revocation listener address");
+	let handle = tokio::spawn(async move { tokio::time::timeout(window, listener.accept()).await.is_ok() });
+	(format!("http://{addr}/revoke"), handle)
+}
+
+#[tokio::test]
+async fn clear_token_revokes_the_access_token_when_no_refresh_token_is_stored() {
+	let server = "revoke-access-only";
+	let meta = TokenMetadata {
+		server_name: server.to_string(),
+		access_token: "access-only-1".to_string(),
+		refresh_token: None,
+		expires_at: 0,
+		scopes: Vec::new(),
+	};
+	save_token(server, &meta).await.unwrap();
+
+	let (url, endpoint) = spawn_revocation_endpoint("200 OK").await;
+
+	clear_token(server, true, Some(&url), Some("client-1"), Some("secret-1"))
+		.await
+		.expect("clear with revocation");
+
+	let body = tokio::time::timeout(std::time::Duration::from_secs(5), endpoint)
+		.await
+		.expect("revocation request arrived")
+		.expect("revocation request served");
+	let params: std::collections::HashMap<String, String> =
+		serde_urlencoded::from_str(&body).expect("form-encoded body");
+	assert_eq!(params["token"], "access-only-1");
+	assert_eq!(params["token_type_hint"], "access_token");
+	assert_eq!(load_token(server).await.unwrap(), None);
+}
+
+#[tokio::test]
+async fn clear_token_without_a_stored_token_sends_no_revocation_request() {
+	let server = "revoke-nothing-stored";
+	assert_eq!(load_token(server).await.unwrap(), None);
+
+	let (url, endpoint) = spawn_silent_endpoint(std::time::Duration::from_secs(1)).await;
+
+	clear_token(server, true, Some(&url), Some("client-1"), Some("secret-1"))
+		.await
+		.expect("clear without a stored token");
+
+	let connected = tokio::time::timeout(std::time::Duration::from_secs(5), endpoint)
+		.await
+		.expect("silent endpoint answered")
+		.expect("silent endpoint task");
+	assert!(!connected, "nothing is stored, so no revocation request may be sent");
 	assert_eq!(load_token(server).await.unwrap(), None);
 }
 

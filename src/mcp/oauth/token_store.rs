@@ -120,7 +120,18 @@ pub async fn clear_token(
 ) -> Result<()> {
 	if revoke {
 		if let (Some(url), Some(cid), Some(secret)) = (token_url, client_id, client_secret) {
-			let _ = revoke_token(url, cid, secret, server_name).await;
+			// RFC 7009 revokes the token the provider issued, so it must be read before the
+			// entry is removed; a refresh token revokes the whole grant. Nothing stored means
+			// nothing to revoke, and an empty token is never posted.
+			if let Some(metadata) = load_token(server_name).await.ok().flatten() {
+				let (token, hint) = match metadata.refresh_token.as_deref() {
+					Some(refresh) if !refresh.is_empty() => (refresh, "refresh_token"),
+					_ => (metadata.access_token.as_str(), "access_token"),
+				};
+				if !token.is_empty() {
+					let _ = revoke_token(url, cid, secret, token, hint).await;
+				}
+			}
 		}
 	}
 
@@ -217,11 +228,18 @@ fn build_form_body(params: &[(&str, &str)]) -> String {
 		.join("&")
 }
 
-async fn revoke_token(token_url: &str, client_id: &str, client_secret: &str, token: &str) -> Result<()> {
+async fn revoke_token(
+	token_url: &str,
+	client_id: &str,
+	client_secret: &str,
+	token: &str,
+	token_type_hint: &str,
+) -> Result<()> {
 	let client = reqwest::Client::new();
 
 	let params = [
 		("token", token),
+		("token_type_hint", token_type_hint),
 		("client_id", client_id),
 		("client_secret", client_secret),
 	];

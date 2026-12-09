@@ -30,6 +30,7 @@ pub async fn process_tool_results(
 	config: &Config,
 	role: &str,
 	operation_cancelled: tokio::sync::watch::Receiver<bool>,
+	mode: crate::session::output::OutputMode,
 ) -> Result<
 	Option<(
 		String,
@@ -146,15 +147,19 @@ pub async fn process_tool_results(
 		);
 	}
 
+	let suppress_stderr = crate::logging::tracing_setup::is_structured_output_mode()
+		|| mode == crate::session::output::OutputMode::WebSocket
+		|| config.output_mode() == crate::session::output::OutputMode::WebSocket;
+
 	// Check spending threshold before making follow-up API call
-	match chat_session.check_spending_threshold(config) {
+	match chat_session.check_spending_threshold_for_mode(config, mode) {
 		Ok(should_continue) => {
 			if !should_continue {
 				// User chose not to continue due to spending threshold
 				// Stop global animation before returning
 				animation_manager.stop_current().await;
 				// stderr: stdout carries the session's data (`--format jsonl` events).
-				if !crate::logging::tracing_setup::is_structured_output_mode() {
+				if !suppress_stderr {
 					eprintln!(
 						"{}",
 						"✗ Tool follow-up cancelled due to spending threshold.".bright_red()
@@ -166,22 +171,24 @@ pub async fn process_tool_results(
 		Err(e) => {
 			// Error checking threshold, log warning and continue
 			use colored::*;
-			eprintln!(
-				"{}: {}",
-				"Warning: Error checking spending threshold".bright_yellow(),
-				e
-			);
+			if !suppress_stderr {
+				eprintln!(
+					"{}: {}",
+					"Warning: Error checking spending threshold".bright_yellow(),
+					e
+				);
+			}
 		}
 	}
 
 	// Check request spending threshold before making follow-up API call
-	match chat_session.check_request_spending_threshold(config) {
+	match chat_session.check_request_spending_threshold_for_mode(config, mode) {
 		Ok(should_continue) => {
 			if !should_continue {
 				// Request spending threshold exceeded - stop execution
 				// Stop global animation before returning
 				animation_manager.stop_current().await;
-				if !crate::logging::tracing_setup::is_structured_output_mode() {
+				if !suppress_stderr {
 					eprintln!(
 						"{}",
 						"✗ Tool follow-up cancelled due to request spending threshold.".bright_red()
@@ -193,11 +200,13 @@ pub async fn process_tool_results(
 		Err(e) => {
 			// Error checking request threshold, log warning and continue
 			use colored::*;
-			eprintln!(
-				"{}: {}",
-				"Warning: Error checking request spending threshold".bright_yellow(),
-				e
-			);
+			if !suppress_stderr {
+				eprintln!(
+					"{}: {}",
+					"Warning: Error checking request spending threshold".bright_yellow(),
+					e
+				);
+			}
 		}
 	}
 

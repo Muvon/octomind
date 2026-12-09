@@ -736,6 +736,7 @@ pub async fn process_response<S: OutputSink>(params: ResponseProcessingParams<'_
 							params.config,
 							params.role,
 							operation_cancelled_clone.clone(),
+							params.mode,
 						)
 						.await?
 					{

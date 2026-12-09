@@ -1040,16 +1040,23 @@ async fn plugin_continuation_stops_when_request_spending_threshold_is_exceeded()
 		"continuation round must not call provider past request spending cap"
 	);
 	assert_eq!(
+		stub.sent(event::TURN_END).len(),
+		1,
+		"plugins must still receive turn.end before the stopped continuation"
+	);
+	assert_eq!(
 		session.spending_stop,
 		Some(crate::session::chat::session::SpendingStop::Request)
 	);
+	assert_eq!(session.session.info.turn_timing.completed, 1);
+	assert!(session.turn_started_at.is_none());
 
 	crate::plugins::end_session("o5-continue-spending-stop");
 	std::env::remove_var("OLLAMA_API_URL");
 }
 
 #[tokio::test]
-async fn spending_stop_during_tool_followup_skips_turn_end_plugins() {
+async fn spending_stop_during_tool_followup_runs_turn_end_and_cleanup_without_second_call() {
 	let _guard = ENV_LOCK.lock().await;
 	let (url, requests) = spawn_recording_stub(vec![
 		tool_call_response("stub_missing_tool", serde_json::json!({})),
@@ -1065,21 +1072,43 @@ async fn spending_stop_during_tool_followup_skips_turn_end_plugins() {
 	start_plugin_turn(&mut session, &stub, "run the tool").await;
 	session.start_request_spending_tracking();
 
-	run_turn(&mut session, &config)
-		.await
-		.expect("tool follow-up spending stop ends turn cleanly");
+	// Register pending async work in the session scope so we also verify
+	// gate_deferred is updated during end-of-turn cleanup after a spending stop.
+	let sid = session.session.info.name.clone();
+	crate::session::context::with_session_id(sid.clone(), async {
+		crate::session::shell_jobs::register_for_session(&sid, "stub", "job-1", "pending job");
+		run_turn(&mut session, &config)
+			.await
+			.expect("tool follow-up spending stop ends turn cleanly");
+	})
+	.await;
 
-	assert_eq!(requests.lock().unwrap().len(), 1);
-	assert!(
-		stub.sent(event::TURN_END).is_empty(),
-		"turn.end must not run after a spending stop"
+	assert_eq!(
+		requests.lock().unwrap().len(),
+		1,
+		"spending stop must prevent any second provider call even if a plugin asks to continue"
+	);
+	assert_eq!(
+		stub.sent(event::TURN_END).len(),
+		1,
+		"plugins must still receive turn.end after a spending stop"
 	);
 	assert_eq!(
 		session.spending_stop,
 		Some(crate::session::chat::session::SpendingStop::Request)
 	);
+	assert!(
+		session.gate_deferred,
+		"end-of-turn cleanup must update gate_deferred after a spending stop"
+	);
+	assert_eq!(
+		session.session.info.turn_timing.completed, 1,
+		"end-of-turn cleanup must finish turn timing after a spending stop"
+	);
+	assert!(session.turn_started_at.is_none());
 
 	crate::plugins::end_session("o5-tool-spending-stop");
+	crate::session::context::cleanup_session(&sid);
 	std::env::remove_var("OLLAMA_API_URL");
 }
 

@@ -103,7 +103,7 @@ pub async fn setup_and_initialize_session(
 	// ACP/WebSocket/JSONL are structured transports even when somebody launches
 	// them from a terminal. Never create a spinner there: it would corrupt the
 	// wire stream.
-	let is_interactive = activate_interactive_tools && output_mode == "plain" && std::io::stdin().is_terminal();
+	let is_interactive = output_mode == "plain" && std::io::stdin().is_terminal();
 
 	// Validate role exists before doing anything — give a clean error instead of a panic
 	if !config.has_role(&role) {
@@ -144,7 +144,7 @@ pub async fn setup_and_initialize_session(
 
 	// Store resolved output_mode in config for later use (animation decisions, etc.)
 	// Resolve "plain" → "interactive" when running in a terminal
-	let resolved_output_mode = if is_interactive {
+	let resolved_output_mode = if output_mode == "plain" && std::io::stdin().is_terminal() {
 		"interactive".to_string()
 	} else {
 		output_mode.clone()

@@ -99,6 +99,18 @@ fn spending_thresholds_stop_execution_only_when_exceeded() {
 		assert!(!session.check_spending_threshold(&mode_config).unwrap());
 		assert_eq!(session.spending_stop, Some(SpendingStop::Session));
 	}
+
+	// `octomind run` launched from a terminal keeps `runtime_output_mode = "interactive"`
+	// for spinner/plugin semantics, while executing turns with `OutputMode::NonInteractive`.
+	let mut run_from_tty = crate::session::chat::test_support::fake_provider_config();
+	run_from_tty.runtime_output_mode = Some("interactive".to_string());
+	run_from_tty.max_session_spending_threshold = 1.0;
+	session.spending_stop = None;
+	session.session.info.total_cost = 2.0;
+	assert!(!session
+		.check_spending_threshold_for_mode(&run_from_tty, crate::session::output::OutputMode::NonInteractive)
+		.unwrap());
+	assert_eq!(session.spending_stop, Some(SpendingStop::Session));
 }
 
 #[test]

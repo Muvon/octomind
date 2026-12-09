@@ -496,7 +496,7 @@ async fn handle_request_accepts_a_request_line_without_a_protocol_version() {
 	let handler = tokio::spawn(async move { handle_request(server, state).await });
 
 	// No " HTTP/1.1" after the query: the whole remainder is the query string.
-	let response = send_and_read(&mut client, "GET /oauth/callback?error=access_denied&state=s1").await;
+	let response = send_and_read(&mut client, "GET /oauth/callback?error=access_denied&state=s1\r\n\r\n").await;
 	handler.await.unwrap().unwrap();
 
 	assert!(response.contains("ERROR - Authorization Failed"), "{response}");
@@ -523,6 +523,256 @@ async fn handle_request_without_a_query_reports_a_missing_state() {
 			assert_eq!(error, "missing_state");
 			assert_eq!(description.as_deref(), Some("State parameter missing from callback"));
 		}
+		other => panic!("expected Error, got {other:?}"),
+	}
+}
+
+#[tokio::test]
+async fn handle_request_matches_configured_callback_path_and_rejects_prefix_lookalikes() {
+	let mut state = state_with(Some("s1"), "https://auth.example.com/oauth/token");
+	state.config.callback_url = "http://127.0.0.1:34567/custom/cb".to_string();
+	state.redirect_uri = "http://127.0.0.1:34567/custom/cb".to_string();
+	let (tx, rx) = tokio::sync::oneshot::channel();
+	*state.result_tx.lock().await = Some(tx);
+
+	// Prefix lookalikes must return 404 without consuming auth_state or result_tx.
+	for lookalike in [
+		"GET /custom/cb/extra?code=abc&state=s1 HTTP/1.1\r\nHost: localhost\r\n\r\n",
+		"GET /custom/cb2?code=abc&state=s1 HTTP/1.1\r\nHost: localhost\r\n\r\n",
+		"POST /custom/cb?code=abc&state=s1 HTTP/1.1\r\nHost: localhost\r\n\r\n",
+	] {
+		let (server, mut client) = tcp_pair().await;
+		let state_clone = state.clone();
+		let handler = tokio::spawn(async move { handle_request(server, state_clone).await });
+		let response = send_and_read(&mut client, lookalike).await;
+		handler.await.unwrap().unwrap();
+		assert!(response.starts_with("HTTP/1.1 404"), "for {lookalike:?}: {response}");
+	}
+
+	// Exact configured path succeeds and delivers the callback result.
+	let (server, mut client) = tcp_pair().await;
+	let handler = tokio::spawn(async move { handle_request(server, state).await });
+	let response = send_and_read(
+		&mut client,
+		"GET /custom/cb?error=access_denied&state=s1 HTTP/1.1\r\nHost: localhost\r\n\r\n",
+	)
+	.await;
+	handler.await.unwrap().unwrap();
+	assert!(response.starts_with("HTTP/1.1 200"), "{response}");
+	match rx.await.unwrap() {
+		OAuthCallbackResult::Error { error, .. } => assert_eq!(error, "access_denied"),
+		other => panic!("expected Error, got {other:?}"),
+	}
+}
+
+#[tokio::test]
+async fn process_callback_decodes_form_urlencoded_plus_as_space() {
+	let state = state_with(Some("s1"), "https://auth.example.com/oauth/token");
+	match process_callback(
+		"error=access_denied&error_description=The+user+denied+a%2Bb+access&state=s1",
+		&state,
+	)
+	.await
+	{
+		OAuthCallbackResult::Error { error, description } => {
+			assert_eq!(error, "access_denied");
+			assert_eq!(description.as_deref(), Some("The user denied a+b access"));
+		}
+		other => panic!("expected access_denied, got {other:?}"),
+	}
+}
+
+#[serial]
+#[tokio::test]
+async fn handle_request_reads_long_callback_request_lines_beyond_4kib() {
+	let token_url = spawn_token_stub(
+		r#"{"access_token":"long-code-token","token_type":"bearer","expires_in":3600,"scope":["mcp:read"]}"#,
+	)
+	.await;
+	let (server, mut client) = tcp_pair().await;
+	let state = state_with(Some("long-state"), &token_url);
+	let server_name = state.server_name.clone();
+	let (tx, rx) = tokio::sync::oneshot::channel();
+	*state.result_tx.lock().await = Some(tx);
+
+	let long_code = "a".repeat(5200);
+	let request = format!("GET /oauth/callback?code={long_code}&state=long-state HTTP/1.1\r\nHost: localhost\r\n\r\n");
+	let handler = tokio::spawn(async move { handle_request(server, state).await });
+	let response = send_and_read(&mut client, &request).await;
+	handler.await.unwrap().unwrap();
+
+	assert!(response.contains("OK - Authorization Successful"), "{response}");
+	match rx.await.unwrap() {
+		OAuthCallbackResult::Success { access_token, .. } => assert_eq!(access_token, "long-code-token"),
+		other => panic!("expected Success, got {other:?}"),
+	}
+	clear_token(&server_name, false, None, None, None).await.unwrap();
+}
+
+#[tokio::test]
+async fn handle_request_escapes_html_in_error_page() {
+	let (server, mut client) = tcp_pair().await;
+	let state = state_with(Some("s1"), "https://auth.example.com/oauth/token");
+	let (tx, rx) = tokio::sync::oneshot::channel();
+	*state.result_tx.lock().await = Some(tx);
+	let handler = tokio::spawn(async move { handle_request(server, state).await });
+	let response = send_and_read(
+		&mut client,
+		"GET /oauth/callback?error=invalid%3Creq%3E&error_description=Bad+%3Cscope%3E+%26+%22quote%22&state=s1 HTTP/1.1\r\nHost: localhost\r\n\r\n",
+	)
+	.await;
+	handler.await.unwrap().unwrap();
+	let _ = rx.await.unwrap();
+
+	assert!(response.contains("invalid&lt;req&gt;"), "{response}");
+	assert!(
+		response.contains("Bad &lt;scope&gt; &amp; &quot;quote&quot;"),
+		"{response}"
+	);
+	assert!(!response.contains("<scope>"), "{response}");
+}
+
+#[serial]
+#[tokio::test]
+async fn start_callback_server_supports_custom_path_and_ipv6_loopback() {
+	// First verify an IPv4 callback_url with a custom path end-to-end.
+	let server_name = format!("cb-custom-{}", uuid::Uuid::new_v4());
+	let session = format!("cb-custom-session-{}", uuid::Uuid::new_v4());
+	let token_url = spawn_token_stub(
+		r#"{"access_token":"custom-path-token","token_type":"bearer","expires_in":3600,"scope":["mcp:read"]}"#,
+	)
+	.await;
+	let mut config = config_with_callback("http://127.0.0.1:0/custom/cb");
+	config.token_url = token_url.clone();
+
+	let mut frames = client_session(&session);
+	let flow_config = config.clone();
+	let flow_server = server_name.clone();
+	let flow_session = session.clone();
+	let flow = tokio::spawn(async move {
+		start_callback_server(
+			&flow_config,
+			&flow_server,
+			"custom-state".to_string(),
+			"custom-verifier".to_string(),
+			SignInChannel::Client {
+				session_id: flow_session,
+			},
+		)
+		.await
+	});
+
+	let question = next_question(&mut frames).await;
+	let auth_url = match &question.params {
+		ElicitRequestParams::UrlElicitationParams { url, .. } => Url::parse(url).expect("auth url"),
+		other => panic!("expected URL elicitation, got {other:?}"),
+	};
+	let params: std::collections::HashMap<String, String> = auth_url
+		.query_pairs()
+		.map(|(k, v)| (k.to_string(), v.to_string()))
+		.collect();
+	let callback_url = &params["redirect_uri"];
+	assert!(callback_url.ends_with("/custom/cb"), "{callback_url}");
+	assert!(crate::mcp::elicitation::resolve(
+		&session,
+		&question.id,
+		rmcp::model::ElicitResult::new(ElicitationAction::Accept)
+	));
+
+	let response = send_callback(callback_url, "?code=custom-code&state=custom-state").await;
+	assert!(response.contains("OK - Authorization Successful"), "{response}");
+	match flow.await.expect("flow task").expect("callback result") {
+		OAuthCallbackResult::Success { access_token, .. } => assert_eq!(access_token, "custom-path-token"),
+		other => panic!("expected Success, got {other:?}"),
+	}
+	clear_token(&server_name, false, None, None, None).await.unwrap();
+	forget(&session);
+
+	// Skip the IPv6 loopback check only on hosts where ::1 is unavailable.
+	if tokio::net::TcpListener::bind((std::net::Ipv6Addr::LOCALHOST, 0))
+		.await
+		.is_err()
+	{
+		return;
+	}
+
+	let v6_server = format!("cb-v6-{}", uuid::Uuid::new_v4());
+	let v6_session = format!("cb-v6-session-{}", uuid::Uuid::new_v4());
+	let mut v6_config = config_with_callback("http://[::1]:0/v6/cb");
+	v6_config.token_url = token_url;
+
+	let mut v6_frames = client_session(&v6_session);
+	let fc = v6_config.clone();
+	let fs = v6_server.clone();
+	let fsid = v6_session.clone();
+	let v6_flow = tokio::spawn(async move {
+		start_callback_server(
+			&fc,
+			&fs,
+			"v6-state".to_string(),
+			"v6-verifier".to_string(),
+			SignInChannel::Client { session_id: fsid },
+		)
+		.await
+	});
+
+	let v6_question = next_question(&mut v6_frames).await;
+	let v6_auth_url = match &v6_question.params {
+		ElicitRequestParams::UrlElicitationParams { url, .. } => Url::parse(url).expect("v6 auth url"),
+		other => panic!("expected URL elicitation, got {other:?}"),
+	};
+	let v6_params: std::collections::HashMap<String, String> = v6_auth_url
+		.query_pairs()
+		.map(|(k, v)| (k.to_string(), v.to_string()))
+		.collect();
+	let v6_callback = &v6_params["redirect_uri"];
+	assert!(v6_callback.starts_with("http://[::1]:"), "{v6_callback}");
+	assert!(v6_callback.ends_with("/v6/cb"), "{v6_callback}");
+	assert!(crate::mcp::elicitation::resolve(
+		&v6_session,
+		&v6_question.id,
+		rmcp::model::ElicitResult::new(ElicitationAction::Accept)
+	));
+
+	let v6_url = Url::parse(v6_callback).expect("v6 callback url");
+	let mut v6_client = tokio::net::TcpStream::connect((std::net::Ipv6Addr::LOCALHOST, v6_url.port().unwrap()))
+		.await
+		.expect("connect to IPv6 callback server");
+	let v6_response = send_and_read(
+		&mut v6_client,
+		&format!(
+			"GET {}?code=v6-code&state=v6-state HTTP/1.1\r\nHost: [::1]\r\n\r\n",
+			v6_url.path()
+		),
+	)
+	.await;
+	assert!(v6_response.contains("OK - Authorization Successful"), "{v6_response}");
+	match v6_flow.await.expect("v6 flow task").expect("v6 callback result") {
+		OAuthCallbackResult::Success { access_token, .. } => assert_eq!(access_token, "custom-path-token"),
+		other => panic!("expected Success, got {other:?}"),
+	}
+	clear_token(&v6_server, false, None, None, None).await.unwrap();
+	forget(&v6_session);
+}
+
+#[tokio::test]
+async fn handle_request_reads_a_request_line_split_across_packets() {
+	let (server, mut client) = tcp_pair().await;
+	let state = state_with(Some("s1"), "https://auth.example.com/oauth/token");
+	let (tx, rx) = tokio::sync::oneshot::channel();
+	*state.result_tx.lock().await = Some(tx);
+	let handler = tokio::spawn(async move { handle_request(server, state).await });
+
+	// The first part arrives alone, so the server reads a short chunk without a line end.
+	client.write_all(b"GET /oauth/callback?error=access_").await.unwrap();
+	client.flush().await.unwrap();
+	tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+	let response = send_and_read(&mut client, "denied&state=s1 HTTP/1.1\r\nHost: localhost\r\n\r\n").await;
+	handler.await.unwrap().unwrap();
+
+	assert!(response.contains("ERROR - Authorization Failed"), "{response}");
+	match rx.await.unwrap() {
+		OAuthCallbackResult::Error { error, .. } => assert_eq!(error, "access_denied"),
 		other => panic!("expected Error, got {other:?}"),
 	}
 }

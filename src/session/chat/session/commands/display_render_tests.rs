@@ -14,13 +14,475 @@
 
 //! Direct render tests for the CLI display arms the dispatch tests cannot
 //! reach (they need live data from network-backed commands: usage, login,
-//! share, agents, learning, skills, mcp health…). Each renderer is fed a
-//! representative payload and must render without panicking — the padding
+//! share, agents, learning, skills, mcp health…). Each arm is rendered in a
+//! child process and asserted on the frame its payload produces — the padding
 //! and truncation code here is exactly where malformed width math bites.
 
 use super::*;
 use crate::session::chat::session::commands::UsageWindow;
 use serde_json::json;
+use std::process::Command;
+
+/// Selects the cases the child renders, comma separated.
+const CASE_ENV: &str = "OCTOMIND_RENDER_CASE";
+
+/// Full path of the child test, as libtest names it.
+const CHILD: &str = "session::chat::session::commands::display::render_tests::render_child";
+
+/// The child side of `render`: prints every named case behind its own marker,
+/// so one child answers for all the arms a test needs.
+#[test]
+fn render_child() {
+	let Ok(cases) = std::env::var(CASE_ENV) else {
+		return;
+	};
+	for case in cases.split(',') {
+		crate::println!("@@case:{}@@", case);
+		render_case(case);
+	}
+	crate::println!("@@end@@");
+}
+
+/// Render the named cases in a child process and return each frame with its
+/// case name.
+fn render(cases: &[&str]) -> Vec<(String, String)> {
+	let mut command = Command::new(std::env::current_exe().expect("test binary path"));
+	command
+		.args(["--exact", CHILD, "--nocapture", "--test-threads", "1"])
+		.env(CASE_ENV, cases.join(","))
+		.env("CLICOLOR_FORCE", "0")
+		.env("TERM", "xterm-256color")
+		.env("NO_COLOR", "1");
+	let out = command.output().expect("spawn the test binary");
+	assert!(
+		out.status.success(),
+		"child failed for {cases:?}: {}",
+		String::from_utf8_lossy(&out.stderr)
+	);
+	let stdout = String::from_utf8(out.stdout).expect("utf-8 output");
+	let (_, mut rest) = stdout
+		.split_once("@@case:")
+		.unwrap_or_else(|| panic!("child rendered nothing for {cases:?}: {stdout:?}"));
+	let mut frames = Vec::new();
+	while !rest.is_empty() {
+		let (name, after) = rest
+			.split_once("@@\n")
+			.unwrap_or_else(|| panic!("case marker without a name: {rest:?}"));
+		let (drawn, tail) = match after.split_once("@@case:") {
+			Some((drawn, tail)) => (drawn, Some(tail)),
+			None => {
+				let (drawn, _) = after
+					.split_once("@@end@@")
+					.unwrap_or_else(|| panic!("child did not close the frame for {name}: {after:?}"));
+				(drawn, None)
+			}
+		};
+		frames.push((name.to_string(), drawn.to_string()));
+		match tail {
+			Some(tail) => rest = tail,
+			None => break,
+		}
+	}
+	assert_eq!(frames.len(), cases.len(), "child did not render every case: {stdout:?}");
+	for (name, drawn) in &frames {
+		assert!(
+			!drawn.contains('\x1b'),
+			"colour was suppressed but escaped for {name}: {drawn:?}"
+		);
+	}
+	frames
+}
+
+/// The frame of one case out of what `render` returned.
+fn frame<'a>(frames: &'a [(String, String)], case: &str) -> &'a str {
+	frames
+		.iter()
+		.find(|(name, _)| name == case)
+		.map(|(_, drawn)| drawn.as_str())
+		.unwrap_or_else(|| panic!("the child did not render {case}"))
+}
+
+/// The first line of a frame that carries `needle`.
+fn row<'a>(frame: &'a str, needle: &str) -> &'a str {
+	frame
+		.lines()
+		.find(|line| line.contains(needle))
+		.unwrap_or_else(|| panic!("no line with {needle}: {frame}"))
+}
+
+/// An arm that is handed another command's output draws nothing at all.
+fn assert_silent(frames: &[(String, String)], case: &str) {
+	let drawn = frame(frames, case);
+	assert!(drawn.trim().is_empty(), "{case} drew something: {drawn:?}");
+}
+
+/// One named arm of the renderers under test, with the payload that decides
+/// which rows it draws.
+fn render_case(case: &str) {
+	match case {
+		// `/info` reads the title from the session store, so this case needs a
+		// data directory of its own: it is the only case of its child.
+		"info-title" => {
+			let _data = crate::directories::test_support::SharedDataDir::new();
+			let session_name = "info-title-render";
+			crate::session::titles::set_session_title(session_name, Some("Cover the renderers"), None, None)
+				.expect("write the session title");
+			// The row is drawn only when the store has a title for this session.
+			assert_eq!(
+				crate::session::titles::get_session_meta(session_name)
+					.and_then(|meta| meta.title)
+					.as_deref(),
+				Some("Cover the renderers")
+			);
+			display_info(&CommandOutput::Info {
+				session_name: session_name.to_string(),
+				model: "ollama:fake-model".to_string(),
+				role: "assistant".to_string(),
+				tokens_input: 0,
+				tokens_output: 0,
+				tokens_used: 0,
+				tokens_cached: 0,
+				tokens_cache_write: 0,
+				tokens_reasoning: 0,
+				total_cost: 0.0,
+				main_cost: Some(0.0),
+				cache_savings: 0.0,
+				tokens_per_second: 0.0,
+				timing: Default::default(),
+				avg_tokens_per_compression: 0.0,
+				avg_tokens_per_tool: 0.0,
+				avg_tokens_per_response: 0.0,
+				avg_input_tokens: 0.0,
+				compression_stats: None,
+				cache_markers_system: 0,
+				cache_markers_tool: 0,
+				cache_markers_content: 0,
+				cache_non_cached_tokens: 0,
+				keepalive: None,
+				agents_stats: None,
+				supervisor_accounting: Default::default(),
+				plugins: Vec::new(),
+			});
+		}
+		"info-compression" => display_info(&CommandOutput::Info {
+			session_name: "info-compression-render".to_string(),
+			model: "ollama:fake-model".to_string(),
+			role: "assistant".to_string(),
+			tokens_input: 1_000,
+			tokens_output: 200,
+			tokens_used: 1_200,
+			tokens_cached: 0,
+			tokens_cache_write: 0,
+			tokens_reasoning: 0,
+			total_cost: 0.5,
+			// The main model's own cost is unknown: the row says so.
+			main_cost: None,
+			cache_savings: 0.0,
+			tokens_per_second: 55.5,
+			// No model time was measured, so the throughput row leaves it off.
+			timing: Default::default(),
+			avg_tokens_per_compression: 0.0,
+			avg_tokens_per_tool: 0.0,
+			avg_tokens_per_response: 0.0,
+			avg_input_tokens: 0.0,
+			compression_stats: Some(crate::session::CompressionStats {
+				task_compressions: 1,
+				phase_compressions: 2,
+				project_compressions: 3,
+				conversation_compressions: 4,
+				total_messages_removed: 10,
+				total_tokens_saved: 20_000,
+				input_tokens: 1_200,
+				output_tokens: 800,
+				reasoning_tokens: 200,
+				cost: 0.0123,
+				api_time_ms: 4_000,
+			}),
+			cache_markers_system: 0,
+			cache_markers_tool: 0,
+			cache_markers_content: 0,
+			cache_non_cached_tokens: 0,
+			keepalive: None,
+			agents_stats: Some(json!({
+				"total": 5,
+				"running": 0,
+				"done": 1,
+				"failed": 0,
+				"unattached": 2,
+				"cancelled": 1,
+				"unpriced": 1,
+				"tokens_input": 10,
+				"tokens_output": 2,
+				"tokens_cached": 0,
+				"total_cost": 0.25
+			})),
+			supervisor_accounting: Default::default(),
+			plugins: vec![crate::session::chat::session::commands::PluginRows {
+				plugin: "besydr".to_string(),
+				rows: vec![crate::plugins::protocol::Row {
+					label: "lessons".to_string(),
+					value: "3".to_string(),
+				}],
+			}],
+		}),
+		"model-set" => display_model(&CommandOutput::Model {
+			old_model: None,
+			new_model: "openai:gpt-4o".to_string(),
+			changed: true,
+			saved: Some(true),
+			save_error: None,
+		}),
+		"model-unchanged" => display_model(&CommandOutput::Model {
+			old_model: None,
+			new_model: "openai:gpt-4o".to_string(),
+			changed: false,
+			saved: None,
+			save_error: None,
+		}),
+		"effort-set" => display_effort(&CommandOutput::Effort {
+			old_effort: None,
+			new_effort: "high".to_string(),
+			changed: true,
+			saved: Some(false),
+			save_error: Some("config is read-only".to_string()),
+		}),
+		"effort-unchanged" => display_effort(&CommandOutput::Effort {
+			old_effort: None,
+			new_effort: "high".to_string(),
+			changed: false,
+			saved: None,
+			save_error: None,
+		}),
+		"role-set" => display_role(&CommandOutput::Role {
+			old_role: None,
+			new_role: "developer".to_string(),
+			current_role: None,
+			available_roles: None,
+			changed: true,
+			saved: Some(false),
+			save_error: Some("config is read-only".to_string()),
+		}),
+		"role-current" => display_role(&CommandOutput::Role {
+			old_role: None,
+			new_role: "developer".to_string(),
+			current_role: Some("developer".to_string()),
+			available_roles: None,
+			changed: false,
+			saved: None,
+			save_error: None,
+		}),
+		"role-none" => display_role(&CommandOutput::Role {
+			old_role: None,
+			new_role: "developer".to_string(),
+			current_role: None,
+			available_roles: None,
+			changed: false,
+			saved: None,
+			save_error: None,
+		}),
+		"change-other" => {
+			display_model(&CommandOutput::Help { commands: Vec::new() });
+			display_effort(&CommandOutput::Help { commands: Vec::new() });
+			display_role(&CommandOutput::Help { commands: Vec::new() });
+		}
+		"plan-active" => display_plan(&CommandOutput::Plan {
+			has_plan: true,
+			plan: None,
+			display: None,
+			knowledge: Vec::new(),
+		}),
+		"plan-knowledge" => display_plan(&CommandOutput::Plan {
+			has_plan: false,
+			plan: None,
+			display: None,
+			knowledge: vec!["first entry\nsecond line".to_string()],
+		}),
+		"plan-other" => display_plan(&CommandOutput::Help { commands: Vec::new() }),
+		"image-attached" => display_image(&CommandOutput::Image {
+			image_attached: true,
+			path: None,
+			error: None,
+		}),
+		"video-attached" => display_video(&CommandOutput::Video {
+			video_attached: true,
+			path: None,
+			error: None,
+		}),
+		"attachment-other" => {
+			display_image(&CommandOutput::Help { commands: Vec::new() });
+			display_video(&CommandOutput::Help { commands: Vec::new() });
+		}
+		"prompt-list-missing" => display_prompt(&CommandOutput::Prompt {
+			data: json!({"action": "list"}),
+		}),
+		"prompt-applied" => display_prompt(&CommandOutput::Prompt {
+			data: json!({"action": "execute", "success": true}),
+		}),
+		"prompt-error" => display_prompt(&CommandOutput::Prompt {
+			data: json!({
+				"action": "execute",
+				"success": false,
+				"error": "no such template",
+				"available_prompts": []
+			}),
+		}),
+		"prompt-error-missing" => display_prompt(&CommandOutput::Prompt {
+			data: json!({"action": "execute", "success": false}),
+		}),
+		"prompt-bogus" => display_prompt(&CommandOutput::Prompt {
+			data: json!({"action": "bogus"}),
+		}),
+		"prompt-empty" => display_prompt(&CommandOutput::Prompt { data: json!({}) }),
+		"done-other" => display_done(&CommandOutput::Help { commands: Vec::new() }),
+		"run-list-missing" => display_run(
+			&CommandOutput::Run {
+				command_executed: "list".to_string(),
+				data: json!({"action": "list"}),
+			},
+			&test_config(),
+			"assistant",
+		),
+		"run-error" => display_run(
+			&CommandOutput::Run {
+				command_executed: "bogus".to_string(),
+				data: json!({
+					"action": "execute",
+					"success": false,
+					"error": "unknown command",
+					"available_commands": []
+				}),
+			},
+			&test_config(),
+			"assistant",
+		),
+		"run-success-missing" => display_run(
+			&CommandOutput::Run {
+				command_executed: "estimate".to_string(),
+				data: json!({"action": "execute", "success": true}),
+			},
+			&test_config(),
+			"assistant",
+		),
+		"run-bogus" => display_run(
+			&CommandOutput::Run {
+				command_executed: "bogus".to_string(),
+				data: json!({"action": "bogus"}),
+			},
+			&test_config(),
+			"assistant",
+		),
+		"run-empty" => display_run(
+			&CommandOutput::Run {
+				command_executed: "list".to_string(),
+				data: json!({}),
+			},
+			&test_config(),
+			"assistant",
+		),
+		"mcp-other" => display_mcp(&CommandOutput::Help { commands: Vec::new() }),
+		"mcp-list-nonarray" => display_mcp(&CommandOutput::Mcp {
+			mcp_command: "list".to_string(),
+			data: json!({"subcommand": "list", "servers": {"github": "not-an-array"}}),
+		}),
+		"mcp-info-tools" => display_mcp(&CommandOutput::Mcp {
+			mcp_command: "info".to_string(),
+			data: json!({
+				"subcommand": "info",
+				"tools": {
+					"github": [
+						{"name": "issues", "description": "list issues"},
+						{"description": "a tool without a name"}
+					]
+				}
+			}),
+		}),
+		"mcp-info-nonarray" => display_mcp(&CommandOutput::Mcp {
+			mcp_command: "info".to_string(),
+			data: json!({"subcommand": "info", "tools": {"github": "not-an-array"}}),
+		}),
+		"mcp-full-message" => display_mcp(&CommandOutput::Mcp {
+			mcp_command: "full".to_string(),
+			data: json!({"subcommand": "full", "message": "MCP disabled for this role"}),
+		}),
+		"mcp-full-empty" => display_mcp(&CommandOutput::Mcp {
+			mcp_command: "full".to_string(),
+			data: json!({"subcommand": "full", "tools": {}}),
+		}),
+		"mcp-full-params" => display_mcp(&CommandOutput::Mcp {
+			mcp_command: "full".to_string(),
+			data: json!({
+				"subcommand": "full",
+				"tools": {
+					"github": [
+						{"name": "issues", "parameters": {"type": "object", "properties": {}}},
+						{"name": "pulls", "parameters": {"type": "string"}}
+					]
+				}
+			}),
+		}),
+		"mcp-full-nonarray" => display_mcp(&CommandOutput::Mcp {
+			mcp_command: "full".to_string(),
+			data: json!({"subcommand": "full", "tools": {"github": "not-an-array"}}),
+		}),
+		"mcp-full-notools" => display_mcp(&CommandOutput::Mcp {
+			mcp_command: "full".to_string(),
+			data: json!({"subcommand": "full"}),
+		}),
+		"mcp-health-empty" => display_mcp(&CommandOutput::Mcp {
+			mcp_command: "health".to_string(),
+			data: json!({"subcommand": "health", "monitor_running": true, "servers": []}),
+		}),
+		"mcp-validate-invalid" => display_mcp(&CommandOutput::Mcp {
+			mcp_command: "validate".to_string(),
+			data: json!({
+				"subcommand": "validate",
+				"tools": [{"name": "broken", "valid": false}],
+				"all_valid": false
+			}),
+		}),
+		"report-rows" => display_report(
+			&CommandOutput::Report {
+				entries: vec![
+					json!({
+						"user_request": "two  spaces\nand a newline",
+						"lines": 12,
+						"read_share": 0.5,
+						"rubber_stamp": true
+					}),
+					json!({"user_request": "lines nobody read", "lines": 5}),
+				],
+				totals: json!({"timing": {}}),
+			},
+			&test_config(),
+		),
+		"report-other" => display_report(&CommandOutput::Help { commands: Vec::new() }, &test_config()),
+		"list-other" => display_list(&CommandOutput::Help { commands: Vec::new() }, &test_config()),
+		"schedule-other" => display_schedule(&CommandOutput::Help { commands: Vec::new() }),
+		"skill-bogus" => display_skill(&CommandOutput::Skill {
+			data: json!({"subcommand": "bogus"}),
+		}),
+		"skill-other" => display_skill(&CommandOutput::Help { commands: Vec::new() }),
+		"skill-list" => display_skill(&CommandOutput::Skill {
+			data: json!({
+				"subcommand": "list",
+				"total": 1,
+				"active_count": 0,
+				"page": 1,
+				"total_pages": 1,
+				"skills": [{
+					"name": "other-namespace",
+					"description": "loaded as instructions only",
+					"active": false,
+					"namespace": "acme"
+				}]
+			}),
+		}),
+		"usage-other" => display_usage(&CommandOutput::Help { commands: Vec::new() }),
+		"login-other" => display_login(&CommandOutput::Help { commands: Vec::new() }),
+		"share-other" => display_share(&CommandOutput::Help { commands: Vec::new() }),
+		other => panic!("unknown render case: {other}"),
+	}
+}
 
 fn test_config() -> crate::config::Config {
 	let mut config: crate::config::Config =
@@ -2034,417 +2496,403 @@ fn supervisor_table_marks_the_columns_a_mechanic_does_not_use() {
 	assert_eq!(hindsight[6], "–");
 }
 
-/// `/info` reads the session title from the session store, so this test needs a
-/// data directory of its own and must not run beside another one.
+/// The title row is drawn from the session store, so the child owns a data
+/// directory of its own.
 #[test]
-#[serial_test::serial]
 fn info_shows_the_title_the_session_was_given() {
-	let _data = crate::directories::test_support::SharedDataDir::new();
-	let session_name = "info-title-render";
-	crate::session::titles::set_session_title(session_name, Some("Cover the renderers"), None, None)
-		.expect("write the session title");
+	let frames = render(&["info-title"]);
+	let frame = frame(&frames, "info-title");
+	assert!(frame.contains("╭ /info"), "{frame}");
+	assert!(frame.contains("session · info-title-render"), "{frame}");
 	// The row is drawn only when the store has a title for this session.
-	assert_eq!(
-		crate::session::titles::get_session_meta(session_name)
-			.and_then(|meta| meta.title)
-			.as_deref(),
-		Some("Cover the renderers")
-	);
-
-	display_info(&CommandOutput::Info {
-		session_name: session_name.to_string(),
-		model: "ollama:fake-model".to_string(),
-		role: "assistant".to_string(),
-		tokens_input: 0,
-		tokens_output: 0,
-		tokens_used: 0,
-		tokens_cached: 0,
-		tokens_cache_write: 0,
-		tokens_reasoning: 0,
-		total_cost: 0.0,
-		main_cost: Some(0.0),
-		cache_savings: 0.0,
-		tokens_per_second: 0.0,
-		timing: Default::default(),
-		avg_tokens_per_compression: 0.0,
-		avg_tokens_per_tool: 0.0,
-		avg_tokens_per_response: 0.0,
-		avg_input_tokens: 0.0,
-		compression_stats: None,
-		cache_markers_system: 0,
-		cache_markers_tool: 0,
-		cache_markers_content: 0,
-		cache_non_cached_tokens: 0,
-		keepalive: None,
-		agents_stats: None,
-		supervisor_accounting: Default::default(),
-		plugins: Vec::new(),
-	});
+	let title_row = row(frame, "Cover the renderers");
+	assert!(title_row.contains("title"), "{frame}");
+	assert!(frame.contains("╰ ✓ /info · info-title-render"), "{frame}");
 }
 
 /// The `/info` rows that need a session which spent on compression, on agents
 /// and on plugins, and whose main cost and model time were never measured.
 #[test]
 fn info_shows_compression_throughput_agent_and_plugin_rows() {
-	display_info(&CommandOutput::Info {
-		session_name: "info-compression-render".to_string(),
-		model: "ollama:fake-model".to_string(),
-		role: "assistant".to_string(),
-		tokens_input: 1_000,
-		tokens_output: 200,
-		tokens_used: 1_200,
-		tokens_cached: 0,
-		tokens_cache_write: 0,
-		tokens_reasoning: 0,
-		total_cost: 0.5,
-		// The main model's own cost is unknown: the row says so.
-		main_cost: None,
-		cache_savings: 0.0,
-		tokens_per_second: 55.5,
-		// No model time was measured, so the throughput row leaves it off.
-		timing: Default::default(),
-		avg_tokens_per_compression: 0.0,
-		avg_tokens_per_tool: 0.0,
-		avg_tokens_per_response: 0.0,
-		avg_input_tokens: 0.0,
-		compression_stats: Some(crate::session::CompressionStats {
-			task_compressions: 1,
-			phase_compressions: 2,
-			project_compressions: 3,
-			conversation_compressions: 4,
-			total_messages_removed: 10,
-			total_tokens_saved: 20_000,
-			input_tokens: 1_200,
-			output_tokens: 800,
-			reasoning_tokens: 200,
-			cost: 0.0123,
-			api_time_ms: 4_000,
-		}),
-		cache_markers_system: 0,
-		cache_markers_tool: 0,
-		cache_markers_content: 0,
-		cache_non_cached_tokens: 0,
-		keepalive: None,
-		agents_stats: Some(json!({
-			"total": 5,
-			"running": 0,
-			"done": 1,
-			"failed": 0,
-			"unattached": 2,
-			"cancelled": 1,
-			"unpriced": 1,
-			"tokens_input": 10,
-			"tokens_output": 2,
-			"tokens_cached": 0,
-			"total_cost": 0.25
-		})),
-		supervisor_accounting: Default::default(),
-		plugins: vec![crate::session::chat::session::commands::PluginRows {
-			plugin: "besydr".to_string(),
-			rows: vec![crate::plugins::protocol::Row {
-				label: "lessons".to_string(),
-				value: "3".to_string(),
-			}],
-		}],
-	});
+	let frames = render(&["info-compression"]);
+	let frame = frame(&frames, "info-compression");
+	assert!(frame.contains("╭ /info"), "{frame}");
+	assert!(frame.contains("session · info-compression-render"), "{frame}");
+	// The main model's own cost is unknown: the row says so.
+	assert!(frame.contains("$0.50000 total · unknown main"), "{frame}");
+	// No model time was measured, so the throughput row leaves it off.
+	assert!(!row(frame, "55.5 tok/s").contains("model time"), "{frame}");
+	// Ten runs of four kinds, what they removed and saved, and the compression
+	// model's own tokens, throughput and cost.
+	assert!(
+		frame.contains("10 · 1 task · 2 phase · 3 project · 4 conversation"),
+		"{frame}"
+	);
+	assert!(row(frame, "messages removed").contains("10"), "{frame}");
+	assert!(row(frame, "tokens saved").contains("20K"), "{frame}");
+	assert!(row(frame, "avg ratio").contains("66.7%"), "{frame}");
+	assert!(frame.contains("1.2K in · 800 out"), "{frame}");
+	assert!(frame.contains("250.0 tok/s · 4s model time"), "{frame}");
+	assert!(frame.contains("$0.01230"), "{frame}");
+	// Agents: the counts that are not zero, their tokens and the unpriced ones.
+	assert!(
+		frame.contains("5 total · 1 done · 2 unattached · 1 cancelled"),
+		"{frame}"
+	);
+	assert!(frame.contains("10 in · 2 out · 0 cache rd"), "{frame}");
+	assert!(frame.contains("$0.25000 known · 1 unpriced"), "{frame}");
+	// The plugin's own block with its row.
+	assert!(frame.contains("besydr"), "{frame}");
+	assert!(row(frame, "lessons").contains('3'), "{frame}");
+	assert!(frame.contains("╰ ✓ /info · info-compression-render"), "{frame}");
 }
 
 /// First set (nothing to change from), unchanged, and the arms that are not
 /// even this command's output.
 #[test]
 fn test_render_change_arms_first_set_and_unchanged() {
-	display_model(&CommandOutput::Model {
-		old_model: None,
-		new_model: "openai:gpt-4o".to_string(),
-		changed: true,
-		saved: Some(true),
-		save_error: None,
-	});
-	display_model(&CommandOutput::Model {
-		old_model: None,
-		new_model: "openai:gpt-4o".to_string(),
-		changed: false,
-		saved: None,
-		save_error: None,
-	});
-	display_model(&CommandOutput::Help { commands: Vec::new() });
+	let frames = render(&[
+		"model-set",
+		"model-unchanged",
+		"effort-set",
+		"effort-unchanged",
+		"role-set",
+		"role-current",
+		"role-none",
+		"change-other",
+	]);
 
-	display_effort(&CommandOutput::Effort {
-		old_effort: None,
-		new_effort: "high".to_string(),
-		changed: true,
-		saved: Some(false),
-		save_error: Some("config is read-only".to_string()),
-	});
-	display_effort(&CommandOutput::Effort {
-		old_effort: None,
-		new_effort: "high".to_string(),
-		changed: false,
-		saved: None,
-		save_error: None,
-	});
-	display_effort(&CommandOutput::Help { commands: Vec::new() });
+	// First set: nothing to change from, so only the new value and the note.
+	let set = frame(&frames, "model-set");
+	assert!(set.contains("╭ /model"), "{set}");
+	assert!(set.contains("openai:gpt-4o"), "{set}");
+	assert!(set.contains("saved to session; config unchanged"), "{set}");
+	assert!(set.contains("╰ ✓ /model · openai:gpt-4o"), "{set}");
+	assert!(!set.contains('→'), "nothing to change from: {set}");
 
-	display_role(&CommandOutput::Role {
-		old_role: None,
-		new_role: "developer".to_string(),
-		current_role: None,
-		available_roles: None,
-		changed: true,
-		saved: Some(false),
-		save_error: Some("config is read-only".to_string()),
-	});
-	display_role(&CommandOutput::Role {
-		old_role: None,
-		new_role: "developer".to_string(),
-		current_role: Some("developer".to_string()),
-		available_roles: None,
-		changed: false,
-		saved: None,
-		save_error: None,
-	});
-	display_role(&CommandOutput::Role {
-		old_role: None,
-		new_role: "developer".to_string(),
-		current_role: None,
-		available_roles: None,
-		changed: false,
-		saved: None,
-		save_error: None,
-	});
-	display_role(&CommandOutput::Help { commands: Vec::new() });
+	// Unchanged: the current value and how to change it.
+	let unchanged = frame(&frames, "model-unchanged");
+	assert!(unchanged.contains("current"), "{unchanged}");
+	assert!(unchanged.contains("openai:gpt-4o"), "{unchanged}");
+	assert!(
+		unchanged.contains("Usage: /model <provider:model> (e.g., /model openai:gpt-4o)"),
+		"{unchanged}"
+	);
+	assert!(unchanged.contains("╰ ✓ /model · openai:gpt-4o"), "{unchanged}");
+
+	// Effort: the level, that it is runtime only, and why it was not saved.
+	let effort = frame(&frames, "effort-set");
+	assert!(effort.contains("high"), "{effort}");
+	assert!(effort.contains("runtime only — not saved"), "{effort}");
+	assert!(effort.contains("config is read-only"), "{effort}");
+	assert!(effort.contains("╰ ✓ /effort · high"), "{effort}");
+	assert!(!effort.contains('→'), "nothing to change from: {effort}");
+
+	let effort_now = frame(&frames, "effort-unchanged");
+	assert!(effort_now.contains("current"), "{effort_now}");
+	assert!(effort_now.contains("available"), "{effort_now}");
+	assert!(effort_now.contains("none"), "the levels start with none: {effort_now}");
+	assert!(
+		effort_now.contains("Usage: /effort <level> (e.g., /effort high)"),
+		"{effort_now}"
+	);
+	assert!(effort_now.contains("╰ ✓ /effort · high"), "{effort_now}");
+
+	// Role: first set, the current one, and no role at all.
+	let role = frame(&frames, "role-set");
+	assert!(role.contains("developer"), "{role}");
+	assert!(role.contains("runtime only — not saved"), "{role}");
+	assert!(role.contains("config is read-only"), "{role}");
+	assert!(role.contains("╰ ✓ /role · developer"), "{role}");
+
+	let current = frame(&frames, "role-current");
+	assert!(current.contains("current"), "{current}");
+	assert!(current.contains("developer"), "{current}");
+	assert!(current.contains("Usage: /role <role_name>"), "{current}");
+	assert!(current.contains("╰ ✓ /role · developer"), "{current}");
+	assert!(!current.contains("available"), "no roles were listed: {current}");
+
+	let none = frame(&frames, "role-none");
+	assert!(none.contains("╭ /role"), "{none}");
+	assert!(none.lines().any(|line| line.trim_end() == "╰ ✓ /role"), "{none}");
+
+	// Renderers handed another command's output draw nothing.
+	assert_silent(&frames, "change-other");
 }
 
 /// A plan without a display text, knowledge without a plan, and no plan output
 /// at all.
 #[test]
 fn test_render_plan_display_and_knowledge_arms() {
-	display_plan(&CommandOutput::Plan {
-		has_plan: true,
-		plan: None,
-		display: None,
-		knowledge: Vec::new(),
-	});
-	display_plan(&CommandOutput::Plan {
-		has_plan: false,
-		plan: None,
-		display: None,
-		knowledge: vec!["first entry\nsecond line".to_string()],
-	});
-	display_plan(&CommandOutput::Help { commands: Vec::new() });
+	let frames = render(&["plan-active", "plan-knowledge", "plan-other"]);
+
+	let active = frame(&frames, "plan-active");
+	assert!(active.contains("╭ /plan"), "{active}");
+	assert!(active.lines().any(|line| line.trim() == "│ plan"), "{active}");
+	assert!(active.contains("╰ ✓ /plan · active"), "{active}");
+
+	let knowledge = frame(&frames, "plan-knowledge");
+	assert!(knowledge.contains("No active plan."), "{knowledge}");
+	assert!(
+		knowledge.contains("Create with plan(command=\"start\", title=\"...\", tasks=[...])"),
+		"{knowledge}"
+	);
+	assert!(knowledge.contains("knowledge (1 entries)"), "{knowledge}");
+	assert!(knowledge.contains("1. first entry"), "{knowledge}");
+	assert!(knowledge.contains("second line"), "{knowledge}");
+	assert!(knowledge.contains("╰ ✓ /plan · no plan · 1 knowledge"), "{knowledge}");
+
+	assert_silent(&frames, "plan-other");
 }
 
 /// An attachment whose path was not reported still gets its note row.
 #[test]
 fn test_render_image_and_video_without_a_path() {
-	display_image(&CommandOutput::Image {
-		image_attached: true,
-		path: None,
-		error: None,
-	});
-	display_image(&CommandOutput::Help { commands: Vec::new() });
-	display_video(&CommandOutput::Video {
-		video_attached: true,
-		path: None,
-		error: None,
-	});
-	display_video(&CommandOutput::Help { commands: Vec::new() });
+	let frames = render(&["image-attached", "video-attached", "attachment-other"]);
+
+	let image = frame(&frames, "image-attached");
+	assert!(image.contains("╭ /image"), "{image}");
+	assert!(image.contains("will be attached to next message"), "{image}");
+	assert!(image.contains("╰ ✓ /image · attached"), "{image}");
+	assert!(!image.contains("path"), "no path was reported: {image}");
+
+	let video = frame(&frames, "video-attached");
+	assert!(video.contains("╭ /video"), "{video}");
+	assert!(video.contains("will be attached to next message"), "{video}");
+	assert!(video.contains("╰ ✓ /video · attached"), "{video}");
+	assert!(!video.contains("path"), "no path was reported: {video}");
+
+	assert_silent(&frames, "attachment-other");
 }
 
 /// The `/prompt` and `/run` arms whose payload leaves a row out.
 #[test]
 fn test_render_prompt_and_run_arms_without_their_payloads() {
-	let config = test_config();
+	let frames = render(&[
+		"prompt-list-missing",
+		"prompt-applied",
+		"prompt-error",
+		"prompt-error-missing",
+		"prompt-bogus",
+		"prompt-empty",
+		"done-other",
+		"run-list-missing",
+		"run-error",
+		"run-success-missing",
+		"run-bogus",
+		"run-empty",
+	]);
 
-	display_prompt(&CommandOutput::Prompt {
-		data: json!({"action": "list"}),
-	});
-	display_prompt(&CommandOutput::Prompt {
-		data: json!({"action": "execute", "success": true}),
-	});
-	display_prompt(&CommandOutput::Prompt {
-		data: json!({
-			"action": "execute",
-			"success": false,
-			"error": "no such template",
-			"available_prompts": []
-		}),
-	});
-	display_prompt(&CommandOutput::Prompt {
-		data: json!({"action": "execute", "success": false}),
-	});
-	display_prompt(&CommandOutput::Prompt {
-		data: json!({"action": "bogus"}),
-	});
-	display_prompt(&CommandOutput::Prompt { data: json!({}) });
-	display_done(&CommandOutput::Help { commands: Vec::new() });
+	// Applied without a name: the block opens and closes without a row.
+	let applied = frame(&frames, "prompt-applied");
+	assert!(applied.contains("╭ /prompt"), "{applied}");
+	assert!(
+		applied.lines().any(|line| line.trim_end() == "╰ ✓ /prompt"),
+		"{applied}"
+	);
 
-	display_run(
-		&CommandOutput::Run {
-			command_executed: "list".to_string(),
-			data: json!({"action": "list"}),
-		},
-		&config,
-		"assistant",
-	);
-	display_run(
-		&CommandOutput::Run {
-			command_executed: "bogus".to_string(),
-			data: json!({
-				"action": "execute",
-				"success": false,
-				"error": "unknown command",
-				"available_commands": []
-			}),
-		},
-		&config,
-		"assistant",
-	);
-	display_run(
-		&CommandOutput::Run {
-			command_executed: "estimate".to_string(),
-			data: json!({"action": "execute", "success": true}),
-		},
-		&config,
-		"assistant",
-	);
-	display_run(
-		&CommandOutput::Run {
-			command_executed: "bogus".to_string(),
-			data: json!({"action": "bogus"}),
-		},
-		&config,
-		"assistant",
-	);
-	display_run(
-		&CommandOutput::Run {
-			command_executed: "list".to_string(),
-			data: json!({}),
-		},
-		&config,
-		"assistant",
-	);
+	// A failure with nothing to list closes on the error itself.
+	let error = frame(&frames, "prompt-error");
+	assert!(error.contains("╭ /prompt"), "{error}");
+	assert!(error.contains("╰ ✗ /prompt · no such template"), "{error}");
+	assert!(!error.contains("available"), "the list was empty: {error}");
+
+	let run_error = frame(&frames, "run-error");
+	assert!(run_error.contains("╭ /run"), "{run_error}");
+	assert!(run_error.contains("╰ ✗ /run · unknown command"), "{run_error}");
+	assert!(!run_error.contains("available"), "the list was empty: {run_error}");
+
+	// A failure without an error opens the block and closes nothing.
+	let dangling = frame(&frames, "prompt-error-missing");
+	assert!(dangling.contains("╭ /prompt"), "{dangling}");
+	assert!(!dangling.contains('╰'), "nothing closed the block: {dangling}");
+
+	// Every other arm is missing the payload it draws from.
+	for case in [
+		"prompt-list-missing",
+		"prompt-bogus",
+		"prompt-empty",
+		"done-other",
+		"run-list-missing",
+		"run-success-missing",
+		"run-bogus",
+		"run-empty",
+	] {
+		assert_silent(&frames, case);
+	}
 }
 
 /// The `/mcp` arms whose payload is not the shape the arm expects.
 #[test]
 fn test_render_mcp_arms_without_their_payloads() {
-	display_mcp(&CommandOutput::Help { commands: Vec::new() });
-	// Tool lists that are not arrays are skipped, not rendered.
-	display_mcp(&CommandOutput::Mcp {
-		mcp_command: "list".to_string(),
-		data: json!({"subcommand": "list", "servers": {"github": "not-an-array"}}),
-	});
-	display_mcp(&CommandOutput::Mcp {
-		mcp_command: "info".to_string(),
-		data: json!({
-			"subcommand": "info",
-			"tools": {
-				"github": [
-					{"name": "issues", "description": "list issues"},
-					{"description": "a tool without a name"}
-				]
-			}
-		}),
-	});
-	display_mcp(&CommandOutput::Mcp {
-		mcp_command: "info".to_string(),
-		data: json!({"subcommand": "info", "tools": {"github": "not-an-array"}}),
-	});
-	display_mcp(&CommandOutput::Mcp {
-		mcp_command: "full".to_string(),
-		data: json!({"subcommand": "full", "message": "MCP disabled for this role"}),
-	});
-	display_mcp(&CommandOutput::Mcp {
-		mcp_command: "full".to_string(),
-		data: json!({"subcommand": "full", "tools": {}}),
-	});
-	// Parameters without properties print as a schema; empty properties print
-	// nothing.
-	display_mcp(&CommandOutput::Mcp {
-		mcp_command: "full".to_string(),
-		data: json!({
-			"subcommand": "full",
-			"tools": {
-				"github": [
-					{"name": "issues", "parameters": {"type": "object", "properties": {}}},
-					{"name": "pulls", "parameters": {"type": "string"}}
-				]
-			}
-		}),
-	});
-	display_mcp(&CommandOutput::Mcp {
-		mcp_command: "full".to_string(),
-		data: json!({"subcommand": "full", "tools": {"github": "not-an-array"}}),
-	});
-	display_mcp(&CommandOutput::Mcp {
-		mcp_command: "full".to_string(),
-		data: json!({"subcommand": "full"}),
-	});
-	display_mcp(&CommandOutput::Mcp {
-		mcp_command: "health".to_string(),
-		data: json!({"subcommand": "health", "monitor_running": true, "servers": []}),
-	});
+	let frames = render(&[
+		"mcp-other",
+		"mcp-list-nonarray",
+		"mcp-info-tools",
+		"mcp-info-nonarray",
+		"mcp-full-message",
+		"mcp-full-empty",
+		"mcp-full-params",
+		"mcp-full-nonarray",
+		"mcp-full-notools",
+		"mcp-health-empty",
+		"mcp-validate-invalid",
+	]);
+
+	// A server whose tool list is not an array gets a section and no tools.
+	let list = frame(&frames, "mcp-list-nonarray");
+	assert!(list.contains("╭ /mcp list"), "{list}");
+	assert!(list.contains("github"), "{list}");
+	assert!(
+		list.contains("Use '/mcp info' for descriptions or '/mcp full' for parameters."),
+		"{list}"
+	);
+	assert!(list.contains("╰ ✓ /mcp list · 1 server(s) · 0 tool(s)"), "{list}");
+
+	// Two tools, one of them without a name: both are counted.
+	let info = frame(&frames, "mcp-info-tools");
+	assert!(info.contains("tools · github"), "{info}");
+	assert!(info.contains("issues"), "{info}");
+	assert!(info.contains("list issues"), "{info}");
+	assert!(info.contains("unknown"), "{info}");
+	assert!(info.contains("╰ ✓ /mcp info · 0 server(s) · 2 tool(s)"), "{info}");
+
+	let info_nonarray = frame(&frames, "mcp-info-nonarray");
+	assert!(info_nonarray.contains("tools · github"), "{info_nonarray}");
+	assert!(
+		info_nonarray.contains("╰ ✓ /mcp info · 0 server(s) · 0 tool(s)"),
+		"{info_nonarray}"
+	);
+
+	// A message instead of tools closes the block without a count.
+	let message = frame(&frames, "mcp-full-message");
+	assert!(message.contains("╭ /mcp full"), "{message}");
+	assert!(message.contains("MCP disabled for this role"), "{message}");
+	assert!(
+		message.lines().any(|line| line.trim_end() == "╰ ✓ /mcp full"),
+		"{message}"
+	);
+
+	let empty = frame(&frames, "mcp-full-empty");
+	assert!(empty.contains("No tools available."), "{empty}");
+	assert!(!empty.contains("Legend"), "no tool was listed: {empty}");
+	assert!(empty.contains("╰ ✓ /mcp full · 0 server(s) · 0 tool(s)"), "{empty}");
+
+	// Empty properties print nothing; a parameter schema without them prints itself.
+	let params = frame(&frames, "mcp-full-params");
+	assert!(params.contains("tools · github"), "{params}");
+	assert!(params.contains("issues"), "{params}");
+	assert!(params.contains("pulls"), "{params}");
+	assert_eq!(
+		params.lines().filter(|line| line.contains("schema:")).count(),
+		1,
+		"{params}"
+	);
+	assert!(row(params, "schema:").contains("\"type\":\"string\""), "{params}");
+	assert!(params.contains("Legend: * required parameter"), "{params}");
+	assert!(params.contains("╰ ✓ /mcp full · 0 server(s) · 2 tool(s)"), "{params}");
+
+	let full_nonarray = frame(&frames, "mcp-full-nonarray");
+	assert!(full_nonarray.contains("tools · github"), "{full_nonarray}");
+	assert!(
+		full_nonarray.contains("╰ ✓ /mcp full · 0 server(s) · 0 tool(s)"),
+		"{full_nonarray}"
+	);
+
+	// No tools at all: no section, no legend.
+	let notools = frame(&frames, "mcp-full-notools");
+	assert!(!notools.contains("Legend"), "{notools}");
+	assert!(!notools.contains("No tools available."), "{notools}");
+	assert!(notools.contains("╰ ✓ /mcp full · 0 server(s) · 0 tool(s)"), "{notools}");
+
+	// The monitor runs and there is no server to list.
+	let health = frame(&frames, "mcp-health-empty");
+	assert!(health.contains("╭ /mcp health"), "{health}");
+	assert!(row(health, "monitor").contains("running"), "{health}");
+	assert!(
+		!health.lines().any(|line| line.trim() == "│ servers"),
+		"no server was listed: {health}"
+	);
+	assert!(
+		health.contains("Dead servers will be automatically restarted by the monitor."),
+		"{health}"
+	);
+	assert!(health.contains("╰ ✓ /mcp health · 0 server(s)"), "{health}");
+
 	// An invalid schema without a list of issues still counts as invalid.
-	display_mcp(&CommandOutput::Mcp {
-		mcp_command: "validate".to_string(),
-		data: json!({
-			"subcommand": "validate",
-			"tools": [{"name": "broken", "valid": false}],
-			"all_valid": false
-		}),
-	});
+	let validate = frame(&frames, "mcp-validate-invalid");
+	assert!(validate.contains("╭ /mcp validate"), "{validate}");
+	assert!(validate.contains("✗ broken"), "{validate}");
+	assert!(
+		validate.contains("╰ ✗ /mcp validate · 1 invalid, 0 valid"),
+		"{validate}"
+	);
+
+	assert_silent(&frames, "mcp-other");
 }
 
 /// Request cells collapse their whitespace, unread lines say so, and a
 /// rubber-stamped row is marked.
 #[test]
 fn test_render_report_rows_and_the_arms_that_are_not_reports() {
-	let config = test_config();
-	display_report(
-		&CommandOutput::Report {
-			entries: vec![
-				json!({
-					"user_request": "two  spaces\nand a newline",
-					"lines": 12,
-					"read_share": 0.5,
-					"rubber_stamp": true
-				}),
-				json!({"user_request": "lines nobody read", "lines": 5}),
-			],
-			totals: json!({"timing": {}}),
-		},
-		&config,
-	);
-	display_report(&CommandOutput::Help { commands: Vec::new() }, &config);
-	display_list(&CommandOutput::Help { commands: Vec::new() }, &config);
+	let frames = render(&["report-rows", "report-other", "list-other"]);
+	let report = frame(&frames, "report-rows");
+	assert!(report.contains("╭ /report"), "{report}");
+	// The request cell is one line: the newline and the double space collapse.
+	assert!(report.contains("two spaces and a newline"), "{report}");
+	assert!(!report.contains("two  spaces"), "{report}");
+	// Its lines were read: half of them, and the row is rubber-stamped.
+	let first = row(report, "two spaces and a newline");
+	assert!(first.contains("50%"), "{report}");
+	assert!(first.contains("⚠ rubber-stamp"), "{report}");
+	// The second request has lines nobody read.
+	let second = row(report, "lines nobody read");
+	assert!(second.contains("unread"), "{report}");
+	assert!(!second.contains('⚠'), "{report}");
+	// The totals row counts both requests, over the timing of an empty total.
+	assert!(report.contains("Σ"), "{report}");
+	assert!(report.contains("2 request(s)"), "{report}");
+	assert!(report.contains("code review 0m"), "{report}");
+	assert!(report.contains("energy 0.00 of 0 DHE · no code changed"), "{report}");
+	assert!(report.contains("╰ ✓ /report · 2 request(s) · $0.00000"), "{report}");
+
+	assert_silent(&frames, "report-other");
+	assert_silent(&frames, "list-other");
 }
 
 /// Renderers that are handed another command's output draw nothing, and the
 /// skill list has rows for a namespace and for a single page.
 #[test]
 fn test_render_arms_that_are_not_their_own_output() {
-	display_schedule(&CommandOutput::Help { commands: Vec::new() });
-	display_skill(&CommandOutput::Skill {
-		data: json!({"subcommand": "bogus"}),
-	});
-	display_skill(&CommandOutput::Help { commands: Vec::new() });
-	display_skill(&CommandOutput::Skill {
-		data: json!({
-			"subcommand": "list",
-			"total": 1,
-			"active_count": 0,
-			"page": 1,
-			"total_pages": 1,
-			"skills": [{
-				"name": "other-namespace",
-				"description": "loaded as instructions only",
-				"active": false,
-				"namespace": "acme"
-			}]
-		}),
-	});
-	display_usage(&CommandOutput::Help { commands: Vec::new() });
-	display_login(&CommandOutput::Help { commands: Vec::new() });
-	display_share(&CommandOutput::Help { commands: Vec::new() });
+	let frames = render(&[
+		"schedule-other",
+		"skill-bogus",
+		"skill-other",
+		"skill-list",
+		"usage-other",
+		"login-other",
+		"share-other",
+	]);
+
+	let list = frame(&frames, "skill-list");
+	assert!(list.contains("╭ /skill · 1 available · 0 active"), "{list}");
+	assert!(list.contains("other-namespace"), "{list}");
+	assert!(list.contains("loaded as instructions only"), "{list}");
+	assert!(list.contains("from acme · instructions only"), "{list}");
+	assert!(
+		list.contains("Use '/skill <name>' to toggle, '/skill *pattern* [page]' to filter."),
+		"{list}"
+	);
+	assert!(list.contains("╰ ✓ /skill · 1 skill(s) · 0 active"), "{list}");
+
+	for case in [
+		"schedule-other",
+		"skill-bogus",
+		"skill-other",
+		"usage-other",
+		"login-other",
+		"share-other",
+	] {
+		assert_silent(&frames, case);
+	}
 }

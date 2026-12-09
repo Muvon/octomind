@@ -285,12 +285,29 @@ fn a_day_without_changes_or_flags_shows_placeholders() {
 		"{frame}"
 	);
 	assert!(frame.contains("energy 0.00 of 3 DHE · no code changed"), "{frame}");
-	// No lines changed, so no read share to show.
-	assert!(frame.contains("–"), "{frame}");
 	assert!(!frame.contains('⚠'), "nothing was flagged: {frame}");
+	// Both sessions of the day carry zero cells and no read share to show.
+	let rows: Vec<String> = frame
+		.lines()
+		.map(|line| line.split_whitespace().collect::<Vec<_>>().join(" "))
+		.filter(|line| line.ends_with("0m 0m 0.00 0 –"))
+		.collect();
+	assert_eq!(rows.len(), 2, "both sessions of the day: {frame}");
+	// The first name is not a string, so its row has none.
+	assert_eq!(rows[0], "│ 1 0 0m 0m 0.00 0 –", "{frame}");
+	assert_eq!(rows[1], "│ 2 260109-octomind-0900-quiet 0 0m 0m 0.00 0 –", "{frame}");
 	// Project totals that are not an array leave the header without rows.
-	assert!(frame.contains("project"), "{frame}");
-	assert!(!frame.contains("besydr"), "{frame}");
+	let header = frame
+		.lines()
+		.position(|line| line.contains("project"))
+		.unwrap_or_else(|| panic!("no project header: {frame}"));
+	assert!(
+		frame
+			.lines()
+			.nth(header + 1)
+			.is_some_and(|line| line.contains("code review")),
+		"a project row followed the header: {frame}"
+	);
 	assert!(frame.contains("╰ ✓ /report · day · 0m"), "{frame}");
 }
 

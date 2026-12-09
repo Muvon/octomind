@@ -144,3 +144,70 @@ fn frontmatter_is_stripped_only_when_present_and_closed() {
 	let unterminated = "---\nname: x\nbody\n";
 	assert_eq!(strip_frontmatter(unterminated), unterminated);
 }
+
+// ---------------------------------------------------------------------------
+// find_non_tap_skill — shared skill directories and plugin skills
+// ---------------------------------------------------------------------------
+
+#[test]
+fn find_non_tap_skill_rejects_a_reference_that_is_not_one_path_component() {
+	// A reference carrying a separator (or none at all) must never reach the
+	// filesystem: it could resolve to a directory outside the skills roots.
+	assert!(find_non_tap_skill("../escape").is_none());
+	assert!(find_non_tap_skill("nested/name").is_none());
+	assert!(find_non_tap_skill("/absolute").is_none());
+	assert!(find_non_tap_skill("").is_none());
+}
+
+fn write_fixture_skill(dir: &std::path::Path, name: &str) {
+	std::fs::create_dir_all(dir).expect("create skill directory");
+	std::fs::write(
+		dir.join("SKILL.md"),
+		format!("---\nname: {name}\ndescription: Coverage fixture\n---\n\n# Body of {name}"),
+	)
+	.expect("write SKILL.md");
+}
+
+#[tokio::test]
+async fn find_non_tap_skill_resolves_project_and_plugin_skills_and_skips_the_rest() {
+	let workdir = tempfile::tempdir().expect("temp workdir");
+	let project_root = workdir.path().join(".agents/skills");
+	let plugin_root = workdir.path().join(".agents/plugins/covtest-plugin");
+
+	write_fixture_skill(&project_root.join("covtest-project-skill"), "covtest-project-skill");
+	// A skill directory whose SKILL.md is a directory: it exists but cannot be read.
+	std::fs::create_dir_all(project_root.join("covtest-unreadable-skill/SKILL.md")).expect("create unreadable skill");
+	// A frontmatter name that differs from the directory name must not resolve.
+	write_fixture_skill(&project_root.join("covtest-mismatched-skill"), "covtest-other-name");
+
+	std::fs::create_dir_all(&plugin_root).expect("create plugin root");
+	std::fs::write(
+		plugin_root.join("plugin.json"),
+		format!(
+			"{{\"$schema\":\"{}\",\"name\":\"covtest-plugin\"}}",
+			crate::mcp::runtime::plugin::PLUGIN_SCHEMA
+		),
+	)
+	.expect("write plugin.json");
+	write_fixture_skill(&plugin_root.join("skills/covtest-plugin-skill"), "covtest-plugin-skill");
+	std::fs::create_dir_all(plugin_root.join("skills/covtest-plugin-unreadable/SKILL.md"))
+		.expect("create unreadable plugin skill");
+
+	crate::mcp::workdir::with_working_directory(workdir.path().to_path_buf(), async {
+		let skill = find_non_tap_skill("covtest-project-skill").expect("a readable project skill resolves");
+		assert_eq!(skill.meta.name, "covtest-project-skill");
+		assert_eq!(skill.dir, project_root.join("covtest-project-skill"));
+		assert!(!skill.tap_owned);
+		assert!(skill.content.contains("# Body of covtest-project-skill"));
+
+		let plugin_skill = find_non_tap_skill("covtest-plugin-skill").expect("a readable plugin skill resolves");
+		assert_eq!(plugin_skill.dir, plugin_root.join("skills/covtest-plugin-skill"));
+		assert!(!plugin_skill.tap_owned);
+
+		assert!(find_non_tap_skill("covtest-unreadable-skill").is_none());
+		assert!(find_non_tap_skill("covtest-mismatched-skill").is_none());
+		assert!(find_non_tap_skill("covtest-plugin-unreadable").is_none());
+		assert!(find_non_tap_skill("covtest-absent-skill").is_none());
+	})
+	.await;
+}

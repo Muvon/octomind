@@ -175,6 +175,43 @@ async fn test_get_command_version_outcomes() {
 	assert_eq!(get_command_version("definitely_missing_tool_xyz").await, "missing");
 }
 
+/// `get_os_info` probes the OS it runs on: `sw_vers` on macOS, `lsb_release`
+/// plus `/etc/os-release` on Linux, `wmic` on Windows, and `uname -r` wherever
+/// it exists. Only the parts every platform reports are asserted; the
+/// OS-specific section is checked on the OS that produces it.
+#[tokio::test]
+async fn get_os_info_names_the_platform_it_runs_on() {
+	let os_info = get_os_info().await;
+
+	assert!(
+		os_info.starts_with(&format!(
+			"os: {}, arch: {}, family: {}",
+			env::consts::OS,
+			env::consts::ARCH,
+			env::consts::FAMILY
+		)),
+		"os_info: {os_info}"
+	);
+
+	if cfg!(target_os = "macos") {
+		// sw_vers: ProductName/ProductVersion/BuildVersion, renamed to name/version/build
+		assert!(os_info.contains("name: macOS"), "os_info: {os_info}");
+		assert!(os_info.contains("version: "), "os_info: {os_info}");
+		assert!(os_info.contains("build: "), "os_info: {os_info}");
+	}
+
+	if cfg!(unix) {
+		// uname -r is present on every Unix the crate supports
+		assert!(os_info.contains("kernel: "), "os_info: {os_info}");
+		assert!(
+			os_info
+				.split(", ")
+				.any(|part| { part.starts_with("kernel: ") && part.len() > "kernel: ".len() }),
+			"os_info: {os_info}"
+		);
+	}
+}
+
 #[tokio::test]
 async fn test_gather_system_info_shape() {
 	let info = gather_system_info().await;

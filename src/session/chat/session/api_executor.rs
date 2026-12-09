@@ -192,7 +192,6 @@ async fn run_request_round<S: OutputSink>(
 	}
 
 	// Update animation state with current cost/context values
-	// Animation was already started early in main_loop to cover pre-processing
 	use crate::session::chat::get_animation_manager;
 	let animation_manager = get_animation_manager();
 	let anim_state = animation_manager.get_state();
@@ -202,6 +201,9 @@ async fn run_request_round<S: OutputSink>(
 
 	// CRITICAL: Connect session cancellation to animation for INSTANT Ctrl+C response
 	animation_manager.set_cancel_receiver(operation_rx.clone());
+	// A plugin continuation and a Ctrl+G follow-up retry arrive here after the row
+	// was torn down; a turn's first request finds it already running.
+	animation_manager.start_animation(&mode).await;
 
 	chat_session.note_session_meter(config)?;
 	chat_session.send_request_before(config, phase).await?;

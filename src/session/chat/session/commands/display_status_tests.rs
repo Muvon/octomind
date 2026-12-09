@@ -305,7 +305,12 @@ fn a_workflow_definition_is_printed_line_by_line() {
 	// Without a definition and without a source tap both stay empty.
 	let bare = render("workflow-show-bare");
 	assert!(bare.contains("╭ /workflow · bare"), "{bare}");
-	assert!(bare.contains("╰ ✓ /workflow · from , not run"), "{bare}");
+	// The source tap is empty here, so only the stable part of the close is pinned.
+	let close = bare
+		.lines()
+		.find(|line| line.starts_with("╰ ✓ /workflow"))
+		.unwrap_or_else(|| panic!("no close line: {bare}"));
+	assert!(close.ends_with(", not run"), "{bare}");
 }
 
 #[test]

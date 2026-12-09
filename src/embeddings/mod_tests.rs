@@ -13,6 +13,44 @@
 // limitations under the License.
 
 use super::*;
+use crate::directories::test_support::SharedDataDir;
+
+/// Cache file bytes up to the entry list, as `save_disk_cache_locked` writes them.
+fn cache_header(model_name: &str, dim: u32, revision: &str, count: u32) -> Vec<u8> {
+	let mut buf = Vec::new();
+	buf.extend_from_slice(CACHE_MAGIC);
+	buf.extend_from_slice(&(model_name.len() as u32).to_le_bytes());
+	buf.extend_from_slice(model_name.as_bytes());
+	buf.extend_from_slice(&dim.to_le_bytes());
+	buf.extend_from_slice(&(revision.len() as u32).to_le_bytes());
+	buf.extend_from_slice(revision.as_bytes());
+	buf.extend_from_slice(&count.to_le_bytes());
+	buf
+}
+
+/// One `key` + `EMBED_DIM` little-endian f32 entry, as the writer emits it.
+fn cache_entry(key: u64, value: f32) -> Vec<u8> {
+	let mut buf = key.to_le_bytes().to_vec();
+	for _ in 0..EMBED_DIM {
+		buf.extend_from_slice(&value.to_le_bytes());
+	}
+	buf
+}
+
+fn write_cache_file(bytes: &[u8]) {
+	let path = disk_cache_path().expect("cache path");
+	std::fs::create_dir_all(path.parent().expect("cache dir")).expect("create cache dir");
+	std::fs::write(&path, bytes).expect("write cache file");
+}
+
+/// Drop the keys a test put into the process-wide map, in both structures.
+fn forget_keys(keys: &[u64]) {
+	let mut map = cache().write().unwrap();
+	for key in keys {
+		map.vectors.remove(key);
+	}
+	map.order.retain(|key| !keys.contains(key));
+}
 
 #[test]
 fn vector_cache_stays_bounded_and_updates_do_not_grow_eviction_metadata() {
@@ -186,6 +224,236 @@ fn disk_cache_rejects_wrong_dim() {
 	assert_eq!(std::str::from_utf8(&mn).unwrap(), MODEL_NAME);
 	let dim = read_u32(&mut r).unwrap() as usize;
 	assert_ne!(dim, EMBED_DIM, "loader must reject this file at the dim check");
+}
+
+#[test]
+fn cosine_of_a_zero_vector_is_zero() {
+	let zero = vec![0.0_f32; 4];
+	let other = vec![1.0_f32, 0.0, 0.0, 0.0];
+	assert_eq!(cosine(&zero, &other), 0.0);
+	assert_eq!(cosine(&zero, &zero), 0.0);
+}
+
+#[test]
+fn chunk_by_chars_of_whitespace_only_text_is_empty() {
+	assert!(chunk_by_chars("  \n\t ", 10).is_empty());
+}
+
+/// The model's own tokenizer decides the cuts, so the service must be joined.
+#[tokio::test]
+#[serial_test::serial(embed_model)]
+async fn chunk_to_token_limit_cuts_at_token_boundaries_and_drops_nothing() {
+	shared().await.expect("join the shared embedding service");
+	let tok = tokenizer().expect("service exposes the model tokenizer");
+	assert!(
+		tok.get_truncation().is_none(),
+		"the tokenizer must count a whole text, not only the part the model accepts"
+	);
+
+	const WINDOW: usize = 64;
+	const CONTENT_CAP: usize = WINDOW - 2; // the 2 tokens reserved for [CLS]/[SEP]
+
+	let text = "alpha beta gamma delta ".repeat(200);
+	let trimmed = text.trim();
+	let encoded = tok.encode(trimmed, false).expect("encode text");
+	let offsets = encoded.get_offsets();
+	assert!(
+		encoded.len() > 3 * CONTENT_CAP && encoded.len() > 512,
+		"the text must span three windows and pass the tokenizer's truncation point: {} tokens",
+		encoded.len()
+	);
+
+	let chunks = chunk_to_token_limit(&text, WINDOW);
+	assert_eq!(
+		chunks.len(),
+		encoded.len().div_ceil(CONTENT_CAP),
+		"one chunk per window of the whole text"
+	);
+
+	// Each chunk covers at most one window of the whole text's tokens, together
+	// they cover all of them, and each starts where the previous one ended: only
+	// the whitespace at the cuts is gone.
+	let mut cursor = 0usize;
+	let mut covered = 0usize;
+	for chunk in &chunks {
+		let start = cursor
+			+ trimmed[cursor..]
+				.find(chunk.as_str())
+				.expect("chunk follows the previous one");
+		let end = start + chunk.len();
+		let tokens = offsets.iter().filter(|(from, _)| *from >= start && *from < end).count();
+		assert!(
+			tokens <= CONTENT_CAP,
+			"chunk of {tokens} tokens is past the {CONTENT_CAP}-token window: {chunk}"
+		);
+		covered += tokens;
+		cursor = end;
+	}
+	assert_eq!(covered, encoded.len(), "the chunks cover every token of the text");
+	assert!(
+		trimmed[cursor..].trim().is_empty(),
+		"text left after the last chunk: {}",
+		&trimmed[cursor..]
+	);
+	let without_whitespace = |value: &str| value.chars().filter(|c| !c.is_whitespace()).collect::<String>();
+	assert_eq!(without_whitespace(&chunks.concat()), without_whitespace(trimmed));
+
+	// A text inside the window comes back whole, and blank text has nothing to embed.
+	assert_eq!(
+		chunk_to_token_limit("  short text  ", 64),
+		vec!["short text".to_string()]
+	);
+	assert!(chunk_to_token_limit("   \n ", 64).is_empty());
+}
+
+#[test]
+#[serial_test::serial(embed_disk_cache)]
+#[serial_test::serial(embed_model)]
+fn load_disk_cache_without_a_file_adds_nothing() {
+	let _data = SharedDataDir::new();
+
+	assert_eq!(load_disk_cache(MODEL_REVISION).expect("load"), 0);
+	assert!(!disk_cache_path().expect("cache path").exists());
+}
+
+#[test]
+#[serial_test::serial(embed_disk_cache)]
+#[serial_test::serial(embed_model)]
+fn load_disk_cache_merges_entries_without_overwriting_in_memory_ones() {
+	let _data = SharedDataDir::new();
+	let (from_file, in_memory) = (0xB0B_u64, 0xA11CE_u64);
+	let mut bytes = cache_header(MODEL_NAME, EMBED_DIM as u32, MODEL_REVISION, 2);
+	bytes.extend(cache_entry(in_memory, 0.25));
+	bytes.extend(cache_entry(from_file, 0.5));
+	write_cache_file(&bytes);
+
+	// What this process already computed wins over the file's copy
+	cache().write().unwrap().insert(in_memory, vec![9.0; EMBED_DIM]);
+
+	let loaded = load_disk_cache(MODEL_REVISION).expect("load");
+	assert_eq!(loaded, 1, "the in-memory entry is neither counted nor replaced");
+	{
+		let map = cache().read().unwrap();
+		assert_eq!(map.vectors[&in_memory], vec![9.0; EMBED_DIM]);
+		assert_eq!(map.vectors[&from_file], vec![0.5; EMBED_DIM]);
+	}
+
+	forget_keys(&[in_memory, from_file]);
+}
+
+#[test]
+#[serial_test::serial(embed_disk_cache)]
+#[serial_test::serial(embed_model)]
+fn load_disk_cache_rejects_a_foreign_file_and_adds_nothing() {
+	let _data = SharedDataDir::new();
+	let key = 0xDEAD_u64;
+	let entry = cache_entry(key, 0.5);
+	let other_revision = "z".repeat(MODEL_REVISION.len());
+
+	// Wrong magic
+	let mut bytes = cache_header(MODEL_NAME, EMBED_DIM as u32, MODEL_REVISION, 1);
+	bytes[..4].copy_from_slice(b"OEC1");
+	bytes.extend(&entry);
+	write_cache_file(&bytes);
+	assert_eq!(load_disk_cache(MODEL_REVISION).expect("load"), 0, "wrong magic");
+
+	// Model name of another length
+	let mut bytes = cache_header("other/model", EMBED_DIM as u32, MODEL_REVISION, 1);
+	bytes.extend(&entry);
+	write_cache_file(&bytes);
+	assert_eq!(load_disk_cache(MODEL_REVISION).expect("load"), 0, "wrong name length");
+
+	// Model name of the same length, different content
+	let same_length = format!("{}X", &MODEL_NAME[..MODEL_NAME.len() - 1]);
+	let mut bytes = cache_header(&same_length, EMBED_DIM as u32, MODEL_REVISION, 1);
+	bytes.extend(&entry);
+	write_cache_file(&bytes);
+	assert_eq!(load_disk_cache(MODEL_REVISION).expect("load"), 0, "wrong model name");
+
+	// Another embedding dimension
+	let mut bytes = cache_header(MODEL_NAME, 512, MODEL_REVISION, 1);
+	bytes.extend(&entry);
+	write_cache_file(&bytes);
+	assert_eq!(load_disk_cache(MODEL_REVISION).expect("load"), 0, "wrong dim");
+
+	// Revision of another length, then of the same length with other content
+	let mut bytes = cache_header(MODEL_NAME, EMBED_DIM as u32, MODEL_REVISION, 1);
+	bytes.extend(&entry);
+	write_cache_file(&bytes);
+	assert_eq!(
+		load_disk_cache("short-revision").expect("load"),
+		0,
+		"wrong revision length"
+	);
+	assert_eq!(load_disk_cache(&other_revision).expect("load"), 0, "wrong revision");
+
+	assert!(
+		!cache().read().unwrap().vectors.contains_key(&key),
+		"a rejected file must not contribute a single vector"
+	);
+}
+
+#[test]
+#[serial_test::serial(embed_disk_cache)]
+#[serial_test::serial(embed_model)]
+fn load_disk_cache_fails_on_a_truncated_file() {
+	let _data = SharedDataDir::new();
+	let (first, second) = (0xF1_u64, 0xF2_u64);
+	let mut bytes = cache_header(MODEL_NAME, EMBED_DIM as u32, MODEL_REVISION, 2);
+	bytes.extend(cache_entry(first, 0.1));
+	bytes.extend(&cache_entry(second, 0.2)[..10]);
+	write_cache_file(&bytes);
+
+	assert!(
+		load_disk_cache(MODEL_REVISION).is_err(),
+		"a file cut mid-entry is an error, not a partial load"
+	);
+
+	forget_keys(&[first, second]);
+}
+
+#[test]
+#[serial_test::serial(embed_disk_cache)]
+#[serial_test::serial(embed_model)]
+fn save_disk_cache_locked_skips_while_another_writer_holds_the_lock() {
+	let _data = SharedDataDir::new();
+	let key = 0x5AFE_u64;
+	cache().write().unwrap().insert(key, vec![0.75; EMBED_DIM]);
+
+	{
+		let _writer = DISK_WRITE_LOCK.lock().expect("write lock");
+		save_disk_cache_locked(MODEL_REVISION);
+		assert!(
+			!disk_cache_path().expect("cache path").exists(),
+			"a busy write lock must skip the write instead of blocking"
+		);
+	}
+
+	// With the lock free the same snapshot is persisted and reads back
+	save_disk_cache_locked(MODEL_REVISION);
+	assert!(disk_cache_path().expect("cache path").exists());
+	assert_eq!(
+		load_disk_cache(MODEL_REVISION).expect("load"),
+		0,
+		"the entry is already in memory, so the reload adds nothing"
+	);
+
+	forget_keys(&[key]);
+}
+
+#[test]
+#[serial_test::serial(embed_disk_cache)]
+#[serial_test::serial(embed_model)]
+fn save_disk_cache_locked_gives_up_when_the_cache_path_cannot_resolve() {
+	// A data directory that is a file: nothing can be created under it
+	let dir = tempfile::tempdir().expect("tempdir");
+	let blocker = dir.path().join("not-a-directory");
+	std::fs::write(&blocker, b"x").expect("write blocker");
+	let _data = SharedDataDir::at(&blocker);
+
+	assert!(disk_cache_path().is_err());
+	// Returning without a panic is the contract; there is nowhere to write
+	save_disk_cache_locked(MODEL_REVISION);
 }
 
 /// End-to-end smoke test: actually loads `muvon/octomind-embed`

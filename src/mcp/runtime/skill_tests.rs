@@ -783,6 +783,24 @@ mod tests {
 	}
 
 	#[test]
+	fn test_migrate_legacy_global_skills_gives_up_when_global_directory_cannot_be_created() {
+		let home = tempfile::tempdir().unwrap();
+		let legacy = home.path().join(".config/agents/skills");
+		let legacy_skill = legacy.join("kept-skill");
+		fs::create_dir_all(&legacy_skill).unwrap();
+		fs::write(legacy_skill.join("SKILL.md"), "legacy").unwrap();
+		// A regular file where `.agents` must be a directory makes creating the
+		// global skills directory fail, so the migration has to give up before
+		// moving anything.
+		fs::write(home.path().join(".agents"), "not a directory").unwrap();
+
+		migrate_legacy_global_skills(home.path());
+
+		assert_eq!(fs::read_to_string(legacy_skill.join("SKILL.md")).unwrap(), "legacy");
+		assert!(home.path().join(".agents").is_file());
+	}
+
+	#[test]
 	#[serial_test::serial]
 	fn tap_lookup_and_listing_use_the_current_namespace_before_deduplicating() {
 		use crate::mcp::runtime::skill::{find_all_skills_with_details, find_skill_by_name_pub};

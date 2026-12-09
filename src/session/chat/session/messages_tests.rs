@@ -14,6 +14,52 @@
 
 use super::*;
 
+fn typed_message(
+	text: &str,
+	images: Vec<crate::session::image::ImageAttachment>,
+	videos: Vec<crate::session::video::VideoAttachment>,
+) -> crate::utils::terminal_output::TypedMessage {
+	crate::utils::terminal_output::TypedMessage {
+		text: text.to_string(),
+		images,
+		videos,
+	}
+}
+
+fn image_attachment() -> crate::session::image::ImageAttachment {
+	crate::session::image::ImageAttachment {
+		data: crate::session::image::ImageData::Base64("aGVsbG8=".to_string()),
+		media_type: "image/png".to_string(),
+		source_type: crate::session::image::SourceType::Clipboard,
+		dimensions: None,
+		size_bytes: None,
+	}
+}
+
+fn video_attachment() -> crate::session::video::VideoAttachment {
+	crate::session::video::VideoAttachment {
+		data: crate::session::video::VideoData::Base64("aGVsbG8=".to_string()),
+		media_type: "video/mp4".to_string(),
+		source_type: crate::session::video::SourceType::Clipboard,
+		dimensions: None,
+		size_bytes: None,
+		duration_secs: None,
+	}
+}
+
+fn usage(cost: Option<f64>, input_tokens: u64) -> crate::session::TokenUsage {
+	crate::session::TokenUsage {
+		input_tokens,
+		cache_read_tokens: 0,
+		cache_write_tokens: 0,
+		output_tokens: 10,
+		reasoning_tokens: 0,
+		total_tokens: input_tokens + 10,
+		cost,
+		request_time_ms: Some(25),
+	}
+}
+
 #[test]
 fn message_lifecycle_persists_each_role_and_runtime_summary() {
 	let dir = tempfile::tempdir().unwrap();
@@ -88,6 +134,188 @@ fn spending_thresholds_stop_execution_only_when_exceeded() {
 	assert_eq!(session.spending_stop, Some(SpendingStop::Request));
 	session.start_request_spending_tracking();
 	assert_eq!(session.spending_stop, None);
+}
+
+#[test]
+fn session_spending_threshold_trips_at_the_limit_and_not_just_below() {
+	let mut session = ChatSession::for_tests(Vec::new());
+	let mut config = crate::session::chat::test_support::fake_provider_config();
+	config.max_session_spending_threshold = 1.0;
+	session.spending_threshold_checkpoint = 0.5;
+
+	// Just below the limit: nothing is asked, the checkpoint stays where it was
+	session.session.info.total_cost = 1.49;
+	assert!(session.check_spending_threshold(&config).unwrap());
+	assert_eq!(session.spending_stop, None);
+	assert_eq!(session.spending_threshold_checkpoint, 0.5);
+
+	// Exactly at the limit: `>=` trips and the session stops
+	session.session.info.total_cost = 1.5;
+	assert!(!session.check_spending_threshold(&config).unwrap());
+	assert_eq!(session.spending_stop, Some(SpendingStop::Session));
+}
+
+#[test]
+fn request_spending_threshold_continues_while_under_its_limit() {
+	let mut session = ChatSession::for_tests(Vec::new());
+	let mut config = crate::session::chat::test_support::fake_provider_config();
+	config.max_request_spending_threshold = 1.0;
+
+	session.session.info.total_cost = 0.4;
+	session.start_request_spending_tracking();
+	// $0.90 spent since the request started: under the $1.00 turn limit
+	session.session.info.total_cost = 1.3;
+
+	assert!(session.check_request_spending_threshold(&config).unwrap());
+	assert_eq!(session.spending_stop, None);
+}
+
+#[test]
+fn mid_turn_user_message_attaches_media_a_permissive_model_accepts() {
+	let mut session = ChatSession::for_tests(Vec::new());
+	session.model = "openrouter:vendor/totally-unknown-model-xyz".to_string();
+
+	session
+		.add_mid_turn_user_message(typed_message(
+			"look at this",
+			vec![image_attachment()],
+			vec![video_attachment()],
+		))
+		.unwrap();
+
+	let message = session.session.messages.last().expect("message added");
+	assert_eq!(message.role, "user");
+	assert_eq!(message.content, "look at this");
+	assert_eq!(message.images.as_ref().map(Vec::len), Some(1));
+	assert_eq!(message.videos.as_ref().map(Vec::len), Some(1));
+	// It joins the running turn instead of starting one
+	assert!(session.completion_gate_eligible);
+}
+
+#[test]
+fn mid_turn_user_message_drops_media_a_text_only_model_refuses() {
+	let mut session = ChatSession::for_tests(Vec::new());
+	session.model = "deepseek:deepseek-v4-pro".to_string();
+
+	session
+		.add_mid_turn_user_message(typed_message(
+			"look at this",
+			vec![image_attachment()],
+			vec![video_attachment()],
+		))
+		.unwrap();
+
+	let message = session.session.messages.last().expect("message added");
+	assert_eq!(message.role, "user");
+	assert_eq!(message.content, "look at this");
+	assert!(message.images.is_none(), "refused image must not be attached");
+	assert!(message.videos.is_none(), "refused video must not be attached");
+}
+
+#[test]
+fn assistant_message_without_usage_clears_the_recorded_main_cost() {
+	let mut session = ChatSession::for_tests(Vec::new());
+	let config = crate::session::chat::test_support::fake_provider_config();
+	session.session.info.record_main_cost(Some(1.0));
+	let exchange = ProviderExchange::new(serde_json::json!({}), serde_json::json!({}), None, "test");
+
+	session
+		.add_assistant_message("answer", Some(exchange), &config, "assistant")
+		.unwrap();
+
+	assert!(session.session.info.main_cost.is_none());
+	assert_eq!(session.session.info.total_api_calls, 0);
+	// The reply itself is still recorded
+	assert_eq!(session.last_response, "answer");
+}
+
+#[test]
+fn assistant_message_calibrates_the_prompt_estimate_against_reported_tokens() {
+	let mut session = ChatSession::for_tests(Vec::new());
+	let config = crate::session::chat::test_support::fake_provider_config();
+	// A prompt estimate needs the tool definitions the request would carry
+	session.cached_tools = Some(Vec::new());
+	session.add_user_message(&"word ".repeat(4000)).unwrap();
+
+	let exchange = ProviderExchange::new(
+		serde_json::json!({}),
+		serde_json::json!({}),
+		Some(usage(Some(0.1), 4000)),
+		"test",
+	);
+	session
+		.add_assistant_message("answer", Some(exchange), &config, "assistant")
+		.unwrap();
+
+	let factor = session.prompt_calibration.expect("prompt calibration recorded");
+	assert!((0.5..=2.0).contains(&factor), "factor out of bounds: {factor}");
+}
+
+#[test]
+fn assistant_message_moves_the_cache_marker_to_the_latest_user_message() {
+	let mut session = ChatSession::for_tests(Vec::new());
+	let config = crate::session::chat::test_support::fake_provider_config();
+	session.session.info.model = "anthropic:claude-sonnet-4-6".to_string();
+	session.add_user_message("first").unwrap();
+
+	let exchange = ProviderExchange::new(
+		serde_json::json!({}),
+		serde_json::json!({}),
+		Some(usage(Some(0.2), 100)),
+		"test",
+	);
+	session
+		.add_assistant_message("answer", Some(exchange), &config, "assistant")
+		.unwrap();
+
+	let user = session
+		.session
+		.messages
+		.iter()
+		.find(|message| message.role == "user")
+		.expect("user message");
+	assert!(user.cached, "auto cache must mark the latest user message");
+	// A fresh checkpoint starts counting from zero again
+	assert_eq!(session.session.info.current_total_tokens, 0);
+	assert_eq!(session.session.info.current_non_cached_tokens, 0);
+}
+
+#[test]
+fn assistant_message_falls_back_to_the_raw_response_cost() {
+	let mut session = ChatSession::for_tests(Vec::new());
+	let config = crate::session::chat::test_support::fake_provider_config();
+	let exchange = ProviderExchange::new(
+		serde_json::json!({}),
+		serde_json::json!({"usage": {"cost": 0.25}}),
+		Some(usage(None, 100)),
+		"test",
+	);
+
+	session
+		.add_assistant_message("answer", Some(exchange), &config, "assistant")
+		.unwrap();
+
+	assert!((session.session.info.total_cost - 0.25).abs() < 1e-9);
+}
+
+#[test]
+fn assistant_message_without_any_cost_records_none() {
+	let mut session = ChatSession::for_tests(Vec::new());
+	let config = crate::session::chat::test_support::fake_provider_config();
+	session.session.info.record_main_cost(Some(1.0));
+	let exchange = ProviderExchange::new(
+		serde_json::json!({}),
+		serde_json::json!({}),
+		Some(usage(None, 100)),
+		"test",
+	);
+
+	session
+		.add_assistant_message("answer", Some(exchange), &config, "assistant")
+		.unwrap();
+
+	assert!(session.session.info.main_cost.is_none());
+	assert_eq!(session.session.info.total_cost, 1.0);
 }
 
 #[test]

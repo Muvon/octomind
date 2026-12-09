@@ -680,13 +680,27 @@ pub fn cosine(a: &[f32], b: &[f32]) -> f32 {
 	}
 }
 
-/// The model's own tokenizer, so our token counts match the model exactly.
-/// The owner takes it from its loaded weights; clients receive the same
-/// serialized tokenizer from the owner at handshake, so both sides chunk
-/// identically. `None` until the service is joined; callers then fall back to
-/// a char estimate.
+/// The model's own tokenizer, so our token counts match the model exactly, with
+/// its truncation switched off: a whole text must be counted and cut, not only
+/// the part the model accepts. The tokenizer in `shared.rs` keeps the model's
+/// 512-position cap, because that one encodes text for inference. The owner takes
+/// its tokenizer from the loaded weights and clients receive the same serialized
+/// tokenizer at handshake, so both sides chunk identically. Built once — the
+/// pinned weights, and so the tokenizer, never change within a process. `None`
+/// until the service is joined; callers then fall back to a char estimate.
 fn tokenizer() -> Option<Arc<Tokenizer>> {
-	SHARED.read().unwrap().as_ref().map(|s| Arc::clone(&s.tokenizer))
+	static WHOLE_TEXT_TOKENIZER: OnceLock<Arc<Tokenizer>> = OnceLock::new();
+	if let Some(tok) = WHOLE_TEXT_TOKENIZER.get() {
+		return Some(Arc::clone(tok));
+	}
+	let service_tokenizer = SHARED.read().unwrap().as_ref().map(|s| Arc::clone(&s.tokenizer))?;
+	let mut whole = (*service_tokenizer).clone();
+	whole
+		.with_truncation(None)
+		.expect("clearing truncation parameters cannot fail");
+	let tok = Arc::new(whole);
+	let _ = WHOLE_TEXT_TOKENIZER.set(Arc::clone(&tok));
+	Some(tok)
 }
 
 /// Split `text` into chunks that each fit MiniLM-L6's token window, cutting at

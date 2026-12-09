@@ -1494,3 +1494,73 @@ async fn validators_run_for_the_own_skill_only_never_for_a_foreign_active() {
 	.await;
 	cleanup_session(&sid);
 }
+
+// ---------------------------------------------------------------------------
+// Semantic scoring of the pool
+// ---------------------------------------------------------------------------
+
+/// A pool entry whose only rule is one semantic phrase, authored as a skill
+/// would write it.
+fn semantic_entry(name: &str, phrase: &str) -> PoolEntry {
+	PoolEntry {
+		name: name.to_string(),
+		description: format!("Test skill {name}"),
+		rules: vec![vec![
+			ActivateCheck::parse(&format!("semantic({phrase})")).expect("semantic check parses")
+		]],
+		evolution: None,
+	}
+}
+
+#[tokio::test]
+#[serial]
+async fn compute_semantic_scores_is_none_without_a_phrase_to_score() {
+	// No semantic rule at all: the embedding model is never asked.
+	let without_rules = vec![rule_less_entry("covtest-no-rules")];
+	assert!(compute_semantic_scores("deploy the service", &without_rules, &[])
+		.await
+		.is_none());
+
+	// The only semantic skill is already active, so its phrase is not scored.
+	let active_only = vec![semantic_entry("covtest-semantic-active", "deploy the service")];
+	assert!(compute_semantic_scores(
+		"deploy the service",
+		&active_only,
+		&["covtest-semantic-active".to_string()]
+	)
+	.await
+	.is_none());
+}
+
+#[tokio::test]
+#[serial]
+async fn compute_semantic_scores_scores_the_phrases_of_inactive_skills_only() {
+	// Embedding once loads the model, which the scoring requires to be ready.
+	crate::embeddings::embed("warm up the embedding model")
+		.await
+		.expect("embedding model loads");
+
+	let entries = vec![
+		semantic_entry("covtest-semantic-active", "bake a sourdough loaf"),
+		semantic_entry("covtest-semantic-deploy", "deploy the service to production"),
+		semantic_entry("covtest-semantic-poem", "write a poem about the sea"),
+	];
+	let scores = compute_semantic_scores(
+		"please deploy the service to production now",
+		&entries,
+		&["covtest-semantic-active".to_string()],
+	)
+	.await
+	.expect("semantic scores");
+
+	assert_eq!(scores.len(), 2, "only the inactive skills' phrases are scored");
+	assert!(!scores.contains_key("bake a sourdough loaf"));
+	let deploy = scores["deploy the service to production"];
+	let poem = scores["write a poem about the sea"];
+	assert!((-1.0..=1.0).contains(&deploy), "cosine out of range: {deploy}");
+	assert!((-1.0..=1.0).contains(&poem), "cosine out of range: {poem}");
+	assert!(
+		deploy > poem,
+		"the phrase close to the message must score higher: deploy={deploy} poem={poem}"
+	);
+}

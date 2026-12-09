@@ -15,6 +15,14 @@
 use super::*;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+fn message(role: &str, content: &str) -> Message {
+	Message {
+		role: role.to_string(),
+		content: content.to_string(),
+		..Default::default()
+	}
+}
+
 #[test]
 fn test_summarize_empty_messages() {
 	let summarizer = SmartSummarizer::new();
@@ -84,4 +92,118 @@ fn test_summarize_simple_conversation() {
 	let result = summarizer.summarize_messages(&messages).unwrap();
 	assert!(result.contains("function"));
 	assert!(result.contains("JSON") || result.contains("json"));
+}
+
+#[test]
+fn system_messages_are_skipped_and_other_roles_keep_their_name() {
+	let summarizer = SmartSummarizer::new();
+	let messages = vec![
+		message("system", "system prompt that must not be summarized"),
+		message("user", "hello"),
+		message("reviewer", "a note from another role"),
+	];
+
+	let result = summarizer.summarize_messages(&messages).unwrap();
+
+	assert!(result.contains("Conversation Overview:"));
+	assert!(result.contains("1. User: hello"));
+	assert!(result.contains("2. reviewer: a note from another role"));
+	assert!(!result.contains("system prompt"));
+}
+
+#[test]
+fn technical_context_reports_the_code_line_it_found() {
+	let summarizer = SmartSummarizer::new();
+	let messages = vec![message(
+		"user",
+		"Please add a parser.\nfn parse_json(input: &str) -> Result<Value> {\n}",
+	)];
+
+	let result = summarizer.summarize_messages(&messages).unwrap();
+
+	let technical = result
+		.split("\nTechnical Context:")
+		.nth(1)
+		.expect("technical context section");
+	// The technical entry is the first line that looks like code, not the whole message
+	assert!(
+		technical.starts_with("\n1. fn parse_json(input: &str) -> Result<Value> {"),
+		"technical: {technical}"
+	);
+}
+
+#[test]
+fn assistant_message_yields_file_modification_and_decision_entries() {
+	let summarizer = SmartSummarizer::new();
+	let messages = vec![message(
+		"assistant",
+		"I created the src/main.rs file. We decided to use serde_json for parsing.",
+	)];
+
+	let result = summarizer.summarize_messages(&messages).unwrap();
+
+	assert!(result.contains("\nFile Modifications:"), "result: {result}");
+	assert!(result.contains("1. created src/main.rs"), "result: {result}");
+	assert!(result.contains("\nKey Decisions:"), "result: {result}");
+	assert!(
+		result.contains("1. We decided to use serde_json for parsing"),
+		"result: {result}"
+	);
+}
+
+#[test]
+fn file_info_falls_back_to_key_points_without_an_action_file_pair() {
+	let summarizer = SmartSummarizer::new();
+
+	// Mentions a file keyword, but no `<action> <something> <file>` triple
+	assert_eq!(
+		summarizer.extract_file_info("the file is fine"),
+		"the file is fine".to_string()
+	);
+	// An action without a path-like third word is not a modification record
+	assert_eq!(
+		summarizer.extract_file_info("created the parser"),
+		"created the parser".to_string()
+	);
+	assert_eq!(
+		summarizer.extract_file_info("modified the Cargo.toml file"),
+		"modified Cargo.toml".to_string()
+	);
+}
+
+#[test]
+fn tool_results_are_summarized_and_counted() {
+	let summarizer = SmartSummarizer::new();
+	let long = "z".repeat(60);
+	let messages = vec![message("tool", "ok"), message("tool", &long)];
+
+	let result = summarizer.summarize_messages(&messages).unwrap();
+
+	assert!(result.contains("\nTool Usage:"), "result: {result}");
+	assert!(result.contains("Used 2 development tools:"), "result: {result}");
+	assert!(result.contains("tool execution (ok)"), "result: {result}");
+	let truncated = format!("tool execution ({}...)", "z".repeat(47));
+	assert!(result.contains(&truncated), "result: {result}");
+}
+
+#[test]
+fn a_first_sentence_over_the_limit_is_truncated_with_an_ellipsis() {
+	let summarizer = SmartSummarizer::new();
+	let long = "y".repeat(200);
+	let messages = vec![message("user", &format!("{long}. and a second sentence"))];
+
+	let result = summarizer.summarize_messages(&messages).unwrap();
+
+	let expected = format!("1. User: {}...", "y".repeat(147));
+	assert!(result.contains(&expected), "result: {result}");
+	assert!(!result.contains("second sentence"), "result: {result}");
+}
+
+#[test]
+fn new_builds_a_working_summarizer() {
+	let summarizer = SmartSummarizer::new();
+	assert_eq!(
+		summarizer.summarize_messages(&[]).unwrap(),
+		"No messages to summarize.".to_string()
+	);
 }

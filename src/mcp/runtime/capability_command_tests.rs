@@ -1794,3 +1794,350 @@ async fn test_capability_disable_keeps_tool_a_skill_still_grants() {
 	crate::mcp::tool_map::unregister_dynamic_server_tools("orchestration", &["tap".to_string()]);
 	crate::mcp::runtime::dynamic::clear_all();
 }
+
+// ---------------------------------------------------------------------------
+// The dynamic register-then-connect arm of `handle_enable`, the "filter
+// matched nothing" summary, `already_scriptable` rejections, and the scoring
+// outcomes of `auto_activate_capabilities_for_intent`.
+// ---------------------------------------------------------------------------
+
+/// A stdio server that can never spawn: the command does not exist, so every
+/// connect attempt fails immediately and offline.
+fn unconnectable_server(name: &str) -> crate::config::McpServerConfig {
+	toml::from_str(&format!(
+		"name = \"{name}\"\ntype = \"stdio\"\ncommand = \"captest-no-such-binary\"\nargs = []\ntimeout_seconds = 5\ntools = []\n"
+	))
+	.expect("stdio server config parses")
+}
+
+fn cap_with_server(
+	name: &str,
+	server: crate::config::McpServerConfig,
+	allowed_tools: &[&str],
+) -> crate::agent::registry::ResolvedCapability {
+	crate::agent::registry::ResolvedCapability {
+		name: name.to_string(),
+		description: format!("{name} capability"),
+		triggers: vec!["a trigger phrase".to_string()],
+		domains: Vec::new(),
+		deps: Vec::new(),
+		server_refs: Vec::new(),
+		allowed_tools: allowed_tools.iter().map(|t| t.to_string()).collect(),
+		mcp_servers: vec![server],
+		required_env_keys: Vec::new(),
+		tap_root: std::path::PathBuf::new(),
+	}
+}
+
+/// A capability whose server the role does not run: its tools are not in the
+/// script catalog, so code mode must not treat it as already scriptable.
+#[tokio::test]
+#[serial]
+async fn test_already_scriptable_rejects_server_the_role_does_not_run() {
+	let mut config = test_config();
+	config.mcp.servers.push(crate::config::McpServerConfig::builtin(
+		"captest-scriptable-role-srv",
+		30,
+		vec![],
+	));
+	let cap = cap_with_server(
+		"captest-scriptable",
+		crate::config::McpServerConfig::builtin("captest-scriptable-other-srv", 30, vec![]),
+		&[],
+	);
+
+	assert!(!already_scriptable(&cap, &config).await);
+}
+
+/// A builtin server never reaches the script catalog through an external
+/// server entry, so a capability wired to one is not already scriptable.
+#[tokio::test]
+#[serial]
+async fn test_already_scriptable_rejects_builtin_server() {
+	let mut config = test_config();
+	config.mcp.servers.push(crate::config::McpServerConfig::builtin(
+		"captest-scriptable-role-srv",
+		30,
+		vec![],
+	));
+	let cap = cap_with_server(
+		"captest-scriptable",
+		crate::config::McpServerConfig::builtin("captest-scriptable-role-srv", 30, vec![]),
+		&[],
+	);
+
+	assert!(!already_scriptable(&cap, &config).await);
+}
+
+/// A role server that grants the capability no tool at all (here: one that
+/// cannot even be reached) leaves nothing in the catalog to script.
+#[tokio::test]
+#[serial]
+async fn test_already_scriptable_rejects_server_that_grants_no_tools() {
+	let mut config = test_config();
+	config
+		.mcp
+		.servers
+		.push(unconnectable_server("captest-scriptable-stdio-srv"));
+	let cap = cap_with_server(
+		"captest-scriptable",
+		unconnectable_server("captest-scriptable-stdio-srv"),
+		&["captest-scriptable-stdio-srv:*"],
+	);
+
+	let scriptable = tokio::time::timeout(std::time::Duration::from_secs(30), already_scriptable(&cap, &config))
+		.await
+		.expect("an unspawnable server must fail fast, not hang");
+	assert!(!scriptable);
+}
+
+/// A fully dynamic server is registered before it is connected: a server that
+/// cannot spawn reports the connect failure, and the capability stays inactive.
+#[tokio::test]
+#[serial]
+async fn test_handle_enable_dynamic_server_registers_before_it_connects() {
+	let sb = CapSandbox::new("dynstdio");
+	sb.cap(
+		"captest-dynstdio",
+		"triggers = [\"use the dynstdio cap\"]\n",
+		"[[mcp.servers]]\nname = \"captest-dynstdio-srv\"\ntype = \"stdio\"\ncommand = \"captest-no-such-binary\"\nargs = []\ntimeout_seconds = 5\ntools = []\n",
+	);
+	crate::mcp::runtime::dynamic::clear_all();
+	reset_registry();
+	let config = test_config();
+
+	let result = tokio::time::timeout(
+		std::time::Duration::from_secs(30),
+		execute_capability_command(
+			&cap_call(serde_json::json!({"action": "enable", "name": "captest-dynstdio"})),
+			&config,
+		),
+	)
+	.await
+	.expect("an unspawnable server must fail fast, not hang")
+	.expect("dispatch");
+	assert!(is_err(&result));
+	assert!(
+		text_of(&result).contains("Failed to enable server 'captest-dynstdio-srv'"),
+		"got: {}",
+		text_of(&result)
+	);
+	assert!(!is_active("captest-dynstdio"));
+
+	reset_registry();
+	crate::mcp::runtime::dynamic::clear_all();
+}
+
+/// A filter that matches no tool the static server reports still activates the
+/// capability, and says so instead of claiming "Tools available: none".
+#[tokio::test]
+#[serial]
+async fn test_handle_enable_filter_matching_no_tool_reports_none() {
+	let sb = CapSandbox::new("static-nofilter");
+	sb.cap(
+		"captest-static-nofilter",
+		"triggers = [\"use the static nofilter cap\"]\n",
+		"[[mcp.servers]]\nname = \"captest-static-nofilter-srv\"\ntype = \"builtin\"\ntimeout_seconds = 30\ntools = []\n\n[roles.mcp]\nallowed_tools = [\"captest-static-nofilter-srv:captest_no_such_tool_*\"]\n",
+	);
+	crate::mcp::runtime::dynamic::clear_all();
+	reset_registry();
+	let mut config = test_config();
+	config.mcp.servers.push(crate::config::McpServerConfig::builtin(
+		"captest-static-nofilter-srv",
+		30,
+		vec![],
+	));
+	crate::mcp::tool_map::initialize_tool_map(&config)
+		.await
+		.expect("init tool map");
+
+	let result = execute_capability_command(
+		&cap_call(serde_json::json!({"action": "enable", "name": "captest-static-nofilter"})),
+		&config,
+	)
+	.await
+	.expect("dispatch");
+	assert!(!is_err(&result), "enable failed: {}", text_of(&result));
+	let msg = text_of(&result);
+	assert!(
+		msg.contains("Activated 1 server(s): captest-static-nofilter-srv"),
+		"got: {msg}"
+	);
+	assert!(
+		msg.contains(
+			"Tools available: none — the configured allowed_tools filter excluded every tool the server reported"
+		),
+		"got: {msg}"
+	);
+	assert!(is_active("captest-static-nofilter"));
+	assert!(crate::mcp::tool_map::get_server_for_tool("captest_no_such_tool_x").is_none());
+
+	reset_registry();
+	crate::mcp::runtime::dynamic::clear_all();
+}
+
+/// The clear winner activates — and an authored role, whose tool set is fixed,
+/// activates nothing at all for the same intent.
+#[tokio::test]
+#[serial]
+#[serial_test::serial(embed_model)]
+async fn test_auto_activate_winner_activates_and_authored_role_does_not() {
+	let sb = CapSandbox::new("autowin");
+	sb.cap(
+		"captest-autowin",
+		"triggers = [\"inspect the postgres query plan for slow selects\"]\n",
+		"[[mcp.servers]]\nname = \"captest-autowin-srv\"\ntype = \"builtin\"\ntimeout_seconds = 30\ntools = []\n\n[roles.mcp]\nallowed_tools = [\"captest-autowin-srv:tool_alpha\"]\n",
+	);
+	crate::mcp::runtime::dynamic::clear_all();
+	reset_registry();
+	let mut config = test_config();
+	config.mcp.servers.push(crate::config::McpServerConfig::builtin(
+		"captest-autowin-srv",
+		30,
+		vec![],
+	));
+	crate::mcp::tool_map::initialize_tool_map(&config)
+		.await
+		.expect("init tool map");
+
+	// Scoring runs only once the embedding model is live.
+	crate::embeddings::embed("warm up the embedding model")
+		.await
+		.expect("embedding model loads");
+
+	let intent = "please inspect the postgres query plan for slow selects";
+	let activated = auto_activate_capabilities_for_intent(intent, &config).await;
+	assert_eq!(activated, vec!["captest-autowin".to_string()]);
+	assert!(is_active("captest-autowin"));
+
+	reset_registry();
+	config.authored_grants = Some([("captest-autowin".to_string(), "captest-autowin-srv".to_string())].into());
+	let activated = auto_activate_capabilities_for_intent(intent, &config).await;
+	assert!(activated.is_empty());
+	assert!(!is_active("captest-autowin"));
+
+	reset_registry();
+	crate::mcp::runtime::dynamic::clear_all();
+}
+
+/// An intent unrelated to every installed trigger clears neither the threshold
+/// nor the margin, so nothing activates.
+#[tokio::test]
+#[serial]
+#[serial_test::serial(embed_model)]
+async fn test_auto_activate_unrelated_intent_activates_nothing() {
+	let sb = CapSandbox::new("autounrelated");
+	sb.cap(
+		"captest-autounrelated",
+		"triggers = [\"inspect the postgres query plan for slow selects\"]\n",
+		"[[mcp.servers]]\nname = \"captest-autounrelated-srv\"\ntype = \"builtin\"\ntimeout_seconds = 30\ntools = []\n",
+	);
+	crate::mcp::runtime::dynamic::clear_all();
+	reset_registry();
+	let config = test_config();
+
+	crate::embeddings::embed("warm up the embedding model")
+		.await
+		.expect("embedding model loads");
+
+	let activated =
+		auto_activate_capabilities_for_intent("bake a chocolate souffle with butter and eggs in the oven", &config)
+			.await;
+	assert!(activated.is_empty());
+	assert!(!is_active("captest-autounrelated"));
+
+	reset_registry();
+	crate::mcp::runtime::dynamic::clear_all();
+}
+
+/// A capability with no triggers has nothing to embed: it is never a candidate.
+#[tokio::test]
+#[serial]
+#[serial_test::serial(embed_model)]
+async fn test_auto_activate_capability_without_triggers_activates_nothing() {
+	let sb = CapSandbox::new("autonotriggers");
+	sb.cap(
+		"captest-autonotriggers",
+		"triggers = []\n",
+		"[[mcp.servers]]\nname = \"captest-autonotriggers-srv\"\ntype = \"builtin\"\ntimeout_seconds = 30\ntools = []\n",
+	);
+	crate::mcp::runtime::dynamic::clear_all();
+	reset_registry();
+	let config = test_config();
+
+	crate::embeddings::embed("warm up the embedding model")
+		.await
+		.expect("embedding model loads");
+
+	let activated =
+		auto_activate_capabilities_for_intent("please inspect the postgres query plan for slow selects", &config).await;
+	assert!(activated.is_empty());
+	assert!(!is_active("captest-autonotriggers"));
+
+	reset_registry();
+	crate::mcp::runtime::dynamic::clear_all();
+}
+
+/// A capability whose required env keys are unset is filtered out before its
+/// triggers are embedded, so it can never win.
+#[tokio::test]
+#[serial]
+#[serial_test::serial(embed_model)]
+async fn test_auto_activate_env_gated_capability_is_filtered_before_scoring() {
+	let sb = CapSandbox::new("autoenv");
+	sb.cap(
+		"captest-autoenv",
+		"triggers = [\"inspect the postgres query plan for slow selects\"]\n",
+		"[[mcp.servers]]\nname = \"captest-autoenv-srv\"\ntype = \"stdio\"\ncommand = \"captest-no-such-binary\"\nargs = []\ntimeout_seconds = 5\ntools = []\nenv = { API_KEY = \"{{ENV:CAPTEST_AUTOENV_KEY}}\" }\n",
+	);
+	crate::mcp::runtime::dynamic::clear_all();
+	reset_registry();
+	let _env = EnvGuard::new(&["CAPTEST_AUTOENV_KEY"]);
+	std::env::remove_var("CAPTEST_AUTOENV_KEY");
+	let config = test_config();
+
+	crate::embeddings::embed("warm up the embedding model")
+		.await
+		.expect("embedding model loads");
+
+	let activated =
+		auto_activate_capabilities_for_intent("please inspect the postgres query plan for slow selects", &config).await;
+	assert!(activated.is_empty());
+	assert!(!is_active("captest-autoenv"));
+
+	reset_registry();
+	crate::mcp::runtime::dynamic::clear_all();
+}
+
+/// The cosine winner whose server cannot start is not activated: the failure
+/// is logged and the turn gets no capability.
+#[tokio::test]
+#[serial]
+#[serial_test::serial(embed_model)]
+async fn test_auto_activate_capability_whose_server_cannot_start_activates_nothing() {
+	let sb = CapSandbox::new("autofail");
+	sb.cap(
+		"captest-autofail",
+		"triggers = [\"start the unconnectable capability server now\"]\n",
+		"[[mcp.servers]]\nname = \"captest-autofail-srv\"\ntype = \"stdio\"\ncommand = \"captest-no-such-binary\"\nargs = []\ntimeout_seconds = 5\ntools = []\n",
+	);
+	crate::mcp::runtime::dynamic::clear_all();
+	reset_registry();
+	let config = test_config();
+
+	crate::embeddings::embed("warm up the embedding model")
+		.await
+		.expect("embedding model loads");
+
+	let activated = tokio::time::timeout(
+		std::time::Duration::from_secs(30),
+		auto_activate_capabilities_for_intent("start the unconnectable capability server now", &config),
+	)
+	.await
+	.expect("an unspawnable server must fail fast, not hang");
+	assert!(activated.is_empty());
+	assert!(!is_active("captest-autofail"));
+
+	reset_registry();
+	crate::mcp::runtime::dynamic::clear_all();
+}

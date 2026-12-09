@@ -769,6 +769,89 @@ async fn test_run_session_with_input_due_schedule_drives_second_turn() {
 
 #[serial_test::serial]
 #[tokio::test]
+async fn test_run_session_with_input_due_schedule_resets_request_spending_checkpoint() {
+	let _guard = ENV_LOCK.lock().await;
+	let _data = SharedDataDir::new();
+
+	// Each stub response bills $0.002. Turn 1 uses 2 calls ($0.004 < $0.005),
+	// then the scheduled inbox turn uses 2 calls ($0.004 < $0.005) for $0.008 total.
+	// Without resetting request_spending_checkpoint on the inbox turn, turn 2's
+	// follow-up would trip the $0.005 per-request limit.
+	let url = spawn_stub(vec![
+		crate::session::chat::test_support::tool_call_response(
+			"schedule",
+			serde_json::json!({
+				"command": "add",
+				"message": "scheduled follow-up work",
+				"when": "now",
+			}),
+		),
+		crate::session::chat::test_support::final_response("reminder stored"),
+		crate::session::chat::test_support::tool_call_response("schedule", serde_json::json!({"command": "list"})),
+		crate::session::chat::test_support::final_response("handled the reminder"),
+	])
+	.await;
+	std::env::set_var("OLLAMA_API_URL", &url);
+
+	let mut config = fake_provider_config();
+	config.max_session_spending_threshold = 0.0;
+	config.max_request_spending_threshold = 0.005;
+	run_interactive_session_with_input(&session_args(), &config, "set a reminder")
+		.await
+		.expect("inbox turn gets its own request spending budget");
+
+	let loaded = crate::session::persistence::load_session(&sole_session_file()).expect("session saved");
+	let contents: Vec<&str> = loaded.messages.iter().map(|m| m.content.as_str()).collect();
+	assert!(
+		contents.iter().any(|c| c.contains("handled the reminder")),
+		"the inbox-driven turn must complete with its own request budget: {contents:?}"
+	);
+
+	std::env::remove_var("OLLAMA_API_URL");
+}
+
+#[serial_test::serial]
+#[tokio::test]
+async fn test_run_session_with_input_stops_before_scheduled_turn_when_session_cap_reached() {
+	let _guard = ENV_LOCK.lock().await;
+	let _data = SharedDataDir::new();
+
+	// Turn 1 uses 2 calls ($0.004), crossing the $0.003 session cap on the final
+	// reply. No 3rd stub reply is queued: the due-schedule inbox turn must stop
+	// before calling the provider and return SpendingStop::Session.
+	let url = spawn_stub(vec![
+		crate::session::chat::test_support::tool_call_response(
+			"schedule",
+			serde_json::json!({
+				"command": "add",
+				"message": "scheduled follow-up work",
+				"when": "now",
+			}),
+		),
+		crate::session::chat::test_support::final_response("reminder stored"),
+	])
+	.await;
+	std::env::set_var("OLLAMA_API_URL", &url);
+
+	let mut config = fake_provider_config();
+	config.max_session_spending_threshold = 0.003;
+	config.max_request_spending_threshold = 0.0;
+	let err = run_interactive_session_with_input(&session_args(), &config, "set a reminder")
+		.await
+		.expect_err("session spending cap must stop the scheduled inbox turn");
+
+	assert_eq!(
+		err.downcast_ref::<crate::session::chat::session::SpendingStop>(),
+		Some(&crate::session::chat::session::SpendingStop::Session)
+	);
+	let loaded = crate::session::persistence::load_session(&sole_session_file()).expect("session saved");
+	assert_eq!(loaded.info.total_api_calls, 2);
+
+	std::env::remove_var("OLLAMA_API_URL");
+}
+
+#[serial_test::serial]
+#[tokio::test]
 async fn test_run_session_with_input_batches_two_due_schedules_into_one_turn() {
 	let _guard = ENV_LOCK.lock().await;
 	let _data = SharedDataDir::new();

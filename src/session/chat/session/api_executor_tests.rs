@@ -790,6 +790,56 @@ async fn test_interactive_mode_request_threshold_decline_skips_api_call() {
 	);
 }
 
+#[tokio::test]
+async fn non_interactive_modes_enforce_spending_thresholds_before_api_call() {
+	let _guard = ENV_LOCK.lock().await;
+	for mode in [
+		crate::session::output::OutputMode::NonInteractive,
+		crate::session::output::OutputMode::Jsonl,
+		crate::session::output::OutputMode::WebSocket,
+	] {
+		// Session spending threshold stops before any provider call (no stub configured).
+		let mut config = fake_provider_config();
+		config.max_session_spending_threshold = 0.01;
+		config.max_request_spending_threshold = 0.0;
+		let mut session = fake_session("over session cap");
+		session.session.info.total_cost = 1.0;
+		let messages_before = session.session.messages.len();
+
+		run_turn_mode(&mut session, &config, mode)
+			.await
+			.expect("session spending stop returns Ok");
+
+		assert_eq!(session.session.info.total_api_calls, 0, "mode={mode:?}");
+		assert_eq!(session.session.messages.len(), messages_before, "mode={mode:?}");
+		assert_eq!(
+			session.spending_stop,
+			Some(crate::session::chat::session::SpendingStop::Session),
+			"mode={mode:?}"
+		);
+
+		// Request spending threshold also stops before any provider call.
+		let mut config = fake_provider_config();
+		config.max_session_spending_threshold = 0.0;
+		config.max_request_spending_threshold = 0.01;
+		let mut session = fake_session("over request cap");
+		session.session.info.total_cost = 1.0;
+		let messages_before = session.session.messages.len();
+
+		run_turn_mode(&mut session, &config, mode)
+			.await
+			.expect("request spending stop returns Ok");
+
+		assert_eq!(session.session.info.total_api_calls, 0, "mode={mode:?}");
+		assert_eq!(session.session.messages.len(), messages_before, "mode={mode:?}");
+		assert_eq!(
+			session.spending_stop,
+			Some(crate::session::chat::session::SpendingStop::Request),
+			"mode={mode:?}"
+		);
+	}
+}
+
 // ---------------------------------------------------------------------------
 // Structured-output schema branch
 // ---------------------------------------------------------------------------
@@ -964,6 +1014,72 @@ async fn continuations_stop_at_the_cap() {
 	assert_eq!(session.plugin_continuations, MAX_PLUGIN_CONTINUATIONS);
 
 	crate::plugins::end_session("o5-cap");
+	std::env::remove_var("OLLAMA_API_URL");
+}
+
+#[tokio::test]
+async fn plugin_continuation_stops_when_request_spending_threshold_is_exceeded() {
+	let _guard = ENV_LOCK.lock().await;
+	let (url, requests) = spawn_recording_stub(vec![final_response("first"), final_response("must not run")]).await;
+	std::env::set_var("OLLAMA_API_URL", &url);
+	let mut config = fake_provider_config();
+	config.max_session_spending_threshold = 0.0;
+	config.max_request_spending_threshold = 0.0001;
+	let stub = StubPlugin::new(&[event::TURN_END]).answer(json!({"continue": "keep going"}));
+	let mut session = plugin_session("o5-continue-spending-stop");
+	start_plugin_turn(&mut session, &stub, "fix the bug").await;
+	session.start_request_spending_tracking();
+
+	run_turn(&mut session, &config)
+		.await
+		.expect("spending stop ends continuation cleanly");
+
+	assert_eq!(
+		requests.lock().unwrap().len(),
+		1,
+		"continuation round must not call provider past request spending cap"
+	);
+	assert_eq!(
+		session.spending_stop,
+		Some(crate::session::chat::session::SpendingStop::Request)
+	);
+
+	crate::plugins::end_session("o5-continue-spending-stop");
+	std::env::remove_var("OLLAMA_API_URL");
+}
+
+#[tokio::test]
+async fn spending_stop_during_tool_followup_skips_turn_end_plugins() {
+	let _guard = ENV_LOCK.lock().await;
+	let (url, requests) = spawn_recording_stub(vec![
+		tool_call_response("stub_missing_tool", serde_json::json!({})),
+		final_response("must not run"),
+	])
+	.await;
+	std::env::set_var("OLLAMA_API_URL", &url);
+	let mut config = fake_provider_config();
+	config.max_session_spending_threshold = 0.0;
+	config.max_request_spending_threshold = 0.0001;
+	let stub = StubPlugin::new(&[event::TURN_END]).answer(json!({"continue": "keep going"}));
+	let mut session = plugin_session("o5-tool-spending-stop");
+	start_plugin_turn(&mut session, &stub, "run the tool").await;
+	session.start_request_spending_tracking();
+
+	run_turn(&mut session, &config)
+		.await
+		.expect("tool follow-up spending stop ends turn cleanly");
+
+	assert_eq!(requests.lock().unwrap().len(), 1);
+	assert!(
+		stub.sent(event::TURN_END).is_empty(),
+		"turn.end must not run after a spending stop"
+	);
+	assert_eq!(
+		session.spending_stop,
+		Some(crate::session::chat::session::SpendingStop::Request)
+	);
+
+	crate::plugins::end_session("o5-tool-spending-stop");
 	std::env::remove_var("OLLAMA_API_URL");
 }
 

@@ -152,41 +152,43 @@ async fn run_request_round<S: OutputSink>(
 	// Clone operation_rx for response processing
 	let operation_rx_for_response = operation_rx.clone();
 
-	// CRITICAL FIX: Check spending threshold BEFORE starting animation
-	// This prevents animation from covering the Y/N prompt
-	if mode.is_interactive() {
-		match chat_session.check_spending_threshold(config) {
-			Ok(should_continue) => {
-				if !should_continue {
-					// User chose not to continue due to spending threshold
-					return Ok(());
-				}
+	// Check spending thresholds before starting animation or making any provider
+	// call, across every output mode so resumed, multi-turn, and continuation
+	// rounds cannot bypass spending caps.
+	match chat_session.check_spending_threshold(config) {
+		Ok(should_continue) => {
+			if !should_continue {
+				return Ok(());
 			}
-			Err(e) => {
-				// Error checking threshold, log and continue
-				println!(
+		}
+		Err(e) => {
+			if mode.is_terminal_mode() {
+				eprintln!(
 					"{}: {}",
 					"Warning: Error checking spending threshold".bright_yellow(),
 					e
 				);
+			} else {
+				crate::log_error!("Error checking spending threshold: {}", e);
 			}
 		}
+	}
 
-		// Check request spending threshold
-		match chat_session.check_request_spending_threshold(config) {
-			Ok(should_continue) => {
-				if !should_continue {
-					// Request spending threshold exceeded - stop execution
-					return Ok(());
-				}
+	match chat_session.check_request_spending_threshold(config) {
+		Ok(should_continue) => {
+			if !should_continue {
+				return Ok(());
 			}
-			Err(e) => {
-				// Error checking request threshold, log and continue
-				println!(
+		}
+		Err(e) => {
+			if mode.is_terminal_mode() {
+				eprintln!(
 					"{}: {}",
 					"Warning: Error checking request spending threshold".bright_yellow(),
 					e
 				);
+			} else {
+				crate::log_error!("Error checking request spending threshold: {}", e);
 			}
 		}
 	}
@@ -318,6 +320,12 @@ async fn run_request_round<S: OutputSink>(
 			animation_manager.stop_current().await;
 			return Err(e);
 		}
+	}
+
+	// A turn stopped by a spending threshold or cancellation already ended inside
+	// `process_response`; skip `turn.end` plugins and continuations.
+	if chat_session.spending_stop.is_some() || *operation_rx_for_response.borrow() {
+		return Ok(());
 	}
 
 	// Plugins judge the turn once no tool call is left.

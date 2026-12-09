@@ -1018,6 +1018,8 @@ impl OctomindAgent {
 							continue;
 						}
 
+						// Per-request spending boundary (see websocket/server.rs monitor loop).
+						chat_session.start_request_spending_tracking();
 						if let Err(e) = crate::session::accounting::background(prepare_for_api_call(
 							&mut chat_session,
 							&config_for_role,
@@ -1070,12 +1072,23 @@ impl OctomindAgent {
 						crate::mcp::process::clear_notification_sender(Some(session_id.clone()));
 						let _ = forward_task.await;
 						notify_usage(conn.borrow().as_ref(), &session_id, &mut chat_session);
+						if let Some(stop) = chat_session.spending_stop {
+							if let Some(c) = conn.borrow().as_ref().cloned() {
+								let text = format!("Stopped: {stop} spending threshold reached");
+								let update = SessionUpdate::AgentMessageChunk(ContentChunk::new(text.into()));
+								let notif =
+									SessionNotification::new(std::sync::Arc::<str>::from(session_id.as_str()), update);
+								if let Err(e) = c.send_notification(notif) {
+									log_error!("ACP monitor: failed to send spending stop: {}", e);
+								}
+							}
+						}
 						if let Err(error) = chat_session.save() {
 							log_error!("ACP monitor: failed to save session: {}", error);
 						}
 
-						// A cancelled turn means the user moved on, so nothing to keep warm.
-						let turn_completed = result.is_ok() && !*op_rx.borrow();
+						// A cancelled or spending-stopped turn leaves nothing to keep warm.
+						let turn_completed = result.is_ok() && !*op_rx.borrow() && chat_session.spending_stop.is_none();
 						if let Err(e) = result {
 							log_debug!("ACP monitor: error processing inbox message: {}", e);
 						}

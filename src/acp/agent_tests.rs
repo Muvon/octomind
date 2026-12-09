@@ -1460,6 +1460,43 @@ async fn prompt_reports_request_spending_stop_in_response_meta() {
 
 #[tokio::test(flavor = "current_thread")]
 #[serial_test::serial]
+async fn prompt_stops_before_api_call_when_session_spending_threshold_is_exceeded() {
+	let _data = SharedDataDir::new();
+	let _env = StubEnv::new(Vec::new()).await;
+	let agent = acp_agent();
+	agent.config.borrow_mut().max_session_spending_threshold = 0.5;
+	let mut session = ChatSession::for_tests(Vec::new());
+	session.model = "ollama:fake-model".to_string();
+	session.session.info.model = "ollama:fake-model".to_string();
+	session.session.info.total_cost = 1.0;
+
+	let local = tokio::task::LocalSet::new();
+	local
+		.run_until(async {
+			install_session(&agent, "session-spending-stop", session).await;
+			let response = agent
+				.prompt(PromptRequest::new("session-spending-stop", vec!["another turn".into()]))
+				.await
+				.expect("session spending stop completes the prompt");
+			assert!(matches!(response.stop_reason, StopReason::EndTurn));
+			assert_eq!(
+				response
+					.meta
+					.as_ref()
+					.and_then(|meta| meta.get("octomind.spending_stop")),
+				Some(&serde_json::Value::String("session".to_string()))
+			);
+			let sessions = agent.sessions.borrow();
+			let (saved, _) = sessions.get("session-spending-stop").expect("session kept");
+			assert_eq!(saved.session.info.total_api_calls, 0);
+			drop(sessions);
+			context::cleanup_session(&"session-spending-stop".to_string());
+		})
+		.await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+#[serial_test::serial]
 async fn prompt_streams_tool_lifecycle_updates() {
 	let _data = SharedDataDir::new();
 	let _env = StubEnv::new(vec![

@@ -210,8 +210,11 @@ impl ChatSession {
 
 		// Check if we've exceeded the threshold since last checkpoint
 		if cost_since_checkpoint >= threshold {
+			let mode = config.output_mode();
 			// In ACP/WebSocket mode stdout/stderr are reserved for protocol — auto-decline silently
-			if crate::logging::tracing_setup::is_structured_output_mode() {
+			if crate::logging::tracing_setup::is_structured_output_mode()
+				|| mode == crate::session::output::OutputMode::WebSocket
+			{
 				self.spending_stop = Some(SpendingStop::Session);
 				return Ok(false);
 			}
@@ -233,7 +236,7 @@ impl ChatSession {
 			eprintln!("{}", "Continuing may result in additional charges.".bright_yellow());
 
 			// Auto-decline in non-interactive mode (run command, piped input, etc.)
-			if !std::io::stdin().is_terminal() {
+			if !mode.is_interactive() || !std::io::stdin().is_terminal() {
 				eprintln!(
 					"{}",
 					"Spending threshold reached but automatically declining in non-interactive mode. Stopping execution.".bright_red()
@@ -282,7 +285,9 @@ impl ChatSession {
 		if cost_since_request_start >= threshold {
 			// In ACP/WebSocket mode stdout/stderr are reserved for protocol — suppress UI output.
 			// Elsewhere the notice goes to stderr: stdout carries the session's data.
-			if !crate::logging::tracing_setup::is_structured_output_mode() {
+			if !crate::logging::tracing_setup::is_structured_output_mode()
+				&& config.output_mode() != crate::session::output::OutputMode::WebSocket
+			{
 				use colored::*;
 
 				eprintln!();

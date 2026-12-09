@@ -486,7 +486,9 @@ pub async fn run_interactive_session_with_input(
 					// Start a keepalive ping task while the daemon waits for the next
 					// inbox message or schedule fire. Cancelled+folded at the top of
 					// the inbox-drain loop or on exit.
-					keepalive = KeepaliveHandle::spawn(&chat_session, &current_config, WaitKind::Reply);
+					if chat_session.spending_stop.is_none() {
+						keepalive = KeepaliveHandle::spawn(&chat_session, &current_config, WaitKind::Reply);
+					}
 				}
 				Err(e) => {
 					let output_mode = if current_config.runtime_output_mode.as_deref() == Some("jsonl") {
@@ -538,7 +540,7 @@ pub async fn run_interactive_session_with_input(
 		// finishes, and a job it no longer needs would otherwise hold the run open for
 		// a whole reconcile window before the model could stop it.
 		let mut checked_jobs: std::collections::HashSet<String> = std::collections::HashSet::new();
-		loop {
+		'inbox_wait: while daemon || chat_session.spending_stop.is_none() {
 			// Flush any due schedule entries into the inbox first.
 			crate::mcp::orchestration::flush_due_to_inbox(&current_config);
 			// Idle-mode entries fire here too — non-interactive is "idle" between turns
@@ -588,6 +590,7 @@ pub async fn run_interactive_session_with_input(
 				chat_session
 					.add_inbox_batch(batch, &current_config, operation_rx.clone())
 					.await?;
+				chat_session.start_request_spending_tracking();
 				prepare_for_api_call(&mut chat_session, &current_config, operation_rx.clone()).await?;
 
 				let is_jsonl = current_config.runtime_output_mode.as_deref() == Some("jsonl");
@@ -657,8 +660,13 @@ pub async fn run_interactive_session_with_input(
 
 				match api_result {
 					Ok(_) => {
-						// Spawn a fresh keepalive against the post-turn snapshot.
-						keepalive = KeepaliveHandle::spawn(&chat_session, &current_config, WaitKind::Reply);
+						if !daemon && chat_session.spending_stop.is_some() {
+							break 'inbox_wait;
+						}
+						if chat_session.spending_stop.is_none() {
+							// Spawn a fresh keepalive against the post-turn snapshot.
+							keepalive = KeepaliveHandle::spawn(&chat_session, &current_config, WaitKind::Reply);
+						}
 					}
 					Err(e) => {
 						log_debug!("Error processing inbox message: {}", e);

@@ -88,6 +88,17 @@ fn spending_thresholds_stop_execution_only_when_exceeded() {
 	assert_eq!(session.spending_stop, Some(SpendingStop::Request));
 	session.start_request_spending_tracking();
 	assert_eq!(session.spending_stop, None);
+
+	// Structured / non-interactive runtime_output_mode values auto-decline cleanly.
+	for runtime_mode in ["websocket", "jsonl", "plain"] {
+		let mut mode_config = crate::session::chat::test_support::fake_provider_config();
+		mode_config.runtime_output_mode = Some(runtime_mode.to_string());
+		mode_config.max_session_spending_threshold = 1.0;
+		session.spending_stop = None;
+		session.session.info.total_cost = 2.0;
+		assert!(!session.check_spending_threshold(&mode_config).unwrap());
+		assert_eq!(session.spending_stop, Some(SpendingStop::Session));
+	}
 }
 
 #[test]

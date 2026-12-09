@@ -125,7 +125,7 @@ jobs:
         repo-token: ${{ secrets.GITHUB_TOKEN }}
 
     - name: Install ripgrep and ast-grep
-      uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2
+      uses: taiki-e/install-action@b4a0145386adfac90a0e85917a881f5755a52721 # v2
       with:
         tool: ripgrep,ast-grep
 
@@ -220,7 +220,7 @@ jobs:
         repo-token: ${{ secrets.GITHUB_TOKEN }}
 
     - name: Install ripgrep, ast-grep and cargo-llvm-cov
-      uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2
+      uses: taiki-e/install-action@b4a0145386adfac90a0e85917a881f5755a52721 # v2
       with:
         tool: ripgrep,ast-grep,cargo-llvm-cov
 

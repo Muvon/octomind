@@ -18,7 +18,7 @@ use super::super::core::{generate_session_name, ChatSession};
 use super::CommandResult;
 use anyhow::Result;
 
-pub fn handle_new(session: &mut ChatSession, params: &[&str]) -> Result<CommandResult> {
+pub async fn handle_new(session: &mut ChatSession, params: &[&str]) -> Result<CommandResult> {
 	// Generate a session name using the same format as `octomind run`:
 	// YYMMDD-basename-HHMM-sessionN
 	let new_session_name = generate_session_name()?;
@@ -32,7 +32,9 @@ pub fn handle_new(session: &mut ChatSession, params: &[&str]) -> Result<CommandR
 			Some(&title),
 			Some(&session.role),
 			Some(&session.session.info.model),
-		) {
+		)
+		.await
+		{
 			crate::log_debug!("Failed to set title for new session: {}", e);
 		}
 	}

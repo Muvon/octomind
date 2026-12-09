@@ -132,7 +132,16 @@ fn render_case(case: &str) {
 		"info-title" => {
 			let _data = crate::directories::test_support::SharedDataDir::new();
 			let session_name = "info-title-render";
-			crate::session::titles::set_session_title(session_name, Some("Cover the renderers"), None, None)
+			// The writer is async; this child renders from a plain test thread.
+			tokio::runtime::Builder::new_current_thread()
+				.build()
+				.expect("current-thread runtime")
+				.block_on(crate::session::titles::set_session_title(
+					session_name,
+					Some("Cover the renderers"),
+					None,
+					None,
+				))
 				.expect("write the session title");
 			// The row is drawn only when the store has a title for this session.
 			assert_eq!(

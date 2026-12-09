@@ -118,7 +118,7 @@ pub async fn run_interactive_session(args: &super::params::GenericSessionArgs, c
 
 	// Record role/model in the titles sidecar so the picker and /list can
 	// show and restore them even without an explicit /rename.
-	crate::session::titles::record_session_meta(&session_id, &role, &chat_session.session.info.model);
+	crate::session::titles::record_session_meta(&session_id, &role, &chat_session.session.info.model).await;
 
 	// Now that the session ID is known, set the process & terminal title so
 	// `ps`/htop and the terminal tab show which run/role/session this is.

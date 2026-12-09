@@ -57,33 +57,37 @@ fn missing_session_has_no_meta() {
 	assert!(get_session_meta("no-such-session").is_none());
 }
 
-#[test]
+#[tokio::test]
 #[serial_test::serial]
-fn set_session_title_trims_whitespace() {
+async fn set_session_title_trims_whitespace() {
 	let _guard = SharedDataDir::new();
-	let applied = set_session_title("s", Some("  hello world  "), None, None).unwrap();
+	let applied = set_session_title("s", Some("  hello world  "), None, None)
+		.await
+		.unwrap();
 	assert_eq!(applied.as_deref(), Some("hello world"));
 	assert_eq!(get_session_meta("s").unwrap().title.as_deref(), Some("hello world"));
 }
 
-#[test]
+#[tokio::test]
 #[serial_test::serial]
-fn set_session_title_caps_at_max_chars() {
+async fn set_session_title_caps_at_max_chars() {
 	let _guard = SharedDataDir::new();
 	let long = format!("  {}  ", "x".repeat(MAX_TITLE_CHARS + 40));
 	let applied = set_session_title("s", Some(long.as_str()), None, None)
+		.await
 		.unwrap()
 		.expect("non-empty title");
 	assert_eq!(applied.chars().count(), MAX_TITLE_CHARS);
 	assert!(applied.chars().all(|c| c == 'x'));
 }
 
-#[test]
+#[tokio::test]
 #[serial_test::serial]
-fn set_session_title_caps_on_char_boundary_for_multibyte() {
+async fn set_session_title_caps_on_char_boundary_for_multibyte() {
 	let _guard = SharedDataDir::new();
 	let long = "é".repeat(MAX_TITLE_CHARS + 10);
 	let applied = set_session_title("s", Some(long.as_str()), None, None)
+		.await
 		.unwrap()
 		.expect("non-empty title");
 	// Capped by chars, not bytes — é is 2 bytes in UTF-8.
@@ -91,22 +95,24 @@ fn set_session_title_caps_on_char_boundary_for_multibyte() {
 	assert_eq!(applied.len(), MAX_TITLE_CHARS * 2);
 }
 
-#[test]
+#[tokio::test]
 #[serial_test::serial]
-fn whitespace_only_title_clears() {
+async fn whitespace_only_title_clears() {
 	let _guard = SharedDataDir::new();
-	set_session_title("s", Some("real title"), None, None).unwrap();
-	let applied = set_session_title("s", Some("   "), None, None).unwrap();
+	set_session_title("s", Some("real title"), None, None).await.unwrap();
+	let applied = set_session_title("s", Some("   "), None, None).await.unwrap();
 	assert_eq!(applied, None);
 	assert!(get_session_meta("s").unwrap().title.is_none());
 }
 
-#[test]
+#[tokio::test]
 #[serial_test::serial]
-fn none_title_clears_but_keeps_role_and_model() {
+async fn none_title_clears_but_keeps_role_and_model() {
 	let _guard = SharedDataDir::new();
-	set_session_title("s", Some("title"), Some("developer"), Some("openrouter:m")).unwrap();
-	let applied = set_session_title("s", None, None, None).unwrap();
+	set_session_title("s", Some("title"), Some("developer"), Some("openrouter:m"))
+		.await
+		.unwrap();
+	let applied = set_session_title("s", None, None, None).await.unwrap();
 	assert_eq!(applied, None);
 	let meta = get_session_meta("s").unwrap();
 	assert!(meta.title.is_none());
@@ -114,9 +120,9 @@ fn none_title_clears_but_keeps_role_and_model() {
 	assert_eq!(meta.model.as_deref(), Some("openrouter:m"));
 }
 
-#[test]
+#[tokio::test]
 #[serial_test::serial]
-fn set_session_title_updates_role_and_model_snapshots() {
+async fn set_session_title_updates_role_and_model_snapshots() {
 	let _guard = SharedDataDir::new();
 	set_session_title(
 		"s",
@@ -124,35 +130,36 @@ fn set_session_title_updates_role_and_model_snapshots() {
 		Some("developer:general"),
 		Some("anthropic:claude-sonnet-4-5"),
 	)
+	.await
 	.unwrap();
 	let meta = get_session_meta("s").unwrap();
 	assert_eq!(meta.role.as_deref(), Some("developer:general"));
 	assert_eq!(meta.model.as_deref(), Some("anthropic:claude-sonnet-4-5"));
 }
 
-#[test]
+#[tokio::test]
 #[serial_test::serial]
-fn record_session_meta_stores_role_and_model_without_title() {
+async fn record_session_meta_stores_role_and_model_without_title() {
 	let _guard = SharedDataDir::new();
-	record_session_meta("s", "developer", "openrouter:m");
+	record_session_meta("s", "developer", "openrouter:m").await;
 	let meta = get_session_meta("s").unwrap();
 	assert!(meta.title.is_none());
 	assert_eq!(meta.role.as_deref(), Some("developer"));
 	assert_eq!(meta.model.as_deref(), Some("openrouter:m"));
 }
 
-#[test]
+#[tokio::test]
 #[serial_test::serial]
-fn record_session_meta_preserves_existing_title() {
+async fn record_session_meta_preserves_existing_title() {
 	let _guard = SharedDataDir::new();
-	set_session_title("s", Some("keep me"), None, None).unwrap();
-	record_session_meta("s", "developer", "openrouter:m");
+	set_session_title("s", Some("keep me"), None, None).await.unwrap();
+	record_session_meta("s", "developer", "openrouter:m").await;
 	assert_eq!(get_session_meta("s").unwrap().title.as_deref(), Some("keep me"));
 }
 
-#[test]
+#[tokio::test]
 #[serial_test::serial]
-fn a_corrupt_store_is_never_overwritten() {
+async fn a_corrupt_store_is_never_overwritten() {
 	let _guard = SharedDataDir::new();
 	let dir = crate::directories::get_sessions_dir().unwrap();
 	let store = dir.join("titles.json");
@@ -161,8 +168,8 @@ fn a_corrupt_store_is_never_overwritten() {
 
 	// Saving over it as an empty map would erase every title it held, so the
 	// unreadable bytes are moved aside and the sidecar starts again from empty.
-	set_session_title("s", Some("fresh"), None, None).unwrap();
-	record_session_meta("s", "developer", "openrouter:m");
+	set_session_title("s", Some("fresh"), None, None).await.unwrap();
+	record_session_meta("s", "developer", "openrouter:m").await;
 	assert_eq!(
 		std::fs::read_to_string(dir.join("titles.json.corrupt")).unwrap(),
 		"not valid json {{{"
@@ -172,15 +179,15 @@ fn a_corrupt_store_is_never_overwritten() {
 
 /// A directory in place of the store is an IO error, not a parse failure:
 /// quarantining it would rename the directory and hide the real problem.
-#[test]
+#[tokio::test]
 #[serial_test::serial]
-fn an_unreadable_store_is_not_quarantined() {
+async fn an_unreadable_store_is_not_quarantined() {
 	let _guard = SharedDataDir::new();
 	let dir = crate::directories::get_sessions_dir().unwrap();
 	let store = dir.join("titles.json");
 	std::fs::create_dir(&store).unwrap();
 
-	assert!(set_session_title("s", Some("fresh"), None, None).is_err());
+	assert!(set_session_title("s", Some("fresh"), None, None).await.is_err());
 	assert!(store.is_dir(), "the store must be left exactly as it was");
 	assert!(
 		!dir.join("titles.json.corrupt").exists(),
@@ -188,31 +195,55 @@ fn an_unreadable_store_is_not_quarantined() {
 	);
 }
 
-/// Sessions that start or rename at the same moment must not drop each other's titles.
-#[test]
+/// The store's lock is what keeps a writer from saving back a map another
+/// writer is replacing: hold it here, and the writer must still be waiting.
+#[tokio::test]
 #[serial_test::serial]
-fn concurrent_writers_keep_every_title() {
-	const WRITERS: usize = 16;
-	let _guard = SharedDataDir::new();
-	set_session_title("existing", Some("kept"), None, None).unwrap();
+async fn a_writer_waits_for_the_store_lock() {
+	// Long enough that a writer ignoring the lock has certainly finished, short
+	// enough that a waiting writer is not mistaken for a hang.
+	const LOCK_HELD: std::time::Duration = std::time::Duration::from_millis(500);
+	// The lock is free again: taking it and writing one file is instant, so a
+	// writer that never arrives is a hang, not a slow write.
+	const LOCK_FREE: std::time::Duration = std::time::Duration::from_secs(10);
 
-	let writers: Vec<_> = (0..WRITERS)
-		.map(|i| {
-			std::thread::spawn(move || {
-				let name = format!("s{i}");
-				set_session_title(&name, Some(&format!("title {i}")), None, None).unwrap();
-				record_session_meta(&name, "developer", "openrouter:m");
-			})
-		})
-		.collect();
-	for writer in writers {
-		writer.join().unwrap();
-	}
+	let _guard = SharedDataDir::new();
+	let dir = crate::directories::get_sessions_dir().unwrap();
+	set_session_title("existing", Some("kept"), None, None).await.unwrap();
+
+	let lock = crate::utils::atomic_file::lock(&dir.join("titles.lock")).unwrap();
+	let (started_tx, started_rx) = std::sync::mpsc::channel();
+	let (done_tx, done_rx) = std::sync::mpsc::channel();
+	let writer = std::thread::spawn(move || {
+		let runtime = tokio::runtime::Builder::new_current_thread().build().unwrap();
+		started_tx.send(()).unwrap();
+		let applied = runtime
+			.block_on(set_session_title("blocked", Some("after the lock"), None, None))
+			.unwrap();
+		done_tx.send(applied).unwrap();
+	});
+
+	// The clock on the held lock starts once the writer is up: a thread that
+	// never got scheduled must not pass as a waiting one.
+	started_rx.recv_timeout(LOCK_FREE).expect("the writer thread started");
+	assert!(
+		matches!(
+			done_rx.recv_timeout(LOCK_HELD),
+			Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+		),
+		"the writer finished while the store lock was held"
+	);
+	drop(lock);
+
+	let applied = done_rx
+		.recv_timeout(LOCK_FREE)
+		.expect("the writer finishes once the lock is free");
+	assert_eq!(applied.as_deref(), Some("after the lock"));
+	writer.join().unwrap();
 
 	assert_eq!(get_session_meta("existing").unwrap().title.as_deref(), Some("kept"));
-	for i in 0..WRITERS {
-		let meta = get_session_meta(&format!("s{i}")).unwrap();
-		assert_eq!(meta.title, Some(format!("title {i}")));
-		assert_eq!(meta.role.as_deref(), Some("developer"));
-	}
+	assert_eq!(
+		get_session_meta("blocked").unwrap().title.as_deref(),
+		Some("after the lock")
+	);
 }

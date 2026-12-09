@@ -18,7 +18,7 @@ use super::super::core::ChatSession;
 use super::{CommandOutput, CommandResult};
 use anyhow::Result;
 
-pub fn handle_rename(session: &mut ChatSession, params: &[&str]) -> Result<CommandResult> {
+pub async fn handle_rename(session: &mut ChatSession, params: &[&str]) -> Result<CommandResult> {
 	let session_name = session.session.info.name.clone();
 
 	// `/rename` with no argument clears the title.
@@ -33,7 +33,9 @@ pub fn handle_rename(session: &mut ChatSession, params: &[&str]) -> Result<Comma
 		new_title.as_deref(),
 		Some(&session.role),
 		Some(&session.session.info.model),
-	) {
+	)
+	.await
+	{
 		Ok(applied) => Ok(CommandResult::HandledWithOutput(Box::new(CommandOutput::Rename {
 			session_name,
 			title: applied,
@@ -44,3 +46,7 @@ pub fn handle_rename(session: &mut ChatSession, params: &[&str]) -> Result<Comma
 		}))),
 	}
 }
+
+#[cfg(test)]
+#[path = "rename_tests.rs"]
+mod tests;

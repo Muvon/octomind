@@ -105,7 +105,10 @@ pub fn get_session_meta(session_name: &str) -> Option<SessionMeta> {
 
 /// Set (or clear with None) the display title of a session, capped at
 /// MAX_TITLE_CHARS. Also refreshes the stored role/model snapshot.
-pub fn set_session_title(
+///
+/// The store change waits for the store's lock and writes a synced file, so it
+/// runs on a blocking task: no tokio worker is held for that wait.
+pub async fn set_session_title(
 	session_name: &str,
 	title: Option<&str>,
 	role: Option<&str>,
@@ -114,27 +117,46 @@ pub fn set_session_title(
 	let applied = title
 		.map(|t| t.trim().chars().take(MAX_TITLE_CHARS).collect::<String>())
 		.filter(|t| !t.is_empty());
-	update_store(|map| {
-		let entry = map.entry(session_name.to_string()).or_default();
-		entry.title = applied.clone();
-		if let Some(r) = role {
-			entry.role = Some(r.to_string());
-		}
-		if let Some(m) = model {
-			entry.model = Some(m.to_string());
-		}
-	})?;
+	let name = session_name.to_string();
+	let role = role.map(str::to_string);
+	let model = model.map(str::to_string);
+	let stored_title = applied.clone();
+	tokio::task::spawn_blocking(move || {
+		update_store(|map| {
+			let entry = map.entry(name).or_default();
+			entry.title = stored_title;
+			if let Some(r) = role {
+				entry.role = Some(r);
+			}
+			if let Some(m) = model {
+				entry.model = Some(m);
+			}
+		})
+	})
+	.await
+	.context("session titles store task failed")??;
 	Ok(applied)
 }
 
 /// Record the role/model a session ran with (called on session start/resume
 /// so the picker can show and restore them even without an explicit title).
-pub fn record_session_meta(session_name: &str, role: &str, model: &str) {
-	let recorded = update_store(|map| {
-		let entry = map.entry(session_name.to_string()).or_default();
-		entry.role = Some(role.to_string());
-		entry.model = Some(model.to_string());
-	});
+///
+/// The store change waits for the store's lock and writes a synced file, so it
+/// runs on a blocking task: no tokio worker is held for that wait.
+pub async fn record_session_meta(session_name: &str, role: &str, model: &str) {
+	let name = session_name.to_string();
+	let role = role.to_string();
+	let model = model.to_string();
+	let recorded = tokio::task::spawn_blocking(move || {
+		update_store(|map| {
+			let entry = map.entry(name).or_default();
+			entry.role = Some(role);
+			entry.model = Some(model);
+		})
+	})
+	.await
+	.context("session titles store task failed")
+	.and_then(|stored| stored);
 	// Best-effort bookkeeping — never fail session startup over the sidecar.
 	if let Err(e) = recorded {
 		crate::log_debug!("Failed to update titles.json: {:#}", e);

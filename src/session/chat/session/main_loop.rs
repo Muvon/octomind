@@ -205,7 +205,7 @@ pub async fn run_interactive_session_with_input(
 	// uses the real session name — must happen after setup determines the actual name.
 	let session_id = chat_session.session.info.name.clone();
 
-	crate::session::titles::record_session_meta(&session_id, &role, &chat_session.session.info.model);
+	crate::session::titles::record_session_meta(&session_id, &role, &chat_session.session.info.model).await;
 
 	let (resumed, sandbox, mcp_servers) = telemetry_context(args, config);
 

@@ -66,8 +66,8 @@ Node; direct script execution depends on your platform.
 ```bash
 #!/usr/bin/env bash
 # @description Short summary the model sees in the tool list. Continuation
-# lines without an @ tag continue @description — keep multi-line
-# descriptions readable.
+# lines without an @ tag continue the tag above them, @description or
+# @param — keep multi-line descriptions readable.
 # @param *target string Path to operate on
 # @param force boolean Overwrite if the destination exists
 # @param count integer Number of iterations
@@ -78,7 +78,7 @@ Node; direct script execution depends on your platform.
 | Tag | Required | Notes |
 |---|---|---|
 | `@description` (or `@desc`) | yes | Free text. Continuation lines (no leading `@`) append to it. |
-| `@param NAME TYPE DESC` (or `@arg`) | repeatable | Declares a parameter. See below. |
+| `@param NAME TYPE DESC` (or `@arg`) | repeatable | Declares a parameter. See below. Continuation lines (no leading `@`) append to its description. |
 
 Unknown tags are ignored with a debug log so the format can grow without breaking existing tools.
 

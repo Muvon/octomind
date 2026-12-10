@@ -134,6 +134,7 @@ pub fn discover(workdir: &Path) -> Vec<LocalToolMeta> {
 			Err(e) => crate::log_debug!("local_tool: parse {} failed: {}", path.display(), e),
 		}
 	}
+	out.sort_by(|a, b| a.name.cmp(&b.name));
 	out
 }
 
@@ -203,19 +204,24 @@ pub async fn execute(call: &McpToolCall) -> Result<McpToolResult> {
 		}
 	};
 
-	if let Some(mut stdin) = child.stdin.take() {
-		use tokio::io::AsyncWriteExt;
-		let _ = stdin.write_all(params_json.as_bytes()).await;
-		let _ = stdin.shutdown().await;
-	}
+	let stdin = child.stdin.take();
+	let write_stdin = async move {
+		if let Some(mut stdin) = stdin {
+			use tokio::io::AsyncWriteExt;
+			let _ = stdin.write_all(params_json.as_bytes()).await;
+			let _ = stdin.shutdown().await;
+		}
+	};
 
-	let output = tokio::time::timeout(
-		std::time::Duration::from_secs(DEFAULT_TIMEOUT_SECS),
-		child.wait_with_output(),
-	)
-	.await
-	.map_err(|_| anyhow::anyhow!("local tool '{}' timed out after {}s", tool.name, DEFAULT_TIMEOUT_SECS))?
-	.map_err(|e| anyhow::anyhow!("wait for '{}' failed: {}", tool.name, e))?;
+	let timeout = std::time::Duration::from_secs(DEFAULT_TIMEOUT_SECS);
+	// Feed stdin concurrently with `wait_with_output()` inside the timeout:
+	// writing sequentially before draining stdout/stderr deadlocks when a tool
+	// streams more than the pipe buffers, and writing outside the timeout
+	// hangs indefinitely when a tool ignores large stdin payloads.
+	let (_, output) = tokio::time::timeout(timeout, async { tokio::join!(write_stdin, child.wait_with_output()) })
+		.await
+		.map_err(|_| anyhow::anyhow!("local tool '{}' timed out after {}s", tool.name, timeout.as_secs()))?;
+	let output = output.map_err(|e| anyhow::anyhow!("wait for '{}' failed: {}", tool.name, e))?;
 
 	let stdout = String::from_utf8_lossy(&output.stdout).to_string();
 	let stderr = String::from_utf8_lossy(&output.stderr).to_string();
@@ -383,10 +389,16 @@ fn strip_comment_prefix(s: &str) -> Option<&str> {
 	None
 }
 
+#[derive(Clone, Copy)]
+enum ActiveTag {
+	Description,
+	Param,
+}
+
 fn parse_header(header: &str, path: &Path, name: &str) -> Result<LocalToolMeta> {
 	let mut description = String::new();
 	let mut params: Vec<ParamDef> = Vec::new();
-	let mut current_tag: Option<&'static str> = None;
+	let mut current_tag: Option<ActiveTag> = None;
 
 	for raw in header.lines() {
 		let line = raw.trim();
@@ -405,26 +417,39 @@ fn parse_header(header: &str, path: &Path, name: &str) -> Result<LocalToolMeta> 
 						description.push('\n');
 					}
 					description.push_str(val);
-					current_tag = Some("description");
+					current_tag = Some(ActiveTag::Description);
 				}
 				"param" | "arg" => {
 					if let Some(p) = parse_param_line(val) {
 						params.push(p);
+						current_tag = Some(ActiveTag::Param);
 					} else {
 						crate::log_debug!("local_tool: malformed @param in {}: '{}'", path.display(), val);
+						current_tag = None;
 					}
-					current_tag = None;
 				}
 				other => {
 					crate::log_debug!("local_tool: unknown tag @{} in {}", other, path.display());
 					current_tag = None;
 				}
 			}
-		} else if current_tag == Some("description") {
-			if !description.is_empty() && !description.ends_with('\n') {
-				description.push('\n');
+		} else if let Some(active) = current_tag {
+			match active {
+				ActiveTag::Description => {
+					if !description.is_empty() && !description.ends_with('\n') {
+						description.push('\n');
+					}
+					description.push_str(line);
+				}
+				ActiveTag::Param => {
+					if let Some(param) = params.last_mut() {
+						if !param.description.is_empty() && !param.description.ends_with('\n') {
+							param.description.push('\n');
+						}
+						param.description.push_str(line);
+					}
+				}
 			}
-			description.push_str(line);
 		}
 	}
 

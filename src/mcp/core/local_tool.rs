@@ -61,6 +61,7 @@
 use crate::mcp::{McpFunction, McpToolCall, McpToolResult};
 use anyhow::Result;
 use serde_json::{json, Value};
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 /// Project-relative tools directory.
@@ -120,13 +121,9 @@ pub fn discover(workdir: &Path) -> Vec<LocalToolMeta> {
 			continue;
 		}
 
-		let fname = match path.file_name().and_then(|n| n.to_str()) {
-			Some(n) => n,
-			None => continue,
-		};
-		if !is_valid_tool_name(fname) {
+		let Some(fname) = path.file_name().and_then(tool_name_of) else {
 			continue;
-		}
+		};
 		if !is_executable(&path) {
 			crate::log_debug!("local_tool: '{}' not executable (chmod +x to enable)", path.display());
 			continue;
@@ -291,6 +288,14 @@ impl LocalToolMeta {
 // ---------------------------------------------------------------------------
 // Filesystem helpers
 // ---------------------------------------------------------------------------
+
+/// The tool name a file name carries, or `None` when it cannot be one: not
+/// UTF-8, or outside the tool-name alphabet. Decided from the name alone so
+/// that every OS can test it: APFS refuses to store a non-UTF-8 file name.
+fn tool_name_of(file_name: &OsStr) -> Option<&str> {
+	let name = file_name.to_str()?;
+	is_valid_tool_name(name).then_some(name)
+}
 
 fn is_valid_tool_name(s: &str) -> bool {
 	!s.is_empty()

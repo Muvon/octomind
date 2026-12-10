@@ -394,7 +394,8 @@ err"
 	);
 }
 
-// Linux only: APFS rejects non-UTF-8 names with EILSEQ.
+// Linux only: APFS rejects non-UTF-8 names with EILSEQ. The name check itself
+// is covered on every OS by `non_utf8_file_name_is_rejected`.
 #[test]
 #[cfg(target_os = "linux")]
 fn discover_skips_a_tool_whose_file_name_is_not_utf8() {

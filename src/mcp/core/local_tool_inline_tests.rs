@@ -94,6 +94,27 @@ fn invalid_names_rejected() {
 	assert!(is_valid_tool_name("tool-3"));
 }
 
+// Built in memory so that every OS runs it: APFS rejects a non-UTF-8 file
+// name with EILSEQ, so the end-to-end skip stays Linux-only in
+// `discover_skips_a_tool_whose_file_name_is_not_utf8`.
+#[test]
+fn non_utf8_file_name_is_rejected() {
+	assert_eq!(tool_name_of(&non_utf8_file_name()), None);
+	assert_eq!(tool_name_of(OsStr::new("tool-a")), Some("tool-a"));
+}
+
+#[cfg(unix)]
+fn non_utf8_file_name() -> std::ffi::OsString {
+	use std::os::unix::ffi::OsStringExt;
+	std::ffi::OsString::from_vec(vec![0xff])
+}
+
+#[cfg(windows)]
+fn non_utf8_file_name() -> std::ffi::OsString {
+	use std::os::windows::ffi::OsStringExt;
+	std::ffi::OsString::from_wide(&[0xD800])
+}
+
 #[test]
 fn type_aliases_normalize() {
 	assert_eq!(normalize_type("str"), "string");

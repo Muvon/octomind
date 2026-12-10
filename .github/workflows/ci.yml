@@ -124,6 +124,12 @@ jobs:
       with:
         repo-token: ${{ secrets.GITHUB_TOKEN }}
 
+    # Windows runner images since 20261207.335 ship no `unzip` (actions/runner-images#15504),
+    # which install-action needs to unpack the cargo-binstall zip. Chocolatey provides one.
+    - name: Install unzip
+      if: runner.os == 'Windows'
+      run: choco install unzip --yes --no-progress
+
     - name: Install ripgrep and ast-grep
       uses: taiki-e/install-action@b4a0145386adfac90a0e85917a881f5755a52721 # v2
       with:

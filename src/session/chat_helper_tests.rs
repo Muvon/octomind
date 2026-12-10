@@ -742,3 +742,113 @@ async fn plugin_commands_are_found_on_an_input_thread_that_is_given_the_session(
 	assert_eq!(with_scope, vec!["/learn".to_string()]);
 	crate::plugins::end_session(&sid);
 }
+
+#[test]
+fn test_hint_says_what_to_type_when_no_role_is_configured() {
+	// /role lists the role names when there are any; with none configured the
+	// hint says what to type instead.
+	let mut config = test_config();
+	config.roles.clear();
+	config.build_role_map();
+	let completer = CommandCompleter::new(&config, "developer");
+
+	assert_eq!(completer.hint("/role "), Some("Start typing role name...".to_string()));
+}
+
+#[test]
+#[serial_test::serial]
+fn test_complete_workflow_names_start_after_the_command() {
+	// The tap registry is read below the data dir, which only a serial test can sandbox.
+	let _sandbox = crate::directories::test_support::SharedDataDir::new();
+	// Two workflows of the built-in tap: the registry lists what is on disk there.
+	let workflows = crate::agent::taps::built_in_tap()
+		.and_then(|tap| tap.workflows_dir())
+		.expect("built-in tap workflows dir");
+	std::fs::create_dir_all(&workflows).expect("create the workflows dir");
+	std::fs::write(
+		workflows.join("nightly-check.toml"),
+		b"steps = []
+",
+	)
+	.expect("write a workflow");
+	std::fs::write(
+		workflows.join("release.toml"),
+		b"steps = []
+",
+	)
+	.expect("write a workflow");
+	let config = test_config();
+	let completer = CommandCompleter::new(&config, "developer");
+
+	// The names replace what follows the command, in the registry's order.
+	let (start, candidates) = completer.complete("/workflow ", 10);
+	assert_eq!(start, "/workflow ".len());
+	let names: Vec<&str> = candidates.iter().map(|pair| pair.replacement.as_str()).collect();
+	assert_eq!(names, ["nightly-check", "release"]);
+
+	// A typed prefix keeps only the names that extend it.
+	let (start, typed) = completer.complete("/workflow ni", 12);
+	assert_eq!(start, "/workflow ".len());
+	let names: Vec<&str> = typed.iter().map(|pair| pair.replacement.as_str()).collect();
+	assert_eq!(names, ["nightly-check"]);
+}
+
+#[test]
+fn test_complete_prompt_names_carry_their_description_when_they_have_one() {
+	let mut config = test_config();
+	config.prompts = vec![
+		crate::config::PromptConfig {
+			name: "review".to_string(),
+			prompt: "Review the change".to_string(),
+			description: Some("review the diff".to_string()),
+		},
+		crate::config::PromptConfig {
+			name: "release".to_string(),
+			prompt: "Cut a release".to_string(),
+			description: None,
+		},
+	];
+	let completer = CommandCompleter::new(&config, "developer");
+
+	let (start, candidates) = completer.complete("/prompt re", 10);
+
+	assert_eq!(start, "/prompt ".len());
+	let shown: Vec<(&str, &str)> = candidates
+		.iter()
+		.map(|pair| (pair.display.as_str(), pair.replacement.as_str()))
+		.collect();
+	assert_eq!(
+		shown,
+		vec![("review - review the diff", "review"), ("release", "release")]
+	);
+}
+
+// Unix only: a @ query is completed as a path when it starts with a slash, a
+// dot or a tilde, and a temp dir is absolute in that spelling only on unix. A
+// Windows drive-letter path goes to the fuzzy file match instead.
+#[cfg(unix)]
+#[test]
+fn test_complete_offers_paths_under_the_typed_at_prefix() {
+	// A location outside the working directory is not in the rg index: its
+	// directory is listed instead, and the typed prefix is kept as typed.
+	let outside = tempfile::tempdir().expect("directory outside the index");
+	std::fs::create_dir(outside.path().join("session")).expect("a directory to complete");
+	std::fs::write(outside.path().join("session.rs"), b"").expect("a file to complete");
+	let config = test_config();
+	let completer = CommandCompleter::new(&config, "developer");
+	let line = format!("see @{}/se", outside.path().display());
+
+	let (start, candidates) = completer.complete(&line, line.len());
+
+	// The replacement starts at the @ sign and carries its own; directories
+	// come first, each closed with a slash, then files.
+	assert_eq!(start, "see ".len());
+	let listed: Vec<String> = candidates.iter().map(|pair| pair.replacement.clone()).collect();
+	assert_eq!(
+		listed,
+		vec![
+			format!("@{}/session/", outside.path().display()),
+			format!("@{}/session.rs", outside.path().display())
+		]
+	);
+}

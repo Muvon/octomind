@@ -474,3 +474,35 @@ fn manifest_handle_is_stable_for_exact_approval_only() {
 	clear_remote_skill_manifests(&session);
 	assert!(!has_remote_skill_manifest(&session, skill, "digest-b", Some(&two)));
 }
+
+#[test]
+fn test_calls_for_a_session_without_state_change_nothing() {
+	// A session's state is freed in any order, so a late call for a session
+	// that is gone must answer with the empty value and never panic.
+	let sid = unique("no-state");
+
+	set_current_workdir(&sid, PathBuf::from("/nowhere"));
+	assert_eq!(get_current_workdir(&sid), None);
+	notify_schedule_change(&sid);
+	assert!(!has_hints_for_session(&sid));
+	assert!(!disable_dynamic_server_for_session(&sid, "server"));
+	assert_eq!(remove_dynamic_server_for_session(&sid, "server"), None);
+	assert!(get_dynamic_servers_for_session(&sid).is_empty());
+	assert!(!has_dynamic_server(&sid, "server"));
+	assert!(!enable_dynamic_server_for_session(&sid, "server", vec![func("tool")]));
+	remove_active_skill(&sid, "skill");
+	assert!(get_env_skills(&sid).is_empty());
+	assert_eq!(decrement_capability_refcount(&sid, "server"), 0);
+	assert!(take_skill_capability_servers(&sid, "skill").is_empty());
+
+	// A registered server is left as it was when another one is asked about.
+	let server = crate::config::McpServerConfig::builtin("no-state-server", 30, Vec::new());
+	register_dynamic_server_for_session(&sid, server);
+	assert!(!disable_dynamic_server_for_session(&sid, "other"));
+	assert_eq!(
+		get_dynamic_servers_for_session(&sid),
+		vec![("no-state-server".to_string(), Vec::new(), false)]
+	);
+	clear_dynamic_servers_for_session(&sid);
+	assert!(get_dynamic_servers_for_session(&sid).is_empty());
+}

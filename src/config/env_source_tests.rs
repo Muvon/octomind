@@ -24,6 +24,13 @@ fn test_env_tracker_new() {
 }
 
 #[test]
+fn test_env_tracker_default_is_a_fresh_tracker() {
+	let tracker = EnvTracker::default();
+	assert!(!tracker.pre_dotenv_vars.is_empty());
+	assert!(!tracker.is_dotenv_loaded());
+}
+
+#[test]
 fn test_source_detection_system_only() {
 	// Set a test variable
 	env::set_var("TEST_SYSTEM_VAR", "system_value");

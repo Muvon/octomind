@@ -238,6 +238,7 @@ An agent that declares the `orchestration` capability can also start copies of i
 | `name` | string | Lowercase slug naming the role for `create`; workflow name for `workflow`. |
 | `description`, `system` | strings | Required for `create`: a one-line description and the system prompt. |
 | `model` | string | Optional. For `create`, sets the role’s default model; omit it to inherit the configured model. For `run`, overrides the model for a new or resumed child session without changing the role. Omit it on resume to keep the session’s saved model. |
+| `effort` | string | Optional, `run` only: `none`, `low`, `medium`, `high`, `xhigh` or `max`. Overrides the reasoning effort of a new or resumed child session. Omit it to use the role's configured level; a resumed run keeps the level it started with. |
 | `tools` | array of strings | Optional tool names for `create`. Omitted `tools` means no tools. Each name must be a tool the creator can call now; tools of the orchestration, runtime and local servers, and `code`, `search_tools`, `context`, cannot be granted. |
 | `input` | string | Input text for `workflow` (required with `name`). |
 

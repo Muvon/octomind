@@ -46,6 +46,12 @@ pub struct AcpArgs {
 	#[arg(long, short = 'm', value_name = "MODEL")]
 	pub model: Option<String>,
 
+	/// Override the reasoning effort for sessions started by this ACP agent:
+	/// none, low, medium, high, xhigh or max.
+	/// Priority: CLI --effort > role.reasoning_effort > config.reasoning_effort
+	#[arg(long, value_name = "LEVEL", value_parser = parse_effort)]
+	pub effort: Option<crate::config::ReasoningEffortConfig>,
+
 	/// Restrict all filesystem writes to the current working directory
 	#[arg(long)]
 	pub sandbox: bool,
@@ -64,6 +70,13 @@ pub struct AcpArgs {
 	pub bound_tap: bool,
 }
 
+fn parse_effort(level: &str) -> Result<crate::config::ReasoningEffortConfig, String> {
+	crate::config::ReasoningEffortConfig::parse(level).ok_or_else(|| {
+		let levels = crate::config::ReasoningEffortConfig::ALL.map(|level| level.as_str());
+		format!("expected one of {}", levels.join(", "))
+	})
+}
+
 impl AcpRunOptions {
 	/// The options `args` asks for. `startup_error` is why the role could not start, if it could not.
 	pub fn from_args(args: &AcpArgs, startup_error: Option<String>) -> Self {
@@ -72,6 +85,7 @@ impl AcpRunOptions {
 			resume: args.resume.clone(),
 			resume_recent: args.resume_recent,
 			model: args.model.clone(),
+			reasoning_effort: args.effort,
 			startup_error,
 			mode: crate::session::context::SessionMode {
 				readonly: args.readonly,

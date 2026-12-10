@@ -301,6 +301,7 @@ Run as Agent Client Protocol agent over stdio (for editor integration).
 | `--resume SESSION` | `-r` | Resume a specific session by name |
 | `--resume-recent` | | Resume the most recent session |
 | `--model MODEL` | `-m` | Override model (`provider:model` format) |
+| `--effort LEVEL` | | Override reasoning effort: `none`, `low`, `medium`, `high`, `xhigh` or `max`. Without it, sessions use the role's configured level. A session resumed without the flag keeps the level it was started with. |
 | `--sandbox` | | Restrict filesystem writes to the working directory. See [Sandbox](#sandbox). |
 
 **Examples:**

@@ -553,6 +553,7 @@ fn new_session_args_consume_one_shot_overrides_once() {
 		resume: Some("old".to_string()),
 		resume_recent: true,
 		model: Some("openai:gpt-5".to_string()),
+		reasoning_effort: Some(crate::config::ReasoningEffortConfig::High),
 		startup_error: None,
 		mode: Default::default(),
 	});
@@ -562,15 +563,20 @@ fn new_session_args_consume_one_shot_overrides_once() {
 	assert_eq!(first.resume.as_deref(), Some("old"));
 	assert!(first.resume_recent);
 	assert_eq!(first.model.as_deref(), Some("openai:gpt-5"));
+	assert_eq!(first.reasoning_effort, Some(crate::config::ReasoningEffortConfig::High));
 	assert_eq!(first.role, "assistant");
 	assert_eq!(first.mode, "websocket");
 
-	// The one-shot values are consumed; model persists for every session.
+	// The one-shot values are consumed; model and effort persist for every session.
 	let second = agent.build_new_session_args();
 	assert_eq!(second.name, None);
 	assert_eq!(second.resume, None);
 	assert!(!second.resume_recent);
 	assert_eq!(second.model.as_deref(), Some("openai:gpt-5"));
+	assert_eq!(
+		second.reasoning_effort,
+		Some(crate::config::ReasoningEffortConfig::High)
+	);
 }
 
 #[test]

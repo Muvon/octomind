@@ -23,6 +23,9 @@ pub struct GenericSessionArgs {
 	pub resume: Option<String>,
 	pub resume_recent: bool,
 	pub model: Option<String>,
+	/// Reasoning effort for this start; wins over the role's level and one the
+	/// session's log restores on resume.
+	pub reasoning_effort: Option<crate::config::ReasoningEffortConfig>,
 	pub max_tokens: Option<u32>,
 	pub role: String,
 	/// The caller named the role explicitly (a CLI tag), rather than inheriting

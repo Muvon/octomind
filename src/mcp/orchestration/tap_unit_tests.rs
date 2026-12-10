@@ -117,7 +117,7 @@ fn schema_documents_every_parameter() {
 		.get("properties")
 		.and_then(|p| p.as_object())
 		.expect("properties object");
-	for key in ["prompt", "role", "session", "workdir", "model"] {
+	for key in ["prompt", "role", "session", "workdir", "model", "effort"] {
 		let prop = props.get(key).unwrap_or_else(|| panic!("{key} missing"));
 		assert_eq!(prop.get("type").and_then(|t| t.as_str()), Some("string"), "{key} type");
 		assert!(
@@ -764,6 +764,33 @@ async fn run_rejects_invalid_model_before_resolving_a_role_or_session() {
 		assert!(result.is_error());
 		assert!(
 			result.extract_content().contains("model"),
+			"{}",
+			result.extract_content()
+		);
+	}
+}
+
+#[test]
+fn effort_lists_every_level_the_run_accepts() {
+	let levels: Vec<&str> = crate::config::ReasoningEffortConfig::ALL
+		.iter()
+		.map(|e| e.as_str())
+		.collect();
+	assert_eq!(
+		get_tap_function().parameters["properties"]["effort"]["enum"],
+		json!(levels)
+	);
+}
+
+#[tokio::test]
+async fn run_rejects_invalid_effort_before_resolving_a_role_or_session() {
+	let config = unit_config();
+	for bad in [json!(1), json!(null), json!(" "), json!("extreme")] {
+		let call = tap_call(json!({"action":"run","session":"unknown","prompt":"continue","effort":bad}));
+		let result = execute_tap_command(&call, &config).await.unwrap();
+		assert!(result.is_error());
+		assert!(
+			result.extract_content().contains("effort"),
 			"{}",
 			result.extract_content()
 		);

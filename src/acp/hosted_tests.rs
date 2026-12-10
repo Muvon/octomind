@@ -25,6 +25,7 @@ fn acp_args(tag: &str, name: &str) -> AcpArgs {
 		resume: None,
 		resume_recent: false,
 		model: None,
+		effort: None,
 		sandbox: false,
 		readonly: false,
 		copy: false,

@@ -50,6 +50,7 @@ fn default_is_fully_blank() {
 	assert_eq!(args.resume, None);
 	assert!(!args.resume_recent);
 	assert_eq!(args.model, None);
+	assert_eq!(args.reasoning_effort, None);
 	assert!(!args.daemon);
 	assert!(args.hooks.is_empty());
 	assert_eq!(args.schema, None);
@@ -62,6 +63,7 @@ fn clone_copies_every_field() {
 		resume: Some("abc".to_string()),
 		resume_recent: true,
 		model: Some("anthropic/claude-3-5-sonnet".to_string()),
+		reasoning_effort: Some(crate::config::ReasoningEffortConfig::High),
 		max_tokens: Some(4096),
 		role: "developer".to_string(),
 		role_explicit: true,
@@ -77,6 +79,7 @@ fn clone_copies_every_field() {
 	assert_eq!(cloned.resume, args.resume);
 	assert_eq!(cloned.resume_recent, args.resume_recent);
 	assert_eq!(cloned.model, args.model);
+	assert_eq!(cloned.reasoning_effort, args.reasoning_effort);
 	assert_eq!(cloned.max_tokens, args.max_tokens);
 	assert_eq!(cloned.role, args.role);
 	assert_eq!(cloned.role_explicit, args.role_explicit);

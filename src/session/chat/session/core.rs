@@ -38,6 +38,8 @@ pub struct SessionInitParams<'a> {
 	pub model: Option<String>,
 	/// Optional max tokens override
 	pub max_tokens: Option<u32>,
+	/// Optional reasoning effort override
+	pub reasoning_effort: Option<crate::config::ReasoningEffortConfig>,
 	/// Optional max retries override
 	pub max_retries: Option<u32>,
 	/// Output mode: plain or jsonl (for CLI suppression)
@@ -65,6 +67,7 @@ impl<'a> SessionInitParams<'a> {
 			resume_recent: false,
 			model: None,
 			max_tokens: None,
+			reasoning_effort: None,
 			max_retries: None,
 			output_mode: None,
 			config,
@@ -108,6 +111,12 @@ impl<'a> SessionInitParams<'a> {
 	/// Set max tokens override
 	pub fn with_max_tokens(mut self, max_tokens: u32) -> Self {
 		self.max_tokens = Some(max_tokens);
+		self
+	}
+
+	/// Set reasoning effort override
+	pub fn with_reasoning_effort(mut self, reasoning_effort: crate::config::ReasoningEffortConfig) -> Self {
+		self.reasoning_effort = Some(reasoning_effort);
 		self
 	}
 
@@ -480,6 +489,7 @@ impl ChatSession {
 
 		let runtime_profile = crate::config::ModelProfileOverride {
 			model: params.model.clone(),
+			reasoning_effort: params.reasoning_effort,
 			max_tokens: params.max_tokens,
 			max_retries: params.max_retries,
 			..Default::default()
@@ -644,8 +654,11 @@ impl ChatSession {
 						);
 					}
 
-					// Restore runtime reasoning effort override
-					if let Some(effort) = runtime_state.reasoning_effort {
+					// Restore runtime reasoning effort override, unless this start names one
+					if let Some(effort) = runtime_state
+						.reasoning_effort
+						.filter(|_| params.reasoning_effort.is_none())
+					{
 						chat_session.reasoning_effort = Some(effort);
 					}
 

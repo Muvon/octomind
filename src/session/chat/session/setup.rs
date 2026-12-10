@@ -176,6 +176,9 @@ pub async fn setup_and_initialize_session(
 	if let Some(model) = model.clone() {
 		session_params = session_params.with_model(model);
 	}
+	if let Some(reasoning_effort) = args.reasoning_effort {
+		session_params = session_params.with_reasoning_effort(reasoning_effort);
+	}
 	if let Some(max_tokens) = max_tokens {
 		session_params = session_params.with_max_tokens(max_tokens);
 	}
@@ -208,6 +211,14 @@ pub async fn setup_and_initialize_session(
 	} else {
 		ChatSession::initialize(session_params).await?
 	};
+
+	// Logged the way `/effort` is, so resuming without the override keeps this level.
+	if let Some(reasoning_effort) = args.reasoning_effort {
+		crate::session::logger::log_session_command(
+			&chat_session.session.info.name,
+			&format!("/effort {}", reasoning_effort.as_str()),
+		)?;
+	}
 
 	// Use the live restored role and do not carry a pre-resume TAP overlay
 	// into the new activation lifetime, even when the role name is the same.

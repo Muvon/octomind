@@ -950,6 +950,43 @@ async fn setup_validates_resumed_model_instead_of_configured_model() {
 	assert!(error.to_string().contains("missing-provider"));
 }
 
+#[serial_test::serial]
+#[tokio::test]
+async fn setup_effort_wins_over_the_logged_level_and_stays_on_resume() {
+	use crate::config::ReasoningEffortConfig;
+	use crate::session::chat::session::{setup_and_initialize_session, GenericSessionArgs};
+
+	let _data = SharedDataDir::new();
+	let mut config = test_config();
+	config.max_session_tokens_threshold = 0;
+	seed_session_log(
+		"setup-resume-effort",
+		vec![
+			// A provider that needs no key, so resuming passes the credential check.
+			serde_json::json!({"type": "COMMAND", "command": "/model ollama:selected"}),
+			serde_json::json!({"type": "COMMAND", "command": "/effort low"}),
+		],
+	);
+	let mut args = GenericSessionArgs::resume("setup-resume-effort".to_string(), "assistant".to_string());
+	args.mode = "jsonl".to_string();
+	let (session, _, _, _, _) = setup_and_initialize_session(&args, &config, false)
+		.await
+		.expect("resume with the logged level");
+	assert_eq!(session.reasoning_effort, Some(ReasoningEffortConfig::Low));
+
+	args.reasoning_effort = Some(ReasoningEffortConfig::High);
+	let (session, _, _, _, _) = setup_and_initialize_session(&args, &config, false)
+		.await
+		.expect("resume with a named level");
+	assert_eq!(session.reasoning_effort, Some(ReasoningEffortConfig::High));
+
+	args.reasoning_effort = None;
+	let (session, _, _, _, _) = setup_and_initialize_session(&args, &config, false)
+		.await
+		.expect("resume without naming a level");
+	assert_eq!(session.reasoning_effort, Some(ReasoningEffortConfig::High));
+}
+
 #[tokio::test]
 async fn prompt_calibration_scales_context_decisions_into_provider_units() {
 	let config = crate::session::chat::test_support::fake_provider_config();

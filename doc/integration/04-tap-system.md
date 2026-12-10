@@ -555,6 +555,8 @@ After a run has stopped or finished, resume it within the same parent session:
 
 `model` optionally overrides the child model without changing the role. When omitted, a new run uses the configured model and a resumed run keeps its saved model.
 
+`effort` optionally overrides the child's reasoning effort (`none`, `low`, `medium`, `high`, `xhigh` or `max`). When omitted, a new run uses the role's configured level and a resumed run keeps the level it started with.
+
 `workdir` defaults to the parent session's directory. Resume reuses the original role and workdir and rejects an
 already-running job. Jobs are tracked in the parent session, so `list` is a run list, not the installed role catalog.
 

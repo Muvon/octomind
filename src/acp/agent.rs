@@ -220,6 +220,8 @@ pub struct OctomindAgent {
 	pending_resume_recent: RefCell<bool>,
 	/// Model override applied to every session (new and loaded).
 	model: Option<String>,
+	/// Reasoning effort override applied to every session (new and loaded).
+	reasoning_effort: Option<crate::config::ReasoningEffortConfig>,
 	/// Read-only and copy flags of every session this process creates.
 	mode: crate::session::context::SessionMode,
 	/// Set when the role failed to start; every session request answers with it.
@@ -243,6 +245,7 @@ impl OctomindAgent {
 			pending_resume: RefCell::new(options.resume),
 			pending_resume_recent: RefCell::new(options.resume_recent),
 			model: options.model,
+			reasoning_effort: options.reasoning_effort,
 			mode: options.mode,
 			startup_error: options.startup_error,
 			elicitation_support: Cell::new(ElicitationSupport::default()),
@@ -403,6 +406,7 @@ impl OctomindAgent {
 			resume: self.pending_resume.borrow_mut().take(),
 			resume_recent: std::mem::replace(&mut *self.pending_resume_recent.borrow_mut(), false),
 			model: self.model.clone(),
+			reasoning_effort: self.reasoning_effort,
 			readonly: self.mode.readonly,
 			..Default::default()
 		}
@@ -415,6 +419,7 @@ impl OctomindAgent {
 			role: self.role.clone(),
 			mode: "websocket".into(),
 			model: self.model.clone(),
+			reasoning_effort: self.reasoning_effort,
 			readonly: self.mode.readonly,
 			..Default::default()
 		}

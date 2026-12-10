@@ -13,6 +13,7 @@
 // limitations under the License.
 
 use super::*;
+use crate::mcp::runtime::fake_mcp_server::SessionScopeGuard;
 
 fn kinds(line: &str) -> Vec<String> {
 	parse_rule_line(line).iter().map(|c| c.to_string()).collect()
@@ -208,6 +209,175 @@ async fn find_non_tap_skill_resolves_project_and_plugin_skills_and_skips_the_res
 		assert!(find_non_tap_skill("covtest-mismatched-skill").is_none());
 		assert!(find_non_tap_skill("covtest-plugin-unreadable").is_none());
 		assert!(find_non_tap_skill("covtest-absent-skill").is_none());
+	})
+	.await;
+}
+
+// ---------------------------------------------------------------------------
+// A taps file that does not parse: every lookup degrades to "no skill" instead
+// of resolving something stale or panicking.
+// ---------------------------------------------------------------------------
+
+/// A taps file that does not parse makes every tap lookup answer "nothing": a
+/// skill is never resolved from a tap the process cannot read, and the
+/// namespace listing stays empty even though the workdir holds a skill. Fails
+/// if `find_tap_skill` (skill.rs:975-981), `find_all_skills_for_namespace`
+/// (742-748) or `resolve_use` (1453-1459) stops handling the load failure.
+#[tokio::test]
+#[serial_test::serial]
+async fn a_broken_taps_file_makes_every_skill_lookup_return_nothing() {
+	let data = crate::directories::test_support::SharedDataDir::new();
+	std::fs::write(data.path().join("taps.toml"), "this is not = = toml")
+		.expect("write a taps file that does not parse");
+
+	// A skill in the workdir, so an empty listing can only come from the taps
+	// file, never from a machine that happens to have no skills installed.
+	let workdir = tempfile::tempdir().expect("temp workdir");
+	write_fixture_skill(
+		&workdir.path().join(".agents/skills/covtest-broken-taps"),
+		"covtest-broken-taps",
+	);
+
+	let sid = "__skilltest_broken_taps".to_string();
+	let _session = SessionScopeGuard(sid.clone());
+	crate::session::context::with_session_id(sid.clone(), async {
+		crate::session::context::set_session_role(&sid, "developer");
+
+		crate::mcp::workdir::with_working_directory(workdir.path().to_path_buf(), async {
+			assert!(
+				find_non_tap_skill("covtest-broken-taps").is_some(),
+				"the workdir skill is in place, so the listing below is not empty by accident"
+			);
+			assert!(find_tap_skill("anything").is_none(), "a tap skill cannot be resolved");
+			assert!(
+				find_all_skills_for_namespace(Some("developer")).is_empty(),
+				"nothing is listed for a namespace either, not even the workdir skill"
+			);
+			assert!(
+				resolve_use("other/thing", UseRequest::Model).is_none(),
+				"a qualified reference resolves to nothing"
+			);
+		})
+		.await;
+	})
+	.await;
+}
+
+/// A skill directory a plugin registered is a skill source for lookup and for
+/// listing, and it is never tap-owned. Fails if `find_non_tap_skill` stops
+/// reading plugin-registered directories (skill.rs:1056-1072).
+#[tokio::test]
+#[serial_test::serial]
+async fn a_skill_directory_a_plugin_registered_is_found_by_name_and_listed() {
+	use crate::session::guardrails::plugin_tests::{stub_answering, PluginSession};
+
+	let root = tempfile::tempdir().expect("root");
+	let dir = root.path().join("plugin-registered-skill");
+	write_fixture_skill(&dir, "plugin-registered-skill");
+
+	let answer = serde_json::json!({"register": {"skill_dirs": [
+		{"id": "registered", "path": dir.to_str().expect("utf-8 path"), "mode": "apply"}
+	]}});
+	let session = PluginSession::start("skill-registered-dir", stub_answering(answer)).await;
+	let _scope = SessionScopeGuard(session.sid.clone());
+	session.send_event().await;
+
+	crate::session::context::with_session_id(session.sid.clone(), async {
+		let skill =
+			find_non_tap_skill("plugin-registered-skill").expect("a plugin-registered directory is a skill source");
+		assert_eq!(skill.dir, dir);
+		assert!(!skill.tap_owned);
+		assert!(skill.content.contains("# Body of plugin-registered-skill"));
+
+		let listed: Vec<String> = owned_and_local_skills(&[], None)
+			.into_iter()
+			.map(|(meta, _)| meta.name)
+			.collect();
+		assert!(
+			listed.iter().any(|name| name == "plugin-registered-skill"),
+			"listing sees the registered directory too: {listed:?}"
+		);
+	})
+	.await;
+}
+
+/// Listing continues past a manifest it cannot read, never lets a later source
+/// shadow a name an earlier one already holds, and lists a plugin skill no
+/// shared directory holds. Fails if the read-failure branch at skill.rs:817-820,
+/// the first-writer-wins rule at 823-825 or the plugin enumeration at 831-845
+/// changes.
+#[tokio::test]
+async fn listing_skips_an_unreadable_manifest_and_keeps_the_first_source_for_a_name() {
+	let workdir = tempfile::tempdir().expect("temp workdir");
+	let project_root = workdir.path().join(".agents/skills");
+	let plugin_root = workdir.path().join(".agents/plugins/covtest-listing");
+
+	write_fixture_skill(&project_root.join("covtest-listing-good"), "covtest-listing-good");
+	// SKILL.md as a directory: it exists, so the entry is a candidate, but it
+	// cannot be read.
+	std::fs::create_dir_all(project_root.join("covtest-listing-unreadable/SKILL.md")).expect("create unreadable skill");
+
+	std::fs::create_dir_all(&plugin_root).expect("create plugin root");
+	std::fs::write(
+		plugin_root.join("plugin.json"),
+		format!(
+			"{{\"$schema\":\"{}\",\"name\":\"covtest-listing\"}}",
+			crate::mcp::runtime::plugin::PLUGIN_SCHEMA
+		),
+	)
+	.expect("write plugin.json");
+	write_fixture_skill(&plugin_root.join("skills/covtest-listing-good"), "covtest-listing-good");
+	write_fixture_skill(
+		&plugin_root.join("skills/covtest-listing-plugin-only"),
+		"covtest-listing-plugin-only",
+	);
+
+	crate::mcp::workdir::with_working_directory(workdir.path().to_path_buf(), async {
+		let listed = owned_and_local_skills(&[], None);
+		let names: Vec<&str> = listed.iter().map(|(meta, _)| meta.name.as_str()).collect();
+
+		assert!(
+			!names.contains(&"covtest-listing-unreadable"),
+			"listing continues past a manifest it cannot read: {names:?}"
+		);
+		assert!(
+			names.contains(&"covtest-listing-plugin-only"),
+			"a plugin skill no shared directory holds is listed: {names:?}"
+		);
+		assert_eq!(
+			names.iter().filter(|name| **name == "covtest-listing-good").count(),
+			1,
+			"a plugin skill never shadows a name the shared directories already hold: {names:?}"
+		);
+		let dir = &listed
+			.iter()
+			.find(|(meta, _)| meta.name == "covtest-listing-good")
+			.expect("the name is listed")
+			.1;
+		assert!(
+			dir.starts_with(&project_root),
+			"the project copy is the one kept: {dir:?}"
+		);
+	})
+	.await;
+}
+
+/// Extends `find_non_tap_skill_resolves_project_and_plugin_skills_and_skips_the_rest`,
+/// which pins that a directory whose frontmatter name disagrees is not found by
+/// the directory name: this adds that the frontmatter name alone resolves to
+/// nothing either, because no directory carries it. Fails if `find_non_tap_skill`
+/// stops comparing the two (skill.rs:1019-1028).
+#[tokio::test]
+async fn a_frontmatter_name_no_directory_carries_does_not_resolve() {
+	let workdir = tempfile::tempdir().expect("temp workdir");
+	let dir = workdir.path().join(".agents/skills/covtest-mismatch");
+	write_fixture_skill(&dir, "covtest-other-name");
+
+	crate::mcp::workdir::with_working_directory(workdir.path().to_path_buf(), async {
+		assert!(
+			find_non_tap_skill("covtest-other-name").is_none(),
+			"the frontmatter name alone does not make it a skill: no directory carries it"
+		);
 	})
 	.await;
 }

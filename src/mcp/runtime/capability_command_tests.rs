@@ -19,6 +19,7 @@
 
 use super::*;
 use crate::directories::test_support::SharedDataDir;
+use crate::mcp::runtime::fake_mcp_server::{ConnectedServerGuard, SessionScopeGuard};
 use crate::session::chat::test_support::EnvGuard;
 use serial_test::serial;
 
@@ -293,11 +294,24 @@ fn clear_seeded_caps(names: &[&str]) {
 /// leaked by whichever test ran before it (a failed assert skips cleanup).
 /// Only OUR `captest-*` entries are dropped: other test modules share this
 /// registry WITHOUT #[serial], so a full clear would race their entries.
+/// Activation also installs the capability's tool grants in the process-global
+/// runtime overlay, which only `clear_capability_extras` removes, so every
+/// dropped name loses its overlay entry here too.
 fn reset_registry() {
-	registry()
-		.write()
-		.unwrap()
-		.retain(|name, _| !name.starts_with("captest-"));
+	let dropped: Vec<String> = {
+		let caps = registry();
+		let mut reg = caps.write().unwrap();
+		let dropped = reg
+			.keys()
+			.filter(|name| name.starts_with("captest-"))
+			.cloned()
+			.collect();
+		reg.retain(|name, _| !name.starts_with("captest-"));
+		dropped
+	};
+	for name in &dropped {
+		crate::config::runtime_overlay::clear_capability_extras(name);
+	}
 }
 
 /// Drops this test's registry entries and dynamic servers when the test ends,
@@ -2136,4 +2150,369 @@ async fn test_auto_activate_capability_whose_server_cannot_start_activates_nothi
 	.expect("an unspawnable server must fail fast, not hang");
 	assert!(activated.is_empty());
 	assert!(!is_active("captest-autofail"));
+}
+
+// ---------------------------------------------------------------------------
+// Inline activation: a capability-declared server the role does not run, and
+// the env gate in front of it.
+// ---------------------------------------------------------------------------
+
+/// Inline activation brings up a server the role never declared: it registers
+/// the server the capability declares and enables it, so the capability tools
+/// are callable without a role config entry. Fails if `activate_capability_inline`
+/// stops registering (capability.rs:1416-1419) or stops recording the server it
+/// enabled (1420-1422).
+#[tokio::test]
+#[serial]
+async fn inline_activation_brings_up_a_server_the_role_does_not_run() {
+	let _registry = RegistryGuard;
+	let server = crate::mcp::runtime::fake_mcp_server::spawn_fake_mcp_server().await;
+	let sb = CapSandbox::new("inlinehttp");
+	sb.cap(
+		"captest-inline-http",
+		"triggers = [\"use the inline http cap\"]\n",
+		&format!(
+			"[[mcp.servers]]\nname = \"captest-inline-srv\"\ntype = \"http\"\nurl = \"{}\"\ntimeout_seconds = 10\ntools = []\n",
+			&*server
+		),
+	);
+	crate::mcp::runtime::dynamic::clear_all();
+	reset_registry();
+	let config = test_config();
+
+	{
+		let _connected = ConnectedServerGuard("captest-inline-srv".to_string());
+
+		let servers = activate_capability_inline("captest-inline-http", &config)
+			.await
+			.expect("inline activation brings a capability-declared server up");
+
+		assert_eq!(servers, vec!["captest-inline-srv".to_string()]);
+		assert!(is_active("captest-inline-http"));
+		assert!(
+			crate::mcp::runtime::dynamic::list_servers()
+				.iter()
+				.any(|(name, _, enabled)| name == "captest-inline-srv" && *enabled),
+			"the server the capability declares is registered and enabled"
+		);
+	}
+
+	assert!(
+		!crate::mcp::runtime::dynamic::list_servers()
+			.iter()
+			.any(|(name, _, _)| name == "captest-inline-srv"),
+		"the guard unregisters the server it brought up"
+	);
+}
+
+/// Inline activation refuses a capability whose required env var is unset and
+/// names the key, exactly as `capability enable` does: auto-activation can never
+/// bring up a server that would fail on its first call. Fails if the gate at
+/// capability.rs:1364-1375 is removed.
+#[tokio::test]
+#[serial]
+async fn inline_activation_refuses_a_capability_whose_env_key_is_missing() {
+	let _registry = RegistryGuard;
+	let _env = EnvGuard::new(&["CAPTEST_INLINE_MISSING"]);
+	std::env::remove_var("CAPTEST_INLINE_MISSING");
+	let sb = CapSandbox::new("inlineenv");
+	sb.cap(
+		"captest-inline-env",
+		"triggers = [\"use the inline env cap\"]\n",
+		"[[mcp.servers]]\nname = \"captest-inline-env-srv\"\ntype = \"builtin\"\ntimeout_seconds = 30\ntools = []\nenv = { API_KEY = \"{{ENV:CAPTEST_INLINE_MISSING}}\" }\n",
+	);
+	crate::mcp::runtime::dynamic::clear_all();
+	reset_registry();
+	let config = test_config();
+
+	let error = activate_capability_inline("captest-inline-env", &config)
+		.await
+		.expect_err("a capability whose env key is missing must not activate");
+
+	assert!(
+		error.to_string().contains("CAPTEST_INLINE_MISSING"),
+		"the refusal names the missing key: {error:#}"
+	);
+	assert!(!is_active("captest-inline-env"));
+}
+
+/// An authored role has a fixed set of tools, so `OCTOMIND_CAPABILITIES` must
+/// not even attempt a capability for it: no progress event, nothing active.
+/// Fails if the authored-role gate at capability.rs:915-917 is removed.
+#[tokio::test]
+#[serial]
+async fn an_authored_role_never_loads_env_capabilities() {
+	let _registry = RegistryGuard;
+	let _env = EnvGuard::new(&["OCTOMIND_CAPABILITIES"]);
+	let sb = CapSandbox::new("envauthored");
+	install_fixture_caps(&sb);
+	std::env::set_var("OCTOMIND_CAPABILITIES", "captest-deps-ok");
+	crate::mcp::runtime::dynamic::clear_all();
+	reset_registry();
+
+	let mut config = test_config();
+	config.authored_grants = Some([("captest-deps-ok".to_string(), "captest-deps-ok-srv".to_string())].into());
+
+	let events = std::sync::atomic::AtomicUsize::new(0);
+	load_env_capabilities(
+		&config,
+		Some(&|_progress| {
+			events.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+		}),
+	)
+	.await;
+
+	assert_eq!(
+		events.load(std::sync::atomic::Ordering::SeqCst),
+		0,
+		"an authored role gets no capability attempt at all"
+	);
+	assert!(!is_active("captest-deps-ok"));
+}
+
+/// In code mode a winner whose tools are already in the script catalog needs no
+/// second, runtime grant: nothing activates. Fails if the code-mode short
+/// circuit at capability.rs:1165-1167 is removed.
+#[tokio::test]
+#[serial]
+#[serial_test::serial(embed_model)]
+async fn a_code_mode_winner_already_in_the_script_catalog_is_not_activated() {
+	let _registry = RegistryGuard;
+	let server = crate::mcp::runtime::fake_mcp_server::spawn_fake_mcp_server().await;
+	let _connected = ConnectedServerGuard("captest-scriptwin-srv".to_string());
+	let sb = CapSandbox::new("scriptwin");
+	sb.cap(
+		"captest-scriptwin",
+		"triggers = [\"inspect the postgres query plan for slow selects\"]\n",
+		&format!(
+			"[[mcp.servers]]\nname = \"captest-scriptwin-srv\"\ntype = \"http\"\nurl = \"{}\"\ntimeout_seconds = 10\ntools = []\n\n[roles.mcp]\nallowed_tools = [\"captest-scriptwin-srv:echo\"]\n",
+			&*server
+		),
+	);
+	crate::mcp::runtime::dynamic::clear_all();
+	reset_registry();
+
+	let mut config = test_config();
+	config.mcp.code_mode = true;
+	config.mcp.servers = vec![crate::config::McpServerConfig::http(
+		"captest-scriptwin-srv",
+		&server,
+		10,
+		vec!["echo".into()],
+	)];
+
+	let sid = format!("cap-scriptwin-{}", uuid::Uuid::new_v4());
+	let _session = SessionScopeGuard(sid.clone());
+	crate::session::context::with_session_id(sid.clone(), async {
+		crate::session::context::init_session_services("assistant", Default::default());
+		crate::mcp::tool_map::initialize_tool_map(&config)
+			.await
+			.expect("init tool map");
+		crate::embeddings::embed("warm up the embedding model")
+			.await
+			.expect("embedding model loads");
+
+		let intent = "please inspect the postgres query plan for slow selects";
+
+		// Positive control: in direct mode the same intent activates the winner, so
+		// an empty result in code mode can only come from the short circuit, never
+		// from "there was no winner".
+		let mut direct = config.clone();
+		direct.mcp.code_mode = false;
+		reset_registry();
+		crate::mcp::runtime::dynamic::clear_all();
+		let activated_direct = auto_activate_capabilities_for_intent(intent, &direct).await;
+		assert_eq!(
+			activated_direct,
+			vec!["captest-scriptwin".to_string()],
+			"direct mode grants the winner a runtime activation"
+		);
+		assert!(is_active("captest-scriptwin"));
+		assert!(
+			crate::config::runtime_overlay::snapshot().contains_key("captest-scriptwin"),
+			"the direct phase installs the capability's tool grants in the runtime overlay"
+		);
+
+		// Code mode: the same winner is already scriptable, so nothing activates.
+		reset_registry();
+		crate::mcp::runtime::dynamic::clear_all();
+		let activated = auto_activate_capabilities_for_intent(intent, &config).await;
+
+		assert!(
+			activated.is_empty(),
+			"a capability already scriptable needs no runtime grant: {activated:?}"
+		);
+		assert!(!is_active("captest-scriptwin"));
+		assert!(
+			!crate::config::runtime_overlay::snapshot().contains_key("captest-scriptwin"),
+			"reset_registry drops the overlay entry of every name it drops"
+		);
+	})
+	.await;
+}
+
+/// Auto-activation drops a candidate whose env key is missing before scoring and
+/// still activates the best-scoring ready candidate: one unconfigured capability
+/// never costs the session the capability it can use. Fails if the env filter at
+/// capability.rs:1072-1079 or the winner path at 1161-1176 changes.
+#[tokio::test]
+#[serial]
+#[serial_test::serial(embed_model)]
+async fn auto_activation_skips_an_env_gated_candidate_and_activates_the_ready_winner() {
+	let _registry = RegistryGuard;
+	let _env = EnvGuard::new(&["CAPTEST_AUTOFILTER_MISSING"]);
+	std::env::remove_var("CAPTEST_AUTOFILTER_MISSING");
+	let server = crate::mcp::runtime::fake_mcp_server::spawn_fake_mcp_server().await;
+	let _connected = ConnectedServerGuard("captest-autowin-srv".to_string());
+	let sb = CapSandbox::new("autowin");
+	sb.cap(
+		"captest-autowin",
+		"triggers = [\"inspect the postgres query plan for slow selects\"]\n",
+		&format!(
+			"[[mcp.servers]]\nname = \"captest-autowin-srv\"\ntype = \"http\"\nurl = \"{}\"\ntimeout_seconds = 10\ntools = []\n",
+			&*server
+		),
+	);
+	sb.cap(
+		"captest-autofilter",
+		"triggers = [\"inspect the postgres query plan for slow selects\"]\n",
+		"[[mcp.servers]]\nname = \"captest-autofilter-srv\"\ntype = \"builtin\"\ntimeout_seconds = 30\ntools = []\nenv = { API_KEY = \"{{ENV:CAPTEST_AUTOFILTER_MISSING}}\" }\n",
+	);
+	crate::mcp::runtime::dynamic::clear_all();
+	reset_registry();
+
+	let mut config = test_config();
+	// Direct mode, and a debug log level so the filter and winner logs evaluate
+	// their arguments.
+	config.mcp.code_mode = false;
+	config.log_level = crate::config::LogLevel::Debug;
+
+	let sid = format!("cap-autowin-{}", uuid::Uuid::new_v4());
+	let _session = SessionScopeGuard(sid.clone());
+	crate::session::context::set_session_config(&sid, &config);
+	crate::session::context::with_session_id(sid.clone(), async {
+		crate::embeddings::embed("warm up the embedding model")
+			.await
+			.expect("embedding model loads");
+
+		let activated =
+			auto_activate_capabilities_for_intent("please inspect the postgres query plan for slow selects", &config)
+				.await;
+
+		assert_eq!(activated, vec!["captest-autowin".to_string()]);
+		assert!(is_active("captest-autowin"));
+		assert!(
+			!is_active("captest-autofilter"),
+			"a candidate whose env key is missing is never activated"
+		);
+	})
+	.await;
+}
+
+/// `capability enable` registers and enables a capability-declared server the
+/// role does not run, and reports its tools. Fails if the fully-dynamic branch
+/// at capability.rs:600-608 stops registering the server.
+#[tokio::test]
+#[serial]
+async fn enable_brings_up_a_server_the_role_does_not_run() {
+	let _registry = RegistryGuard;
+	let server = crate::mcp::runtime::fake_mcp_server::spawn_fake_mcp_server().await;
+	let _connected = ConnectedServerGuard("captest-enable-srv".to_string());
+	let sb = CapSandbox::new("enabledyn");
+	sb.cap(
+		"captest-enable-dyn",
+		"triggers = [\"use the enable dyn cap\"]\n",
+		&format!(
+			"[[mcp.servers]]\nname = \"captest-enable-srv\"\ntype = \"http\"\nurl = \"{}\"\ntimeout_seconds = 10\ntools = [\"echo\"]\n",
+			&*server
+		),
+	);
+	crate::mcp::runtime::dynamic::clear_all();
+	reset_registry();
+	let config = test_config();
+
+	let result = execute_capability_command(
+		&cap_call(serde_json::json!({"action": "enable", "name": "captest-enable-dyn"})),
+		&config,
+	)
+	.await
+	.expect("dispatch");
+
+	assert!(!is_err(&result), "got: {}", text_of(&result));
+	assert!(is_active("captest-enable-dyn"));
+	assert!(
+		crate::mcp::client::is_connected("captest-enable-srv"),
+		"the capability-declared server is really connected"
+	);
+	assert!(
+		crate::mcp::runtime::dynamic::list_servers()
+			.iter()
+			.any(|(name, tools, enabled)| {
+				name == "captest-enable-srv" && *enabled && tools.iter().any(|tool| tool == "echo")
+			}),
+		"the server the capability declares is up with its tools"
+	);
+}
+
+/// Auto-activation fires only on a fresh user message: a session whose last
+/// message is a tool-loop turn activates nothing, and one whose last message is
+/// a user task activates the capability that matches it. Fails if the message
+/// gate at capability.rs:1002-1005 or the call at 1007 changes.
+#[tokio::test]
+#[serial]
+#[serial_test::serial(embed_model)]
+async fn auto_activation_fires_only_on_a_fresh_user_message() {
+	let _registry = RegistryGuard;
+	let sb = CapSandbox::new("msgfire");
+	sb.cap(
+		"captest-msgfire",
+		"triggers = [\"inspect the postgres query plan for slow selects\"]\n",
+		"[[mcp.servers]]\nname = \"captest-msgfire-srv\"\ntype = \"builtin\"\ntimeout_seconds = 30\ntools = []\n",
+	);
+	crate::mcp::runtime::dynamic::clear_all();
+	reset_registry();
+	let mut config = test_config();
+	config.mcp.servers.push(crate::config::McpServerConfig::builtin(
+		"captest-msgfire-srv",
+		30,
+		vec![],
+	));
+	let sid = format!("cap-msgfire-{}", uuid::Uuid::new_v4());
+	let _session = SessionScopeGuard(sid.clone());
+	crate::session::context::with_session_id(sid.clone(), async {
+		// A tool map of its own, so this test never rewrites the process map the
+		// other tests in the binary share.
+		crate::mcp::tool_map::isolate_session_tool_map(&sid);
+		crate::mcp::tool_map::initialize_tool_map(&config)
+			.await
+			.expect("init tool map");
+
+		// Scoring runs only once the embedding model is live.
+		crate::embeddings::embed("warm up the embedding model")
+			.await
+			.expect("embedding model loads");
+
+		let mut tool_loop_turn = crate::session::chat::session::ChatSession::for_tests(vec![crate::session::Message {
+			role: "assistant".into(),
+			content: "please inspect the postgres query plan for slow selects".into(),
+			..Default::default()
+		}]);
+		auto_activate_capabilities(&mut tool_loop_turn, &config).await;
+		assert!(
+			!is_active("captest-msgfire"),
+			"a tool-loop turn carries no user intent, so nothing activates"
+		);
+
+		let mut user_turn = crate::session::chat::session::ChatSession::for_tests(vec![crate::session::Message {
+			role: "user".into(),
+			content: "please inspect the postgres query plan for slow selects".into(),
+			..Default::default()
+		}]);
+		auto_activate_capabilities(&mut user_turn, &config).await;
+		assert!(
+			is_active("captest-msgfire"),
+			"a fresh user message activates the capability that matches it"
+		);
+	})
+	.await;
 }

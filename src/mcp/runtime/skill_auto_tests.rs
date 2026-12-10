@@ -20,6 +20,7 @@
 
 use super::*;
 use crate::directories::test_support::SharedDataDir;
+use crate::mcp::runtime::fake_mcp_server::ConnectedServerGuard;
 use crate::mcp::runtime::skill::ActivateCheck;
 use crate::session::chat::session::ChatSession;
 use crate::session::context::{
@@ -291,6 +292,7 @@ async fn load_env_skill_enables_required_server_without_stored_session_config() 
 
 	let sid = "__skillauto_env_server".to_string();
 	let _session = SessionGuard { sid: sid.clone() };
+	let _server = ConnectedServerGuard("env-skill-server".to_string());
 	let config = test_config();
 	let mut session = ChatSession::for_tests(vec![Message {
 		role: "user".into(),
@@ -310,6 +312,10 @@ async fn load_env_skill_enables_required_server_without_stored_session_config() 
 		let (_, enabled) = crate::session::context::get_dynamic_server_for_session(&sid, "env-skill-server")
 			.expect("required server registered");
 		assert!(enabled, "required server must be enabled");
+		assert!(
+			crate::mcp::client::is_connected("env-skill-server"),
+			"the required server must really connect, not only be registered"
+		);
 	})
 	.await;
 }

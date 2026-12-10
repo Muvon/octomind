@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+use crate::mcp::runtime::fake_mcp_server::SessionScopeGuard;
 use crate::session::chat::test_support::EnvGuard;
 
 #[cfg(test)]
@@ -1378,4 +1379,152 @@ fn a_project_skill_is_listed_and_found_by_name_never_by_path() {
 		"a name is one path component"
 	);
 	assert!(crate::mcp::runtime::skill::find_skill_by_name_pub("skills/alpha-skill").is_none());
+}
+
+// ---------------------------------------------------------------------------
+// Legacy global-skill migration, frontmatter parsing, and body retirement.
+// ---------------------------------------------------------------------------
+
+/// A legacy path the process cannot read (a symlink loop) stops the migration
+/// before the shared directory is created: nothing is half-migrated. Fails if
+/// `migrate_legacy_global_skills` creates `~/.agents` for a legacy path it
+/// cannot read (skill.rs:639-646).
+// Unix only: the fixture needs std::os::unix::fs::symlink.
+#[cfg(unix)]
+#[test]
+fn a_legacy_skills_path_that_cannot_be_read_stops_the_migration() {
+	let home = tempfile::tempdir().expect("home");
+	let agents = home.path().join(".config/agents");
+	std::fs::create_dir_all(&agents).expect("agents dir");
+	std::os::unix::fs::symlink("skills", agents.join("skills")).expect("symlink loop");
+
+	crate::mcp::runtime::skill::migrate_legacy_global_skills(home.path());
+
+	assert!(
+		agents.join("skills").symlink_metadata().is_ok(),
+		"the unreadable path is left exactly as it was"
+	);
+	assert!(
+		!home.path().join(".agents").exists(),
+		"the shared directory is not created when the legacy path cannot be read"
+	);
+}
+
+/// A legacy path that is a symlink to a directory still has its entries migrated,
+/// but the link itself is kept: `rmdir` does not follow it. Fails if the
+/// migration stops moving entries behind a link (skill.rs:684-693) or starts
+/// removing the link (694-698).
+// Unix only: the fixture needs std::os::unix::fs::symlink.
+#[cfg(unix)]
+#[tokio::test]
+#[serial_test::serial]
+async fn a_symlinked_legacy_skills_path_migrates_its_entries_and_keeps_the_link() {
+	let home = tempfile::tempdir().expect("home");
+	let target = home.path().join(".config/legacy-target");
+	std::fs::create_dir_all(target.join("moved-skill")).expect("legacy skill dir");
+	std::fs::write(
+		target.join("moved-skill/SKILL.md"),
+		"---\nname: moved-skill\ndescription: Legacy\n---\n\nMOVED\n",
+	)
+	.expect("legacy skill file");
+	std::fs::create_dir_all(home.path().join(".config/agents")).expect("agents dir");
+	std::os::unix::fs::symlink("../legacy-target", home.path().join(".config/agents/skills")).expect("symlink");
+
+	let sid = "__skilltests_legacy_symlink".to_string();
+	let _session = SessionScopeGuard(sid.clone());
+	// The info logs the migration emits need a thread config to read.
+	crate::session::context::set_session_config(
+		&sid,
+		&toml::from_str(include_str!("../../../config-templates/default.toml")).expect("parse default config template"),
+	);
+	crate::session::context::with_session_id(sid.clone(), async {
+		crate::mcp::runtime::skill::migrate_legacy_global_skills(home.path());
+	})
+	.await;
+
+	assert!(
+		home.path().join(".agents/skills/moved-skill/SKILL.md").is_file(),
+		"the entry behind the link still migrates"
+	);
+	assert!(
+		home.path().join(".config/agents/skills").symlink_metadata().is_ok(),
+		"the link itself is not removed"
+	);
+	assert!(target.is_dir(), "and its target survives");
+}
+
+/// A frontmatter line that carries no colon is skipped: one stray line does not
+/// invalidate a skill. Fails if the parser stops skipping such a line
+/// (skill.rs:482-509).
+#[test]
+fn a_frontmatter_line_without_a_colon_is_skipped() {
+	let content = "---\nname: colonless\ndescription: Has a stray line\njust-a-word\n---\n\nBODY\n";
+
+	let meta =
+		crate::mcp::runtime::skill::parse_skill_meta(content).expect("a stray line does not invalidate the skill");
+
+	assert_eq!(meta.name, "colonless");
+	assert_eq!(meta.description, "Has a stray line");
+}
+
+/// A legacy body that is the installed skill in its own rendering is positively
+/// identified and kept; one that is not is retired, and a message that names no
+/// skill is left alone. Fails if the positive-identification check at
+/// skill.rs:1106-1111 or the name extraction at 1089-1091 changes.
+#[tokio::test]
+#[serial_test::serial]
+async fn a_legacy_body_identical_to_the_installed_skill_is_kept_and_a_changed_one_is_retired() {
+	let project = tempfile::tempdir().expect("project");
+	let skill_dir = project.path().join(".agents/skills/kept-legacy-4f2a");
+	std::fs::create_dir_all(&skill_dir).expect("skill dir");
+	let content = "---\nname: kept-legacy-4f2a\ndescription: Legacy body\n---\n\nLEGACY-BODY\n";
+	std::fs::write(skill_dir.join("SKILL.md"), content).expect("SKILL.md");
+
+	let sid = "__skilltests_legacy_kept".to_string();
+	let _session = SessionScopeGuard(sid.clone());
+	crate::session::context::with_session_id(sid.clone(), async {
+		crate::session::context::set_session_workdir(&sid, project.path().to_path_buf());
+
+		let body = crate::mcp::runtime::skill::strip_frontmatter(content);
+		let resources = crate::mcp::runtime::skill::build_resource_catalog(&skill_dir, false);
+		let identical = format!("<skill name=\"kept-legacy-4f2a\">\n{body}{resources}\n</skill>");
+
+		let mut messages = [
+			crate::session::Message {
+				role: "user".into(),
+				content: identical.clone(),
+				cached: true,
+				..Default::default()
+			},
+			crate::session::Message {
+				role: "user".into(),
+				content: "<skill name=\"kept-legacy-4f2a\">\nSOMETHING ELSE\n</skill>".into(),
+				cached: true,
+				..Default::default()
+			},
+			crate::session::Message {
+				role: "user".into(),
+				content: "an ordinary user turn".into(),
+				cached: true,
+				..Default::default()
+			},
+		];
+
+		crate::mcp::runtime::skill::retire_tap_skill_bodies(&mut messages, None);
+
+		assert_eq!(
+			messages[0].content, identical,
+			"a body that is the installed skill in its own rendering is positively identified"
+		);
+		assert!(
+			messages[1].content.contains("no longer active"),
+			"a body that is not that rendering is retired: {}",
+			messages[1].content
+		);
+		assert_eq!(
+			messages[2].content, "an ordinary user turn",
+			"a message that names no skill is left alone"
+		);
+	})
+	.await;
 }

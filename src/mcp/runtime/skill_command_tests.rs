@@ -21,6 +21,7 @@
 
 use super::*;
 use crate::directories::test_support::SharedDataDir;
+use crate::mcp::runtime::fake_mcp_server::{ConnectedServerGuard, SessionScopeGuard};
 use serial_test::serial;
 
 const SKILL_NAME: &str = "skilltest-widgets";
@@ -2018,4 +2019,203 @@ fn tap_routing_texts_follow_tap_order_and_path_ownership() {
 		tap_routing_texts(&[built_in], "writer"),
 		["Foreign Title. skilltest-foreign skill"]
 	);
+}
+
+// ---------------------------------------------------------------------------
+// Remote (MCP) skills, and the servers a plugin skill brings in.
+// ---------------------------------------------------------------------------
+
+/// A skill the plugin declares in its mcp.json comes up with the skill, and the
+/// result says which servers it loaded. Fails if `execute_use` stops loading the
+/// plugin servers (skill.rs:1675-1700).
+#[tokio::test]
+#[serial]
+async fn a_plugin_skill_loads_the_servers_its_plugin_declares() {
+	let _data = SharedDataDir::new();
+	let server = crate::mcp::runtime::fake_mcp_server::spawn_fake_mcp_server().await;
+	let _connected = ConnectedServerGuard("plug3-srv".to_string());
+	let sid = "__skilltest_plugok".to_string();
+	let _session = SessionScopeGuard(sid.clone());
+
+	let workdir = tempfile::tempdir().expect("workdir");
+	let plugin_root = workdir.path().join(".agents").join("plugins").join("plug3");
+	std::fs::create_dir_all(plugin_root.join("skills").join("skilltest-plugok")).expect("dirs");
+	std::fs::write(
+		plugin_root.join("plugin.json"),
+		serde_json::json!({
+			"$schema": crate::mcp::runtime::plugin::PLUGIN_SCHEMA,
+			"name": "plug3"
+		})
+		.to_string(),
+	)
+	.expect("plugin.json");
+	std::fs::write(
+		plugin_root.join("skills").join("skilltest-plugok").join("SKILL.md"),
+		"---\nname: skilltest-plugok\ndescription: Plugin server fixture\n---\n\nPLUGOK-BODY\n",
+	)
+	.expect("SKILL.md");
+	std::fs::write(
+		plugin_root.join("mcp.json"),
+		serde_json::json!({
+			"$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+			"mcpServers": {
+				"plug3-srv": {"type": "streamable-http", "url": server.to_string()}
+			}
+		})
+		.to_string(),
+	)
+	.expect("mcp.json");
+
+	crate::session::context::with_session_id(sid.clone(), async {
+		crate::session::context::set_session_workdir(&sid, workdir.path().to_path_buf());
+
+		let result = execute_skill_tool(&skill_call(
+			serde_json::json!({"action": "use", "name": "skilltest-plugok"}),
+		))
+		.await
+		.expect("dispatch");
+
+		assert!(!is_err(&result), "use must succeed: {}", text_of(&result));
+		let text = text_of(&result);
+		assert!(
+			text.contains("Loaded plugin") && text.contains("(servers: plug3-srv)"),
+			"the servers the plugin declares are reported as loaded: {text}"
+		);
+		assert!(crate::session::context::has_active_skill(&sid, "skilltest-plugok"));
+	})
+	.await;
+}
+
+/// An authored role has a fixed set of tools, so a skill capability grants it
+/// nothing on the server the role already runs. Fails if the authored-role gate
+/// at skill.rs:1362-1364 is removed.
+#[tokio::test]
+async fn an_authored_role_gets_no_capability_grant_on_the_server_it_runs() {
+	// Nothing connects this server and nothing serialises the test: the
+	// authored-role gate answers before any grant is computed.
+	let role_server =
+		crate::config::McpServerConfig::http("skilltest-authored-srv", "http://127.0.0.1:1", 10, vec!["echo".into()]);
+
+	let mut config = skill_config();
+	config.mcp.servers = vec![role_server.clone()];
+	config.authored_grants = Some(
+		[(
+			"skilltest-authored-cap".to_string(),
+			"skilltest-authored-srv".to_string(),
+		)]
+		.into(),
+	);
+
+	let granted = grant_on_role_server(&role_server, &["skilltest-authored-srv:echo".to_string()], &config).await;
+
+	assert!(
+		granted.is_empty(),
+		"an authored role never gains a tool from a skill capability: {granted:?}"
+	);
+}
+
+/// A skill an MCP skills server serves is listed under its server-qualified
+/// reference and marked `[MCP]`, so the agent can tell it from a local skill.
+/// Fails if `execute_list` stops chaining the remote entries (skill.rs:1256-1262)
+/// or stops marking them (1325).
+#[tokio::test]
+#[serial]
+async fn a_skills_server_skill_is_listed_under_its_server_qualified_reference() {
+	let _data = SharedDataDir::new();
+	let server = crate::mcp::runtime::fake_mcp_server::spawn_fake_skills_mcp_server().await;
+	let _connected = ConnectedServerGuard("skilltest-remote-srv".to_string());
+	let sid = "__skilltest_remote_list".to_string();
+	let _session = SessionScopeGuard(sid.clone());
+	let config = skill_config();
+
+	crate::session::context::with_session_id(sid.clone(), async {
+		crate::mcp::runtime::dynamic::register_server(crate::config::McpServerConfig::http(
+			"skilltest-remote-srv",
+			&server,
+			10,
+			vec![],
+		))
+		.expect("register the skills server");
+		crate::mcp::runtime::dynamic::enable_server("skilltest-remote-srv", None, &config)
+			.await
+			.expect("connect the skills server");
+
+		let result = execute_skill_tool(&skill_call(serde_json::json!({"action": "list"})))
+			.await
+			.expect("dispatch");
+
+		assert!(!is_err(&result), "got: {}", text_of(&result));
+		let text = text_of(&result);
+		assert!(
+			text.contains("skilltest-remote-srv:skill://fake/fake-remote-skill/SKILL.md"),
+			"the remote skill is listed under its server-qualified reference: {text}"
+		);
+		assert!(text.contains("[MCP]"), "and marked as an MCP skill: {text}");
+	})
+	.await;
+}
+
+/// A skills server that cannot list its skills makes `skill list` an error
+/// value: the agent is never left believing the server has no skills. Fails if
+/// `execute_list` stops surfacing the failure (skill.rs:1243-1252).
+#[tokio::test]
+#[serial]
+async fn a_skills_server_that_cannot_list_its_skills_makes_the_list_an_error() {
+	let _data = SharedDataDir::new();
+	let server = crate::mcp::runtime::fake_mcp_server::spawn_failing_skills_mcp_server().await;
+	let _connected = ConnectedServerGuard("skilltest-broken-srv".to_string());
+	let sid = "__skilltest_remote_broken".to_string();
+	let _session = SessionScopeGuard(sid.clone());
+	let config = skill_config();
+
+	crate::session::context::with_session_id(sid.clone(), async {
+		crate::mcp::runtime::dynamic::register_server(crate::config::McpServerConfig::http(
+			"skilltest-broken-srv",
+			&server,
+			10,
+			vec![],
+		))
+		.expect("register the skills server");
+		crate::mcp::runtime::dynamic::enable_server("skilltest-broken-srv", None, &config)
+			.await
+			.expect("connect the skills server");
+
+		let result = execute_skill_tool(&skill_call(serde_json::json!({"action": "list"})))
+			.await
+			.expect("dispatch");
+
+		assert!(is_err(&result), "got: {}", text_of(&result));
+		assert!(
+			text_of(&result).contains("skills/list"),
+			"the failure names the call that failed: {}",
+			text_of(&result)
+		);
+	})
+	.await;
+}
+
+/// A remote skill reference that cannot be loaded is an error value, and the
+/// refusal says how to name a remote skill. Fails if `execute_use` stops routing
+/// a `skill://` reference to the remote loader (skill.rs:1516-1522).
+#[tokio::test]
+#[serial]
+async fn a_remote_skill_reference_that_cannot_be_loaded_is_an_error() {
+	let sid = "__skilltest_remote_use".to_string();
+	let _session = SessionScopeGuard(sid.clone());
+
+	crate::session::context::with_session_id(sid.clone(), async {
+		let result = execute_skill_tool(&skill_call(
+			serde_json::json!({"action": "use", "name": "skill://nope/SKILL.md"}),
+		))
+		.await
+		.expect("dispatch");
+
+		assert!(is_err(&result), "got: {}", text_of(&result));
+		assert!(
+			text_of(&result).contains("server-qualified MCP skill reference"),
+			"the refusal tells the agent how to name a remote skill: {}",
+			text_of(&result)
+		);
+	})
+	.await;
 }

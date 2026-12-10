@@ -74,12 +74,32 @@ fn a_thread_that_resolved_inside_a_sandbox_keeps_it_after_the_guard_dropped() {
 
 	assert_eq!(paths.recv().expect("inside the sandbox"), path);
 	drop(sandbox);
-	// The worker's pin is the last holder, so the directory is still there.
+	// The worker pinned the sandbox, so it keeps the directory on disk.
 	assert!(path.exists(), "a pinned sandbox outlives its guard");
 	step.send(()).expect("release the worker");
 	assert_eq!(paths.recv().expect("after the guard dropped"), path);
 	worker.join().expect("worker thread");
-	assert!(!path.exists(), "the last holder deletes the sandbox");
+	// Deletion is not asserted here: a parallel test thread that resolved the data dir
+	// while the sandbox sat in the slot pins it too, and so keeps the directory on disk.
+	// The deletion itself is covered by the_last_holder_deletes_the_directory.
+}
+
+/// The entry never enters the slot, so its holders are only the ones this test
+/// creates: the last of them deletes the directory.
+#[test]
+fn the_last_holder_deletes_the_directory() {
+	let entry = Entry::owned(tempfile::tempdir().expect("create sandbox data dir"));
+	let path = entry.path.clone();
+	let (step, steps) = channel::<()>();
+	let worker = std::thread::spawn(move || {
+		steps.recv().expect("wait for the test thread to look");
+		assert!(entry.path.exists(), "a holder keeps the directory on disk");
+	});
+
+	assert!(path.exists(), "the worker still holds the entry");
+	step.send(()).expect("release the worker");
+	worker.join().expect("worker thread");
+	assert!(!path.exists(), "the last holder deletes the directory");
 }
 
 #[test]

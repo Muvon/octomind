@@ -52,10 +52,67 @@ pub fn replace(path: &Path, content: &[u8]) -> Result<()> {
 		.with_context(|| format!("failed to create a temp file in {}", dir.display()))?;
 	tmp.write_all(content)?;
 	tmp.as_file().sync_all()?;
-	tmp.persist(path)
-		.map_err(|e| e.error)
-		.with_context(|| format!("failed to replace {}", path.display()))?;
+	rename_over(tmp, path).with_context(|| format!("failed to replace {}", path.display()))?;
 	Ok(())
+}
+
+/// Rename the synced temp file over `path` in one call.
+#[cfg(not(windows))]
+fn rename_over(tmp: tempfile::NamedTempFile, path: &Path) -> std::io::Result<()> {
+	tmp.persist(path).map(|_| ()).map_err(|e| e.error)
+}
+
+/// Total rename attempts: five in the retry loop plus one final. A handful of
+/// short waits rides out a handle another process holds for a moment; more than
+/// that is a real failure, not a race.
+#[cfg(windows)]
+const REPLACE_ATTEMPTS: u32 = 6;
+
+/// Wait before the second attempt; it doubles after every failed attempt, so the
+/// scheduled waits total exactly 20+40+80+160+320 = 620ms of sleeping and the
+/// wall-clock time is at least that.
+#[cfg(windows)]
+const REPLACE_BACKOFF: std::time::Duration = std::time::Duration::from_millis(20);
+
+/// The two errors Windows reports while another process holds a handle on the
+/// target, or scans the fresh temp file, without share-delete. Both clear as
+/// soon as that handle closes, so the same synced temp file is retried.
+#[cfg(windows)]
+fn is_transient_replace_error(err: &std::io::Error) -> bool {
+	use windows_sys::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_SHARING_VIOLATION};
+	matches!(
+		err.raw_os_error(),
+		Some(code) if code == ERROR_ACCESS_DENIED as i32 || code == ERROR_SHARING_VIOLATION as i32
+	)
+}
+
+/// Windows refuses to rename over a file another handle holds open without
+/// share-delete, and says so with a transient error
+/// ([`is_transient_replace_error`]); those are waited out with the same synced
+/// temp file, every other error is returned on the spot.
+#[cfg(windows)]
+fn rename_over(mut tmp: tempfile::NamedTempFile, path: &Path) -> std::io::Result<()> {
+	let mut wait = REPLACE_BACKOFF;
+	for attempt in 1..REPLACE_ATTEMPTS {
+		match tmp.persist(path) {
+			Ok(_) => return Ok(()),
+			Err(e) if is_transient_replace_error(&e.error) => {
+				crate::log_debug!(
+					"replace {}: {} on attempt {} of {}, retrying in {:?}",
+					path.display(),
+					e.error,
+					attempt,
+					REPLACE_ATTEMPTS,
+					wait
+				);
+				tmp = e.file;
+				std::thread::sleep(wait);
+				wait *= 2;
+			}
+			Err(e) => return Err(e.error),
+		}
+	}
+	tmp.persist(path).map(|_| ()).map_err(|e| e.error)
 }
 
 /// The map stored as JSON at `path`; a missing file is an empty map. A file that

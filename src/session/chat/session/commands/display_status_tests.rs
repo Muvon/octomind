@@ -62,6 +62,31 @@ fn status_output(case: &str) -> CommandOutput {
 		}),
 		"jobs-empty" => json!({"view": "jobs"}),
 		"monitors-empty" => json!({"view": "monitors"}),
+		// One monitor that ends with its timeout and one that runs until stopped.
+		"monitors" => json!({
+			"view": "monitors",
+			"monitors": [
+				{
+					"id": "mon-timeout",
+					"description": "watching the build log",
+					"command": "tail -f build.log",
+					"workdir": "/srv/project",
+					"elapsed_secs": 3725,
+					"flush_interval_secs": 5,
+					"max_batch_bytes": 4096,
+					"timeout_ms": 600000
+				},
+				{
+					"id": "mon-persistent",
+					"description": "watching the test log",
+					"command": "cargo test --lib",
+					"workdir": "/srv/project",
+					"elapsed_secs": 45,
+					"flush_interval_secs": 30,
+					"max_batch_bytes": 65536
+				}
+			]
+		}),
 		"agents-list" => json!({
 			"view": "agents",
 			"total": 2,
@@ -223,6 +248,23 @@ fn the_jobs_and_monitors_views_say_when_nothing_is_active() {
 	assert!(monitors.contains("╭ /status monitors · 0 active"), "{monitors}");
 	assert!(monitors.contains("│ No active command monitors."), "{monitors}");
 	assert!(monitors.contains("╰ ✓ /status monitors · 0 active"), "{monitors}");
+}
+
+#[test]
+fn the_monitors_view_shows_each_monitors_settings_and_its_lifetime() {
+	let frame = render("monitors");
+	assert!(frame.contains("╭ /status monitors · 2 active"), "{frame}");
+	// Each monitor draws its own settings rows under its section.
+	assert!(frame.lines().any(|line| line == "│   id        mon-timeout"), "{frame}");
+	assert!(
+		frame.lines().any(|line| line == "│   id        mon-persistent"),
+		"{frame}"
+	);
+	// The monitor that ends with its timeout says how long it lives; the other
+	// one runs until it is stopped.
+	assert!(frame.lines().any(|line| line == "│   lifetime  600000ms"), "{frame}");
+	assert!(frame.lines().any(|line| line == "│   lifetime  persistent"), "{frame}");
+	assert!(frame.contains("╰ ✓ /status monitors · 2 active"), "{frame}");
 }
 
 #[test]

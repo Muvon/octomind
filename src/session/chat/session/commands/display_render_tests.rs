@@ -1314,6 +1314,36 @@ fn render_case(case: &str) {
 			supervisor_accounting: Default::default(),
 			plugins: Vec::new(),
 		}),
+		// A plugin that registered commands for the session lists them under a
+		// section of their own; the session ends when the case is rendered.
+		"help-plugin" => {
+			use crate::plugins::protocol::event;
+			use crate::plugins::test_support::{connect_stub, StubPlugin};
+
+			let session_id = "help-plugin-session";
+			// `StubPlugin::new` gives the stub a plugin name of its own, which the
+			// module doc of `test_support` asks for.
+			let stub = StubPlugin::new(&[event::COMMAND]).init_field(
+				"commands",
+				json!([
+					{"name": "estimate-cost", "hint": "<task>", "description": "estimate a task"},
+					{"name": "review", "hint": "", "description": "review a diff"},
+				]),
+			);
+			// The host answers `initialize` on a runtime of its own; the child
+			// renders from a plain test thread.
+			tokio::runtime::Builder::new_current_thread()
+				.enable_all()
+				.build()
+				.expect("current-thread runtime")
+				.block_on(connect_stub(session_id, "assistant", &std::env::temp_dir(), &stub));
+			let mut config = test_config();
+			// The template ships a command of its own; without it the count is the
+			// built-ins plus the plugin rows.
+			config.commands = None;
+			display_help(&CommandOutput::Help { commands: Vec::new() }, &config, session_id);
+			crate::plugins::end_session(session_id);
+		}
 		other => panic!("unknown render case: {other}"),
 	}
 }
@@ -2174,6 +2204,33 @@ fn test_render_help_with_custom_commands() {
 		builtin.contains(&format!("╰ ✓ /help · {} commands", builtins)),
 		"{builtin}"
 	);
+}
+
+#[test]
+fn test_render_help_with_plugin_commands() {
+	let frames = render(&["help-plugin", "help-builtin"]);
+	let builtins = help_builtin_rows().len();
+	let plugin = frame(&frames, "help-plugin");
+
+	// The commands a plugin registered for the session get a section of their
+	// own, a hint behind the description, and are counted.
+	assert!(plugin.contains("│ plugin"), "{plugin}");
+	let rows = rows_under(plugin, "plugin");
+	assert_eq!(rows.len(), 2, "{plugin}");
+	assert_eq!(field(rows[0], "/estimate-cost"), "estimate a task <task>", "{plugin}");
+	assert_eq!(field(rows[1], "/review"), "review a diff", "{plugin}");
+	// The rows are padded to the longest name of the frame, the plugin's own
+	// included, and an empty hint adds nothing behind the description.
+	assert_eq!(rows[0], "│   /estimate-cost  estimate a task <task>", "{plugin}");
+	assert_eq!(rows[1], "│   /review         review a diff", "{plugin}");
+	assert!(
+		plugin.contains(&format!("╰ ✓ /help · {} commands", builtins + 2)),
+		"{plugin}"
+	);
+
+	// The other case's session has no plugin, so no plugin section is drawn.
+	let builtin = frame(&frames, "help-builtin");
+	assert!(!builtin.contains("│ plugin"), "{builtin}");
 }
 
 #[test]

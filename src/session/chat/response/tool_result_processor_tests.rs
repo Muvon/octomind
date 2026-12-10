@@ -16,7 +16,7 @@ use super::*;
 
 // Gated to unix: the probe helper this imports is unix-only.
 #[cfg(unix)]
-use crate::session::chat::test_support::{probe_stdout, PROBE_BEGIN, PROBE_END, PROBE_ENV};
+use crate::session::chat::test_support::{is_probe_child, probe_stdout, PROBE_BEGIN, PROBE_END};
 
 fn response_with_finish(finish_reason: Option<&str>) -> crate::providers::ProviderResponse {
 	crate::providers::ProviderResponse {
@@ -671,7 +671,9 @@ impl Drop for ThreadConfigGuard {
 #[test]
 #[serial_test::serial]
 fn an_unreported_cost_is_recorded_as_absent_and_flagged_for_openrouter() {
-	if std::env::var(PROBE_ENV).is_ok() {
+	if is_probe_child(
+		"response::tool_result_processor::tests::an_unreported_cost_is_recorded_as_absent_and_flagged_for_openrouter",
+	) {
 		println!("{PROBE_BEGIN}");
 	}
 	let mut config = template_config();
@@ -703,7 +705,9 @@ fn an_unreported_cost_is_recorded_as_absent_and_flagged_for_openrouter() {
 	assert_eq!(session.session.info.total_api_calls, 1);
 	assert_eq!(session.session.info.total_cost, 0.0);
 
-	if std::env::var(PROBE_ENV).is_ok() {
+	if is_probe_child(
+		"response::tool_result_processor::tests::an_unreported_cost_is_recorded_as_absent_and_flagged_for_openrouter",
+	) {
 		println!("{PROBE_END}");
 		return;
 	}
@@ -723,7 +727,7 @@ fn an_unreported_cost_is_recorded_as_absent_and_flagged_for_openrouter() {
 #[test]
 #[serial_test::serial]
 fn rate_limit_headers_are_logged_per_provider() {
-	if std::env::var(PROBE_ENV).is_ok() {
+	if is_probe_child("response::tool_result_processor::tests::rate_limit_headers_are_logged_per_provider") {
 		let mut config = template_config();
 		config.log_level = crate::config::LogLevel::Info;
 		let _logging = ThreadConfigGuard::install(&config);
@@ -827,6 +831,9 @@ async fn mid_turn_inbox_is_sent_as_a_notification_when_cli_output_is_suppressed(
 		let mut config = crate::session::chat::test_support::fake_provider_config();
 		config.runtime_output_mode = Some("jsonl".to_string());
 		let mut session = crate::session::chat::test_support::fake_session("do the work");
+		// Named as the session this test runs under: the fixture's own name is
+		// "test", and a frame stamped from that name would prove nothing.
+		session.session.info.name = session_id.clone();
 		let results = vec![crate::mcp::McpToolResult::success(
 			"shell".to_string(),
 			"i1".to_string(),
@@ -846,7 +853,7 @@ async fn mid_turn_inbox_is_sent_as_a_notification_when_cli_output_is_suppressed(
 			crate::protocol::ServerMessage::Injected(payload) => {
 				assert_eq!(payload.content, "<background_job>exit 0</background_job>");
 				assert_eq!(payload.source_kind, "background_job");
-				assert_eq!(payload.session_id, session.session.info.name);
+				assert_eq!(payload.session_id, session_id);
 			}
 			other => panic!("unexpected frame: {other:?}"),
 		}

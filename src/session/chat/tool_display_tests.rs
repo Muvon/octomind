@@ -16,7 +16,7 @@ use serde_json::json;
 
 // Gated to unix: the probe helper this imports is unix-only.
 #[cfg(unix)]
-use crate::session::chat::test_support::{probe_stdout, PROBE_BEGIN, PROBE_END, PROBE_ENV, PROBE_MODE_ENV};
+use crate::session::chat::test_support::{is_probe_child, probe_stdout, PROBE_BEGIN, PROBE_END, PROBE_MODE_ENV};
 
 #[test]
 fn key_width_is_the_longest_key_clamped_to_twenty() {
@@ -142,7 +142,7 @@ fn full_value_pretty_prints_non_strings() {
 #[cfg(unix)]
 #[test]
 fn tool_output_smart_cuts_a_single_line_longer_than_the_limit() {
-	if std::env::var(PROBE_ENV).is_ok() {
+	if is_probe_child("tool_display::tests::tool_output_smart_cuts_a_single_line_longer_than_the_limit") {
 		println!("{PROBE_BEGIN}");
 		display_tool_output_smart(&"x".repeat(2500));
 		println!("{PROBE_END}");
@@ -164,7 +164,7 @@ fn tool_output_smart_cuts_a_single_line_longer_than_the_limit() {
 #[cfg(unix)]
 #[test]
 fn tool_parameters_full_prints_untruncated_values_in_debug_mode() {
-	if std::env::var(PROBE_ENV).is_ok() {
+	if is_probe_child("tool_display::tests::tool_parameters_full_prints_untruncated_values_in_debug_mode") {
 		let mut config = template_config();
 		config.log_level = crate::config::LogLevel::Debug;
 		println!("{PROBE_BEGIN}");
@@ -191,7 +191,7 @@ fn tool_parameters_full_falls_back_for_non_object_parameters() {
 	let long = json!(["y".repeat(60), "y".repeat(60)]);
 	let full = serde_json::to_string(&long).expect("serialize payload");
 
-	if std::env::var(PROBE_ENV).is_ok() {
+	if is_probe_child("tool_display::tests::tool_parameters_full_falls_back_for_non_object_parameters") {
 		let mode = std::env::var(PROBE_MODE_ENV).unwrap_or_default();
 		let mut config = template_config();
 		config.log_level = if mode == "debug" {
@@ -248,7 +248,7 @@ fn tool_parameters_full_falls_back_for_non_object_parameters() {
 #[cfg(unix)]
 #[tokio::test]
 async fn tool_header_with_params_prints_the_header_and_its_parameters() {
-	if std::env::var(PROBE_ENV).is_ok() {
+	if is_probe_child("tool_display::tests::tool_header_with_params_prints_the_header_and_its_parameters") {
 		let mut config = template_config();
 		config.log_level = crate::config::LogLevel::Info;
 		let call = probe_call(json!({ "path": "src/lib.rs" }));
@@ -279,7 +279,7 @@ async fn tool_header_with_params_prints_the_header_and_its_parameters() {
 #[cfg(unix)]
 #[tokio::test]
 async fn tool_header_with_context_puts_the_context_on_the_header_line() {
-	if std::env::var(PROBE_ENV).is_ok() {
+	if is_probe_child("tool_display::tests::tool_header_with_context_puts_the_context_on_the_header_line") {
 		let config = template_config();
 		println!("{PROBE_BEGIN}");
 		display_individual_tool_header_with_context("tool_display_probe", &None, &config, 0, Some("layer_review"))
@@ -306,7 +306,7 @@ async fn tool_header_with_context_puts_the_context_on_the_header_line() {
 #[cfg(unix)]
 #[test]
 fn script_calls_render_arguments_and_the_outcome_of_each_call() {
-	if std::env::var(PROBE_ENV).is_ok() {
+	if is_probe_child("tool_display::tests::script_calls_render_arguments_and_the_outcome_of_each_call") {
 		let calls = vec![
 			crate::mcp::ScriptCall {
 				id: "c1:0".to_string(),

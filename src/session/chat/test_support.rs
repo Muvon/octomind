@@ -239,7 +239,8 @@ impl Drop for StdinNullGuard {
 }
 
 // Gated to unix: the display probes this helper serves are verified on unix only.
-/// The environment variable that marks a run as the child half of a probe.
+/// The environment variable that marks a probe child. [`probe_stdout`] sets it
+/// to the path of the one test it started; see [`is_probe_child`].
 #[cfg(unix)]
 pub(crate) const PROBE_ENV: &str = "OCTOMIND_TEST_PROBE_CHILD";
 
@@ -278,6 +279,24 @@ fn read_probe_file(file: &tempfile::NamedTempFile) -> String {
 	std::fs::read_to_string(file.path()).expect("read the probe child output")
 }
 
+/// Whether this process is the probe child [`probe_stdout`] started for
+/// `test_name`. A probe test opens with
+/// `if is_probe_child("…") { print between the markers; return; }`.
+///
+/// The marker is compared with the test's own path, never only looked for. The
+/// child branch returns before one assertion runs, so a test process that merely
+/// inherited the variable would take that branch and pass with nothing checked;
+/// such a process fails here instead.
+#[cfg(unix)]
+pub(crate) fn is_probe_child(test_name: &str) -> bool {
+	let test_path = format!("{PROBE_MODULE}::{test_name}");
+	match std::env::var(PROBE_ENV) {
+		Ok(path) if path == test_path => true,
+		Ok(other) => panic!("{PROBE_ENV} is set to {other:?} in a test process: unset it, it only marks a probe child"),
+		Err(_) => false,
+	}
+}
+
 /// Run the `test_name` test of this binary again in a child process and return
 /// what that test printed between [`PROBE_BEGIN`] and [`PROBE_END`]. `test_name`
 /// is the test's path below [`PROBE_MODULE`], because `--exact` matches the full
@@ -305,7 +324,7 @@ pub(crate) fn probe_stdout(test_name: &str, mode: Option<&str>) -> String {
 	let mut command = Command::new(std::env::current_exe().expect("test binary path"));
 	command
 		.args(["--exact", test_path.as_str(), "--nocapture", "--test-threads", "1"])
-		.env(PROBE_ENV, "1")
+		.env(PROBE_ENV, test_path.as_str())
 		// Colors wrap the rail and the key in escapes, so a whole row could
 		// not be compared as text.
 		.env("NO_COLOR", "1")

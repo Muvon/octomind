@@ -62,14 +62,19 @@ pub fn age(timestamp: u64, now: u64) -> String {
 }
 
 /// Assistant replies in the session, newest first. `/reply N` and the prompt's
-/// pickers number them in this order, so 1 is always the latest.
+/// pickers number them in this order, so 1 is always the latest. A compression
+/// summary carries the assistant role but is folded state the model reads, not
+/// something the assistant said, so it is never offered for quoting.
 pub fn assistant_replies(session: &ChatSession) -> Vec<Reply> {
 	session
 		.session
 		.messages
 		.iter()
 		.rev()
-		.filter(|message| message.role == "assistant")
+		.filter(|message| {
+			message.role == "assistant"
+				&& !crate::session::chat::conversation_compression::is_conversation_summary(message)
+		})
 		.map(|message| Reply {
 			text: crate::session::output::visible_assistant_content(message.content.trim()),
 			timestamp: message.timestamp,

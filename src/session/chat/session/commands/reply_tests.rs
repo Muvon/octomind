@@ -99,6 +99,20 @@ fn replies_hide_internal_notes_and_skip_internal_only_messages() {
 }
 
 #[test]
+fn replies_skip_compression_summaries() {
+	let mut summary = message("assistant", "<unit id=\"s:1\" kind=\"outcome\">folded</unit>", 200);
+	summary.name = Some(crate::session::chat::conversation_compression::COMPRESSION_MESSAGE_NAME.to_string());
+	let session = ChatSession::for_tests(vec![message("assistant", "Answer.", 100), summary]);
+	assert_eq!(
+		assistant_replies(&session),
+		vec![Reply {
+			text: "Answer.".into(),
+			timestamp: 100,
+		}]
+	);
+}
+
+#[test]
 fn preview_is_one_line_of_prose() {
 	let reply = Reply {
 		text: "## Summary\n\nFixed it.\n```rust\nfn a() {}\n```\n- next step".to_string(),

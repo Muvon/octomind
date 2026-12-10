@@ -102,6 +102,22 @@ fn the_last_holder_deletes_the_directory() {
 	assert!(!path.exists(), "the last holder deletes the directory");
 }
 
+/// The pin is the thread-local itself, written without the slot: the directory
+/// dies with the thread that pinned it, and nothing else can hold it.
+#[test]
+fn a_thread_releases_its_pin_when_it_exits() {
+	let entry = Entry::owned(tempfile::tempdir().expect("create sandbox data dir"));
+	let path = entry.path.clone();
+	let pinned = entry.path.clone();
+	let worker = std::thread::spawn(move || {
+		PIN.with(|pin| *pin.borrow_mut() = Some(Some(entry)));
+		assert!(pinned.exists(), "a pin keeps the directory on disk");
+	});
+
+	worker.join().expect("worker thread");
+	assert!(!path.exists(), "a thread releases its pin when it exits");
+}
+
 #[test]
 #[serial_test::serial]
 fn the_guard_restores_the_slot_it_replaced() {

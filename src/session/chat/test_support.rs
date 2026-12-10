@@ -212,9 +212,13 @@ pub(crate) struct StdinNullGuard {
 impl StdinNullGuard {
 	pub(crate) fn new() -> Self {
 		use std::os::unix::io::AsRawFd;
+		// SAFETY: `dup` only reads the open descriptor table and returns a fresh
+		// copy of fd 0, which this guard owns and closes when it drops.
 		let saved_fd = unsafe { libc::dup(0) };
 		assert!(saved_fd >= 0, "failed to dup stdin for the guard");
 		let devnull = std::fs::File::open("/dev/null").expect("open /dev/null");
+		// SAFETY: both descriptors are open: `/dev/null` is held by `devnull`
+		// and fd 0 is the process's own standard input, which this guard replaces.
 		unsafe {
 			assert!(libc::dup2(devnull.as_raw_fd(), 0) == 0, "failed to redirect stdin");
 		}
@@ -225,9 +229,126 @@ impl StdinNullGuard {
 #[cfg(unix)]
 impl Drop for StdinNullGuard {
 	fn drop(&mut self) {
+		// SAFETY: `saved_fd` is the copy of the original standard input that
+		// `new` created and nothing else closes; it is closed here exactly once.
 		unsafe {
 			assert!(libc::dup2(self.saved_fd, 0) == 0, "failed to restore stdin");
 			libc::close(self.saved_fd);
 		}
 	}
+}
+
+// Gated to unix: the display probes this helper serves are verified on unix only.
+/// The environment variable that marks a run as the child half of a probe.
+#[cfg(unix)]
+pub(crate) const PROBE_ENV: &str = "OCTOMIND_TEST_PROBE_CHILD";
+
+/// The line a probe child prints before its own output. libtest writes its own
+/// text around what a test prints (`test <name> ... ` on the first line, the
+/// status on the last), so these markers tell the test's lines from libtest's.
+#[cfg(unix)]
+pub(crate) const PROBE_BEGIN: &str = "@@begin@@";
+
+/// The line a probe child prints after its own output; see [`PROBE_BEGIN`].
+#[cfg(unix)]
+pub(crate) const PROBE_END: &str = "@@end@@";
+
+/// The module every probe test lives under; the helper completes it with the
+/// path a caller passes.
+#[cfg(unix)]
+const PROBE_MODULE: &str = "session::chat";
+
+/// The environment variable a probe child reads to pick which case to print.
+#[cfg(unix)]
+pub(crate) const PROBE_MODE_ENV: &str = "OCTOMIND_TEST_PROBE_MODE";
+
+/// How long a probe child may take. A child prints a few lines and exits,
+/// which takes milliseconds; the bound only has to cover a loaded machine
+/// starting the test binary, and past it the child is hung, not slow.
+#[cfg(unix)]
+const PROBE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// How often the probe child is asked whether it has exited.
+#[cfg(unix)]
+const PROBE_POLL: std::time::Duration = std::time::Duration::from_millis(10);
+
+/// Read what a probe child wrote to one of its output files.
+#[cfg(unix)]
+fn read_probe_file(file: &tempfile::NamedTempFile) -> String {
+	std::fs::read_to_string(file.path()).expect("read the probe child output")
+}
+
+/// Run the `test_name` test of this binary again in a child process and return
+/// what that test printed between [`PROBE_BEGIN`] and [`PROBE_END`]. `test_name`
+/// is the test's path below [`PROBE_MODULE`], because `--exact` matches the full
+/// name and nothing less; `mode` reaches the child in [`PROBE_MODE_ENV`].
+///
+/// libtest captures `print!` on the test thread and on every thread it
+/// spawns, so a test can only read what a display function printed by running
+/// it in a process of its own started with `--nocapture`. libtest writes its
+/// own text around that output, and its progress line ends without a newline,
+/// so the test's first printed line used to come glued to `test <name> ... `
+/// and no whole line could be compared; the markers say where the test's own
+/// output starts and ends.
+///
+/// The child's output goes to files, never to a pipe: a pipe nobody drains
+/// while the parent polls deadlocks as soon as the child fills it. A child
+/// still running after [`PROBE_TIMEOUT`] is killed, and the failure carries
+/// its stderr so a hung probe can be read instead of guessed at.
+#[cfg(unix)]
+pub(crate) fn probe_stdout(test_name: &str, mode: Option<&str>) -> String {
+	use std::process::{Command, Stdio};
+
+	let test_path = format!("{PROBE_MODULE}::{test_name}");
+	let stdout_file = tempfile::NamedTempFile::new().expect("stdout file");
+	let stderr_file = tempfile::NamedTempFile::new().expect("stderr file");
+	let mut command = Command::new(std::env::current_exe().expect("test binary path"));
+	command
+		.args(["--exact", test_path.as_str(), "--nocapture", "--test-threads", "1"])
+		.env(PROBE_ENV, "1")
+		// Colors wrap the rail and the key in escapes, so a whole row could
+		// not be compared as text.
+		.env("NO_COLOR", "1")
+		.env("CLICOLOR_FORCE", "0")
+		.stdout(Stdio::from(stdout_file.reopen().expect("reopen stdout")))
+		.stderr(Stdio::from(stderr_file.reopen().expect("reopen stderr")));
+	// The child sees only the mode this call asks for, never the caller's own.
+	command.env_remove(PROBE_MODE_ENV);
+	if let Some(mode) = mode {
+		command.env(PROBE_MODE_ENV, mode);
+	}
+
+	let mut child = command.spawn().expect("spawn the probe child");
+	let deadline = std::time::Instant::now() + PROBE_TIMEOUT;
+	let status = loop {
+		match child.try_wait().expect("poll the probe child") {
+			Some(status) => break status,
+			None if std::time::Instant::now() >= deadline => {
+				child.kill().expect("kill the probe child that hung");
+				child.wait().expect("reap the probe child that hung");
+				panic!(
+					"probe child {test_path} did not finish within {PROBE_TIMEOUT:?}: {}",
+					read_probe_file(&stderr_file)
+				);
+			}
+			// Polling, not `wait()`: the parent must stay free to kill the
+			// child once the deadline passes.
+			None => std::thread::sleep(PROBE_POLL),
+		}
+	};
+	let stderr = read_probe_file(&stderr_file);
+	let stdout = read_probe_file(&stdout_file);
+	assert!(status.success(), "probe child {test_path} failed: {stderr}\n{stdout}");
+	// Only the test prints the begin marker, so finding it proves the test ran:
+	// libtest exits 0 when `--exact` matches nothing, and a renamed test or a
+	// wrong path would hand back an empty run that every negative assertion
+	// passes on. The marker is glued to libtest's progress line, so the split
+	// takes the newline with it and leaves the test's first line whole.
+	let Some((_, rest)) = stdout.split_once(&format!("{PROBE_BEGIN}\n")) else {
+		panic!("probe child {test_path} printed no begin marker: {stdout}");
+	};
+	let Some((printed, _)) = rest.split_once(PROBE_END) else {
+		panic!("probe child {test_path} printed no end marker: {stdout}");
+	};
+	printed.to_string()
 }

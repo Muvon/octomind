@@ -343,3 +343,106 @@ fn is_executable_reflects_the_mode_bits() {
 	assert!(is_executable(&p));
 	assert!(!is_executable(&tmp.path().join("missing")));
 }
+
+// Gated to unix: the tool body is a `#!/bin/sh` script.
+#[tokio::test]
+#[cfg(unix)]
+async fn execute_maps_every_parameter_type_to_an_env_value() {
+	let tmp = tempfile::tempdir().expect("tempdir");
+	write_tool(
+		tmp.path(),
+		"types",
+		r#"#!/bin/sh
+# @description Echoes typed params.
+printf "%s|%s|%s|%s|%s" "$OCTOMIND_PARAM_NULLV" "$OCTOMIND_PARAM_NUM" "$OCTOMIND_PARAM_BOOLV" "$OCTOMIND_PARAM_LIST" "$OCTOMIND_PARAM_TEXT"
+"#,
+	);
+	crate::mcp::workdir::set_session_working_directory(tmp.path().to_path_buf());
+
+	let result = execute(&call(
+		"types",
+		json!({"nullv": null, "num": 42, "boolv": true, "list": [1, 2], "text": "t"}),
+	))
+	.await
+	.expect("execute succeeds");
+
+	assert_eq!(result.extract_content(), "|42|true|[1,2]|t");
+}
+
+// Gated to unix: the tool body is a `#!/bin/sh` script.
+#[tokio::test]
+#[cfg(unix)]
+async fn execute_joins_stderr_to_stdout_that_has_no_trailing_newline() {
+	let tmp = tempfile::tempdir().expect("tempdir");
+	write_tool(
+		tmp.path(),
+		"bare",
+		r#"#!/bin/sh
+# @description No trailing newline.
+printf out; printf err >&2
+"#,
+	);
+	crate::mcp::workdir::set_session_working_directory(tmp.path().to_path_buf());
+
+	let result = execute(&call("bare", json!({}))).await.expect("execute succeeds");
+
+	assert_eq!(
+		result.extract_content(),
+		"out
+[stderr]
+err"
+	);
+}
+
+// Gated to unix: a file name that is not valid UTF-8 can only be created on unix.
+#[test]
+#[cfg(unix)]
+fn discover_skips_a_tool_whose_file_name_is_not_utf8() {
+	use std::os::unix::ffi::OsStrExt;
+	let tmp = tempfile::tempdir().expect("tempdir");
+	let dir = tmp.path().join(TOOLS_DIR);
+	std::fs::create_dir_all(&dir).expect("create tools dir");
+	let path = dir.join(std::ffi::OsStr::from_bytes(b"bad\xFFname"));
+	std::fs::write(&path, "#!/bin/sh\n# @description Bad name.\n").expect("write tool");
+	make_executable(&path);
+
+	assert!(discover(tmp.path()).is_empty());
+}
+
+#[test]
+fn parse_header_keeps_blank_lines_repeated_tags_and_continuations() {
+	let h = r#"@description one
+
+@description two
+continuation
+@param x string The x
+"#;
+	let meta = parse_header(h, Path::new("tool"), "tool").unwrap();
+	assert_eq!(
+		meta.description,
+		"one
+two
+continuation"
+	);
+	assert_eq!(meta.params.len(), 1);
+}
+
+#[test]
+fn extract_header_stops_at_a_blank_line_once_the_header_started() {
+	let src = r#"#!/bin/sh
+# @description Hi.
+
+# not part of the header
+echo hi
+"#;
+	assert_eq!(
+		extract_header(src),
+		"@description Hi.
+"
+	);
+}
+
+#[test]
+fn strip_comment_prefix_accepts_a_bare_double_slash() {
+	assert_eq!(strip_comment_prefix("//bare"), Some("bare"));
+}

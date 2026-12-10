@@ -566,3 +566,9 @@ fn generate_session_name_format() {
 
 	assert_ne!(name, generate_session_name().unwrap());
 }
+
+#[test]
+fn spending_stop_names_the_threshold_that_stopped_the_turn() {
+	assert_eq!(SpendingStop::Session.to_string(), "session");
+	assert_eq!(SpendingStop::Request.to_string(), "request");
+}

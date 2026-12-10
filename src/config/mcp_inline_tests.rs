@@ -267,3 +267,83 @@ fn no_refs_and_no_role_means_no_servers() {
 		1
 	);
 }
+
+#[test]
+fn with_auto_bind_keeps_the_http_url_headers_and_filter() {
+	let http = McpServerConfig::Http {
+		name: "remote".to_string(),
+		url: "https://example.com/mcp".to_string(),
+		timeout_seconds: 60,
+		tools: tools(&["read"]),
+		headers: std::collections::HashMap::from([("Authorization".to_string(), "Bearer t".to_string())]),
+		auto_bind: None,
+	};
+
+	let bound = http.with_auto_bind(Some(vec!["developer".to_string()]));
+
+	assert!(bound.auto_binds_to("developer"));
+	assert!(!bound.auto_binds_to("assistant"));
+	assert_eq!(bound.url(), Some("https://example.com/mcp"));
+	assert_eq!(bound.timeout_seconds(), 60);
+	assert_eq!(bound.tools(), tools(&["read"]));
+	assert_eq!(
+		bound
+			.headers()
+			.expect("HTTP config exposes headers")
+			.get("Authorization")
+			.map(String::as_str),
+		Some("Bearer t")
+	);
+	// The original is untouched.
+	assert!(!http.auto_binds_to("developer"));
+}
+
+#[test]
+fn with_auto_bind_keeps_the_stdio_command_args_env_and_cwd() {
+	let stdio = McpServerConfig::Stdin {
+		name: "local".to_string(),
+		command: "node".to_string(),
+		args: vec!["server.js".to_string()],
+		timeout_seconds: 45,
+		tools: tools(&["shell"]),
+		env: std::collections::HashMap::from([("TOKEN".to_string(), "abc".to_string())]),
+		cwd: Some("/srv".to_string()),
+		auto_bind: None,
+	};
+
+	let bound = stdio.with_auto_bind(Some(vec!["developer".to_string()]));
+
+	assert!(bound.auto_binds_to("developer"));
+	assert_eq!(bound.command(), Some("node"));
+	assert_eq!(bound.args(), ["server.js"]);
+	assert_eq!(bound.timeout_seconds(), 45);
+	assert_eq!(bound.tools(), tools(&["shell"]));
+	assert_eq!(
+		bound
+			.env()
+			.expect("stdio config exposes env")
+			.get("TOKEN")
+			.map(String::as_str),
+		Some("abc")
+	);
+	assert_eq!(bound.url(), None, "a stdio server has no URL");
+	let McpServerConfig::Stdin { cwd, .. } = &bound else {
+		panic!("with_auto_bind must keep the stdio variant: {bound:?}");
+	};
+	assert_eq!(cwd.as_deref(), Some("/srv"));
+}
+
+#[test]
+fn tools_mut_edits_the_filter_of_every_variant() {
+	let mut builtin = McpServerConfig::builtin("core", 30, vec![]);
+	builtin.tools_mut().push("read".to_string());
+	assert_eq!(builtin.tools(), tools(&["read"]));
+
+	let mut http = McpServerConfig::http("remote", "https://x/mcp", 60, vec![]);
+	http.tools_mut().push("view".to_string());
+	assert_eq!(http.tools(), tools(&["view"]));
+
+	let mut stdio = McpServerConfig::stdin("local", "node", vec![], 10, vec![]);
+	stdio.tools_mut().push("shell".to_string());
+	assert_eq!(stdio.tools(), tools(&["shell"]));
+}

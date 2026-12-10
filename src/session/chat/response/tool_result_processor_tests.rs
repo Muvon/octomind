@@ -14,6 +14,10 @@
 
 use super::*;
 
+// Gated to unix: the probe helper this imports is unix-only.
+#[cfg(unix)]
+use crate::session::chat::test_support::{probe_stdout, PROBE_BEGIN, PROBE_END, PROBE_ENV};
+
 fn response_with_finish(finish_reason: Option<&str>) -> crate::providers::ProviderResponse {
 	crate::providers::ProviderResponse {
 		content: String::new(),
@@ -620,4 +624,234 @@ async fn test_unchanged_plugin_context_is_sent_once_and_each_request_extends_the
 
 	crate::plugins::end_session("context-once");
 	std::env::remove_var("OLLAMA_API_URL");
+}
+
+// ---------------------------------------------------------------------------
+// Log-level guard: the log macros stay silent without a thread config, so a
+// test that asserts on a log line installs one and puts the previous back.
+// Printed lines are read from a child process, because libtest captures
+// print! on the test thread and on every thread it spawns.
+// ---------------------------------------------------------------------------
+
+// Gated to unix: only the two unix-gated probe tests install a thread config.
+#[cfg(unix)]
+struct ThreadConfigGuard {
+	previous: Option<Config>,
+}
+
+// Gated to unix: only the two unix-gated probe tests install a thread config.
+#[cfg(unix)]
+impl ThreadConfigGuard {
+	fn install(config: &Config) -> Self {
+		let previous = crate::config::with_thread_config(|current| current.clone());
+		crate::config::set_thread_config(config);
+		Self { previous }
+	}
+}
+
+// Gated to unix: only the two unix-gated probe tests install a thread config.
+#[cfg(unix)]
+impl Drop for ThreadConfigGuard {
+	fn drop(&mut self) {
+		match self.previous.take() {
+			Some(config) => crate::config::set_thread_config(&config),
+			// A thread config cannot be unset, so a thread that found none
+			// leaves a silent one behind: LogLevel::None makes the macros no-ops.
+			None => {
+				let mut silent = template_config();
+				silent.log_level = crate::config::LogLevel::None;
+				crate::config::set_thread_config(&silent);
+			}
+		}
+	}
+}
+
+// Gated to unix: the probe helper it calls is unix-only.
+#[cfg(unix)]
+#[test]
+#[serial_test::serial]
+fn an_unreported_cost_is_recorded_as_absent_and_flagged_for_openrouter() {
+	if std::env::var(PROBE_ENV).is_ok() {
+		println!("{PROBE_BEGIN}");
+	}
+	let mut config = template_config();
+	config.log_level = crate::config::LogLevel::Debug;
+	let _logging = ThreadConfigGuard::install(&config);
+
+	let mut session = crate::session::chat::session::ChatSession::for_tests(Vec::new());
+	let usage = crate::providers::TokenUsage {
+		input_tokens: 10,
+		cache_read_tokens: 0,
+		cache_write_tokens: 0,
+		output_tokens: 20,
+		reasoning_tokens: 0,
+		total_tokens: 30,
+		cost: None,
+		request_time_ms: None,
+	};
+	// No cost in the usage and none in the raw response, and OpenRouter was
+	// not asked to include usage: the one case the follow-up path must flag.
+	let exchange = crate::providers::ProviderExchange::new(
+		serde_json::json!({ "usage": { "include": false } }),
+		serde_json::json!({}),
+		Some(usage),
+		"openrouter",
+	);
+
+	handle_follow_up_cost_tracking(&mut session, &exchange, &config);
+
+	assert_eq!(session.session.info.total_api_calls, 1);
+	assert_eq!(session.session.info.total_cost, 0.0);
+
+	if std::env::var(PROBE_ENV).is_ok() {
+		println!("{PROBE_END}");
+		return;
+	}
+
+	let printed = probe_stdout(
+		"response::tool_result_processor::tests::an_unreported_cost_is_recorded_as_absent_and_flagged_for_openrouter",
+		None,
+	);
+	assert!(
+		printed.contains("OpenRouter cost unavailable: request usage.include was false"),
+		"{printed}"
+	);
+}
+
+// Gated to unix: the probe helper it calls is unix-only.
+#[cfg(unix)]
+#[test]
+#[serial_test::serial]
+fn rate_limit_headers_are_logged_per_provider() {
+	if std::env::var(PROBE_ENV).is_ok() {
+		let mut config = template_config();
+		config.log_level = crate::config::LogLevel::Info;
+		let _logging = ThreadConfigGuard::install(&config);
+
+		let exchange_with_headers = |provider: &str, headers: std::collections::HashMap<String, String>| {
+			let mut exchange =
+				crate::providers::ProviderExchange::new(serde_json::json!({}), serde_json::json!({}), None, provider);
+			exchange.rate_limit_headers = Some(headers);
+			exchange
+		};
+
+		let mut anthropic = std::collections::HashMap::new();
+		anthropic.insert("tokens_remaining".to_string(), "1000".to_string());
+		anthropic.insert("tokens_limit".to_string(), "2000".to_string());
+		println!("{PROBE_BEGIN}");
+		display_rate_limit_info(&exchange_with_headers("anthropic", anthropic));
+
+		let mut openai = std::collections::HashMap::new();
+		openai.insert("requests_remaining".to_string(), "58".to_string());
+		openai.insert("requests_limit".to_string(), "60".to_string());
+		display_rate_limit_info(&exchange_with_headers("openai", openai));
+
+		let mut generic = std::collections::HashMap::new();
+		generic.insert("x-rpm".to_string(), "30".to_string());
+		display_rate_limit_info(&exchange_with_headers("groq", generic));
+		println!("{PROBE_END}");
+		return;
+	}
+
+	let printed = probe_stdout(
+		"response::tool_result_processor::tests::rate_limit_headers_are_logged_per_provider",
+		None,
+	);
+	assert!(
+		printed.contains("Anthropic rate limits: Tokens: 1000/2000"),
+		"{printed}"
+	);
+	assert!(printed.contains("OpenAI rate limits: Requests: 58/60"), "{printed}");
+	assert!(printed.contains("groq rate limits: x-rpm: 30"), "{printed}");
+}
+
+// Gated to unix: StdinNullGuard replaces fd 0, which only exists on unix.
+#[cfg(unix)]
+#[tokio::test]
+#[serial_test::serial]
+async fn test_process_tool_results_session_spending_stop_returns_none() {
+	// The session threshold prompts on a terminal; with stdin on /dev/null it
+	// takes the documented auto-decline path instead of waiting for an answer.
+	let _stdin = crate::session::chat::test_support::StdinNullGuard::new();
+
+	let mut config = template_config();
+	config.max_session_spending_threshold = 0.0001;
+
+	let mut session = crate::session::chat::session::ChatSession::for_tests(Vec::new());
+	session.session.info.total_cost = 1.0;
+	session.spending_threshold_checkpoint = 0.0;
+
+	let results = vec![crate::mcp::McpToolResult::success(
+		"view".to_string(),
+		"i1".to_string(),
+		"body one".to_string(),
+	)];
+	let (_tx, rx) = tokio::sync::watch::channel(false);
+
+	let outcome = process_tool_results(results, 700, &mut session, &config, "assistant", rx)
+		.await
+		.expect("spending stop is a clean exit, not an error");
+
+	assert!(outcome.is_none());
+	assert_eq!(
+		session.spending_stop,
+		Some(crate::session::chat::session::SpendingStop::Session)
+	);
+	let tool_messages = session.session.messages.iter().filter(|m| m.role == "tool").count();
+	assert_eq!(tool_messages, 1, "the round result is recorded before the stop");
+}
+
+#[tokio::test]
+async fn mid_turn_inbox_is_sent_as_a_notification_when_cli_output_is_suppressed() {
+	let _guard = crate::session::chat::test_support::ENV_LOCK.lock().await;
+	let _env = crate::session::chat::test_support::EnvGuard::new(&["OLLAMA_API_URL"]);
+	let url = crate::session::chat::test_support::spawn_stub(vec![crate::session::chat::test_support::final_response(
+		"acked",
+	)])
+	.await;
+	std::env::set_var("OLLAMA_API_URL", &url);
+
+	let session_id = "tool-result-inbox-notify-test".to_string();
+	crate::session::context::with_session_id(session_id.clone(), async {
+		let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+		crate::mcp::process::set_notification_sender(Some(session_id.clone()), tx);
+
+		crate::session::inbox::init_inbox_for_session();
+		crate::session::inbox::push_inbox_message(crate::session::inbox::InboxMessage {
+			source: crate::session::inbox::InboxSource::BackgroundJob {
+				id: "80551-17".to_string(),
+			},
+			content: "<background_job>exit 0</background_job>".to_string(),
+		});
+
+		let mut config = crate::session::chat::test_support::fake_provider_config();
+		config.runtime_output_mode = Some("jsonl".to_string());
+		let mut session = crate::session::chat::test_support::fake_session("do the work");
+		let results = vec![crate::mcp::McpToolResult::success(
+			"shell".to_string(),
+			"i1".to_string(),
+			"tool body".to_string(),
+		)];
+		let (_tx, rx_cancel) = tokio::sync::watch::channel(false);
+
+		let outcome = process_tool_results(results, 10, &mut session, &config, "assistant", rx_cancel)
+			.await
+			.expect("follow-up round trip");
+		assert!(outcome.is_some());
+
+		// JSONL output carries the injection as a protocol frame, never as
+		// human text on stdout.
+		let frame = rx.try_recv().expect("injected notification");
+		match frame {
+			crate::protocol::ServerMessage::Injected(payload) => {
+				assert_eq!(payload.content, "<background_job>exit 0</background_job>");
+				assert_eq!(payload.source_kind, "background_job");
+				assert_eq!(payload.session_id, session.session.info.name);
+			}
+			other => panic!("unexpected frame: {other:?}"),
+		}
+
+		crate::session::context::cleanup_session(&session_id);
+	})
+	.await;
 }

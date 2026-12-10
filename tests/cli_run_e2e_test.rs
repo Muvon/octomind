@@ -123,6 +123,27 @@ fn octomind_cmd(home: &std::path::Path, stub_url: &str) -> Command {
 	cmd
 }
 
+#[test]
+fn first_run_initializes_the_registry_before_listing_taps() {
+	for existing_directory in [false, true] {
+		let home = tempfile::tempdir().expect("empty home");
+		let directory = home.path().join("config");
+		if existing_directory {
+			std::fs::create_dir(&directory).unwrap();
+		}
+		let path = directory.join("config.toml");
+		let output = octomind_cmd(home.path(), "http://127.0.0.1")
+			.env("OCTOMIND_CONFIG_PATH", &path)
+			.arg("tap")
+			.output()
+			.expect("run tap on first startup");
+		assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+		let saved: toml::Value = toml::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+		let tap = saved["registry"]["tap"].as_str().unwrap();
+		assert!(String::from_utf8_lossy(&output.stdout).contains(tap));
+	}
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn test_run_non_interactive_end_to_end() {
 	let stub_url = spawn_openai_stub().await;

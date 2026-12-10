@@ -295,18 +295,6 @@ impl Config {
 		Ok(config_path)
 	}
 
-	/// The configuration of a first start, parsed in memory: the default
-	/// template with the default plugin in its list.
-	fn inject_default_config() -> Result<Self> {
-		let mut config: Config = toml::from_str(&super::plugins::new_config_text())
-			.context("Failed to parse default configuration template")?;
-
-		// Build role map from roles array
-		config.build_role_map();
-
-		Ok(config)
-	}
-
 	/// Load configuration from the system-wide config file with strict validation
 	/// Supports multi-file configuration: reads config.toml and all other *.toml files
 	/// in the same directory, merging them into a single configuration.
@@ -337,43 +325,22 @@ impl Config {
 			_ => Path::new("."),
 		};
 
-		if !config_dir.exists() {
+		if !config_path.try_exists()? && (!config_dir.try_exists()? || config_files(config_dir)?.is_empty()) {
+			let template = super::plugins::new_config_text();
 			if !overrides.is_empty() {
-				let mut merged_value: toml::Value = toml::from_str(&super::plugins::new_config_text())
-					.context("Failed to parse default configuration template")?;
-				apply_config_overrides(&mut merged_value, overrides)?;
-				return Self::deserialize_loaded_config(merged_value, config_path);
+				let mut value = toml::from_str(&template).context("Failed to parse default configuration template")?;
+				apply_config_overrides(&mut value, overrides)?;
+				return Self::deserialize_loaded_config(value, config_path);
 			}
-			// Directory doesn't exist, create default config
-			let default_config = Self::inject_default_config()?;
-			default_config.save_to_path(&config_path)?;
-			return Ok(default_config);
-		}
 
-		// Check if config.toml exists
-		if !config_path.exists() {
-			// No config.toml, but check if there are other toml files
-			let has_toml_files = config_dir.read_dir()?.any(|e| {
-				e.ok()
-					.map(|f| {
-						f.file_type()
-							.map(|t| t.is_file() && f.path().extension().map(|e| e == "toml").unwrap_or(false))
-							.unwrap_or(false)
-					})
-					.unwrap_or(false)
-			});
-
-			if !has_toml_files {
-				if !overrides.is_empty() {
-					let mut merged_value: toml::Value = toml::from_str(&super::plugins::new_config_text())
-						.context("Failed to parse default configuration template")?;
-					apply_config_overrides(&mut merged_value, overrides)?;
-					return Self::deserialize_loaded_config(merged_value, config_path);
-				}
-				// No config files at all, inject default
-				let default_config = Self::inject_default_config()?;
-				default_config.save_to_path(&config_path)?;
-				return Ok(default_config);
+			fs::create_dir_all(config_dir)?;
+			let mut file = tempfile::NamedTempFile::new_in(config_dir)?;
+			std::io::Write::write_all(&mut file, template.as_bytes())?;
+			// Concurrent first starts must both load the complete winning configuration.
+			match file.persist_noclobber(&config_path) {
+				Ok(_) => eprintln!("Configuration saved to {}", config_path.display()),
+				Err(e) if e.error.kind() == std::io::ErrorKind::AlreadyExists => (),
+				Err(e) => return Err(e.error).with_context(|| format!("Failed to create {}", config_path.display())),
 			}
 		}
 

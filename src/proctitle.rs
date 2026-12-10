@@ -145,7 +145,7 @@ pub fn set_process_title(title: &str) {
 	if let Some(span) = span {
 		// Safety: the span is the process's own argv block, captured once at
 		// first use and never freed; it is only ever written from here.
-		let area = unsafe { std::slice::from_raw_parts_mut(span.start as *mut u8, span.capacity) };
+		let area = unsafe { std::slice::from_raw_parts_mut(span.start.cast::<u8>(), span.capacity) };
 		fill_argv_area(area, title.as_bytes(), span.strings);
 	}
 }

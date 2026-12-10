@@ -79,6 +79,20 @@ fn discover_finds_executable_tool_with_parsed_header() {
 }
 
 #[test]
+fn discover_returns_tools_sorted_by_name() {
+	let tmp = tempfile::tempdir().expect("tempdir");
+	for name in ["zeta", "alpha", "mu", "beta", "omega"] {
+		write_tool(
+			tmp.path(),
+			name,
+			&format!("#!/bin/sh\n# @description Tool {name}.\necho {name}\n"),
+		);
+	}
+	let names: Vec<String> = discover(tmp.path()).into_iter().map(|t| t.name).collect();
+	assert_eq!(names, vec!["alpha", "beta", "mu", "omega", "zeta"]);
+}
+
+#[test]
 #[cfg(unix)]
 fn discover_skips_files_without_the_executable_bit() {
 	let tmp = tempfile::tempdir().expect("tempdir");
@@ -244,6 +258,32 @@ async fn execute_reports_spawn_failures() {
 		.await
 		.expect_err("spawn must fail");
 	assert!(err.to_string().contains("spawn"), "err: {err}");
+}
+
+#[tokio::test]
+#[cfg(unix)]
+async fn execute_streams_large_stdin_and_stdout_without_deadlock() {
+	let tmp = tempfile::tempdir().expect("tempdir");
+	write_tool(tmp.path(), "catpipe", "#!/bin/sh\n# @description Echoes stdin.\ncat\n");
+	crate::mcp::workdir::set_session_working_directory(tmp.path().to_path_buf());
+
+	// Four 50 KiB params (~200 KiB JSON total) exceed both stdin and stdout
+	// 64 KiB pipe buffers combined on macOS and Linux while keeping each
+	// OCTOMIND_PARAM_* env var well under Linux's 128 KiB MAX_ARG_STRLEN limit.
+	let payload = json!({
+		"a": "a".repeat(50_000),
+		"b": "b".repeat(50_000),
+		"c": "c".repeat(50_000),
+		"d": "d".repeat(50_000),
+	});
+	let expected = serde_json::to_string(&payload).expect("serialize payload");
+
+	let result = tokio::time::timeout(std::time::Duration::from_secs(5), execute(&call("catpipe", payload)))
+		.await
+		.expect("execute deadlocked on large stdin/stdout pipe")
+		.expect("execute succeeds");
+	assert!(!result.is_error());
+	assert_eq!(result.extract_content(), expected);
 }
 
 // ---------------------------------------------------------------------------

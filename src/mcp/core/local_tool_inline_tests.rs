@@ -59,6 +59,17 @@ fn multiline_description_continues() {
 }
 
 #[test]
+fn multiline_param_description_continues() {
+	let h = "@description Tool.\n@param *target string First line.\nSecond line.\n@unknown ignored\nOrphan line.\n@param *flag boolean\nFlag details.\n";
+	let meta = parse_header(h, Path::new("/tmp/x"), "x").unwrap();
+	assert_eq!(meta.params.len(), 2);
+	assert_eq!(meta.params[0].name, "target");
+	assert_eq!(meta.params[0].description, "First line.\nSecond line.");
+	assert_eq!(meta.params[1].name, "flag");
+	assert_eq!(meta.params[1].description, "Flag details.");
+}
+
+#[test]
 fn header_extraction_skips_shebang_and_stops_at_code() {
 	let src = "#!/usr/bin/env bash\n# @description Hi.\n# @param a string the a\necho hello\n# not part of header\n";
 	let h = extract_header(src);

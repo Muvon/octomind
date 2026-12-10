@@ -2122,6 +2122,9 @@ async fn an_authored_role_gets_no_capability_grant_on_the_server_it_runs() {
 #[serial]
 async fn a_skills_server_skill_is_listed_under_its_server_qualified_reference() {
 	let _data = SharedDataDir::new();
+	// The list shows local skills first, one page at a time: skills installed under
+	// the real HOME would push the remote entry off the first page.
+	let _home = HomeGuard::new();
 	let server = crate::mcp::runtime::fake_mcp_server::spawn_fake_skills_mcp_server().await;
 	let _connected = ConnectedServerGuard("skilltest-remote-srv".to_string());
 	let sid = "__skilltest_remote_list".to_string();

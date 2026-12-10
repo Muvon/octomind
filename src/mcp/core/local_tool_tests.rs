@@ -394,9 +394,9 @@ err"
 	);
 }
 
-// Gated to unix: a file name that is not valid UTF-8 can only be created on unix.
+// Linux only: APFS rejects non-UTF-8 names with EILSEQ.
 #[test]
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 fn discover_skips_a_tool_whose_file_name_is_not_utf8() {
 	use std::os::unix::ffi::OsStrExt;
 	let tmp = tempfile::tempdir().expect("tempdir");

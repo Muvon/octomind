@@ -831,9 +831,9 @@ async fn mid_turn_inbox_is_sent_as_a_notification_when_cli_output_is_suppressed(
 		let mut config = crate::session::chat::test_support::fake_provider_config();
 		config.runtime_output_mode = Some("jsonl".to_string());
 		let mut session = crate::session::chat::test_support::fake_session("do the work");
-		// Named as the session this test runs under: the fixture's own name is
-		// "test", and a frame stamped from that name would prove nothing.
-		session.session.info.name = session_id.clone();
+		// Named apart from the scope this test runs under: the frame must carry
+		// the session's name, and the fixture's own "test" would prove nothing.
+		session.session.info.name = "inbox-owner".to_string();
 		let results = vec![crate::mcp::McpToolResult::success(
 			"shell".to_string(),
 			"i1".to_string(),
@@ -853,7 +853,7 @@ async fn mid_turn_inbox_is_sent_as_a_notification_when_cli_output_is_suppressed(
 			crate::protocol::ServerMessage::Injected(payload) => {
 				assert_eq!(payload.content, "<background_job>exit 0</background_job>");
 				assert_eq!(payload.source_kind, "background_job");
-				assert_eq!(payload.session_id, session_id);
+				assert_eq!(payload.session_id, session.session.info.name);
 			}
 			other => panic!("unexpected frame: {other:?}"),
 		}

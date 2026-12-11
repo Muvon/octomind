@@ -670,6 +670,19 @@ stopped through `monitor` like any job — and its result reaches the model when
 The call keeps its place in the turn's order across that hand-off: a later write waits for a handed-off write, and a
 read does not observe one.
 
+The hand-off itself is the same for every provider: only what the model is told about the running call differs. The
+setting is off by default; to opt in:
+
+```toml
+[mcp]
+# Hand a call off after 10 s (the shipped default is 0: off)
+async_yield_seconds = 10
+```
+
+A server may also answer a call with a task — work it keeps running itself — instead of a finished result. Such a
+task runs as a job of the session the same way, even with `async_yield_seconds` at `0`: the call's result names the
+job, and the task's outcome reaches the model when it ends.
+
 What the model is told depends on its provider.
 
 **A model that takes async tool results natively.** Only a provider that reports the model capable of it on that
@@ -677,7 +690,8 @@ endpoint — Anthropic's own API does, through its Models API — is answered th
 [Make tool calls async](https://platform.claude.com/docs/en/agents-and-tools/tool-use/make-tool-calls-async) defines it:
 
 - The call's first result is short and says the call is still running; it is sent with `tool_result_status: "running"`.
-  Every request that offers tools to such a session offers the `wait` tool as well.
+  A request offers the `wait` tool only if it offers tools as well, and none of them is called `wait` already — the
+  API refuses both in one, so a server's own `wait` tool keeps the name.
 - `wait` is held while a call is running, until a result arrives, the user sends a message, the turn is cancelled or
   `timeout_seconds` passes, whichever comes first. The hold never exceeds `[mcp] async_max_wait_seconds` (default
   `600`). A `wait` call that is not alone in its response, or that finds nothing running, is answered at once.
@@ -687,7 +701,9 @@ endpoint — Anthropic's own API does, through its Models API — is answered th
 **Any other model** gets an ordinary result that names the job and says the output will arrive as the next message.
 It does, as the job's delivery: once, as text.
 
-A `code` script is not handed off this way: it awaits the calls it makes and resolves to their result.
+The hand-off covers a `code` call as one unit; the calls the script makes inside are never handed off: the script
+awaits each call's real result, and a server task returned to it is driven to completion there, since a notice of
+work running elsewhere is no value to go on with.
 
 ## External Filesystem Tools
 

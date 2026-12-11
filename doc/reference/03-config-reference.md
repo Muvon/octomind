@@ -298,7 +298,7 @@ Global MCP (Model Context Protocol) configuration.
 |-------|------|---------|-------------|
 | `allowed_tools` | string[] | `[]` | Global tool filter; role merging replaces it with that role’s `allowed_tools`, including an empty list. |
 | `code_mode` | bool | `true` | On: external MCP tools (stdio/http) are not sent to the model as tool definitions; the builtin `code` tool lists them by signature and the model calls them from scripts, in every session whatever the role grants. Off: every tool is sent as a tool definition and there is no `code` tool. |
-| `async_yield_seconds` | integer | `0` | How many seconds a call to an MCP server, a project tool or `code` may run before its round is answered without it. The call goes on as a job of the session and its result reaches the model when it ends. `0` = off: a call holds its turn until it returns. See [Long-running tool calls](../usage/07-mcp-tools.md#long-running-tool-calls). |
+| `async_yield_seconds` | integer | `0` | How many seconds a call to an MCP server, a project tool or `code` may run before its round is answered without it. The call goes on as a job of the session and its result reaches the model when it ends. `0` = off: a call holds its turn until it returns, and a server task that a session's call returns runs as a background job either way. See [Long-running tool calls](../usage/07-mcp-tools.md#long-running-tool-calls). |
 | `async_max_wait_seconds` | integer | `600` | The longest one `wait` call holds for a running call's result, in seconds (1 to 86400). Read only when `async_yield_seconds` is not `0`. |
 
 ### `[[mcp.servers]]`

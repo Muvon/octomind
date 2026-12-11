@@ -1,5 +1,97 @@
 # Changelog
 
+## [0.79.0] - 2026-12-11
+
+Sessions surface spending and usage; async tools support handoff and waiting, eligible ACP agents run in-process, and telemetry reporting includes log-only mode.
+
+### 🚨 Breaking Changes
+
+- **telemetry**: expand telemetry reporting and add log-only mode `b5afd5e3`
+
+### ✨ New Features & Enhancements
+
+- **async-tools**: support asynchronous tool handoff and wait `988bf61b`
+- **effort**: propagate reasoning effort through sessions and tap `048969ba`
+- **session**: show spending-aware session meter updates `330f197e`
+- **session**: show session usage before later turns `a9ac4c3c`
+- **truncation**: report script-call coverage in truncation notices `c8b5d1ff`
+- **telemetry**: report sanitized panic locations in telemetry `5664c2e3`
+- **acp**: host eligible ACP agents in process `b6915679`
+- **ids**: generate scoped word-based identifiers `a7dde828`
+- **tui**: show aggregated session spend in the TUI `bc4beea5`
+
+### 🔧 Improvements & Optimizations
+
+- **dev**: expand the dev validation target `659ec6aa`
+- **session**: preserve trailing newlines in session log fixtures `15c5d2d5`
+- **session**: route session background work through shared registry `bac13aef`
+- **workflow**: cover an empty role in every block kind `7b9efdb4`
+- **ci**: install unzip on Windows runners `598c54ba`
+- **directories**: isolate last-holder deletion assertion `c9c8692c`
+- **mcp**: extract local tool name validation `d14fb6cd`
+- **mcp**: gate platform-specific and HOME-dependent tests `8b9b482c`
+- **tool-result**: verify inbox frames use the session name `108390ba`
+- **tests**: cover session, completion, and run-dir cases `706d5af6`
+- **session**: tie probe children to their owning tests `cf9078ae`
+- **session**: cover tool display, local tools and MCP config output `0e865146`
+- **mcp**: cover capability activation and skill lookup `b62245fb`
+- **session**: test monitor lifetimes and plugin help output `bb7381ee`
+- **session**: cover command and share upload behavior `e1421d5f`
+- **session**: cover session history and input edge cases `cfa0974c`
+- **session**: validate optional Windows OS info fields `07e940ef`
+- **tap-scaffold**: compare resolved tap link targets `0dbdcaf2`
+- **chat**: expand chat interaction regression coverage `406197b9`
+- **skill**: cover skill retirement and project lookup `3f56e674`
+- **tap**: cover tap workflow and readonly behavior `982a99b0`
+- **display**: cover display helper behavior `f74bffb5`
+- **report**: test period aggregation behavior `de23da80`
+- **mcp**: cover on-demand health checks `0f0d816d`
+- **completion**: verify request defaults and setter outcomes `206b4736`
+- **persistence**: test legacy metadata and withdrawal reconstruction `952cc202`
+- **compression**: cover failed detached fold handoffs `479e7ae0`
+- **delegation-context**: test cache vector encoding and validation `9fb77054`
+- **login**: test account email labels `efd1a7de`
+- **configure**: cover config subcommand behavior `20dbc2b5`
+- **tap-scaffold**: cover tap scaffold initialization behavior `96aa9ead`
+- **acp**: cover inbox turns and disconnected elicitation `7fba554e`
+- **directories**: add sandbox data-directory test support `33a3eed7`
+- **tests**: centralize test data-directory isolation `77cd477a`
+
+### 🐛 Bug Fixes & Stability
+
+- **providers**: compare async results by response position `d4de4fac`
+- **workflow**: reject an empty step role at validation time `12a5b096`
+- **workflow**: update comment for billed Timeout attempts `982f6a78`
+- **workflow**: count spent cost of timed-out parallel attempts `e6d7cc10`
+- **tag-parsing**: reject tags with empty version or invalid format `7d3a9f7e`
+- exclude compression summaries from replies `bcce5e68`
+- **config**: handle concurrent first-run config creation `49dd3b28`
+- **utils**: retry transient Windows atomic replace failures `544cc907`
+- **session**: move title-store writes off Tokio workers `6b4a9d33`
+- **mcp**: omit empty OAuth error descriptions `55d6b981`
+- fix token chunking and workflow error handling `6293e6db`
+- restart request animation and count full-text tokens `6909637b`
+- **mcp**: revoke the stored token instead of server name `f13b95ce`
+- fix atomic state writes and refresh tool usage `f7116883`
+- **commands**: accept any-case --markdown-theme and save it lowercase `3a45ac2b`
+- **token-counter**: apply model-specific OpenAI image billing rules `826a8504`
+- **image-tokens**: price image tokens using model billing rules `33d4d4f0`
+- **session**: calculate image tokens from processed dimensions `ca754019`
+- expose session naming without server feature `41e3ab64`
+- **tool-result-processor**: record session meter after follow-up checks `af4f0032`
+- **tools**: accept legacy edit text keys `9f742b7e`
+- **tools**: recognize renamed edit argument fields `6a59a65a`
+- **telemetry**: attribute telemetry to individual sessions `d2d43f05`
+- **mcp/code**: format multiline text lists as separate entries `295d767d`
+- **session**: handle token limits and compaction usage `61dbe926`
+- **monitors**: ignore persistent monitors when awaiting work `13dedacf`
+- retry reasoning-consumed empty completions `66082804`
+- **orchestration**: omit relaunch guidance from failure messages `161a3f91`
+
+### 🔄 Other Changes
+
+8 maintenance, dependency, and tooling updates not listed individually.
+
 ## [0.78.0] - 2026-12-06
 
 Terminal plugins now render typed views and standing blocks; benchmark comparisons include charts, while workflow totals include failed attempts and timed-out step costs.

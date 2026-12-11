@@ -436,6 +436,9 @@ fn parse_naive_time(s: &str) -> Result<NaiveTime> {
 	};
 
 	let parts: Vec<&str> = s.split(':').collect();
+	if parts.len() > 3 {
+		bail!("invalid time '{s}': expected H[:MM[:SS]]");
+	}
 	let mut hour: u32 = parts.first().ok_or_else(|| anyhow::anyhow!("invalid time"))?.parse()?;
 	let minute: u32 = parts.get(1).unwrap_or(&"0").parse()?;
 	let second: u32 = parts.get(2).unwrap_or(&"0").parse()?;

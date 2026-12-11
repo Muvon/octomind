@@ -503,6 +503,10 @@ fn parse_when_rejects_malformed_input() {
 	assert!(parse_when("not a time").is_err());
 	assert!(parse_when("2026-13-01 10:00").is_err(), "month out of range");
 	assert!(parse_when("2026-03-22").is_err(), "date without a time part");
+	assert!(
+		parse_when("10:30:15:99").is_err(),
+		"invalid time '10:30:15:99': expected H[:MM[:SS]]"
+	);
 }
 
 // --- parse_time_of_day: future-today branch ---------------------------------

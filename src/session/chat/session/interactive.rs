@@ -500,7 +500,8 @@ pub async fn run_interactive_session(args: &super::params::GenericSessionArgs, c
 
 					// Pop the first pending inbox message (background agent, schedule, skill, /prompt).
 					// If one is ready, skip user input entirely and process it immediately.
-					let pending_msg = pop_inbox_message(&chat_session, &current_config, operation_rx.clone()).await?;
+					let pending_msg =
+						pop_inbox_message(&mut chat_session, &current_config, operation_rx.clone()).await?;
 					let mut injected_source = pending_msg.as_ref().map(|msg| msg.source.clone());
 
 					// Calculate current context tokens for display
@@ -781,7 +782,7 @@ pub async fn run_interactive_session(args: &super::params::GenericSessionArgs, c
 						crate::mcp::orchestration::flush_due_to_inbox(&current_config);
 						if crate::session::inbox::has_inbox_messages() {
 							if let Some(msg) =
-								pop_inbox_message(&chat_session, &current_config, operation_rx.clone()).await?
+								pop_inbox_message(&mut chat_session, &current_config, operation_rx.clone()).await?
 							{
 								log_debug!("Processing inbox message from {:?}", msg.source);
 								crate::session::inbox::display_injected_input(&msg, &current_config);
@@ -1396,13 +1397,25 @@ fn print_turn_summary(elapsed: std::time::Duration) {
 /// transcript, so a background job result is shaped here, while its delivery
 /// is still intact, rather than in `ChatSession::add_inbox_batch`.
 async fn pop_inbox_message(
-	chat_session: &ChatSession,
+	chat_session: &mut ChatSession,
 	config: &Config,
 	_operation_cancelled: tokio::sync::watch::Receiver<bool>,
 ) -> Result<Option<crate::session::inbox::InboxMessage>> {
-	let Some(mut msg) = crate::session::inbox::try_pop_inbox_message() else {
+	let Some(msg) = crate::session::inbox::try_pop_inbox_message() else {
 		return Ok(None);
 	};
+	let mut one = vec![msg];
+	let delivered = one[0].clone();
+	let jobs =
+		crate::session::chat::response::tool_execution::add_late_tool_results(&mut one, chat_session, config).await?;
+	if one.is_empty() {
+		// The human still gets to see the job's output before it becomes a tool result.
+		crate::session::inbox::display_injected_input(&delivered, config);
+		one.push(crate::session::chat::response::tool_execution::late_results_note(&jobs));
+	}
+	let mut msg = one
+		.pop()
+		.expect("a converted delivery leaves the note that starts the turn");
 	shape_background_deliveries(std::slice::from_mut(&mut msg), chat_session, config).await?;
 	Ok(Some(msg))
 }

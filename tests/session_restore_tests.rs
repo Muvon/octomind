@@ -64,6 +64,8 @@ mod session_restore_tests {
 			thinking: None,
 			id: None,
 			script_calls: Vec::new(),
+
+			tool_result_status: None,
 		}
 	}
 

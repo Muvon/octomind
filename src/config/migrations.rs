@@ -250,6 +250,11 @@ fn plan() -> MigrationPlan {
 				to: 37,
 				apply: |doc, template| add_compression_switch(doc, template, "plan"),
 			},
+			VersionMigration {
+				from: 37,
+				to: 38,
+				apply: add_v38_async_tool_calls,
+			},
 		],
 	)
 	.with_missing_version(0)
@@ -869,6 +874,29 @@ fn add_compression_switch(
 		"user config",
 	)?;
 	merge_missing(compression, template_compression, key)
+}
+
+/// v38: the two `[mcp]` keys that switch async tool calls on. Off by default,
+/// so a config that never heard of them keeps its calls holding the turn.
+fn add_v38_async_tool_calls(document: &mut toml_edit::DocumentMut, template: &toml_edit::DocumentMut) -> Result<()> {
+	let template_mcp = required_table(template.as_table(), "mcp", "embedded config")?;
+	if let Some(inline) = document.get_mut("mcp").and_then(toml_edit::Item::as_inline_table_mut) {
+		for key in ["async_yield_seconds", "async_max_wait_seconds"] {
+			if !inline.contains_key(key) {
+				let value = template_mcp
+					.get(key)
+					.and_then(toml_edit::Item::as_integer)
+					.with_context(|| format!("embedded config must contain an integer 'mcp.{key}'"))?;
+				inline.insert(key, toml_edit::Value::from(value));
+			}
+		}
+		return Ok(());
+	}
+	let mcp = ensure_table(document.as_table_mut(), template.as_table(), "mcp", "user config")?;
+	for key in ["async_yield_seconds", "async_max_wait_seconds"] {
+		merge_missing(mcp, template_mcp, key)?;
+	}
+	Ok(())
 }
 
 fn add_v26_model_timeouts_and_transport(

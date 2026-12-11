@@ -389,6 +389,32 @@ pub fn ask_line(question: &str) -> Option<Option<String>> {
 	Some(answer.recv().ok().flatten())
 }
 
+/// Woken whenever the input thread queues a message for a busy session: a
+/// `wait` call the agent is holding ends on it.
+static TYPED: tokio::sync::Notify = tokio::sync::Notify::const_new();
+
+/// Queued a message the agent has not read yet. `notify_one` keeps a permit
+/// for a hold that starts listening later, so none is missed.
+pub(super) fn note_typed() {
+	TYPED.notify_one();
+}
+
+/// Ends when the user queues a message for the session the caller runs in.
+pub async fn typed_wake() {
+	TYPED.notified().await;
+}
+
+/// Whether a plain message the running turn can take now is queued for the
+/// session the caller runs in. Nothing is taken: `take_typed_messages` does
+/// that, where the turn adds its next results.
+pub fn has_typed_messages() -> bool {
+	let session = crate::session::context::current_session_id();
+	with_screen(|screen| {
+		session.as_deref() == Some(screen.session.as_str()) && screen.queue.front().is_some_and(Queued::joins_turn)
+	})
+	.unwrap_or(false)
+}
+
 /// Messages typed while the agent worked, for the running turn to take now.
 /// Only plain chat at the front of the queue joins, so nothing overtakes a
 /// queued command; each one is echoed into the transcript as it is taken.

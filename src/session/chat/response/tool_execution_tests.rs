@@ -845,6 +845,7 @@ async fn image_results_bypass_text_only_rebuilding_and_deduplication() {
 			tool_name: "screenshot".into(),
 			tool_id: format!("call-{index}"),
 			script_calls: Vec::new(),
+			async_call: None,
 			result: serde_json::from_value(serde_json::json!({"content": [
 				{"type": "text", "text": "identical caption\n".repeat(500)},
 				{"type": "image", "data": data, "mimeType": "image/png"}
@@ -1689,4 +1690,405 @@ async fn missing_delegation_log_does_not_abort_the_tool_batch() {
 	})
 	.await;
 	crate::session::context::cleanup_session(&sid);
+}
+
+/// Role, tool call id and text of every message of a recorded request.
+fn sent_messages(request: &serde_json::Value) -> Vec<(String, String, String)> {
+	request["messages"]
+		.as_array()
+		.expect("request messages")
+		.iter()
+		.map(|message| {
+			let text = match &message["content"] {
+				serde_json::Value::Array(parts) => parts.iter().filter_map(|part| part["text"].as_str()).collect(),
+				content => content.as_str().unwrap_or_default().to_string(),
+			};
+			(
+				message["role"].as_str().unwrap_or_default().to_string(),
+				message["tool_call_id"].as_str().unwrap_or_default().to_string(),
+				text,
+			)
+		})
+		.collect()
+}
+
+/// A call the session has left running on its own (`TEST_SESSION`).
+#[cfg(unix)]
+fn handed_off_calls() -> bool {
+	crate::session::shell_jobs::has_async_calls_for_session(TEST_SESSION)
+}
+
+/// A slow call handed off by its round goes on holding its place in the turn's
+/// order, and a model that cannot be sent a late result gets the job's output
+/// as its delivery: once, as text, with no second result for the call.
+#[tokio::test]
+#[serial_test::serial]
+#[cfg(unix)]
+async fn test_a_handed_off_call_keeps_its_place_and_reports_as_a_job() {
+	crate::session::async_tools_for_tests(Some(false));
+	let tmp = tempfile::tempdir().expect("tempdir");
+	let log = tmp.path().join("order.log");
+	write_local_tool(
+		tmp.path(),
+		"handedoffslow",
+		&format!(
+			"#!/bin/sh\n# @description Slow write.\nsleep 3\necho slow >> '{}'\necho 'slow done'\n",
+			log.display()
+		),
+	);
+	write_local_tool(
+		tmp.path(),
+		"handedofffast",
+		&format!(
+			"#!/bin/sh\n# @description Fast write.\necho fast >> '{}'\necho 'fast done'\n",
+			log.display()
+		),
+	);
+	let mut config = template_config();
+	config.mcp.async_yield_seconds = 1;
+	crate::session::context::with_session_id(TEST_SESSION.to_string(), async {
+		crate::session::context::init_session_services("assistant", Default::default());
+		crate::mcp::workdir::set_session_working_directory(tmp.path().to_path_buf());
+
+		let mut session = ChatSession::for_tests(Vec::new());
+		let mut processor = ToolProcessor::new();
+		let mut context = main_session_context(&mut session, &mut processor);
+		let (_tx, rx) = tokio::sync::watch::channel(false);
+		let call = |name: &str, id: &str| crate::mcp::McpToolCall {
+			tool_name: name.to_string(),
+			parameters: serde_json::json!({}),
+			tool_id: id.to_string(),
+		};
+
+		// The round is answered long before the call ends, and the call goes on.
+		let started = std::time::Instant::now();
+		let (first, _) = execute_tools_in_context(
+			vec![call("handedoffslow", "w1")],
+			&mut context,
+			&config,
+			Some(rx.clone()),
+			OutputMode::NonInteractive,
+		)
+		.await
+		.expect("local tool execution");
+		assert!(
+			started.elapsed() < std::time::Duration::from_secs(2),
+			"the round waited for the call: {:?}",
+			started.elapsed()
+		);
+		assert_eq!(first.len(), 1);
+		let notice = first[0].extract_content();
+		assert!(notice.starts_with("Still running in the background as job"), "{notice}");
+		assert!(first[0].async_call.is_none());
+		assert!(handed_off_calls());
+
+		// A later write waits for the handed-off one, as it would inside one round.
+		let (second, _) = execute_tools_in_context(
+			vec![call("handedofffast", "w2")],
+			&mut context,
+			&config,
+			Some(rx.clone()),
+			OutputMode::NonInteractive,
+		)
+		.await
+		.expect("local tool execution");
+		assert_eq!(second.len(), 1);
+		assert_eq!(second[0].extract_content(), "fast done");
+		crate::session::chat::response::tool_result_processor::add_tool_results(&first, &mut session, &config)
+			.expect("the notice joins the transcript");
+
+		tokio::time::timeout(std::time::Duration::from_secs(20), async {
+			while handed_off_calls() {
+				tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+			}
+		})
+		.await
+		.expect("the handed-off call ends");
+		let deliveries: Vec<_> = std::iter::from_fn(crate::session::inbox::try_pop_inbox_message).collect();
+		assert_eq!(deliveries.len(), 1, "{}", deliveries[0].content);
+		assert!(deliveries[0].content.contains("slow done"), "{}", deliveries[0].content);
+
+		session
+			.add_inbox_batch(deliveries, &config, rx)
+			.await
+			.expect("the delivery joins the transcript");
+		let tools: Vec<&crate::session::Message> = session
+			.session
+			.messages
+			.iter()
+			.filter(|message| message.role == "tool")
+			.collect();
+		assert_eq!(tools.len(), 1);
+		assert!(tools[0].tool_result_status.is_none());
+		assert!(session
+			.session
+			.messages
+			.iter()
+			.any(|message| message.role == "user" && message.content.contains("slow done")));
+
+		crate::session::context::cleanup_session(&TEST_SESSION.to_string());
+	})
+	.await;
+	assert_eq!(std::fs::read_to_string(&log).expect("order log"), "slow\nfast\n");
+	crate::session::async_tools_for_tests(None);
+}
+
+/// The lifecycle as a model that takes async results natively sees it: the
+/// call's first result says it runs, a `wait` call is held until the call's
+/// result arrives, and that result follows as the call's late result — in the
+/// transcript and in the request that follows, with no job text in between.
+#[tokio::test]
+#[serial_test::serial]
+#[cfg(unix)]
+async fn test_a_wait_call_is_answered_with_the_result_that_arrived() {
+	use octolib::llm::ToolResultStatus;
+
+	let _guard = crate::session::chat::test_support::ENV_LOCK.lock().await;
+	let _env = crate::session::chat::test_support::EnvGuard::new(&["OLLAMA_API_URL"]);
+	let (url, requests) = crate::session::chat::test_support::spawn_recording_stub(vec![
+		crate::session::chat::test_support::final_response("all green"),
+	])
+	.await;
+	std::env::set_var("OLLAMA_API_URL", &url);
+	crate::session::async_tools_for_tests(Some(true));
+
+	let tmp = tempfile::tempdir().expect("tempdir");
+	write_local_tool(
+		tmp.path(),
+		"waitslow",
+		"#!/bin/sh\n# @description Slow test run.\nsleep 3\necho '227 passed, 1 failed'\n",
+	);
+	let mut config = crate::session::chat::test_support::fake_provider_config();
+	config.mcp.async_yield_seconds = 1;
+	crate::session::context::with_session_id(TEST_SESSION.to_string(), async {
+		crate::session::context::init_session_services("assistant", Default::default());
+		crate::mcp::workdir::set_session_working_directory(tmp.path().to_path_buf());
+
+		let mut session = crate::session::chat::test_support::fake_session("run the tests");
+		let mut processor = ToolProcessor::new();
+		let (_tx, rx) = tokio::sync::watch::channel(false);
+		let call = |name: &str, id: &str, parameters: serde_json::Value| crate::mcp::McpToolCall {
+			tool_name: name.to_string(),
+			parameters,
+			tool_id: id.to_string(),
+		};
+		let made_call = |name: &str, id: &str| crate::session::Message {
+			role: "assistant".to_string(),
+			tool_calls: Some(serde_json::json!([{
+				"id": id, "type": "function", "function": {"name": name, "arguments": "{}"}
+			}])),
+			..Default::default()
+		};
+
+		// The slow call is handed off: its first result says it runs.
+		let (first, _) = execute_tools_in_context(
+			vec![call("waitslow", "w1", serde_json::json!({}))],
+			&mut main_session_context(&mut session, &mut processor),
+			&config,
+			Some(rx.clone()),
+			OutputMode::NonInteractive,
+		)
+		.await
+		.expect("local tool execution");
+		assert_eq!(first.len(), 1);
+		let running = first[0].async_call.clone().expect("a running result");
+		assert_eq!(running.status, ToolResultStatus::Running);
+		assert_eq!(
+			first[0].extract_content(),
+			format!("`waitslow` is still running as job `{}`.", running.key)
+		);
+		session.session.messages.push(made_call("waitslow", "w1"));
+		crate::session::chat::response::tool_result_processor::add_tool_results(&first, &mut session, &config)
+			.expect("the running result joins the transcript");
+
+		// The wait call is held until the slow call's result arrives.
+		let held_from = std::time::Instant::now();
+		let (waited, _) = execute_tools_in_context(
+			vec![call("wait", "w2", serde_json::json!({"timeout_seconds": 600}))],
+			&mut main_session_context(&mut session, &mut processor),
+			&config,
+			Some(rx.clone()),
+			OutputMode::NonInteractive,
+		)
+		.await
+		.expect("the wait call");
+		assert_eq!(waited.len(), 1);
+		assert_eq!(waited[0].extract_content(), "A result arrived.");
+		assert!(
+			held_from.elapsed() >= std::time::Duration::from_millis(1500),
+			"the wait call was not held: {:?}",
+			held_from.elapsed()
+		);
+
+		// The follow-up request carries the wait answer, then the late result.
+		session.session.messages.push(made_call("wait", "w2"));
+		crate::session::chat::response::tool_result_processor::process_tool_results(
+			waited,
+			10,
+			&mut session,
+			&config,
+			"assistant",
+			rx,
+		)
+		.await
+		.expect("follow-up round trip");
+
+		let results: Vec<(&str, &str, Option<ToolResultStatus>)> = session
+			.session
+			.messages
+			.iter()
+			.filter(|message| message.role == "tool")
+			.map(|message| {
+				(
+					message.tool_call_id.as_deref().unwrap_or_default(),
+					message.content.as_str(),
+					message.tool_result_status,
+				)
+			})
+			.collect();
+		let receipt = format!("`waitslow` is still running as job `{}`.", running.key);
+		assert_eq!(
+			results,
+			vec![
+				("w1", receipt.as_str(), Some(ToolResultStatus::Running)),
+				("w2", "A result arrived.", None),
+				("w1", "227 passed, 1 failed", Some(ToolResultStatus::Completed)),
+			]
+		);
+		assert!(
+			session
+				.session
+				.messages
+				.iter()
+				.all(|message| !message.content.contains("Background job")),
+			"the wait answer starts the turn: no note"
+		);
+
+		let requests = requests.lock().expect("captured").clone();
+		assert_eq!(requests.len(), 1);
+		let sent = sent_messages(&requests[0]);
+		let position = |id: &str, text: &str| {
+			sent.iter()
+				.position(|(role, call_id, content)| role == "tool" && call_id == id && content == text)
+				.unwrap_or_else(|| panic!("{id} {text:?} is sent: {sent:?}"))
+		};
+		assert!(position("w2", "A result arrived.") < position("w1", "227 passed, 1 failed"));
+		assert!(
+			sent.iter().all(|(_, _, content)| !content.contains("<background_job")),
+			"no job text is sent: {sent:?}"
+		);
+
+		crate::session::context::cleanup_session(&TEST_SESSION.to_string());
+	})
+	.await;
+	crate::session::async_tools_for_tests(None);
+}
+
+/// A `wait` call next to another call is answered at once: holding it would
+/// delay that call's first result. It keeps its place among the results.
+#[tokio::test]
+#[serial_test::serial]
+#[cfg(unix)]
+async fn test_a_wait_call_next_to_another_call_is_answered_at_once() {
+	let tmp = tempfile::tempdir().expect("tempdir");
+	write_local_tool(
+		tmp.path(),
+		"besidewait",
+		"#!/bin/sh\n# @description Quick write.\necho 'quick done'\n",
+	);
+	let mut config = template_config();
+	config.mcp.async_yield_seconds = 1;
+	crate::session::context::with_session_id(TEST_SESSION.to_string(), async {
+		crate::session::context::init_session_services("assistant", Default::default());
+		crate::mcp::workdir::set_session_working_directory(tmp.path().to_path_buf());
+
+		let mut session = ChatSession::for_tests(Vec::new());
+		let mut processor = ToolProcessor::new();
+		let mut context = main_session_context(&mut session, &mut processor);
+		let (_tx, rx) = tokio::sync::watch::channel(false);
+		let call = |name: &str, id: &str, parameters: serde_json::Value| crate::mcp::McpToolCall {
+			tool_name: name.to_string(),
+			parameters,
+			tool_id: id.to_string(),
+		};
+
+		let started = std::time::Instant::now();
+		let (results, _) = execute_tools_in_context(
+			vec![
+				call("wait", "q1", serde_json::json!({"timeout_seconds": 600})),
+				call("besidewait", "q2", serde_json::json!({})),
+			],
+			&mut context,
+			&config,
+			Some(rx),
+			OutputMode::NonInteractive,
+		)
+		.await
+		.expect("tool execution");
+		assert!(started.elapsed() < std::time::Duration::from_secs(1));
+
+		let answered: Vec<(&str, String)> = results
+			.iter()
+			.map(|result| (result.tool_id.as_str(), result.extract_content()))
+			.collect();
+		assert_eq!(
+			answered,
+			vec![
+				("q1", "No call is running.".to_string()),
+				("q2", "quick done".to_string())
+			]
+		);
+
+		crate::session::context::cleanup_session(&TEST_SESSION.to_string());
+	})
+	.await;
+}
+
+/// A round of nothing but `wait` is a round like any other for the repeat
+/// stop: a model that keeps asking while nothing runs is stopped.
+#[tokio::test]
+#[serial_test::serial]
+async fn test_wait_rounds_with_nothing_running_count_for_the_repeat_stop() {
+	crate::session::async_tools_for_tests(Some(true));
+	let mut config = template_config();
+	config.mcp.async_yield_seconds = 1;
+	config.max_identical_rounds = 3;
+	crate::session::context::with_session_id(TEST_SESSION.to_string(), async {
+		crate::session::context::init_session_services("assistant", Default::default());
+
+		let mut session = ChatSession::for_tests(Vec::new());
+		let mut processor = ToolProcessor::new();
+		let (_tx, rx) = tokio::sync::watch::channel(false);
+		let wait = |id: &str| crate::mcp::McpToolCall {
+			tool_name: "wait".to_string(),
+			parameters: serde_json::json!({}),
+			tool_id: id.to_string(),
+		};
+
+		for round in 1..=3 {
+			let mut context = main_session_context(&mut session, &mut processor);
+			let (results, _) = execute_tools_in_context(
+				vec![wait("w1")],
+				&mut context,
+				&config,
+				Some(rx.clone()),
+				OutputMode::NonInteractive,
+			)
+			.await
+			.expect("the wait call");
+			assert_eq!(results.len(), 1);
+			assert_eq!(results[0].extract_content(), "No call is running.");
+			let ToolExecutionContext::MainSession { round_stop, .. } = context else {
+				panic!("a main-session round");
+			};
+			assert!(
+				matches!(round_stop, Some(RoundStop::RepeatedRounds(3))) == (round == 3),
+				"round {round}"
+			);
+		}
+
+		crate::session::context::cleanup_session(&TEST_SESSION.to_string());
+	})
+	.await;
+	crate::session::async_tools_for_tests(None);
 }

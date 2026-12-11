@@ -70,6 +70,7 @@ fn test_summarize_simple_conversation() {
 			thinking: None,
 			id: None,
 			script_calls: Vec::new(),
+			tool_result_status: None,
 		},
 		Message {
 			role: "assistant".to_string(),
@@ -86,6 +87,7 @@ fn test_summarize_simple_conversation() {
 			thinking: None,
 			id: None,
 			script_calls: Vec::new(),
+			tool_result_status: None,
 		},
 	];
 

@@ -39,6 +39,7 @@ fn test_automatic_cache_markers() {
 			thinking: None,
 			id: None,
 			script_calls: Vec::new(),
+			tool_result_status: None,
 		},
 		Message {
 			role: "user".to_string(),
@@ -55,6 +56,7 @@ fn test_automatic_cache_markers() {
 			thinking: None,
 			id: None,
 			script_calls: Vec::new(),
+			tool_result_status: None,
 		},
 	];
 

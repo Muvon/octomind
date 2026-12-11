@@ -359,8 +359,14 @@ async fn monitor_lists_and_stops_a_background_task() {
 	crate::session::context::with_session_id(sid.clone(), async {
 		init_for_session();
 		let key = "job1-2".to_string();
-		let (stop, claim) =
-			crate::session::shell_jobs::register_task_for_session(&sid, "octofs", &key, "shell: cargo test");
+		let (stop, claim) = crate::session::shell_jobs::register_async_call_for_session(
+			&sid,
+			"octofs",
+			&key,
+			"shell: cargo test",
+			"shell",
+			"toolu_1",
+		);
 		crate::session::shell_jobs::set_status_for_claim(
 			&sid,
 			&key,

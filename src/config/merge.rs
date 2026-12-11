@@ -155,6 +155,8 @@ impl Config {
 			servers: enabled_servers,
 			allowed_tools: patched_allowed_tools.clone(),
 			code_mode: self.mcp.code_mode,
+			async_yield_seconds: self.mcp.async_yield_seconds,
+			async_max_wait_seconds: self.mcp.async_max_wait_seconds,
 		};
 
 		// Patch the role entry in role_map so downstream readers of

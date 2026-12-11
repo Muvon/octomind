@@ -75,6 +75,11 @@ struct WatchedResource {
 	outage_since: Option<std::time::Instant>,
 	/// An MCP task, not a resource: nothing to read, its poller delivers it.
 	task: bool,
+	/// A tool call that outlives its round, as the model made it: the tool's
+	/// name and the id its results are sent under. Such a job ends with a typed
+	/// result for the transcript (`deliver_async_call_for_session`), not only a
+	/// text delivery.
+	typed_call: Option<(String, String)>,
 	/// Latest status an observer saw for it.
 	status: Option<String>,
 	/// The task poller's stop signal. `true` asks the poller to cancel the task
@@ -114,6 +119,22 @@ static WATCHED: RwLock<Option<HashMap<String, HashMap<String, WatchedResource>>>
 
 // session id -> completions waiting for turn end.
 static COMPLETED: RwLock<Option<HashMap<String, Vec<CompletedJob>>>> = RwLock::new(None);
+
+// session id -> the typed result of each async tool call that finished, kept
+// whole until the inbox message carrying it reaches the transcript.
+static ASYNC_RESULTS: RwLock<Option<HashMap<String, HashMap<String, crate::mcp::McpToolResult>>>> = RwLock::new(None);
+
+/// A call a round answered with a running result while it keeps running.
+struct DetachedCall {
+	/// Whether the round took its tool for a read.
+	read_only: bool,
+	/// Closes when the call ends, however it ends.
+	finished: tokio::sync::watch::Receiver<()>,
+}
+
+// session id -> the calls its rounds handed off. They still hold the place
+// their kind of call held in their round (see `detached_calls_for_session`).
+static DETACHED: RwLock<Option<HashMap<String, Vec<DetachedCall>>>> = RwLock::new(None);
 
 // Source of each registration's identity.
 static REGISTRATIONS: AtomicU64 = AtomicU64::new(0);
@@ -214,26 +235,32 @@ fn note_watched(server_name: &str, server: Option<Arc<McpServerConfig>>, result:
 		return;
 	};
 	for (uri, label) in links {
-		register(&session_id, server_name, &uri, &label, None, server.clone());
+		register(&session_id, server_name, &uri, &label, None, server.clone(), None);
 	}
 }
 
 /// Register a job by its server's name alone: nothing to reconnect to once the
 /// connection it was registered under is gone.
 pub fn register_for_session(session_id: &str, server_name: &str, uri: &str, label: &str) {
-	register(session_id, server_name, uri, label, None, None);
+	register(session_id, server_name, uri, label, None, None, None);
 }
 
-/// Register an MCP task. Returns its stop signal for the poller — it turns true
-/// when the task is to be cancelled on the server (`stop_task_for_session`,
-/// session teardown) and closes when the entry is dropped, which only ends the
-/// polling — and the registration's claim, both from the same insertion so the
-/// poller never acts on a registration other than the one it was started for.
-pub(crate) fn register_task_for_session(
+/// Register a tool call that keeps running after its round answered with a
+/// running result: a server's task, or a slow call octomind itself yielded.
+/// The model's call is what the job's result comes back as, so the entry keeps
+/// the tool's name and the call's id. Returns the call's stop signal — it
+/// turns true when the call is to be cancelled where it runs
+/// (`stop_task_for_session`, session teardown) and closes when the entry is
+/// dropped, which only ends the tracking — and the registration's claim, both
+/// from the same insertion so nobody acts on a registration other than the one
+/// it was started for.
+pub(crate) fn register_async_call_for_session(
 	session_id: &str,
 	server_name: &str,
 	key: &str,
 	label: &str,
+	tool_name: &str,
+	tool_id: &str,
 ) -> (tokio::sync::watch::Receiver<bool>, Claim) {
 	let (stop_tx, stop_rx) = tokio::sync::watch::channel(false);
 	let claim = register(
@@ -243,6 +270,7 @@ pub(crate) fn register_task_for_session(
 		label,
 		Some(std::sync::Arc::new(stop_tx)),
 		None,
+		Some((tool_name.to_string(), tool_id.to_string())),
 	);
 	(stop_rx, claim)
 }
@@ -254,6 +282,7 @@ fn register(
 	label: &str,
 	stop: Option<std::sync::Arc<tokio::sync::watch::Sender<bool>>>,
 	server: Option<Arc<McpServerConfig>>,
+	typed_call: Option<(String, String)>,
 ) -> Claim {
 	let claim = Claim {
 		registration: REGISTRATIONS.fetch_add(1, Ordering::Relaxed),
@@ -277,6 +306,7 @@ fn register(
 				task: stop.is_some(),
 				status: None,
 				stop,
+				typed_call,
 			},
 		);
 	claim
@@ -447,13 +477,37 @@ pub(crate) fn deliver_for_session(session_id: &str, uri: &str, body: &str, claim
 		|watched| watched.registration == claim.registration,
 		body,
 		Some(open_tag),
+		None,
+	)
+}
+
+/// Deliver the result of a tool call that outlived its round, as the call's
+/// typed late result: the whole MCP result, so structured content reaches the
+/// model as it would have on time. `body` is the same result as text, for a
+/// model that cannot be sent a late result. False on a stale claim, like any
+/// delivery.
+pub(crate) fn deliver_async_call_for_session(
+	session_id: &str,
+	uri: &str,
+	body: &str,
+	claim: Claim,
+	open_tag: &str,
+	result: &CallToolResult,
+) -> bool {
+	finalize_for_session(
+		session_id,
+		uri,
+		|watched| watched.registration == claim.registration,
+		body,
+		Some(open_tag),
+		Some(result),
 	)
 }
 
 /// Bank a resource once its update has arrived, without queueing a delivery.
 /// Returns true if it was watched.
 pub fn complete_for_session(session_id: &str, uri: &str, body: &str) -> bool {
-	finalize_for_session(session_id, uri, |_| true, body, None)
+	finalize_for_session(session_id, uri, |_| true, body, None, None)
 }
 
 /// Finish one registration under the registry lock: `admit` revalidates that the
@@ -469,6 +523,7 @@ fn finalize_for_session(
 	admit: impl Fn(&WatchedResource) -> bool,
 	body: &str,
 	open_tag: Option<&str>,
+	content: Option<&CallToolResult>,
 ) -> bool {
 	let mut guard = WATCHED.write().unwrap();
 	let Some(jobs) = guard.as_mut().and_then(|registry| registry.get_mut(session_id)) else {
@@ -487,6 +542,44 @@ fn finalize_for_session(
 		);
 	}
 	let watched = jobs.remove(uri).expect("admitted under the same lock");
+	// A typed call's result is kept whole for the transcript to send as the
+	// call's late result. Whether it failed is the result's own flag, never
+	// read off its text; a job that ended without one (stopped, tracking lost)
+	// is judged by its delivery tag.
+	if let Some((tool_name, tool_id)) = &watched.typed_call {
+		let failed = content
+			.map(|result| result.is_error == Some(true))
+			.unwrap_or_else(|| open_tag.is_some_and(|tag| tag.contains(DELIVERY_ERROR_ATTR)));
+		let result = match content {
+			Some(result) => result.clone(),
+			None if failed => CallToolResult::error(vec![ContentBlock::text(body)]),
+			None => CallToolResult::success(vec![ContentBlock::text(body)]),
+		};
+		let status = if failed {
+			octolib::llm::ToolResultStatus::Failed
+		} else {
+			octolib::llm::ToolResultStatus::Completed
+		};
+		ASYNC_RESULTS
+			.write()
+			.unwrap()
+			.get_or_insert_with(HashMap::new)
+			.entry(session_id.to_string())
+			.or_default()
+			.insert(
+				uri.to_string(),
+				crate::mcp::McpToolResult {
+					tool_name: tool_name.clone(),
+					tool_id: tool_id.clone(),
+					result,
+					script_calls: Vec::new(),
+					async_call: Some(crate::mcp::AsyncCall {
+						key: uri.to_string(),
+						status,
+					}),
+				},
+			);
+	}
 	if jobs.is_empty() {
 		if let Some(registry) = guard.as_mut() {
 			registry.remove(session_id);
@@ -614,6 +707,98 @@ pub(crate) fn tracking_lost_for_session(
 	deliver_for_session(session_id, uri, &body, claim, &open_tag)
 }
 
+/// Whether a tool call of this session is still running on its own: what a
+/// `wait` call has to wait for.
+pub fn has_async_calls_for_session(session_id: &str) -> bool {
+	with_jobs(session_id, |jobs| {
+		jobs.values().any(|resource| resource.typed_call.is_some())
+	})
+	.unwrap_or(false)
+}
+
+/// The job a call of the round that started at `since` left running, by the
+/// id the model given the call: what marks that call's first result as a
+/// running one. Only a job registered since then is the call's own, since an
+/// earlier call may share its id. `None` once the job finished.
+pub(crate) fn async_call_for_session(
+	session_id: &str,
+	tool_id: &str,
+	since: SystemTime,
+) -> Option<crate::mcp::AsyncCall> {
+	let is_call = |resource: &WatchedResource| {
+		resource.typed_call.as_ref().is_some_and(|(_, id)| id == tool_id) && resource.started_at >= since
+	};
+	with_jobs(session_id, |jobs| {
+		jobs.iter()
+			.find(|(_, resource)| is_call(resource))
+			.map(|(key, _)| crate::mcp::AsyncCall {
+				key: key.clone(),
+				status: octolib::llm::ToolResultStatus::Running,
+			})
+	})
+	.flatten()
+}
+
+/// Whether a finished call's result is waiting to reach the transcript: what
+/// ends a `wait` before its time limit.
+pub fn has_async_result_for_session(session_id: &str) -> bool {
+	ASYNC_RESULTS
+		.read()
+		.unwrap()
+		.as_ref()
+		.and_then(|results| results.get(session_id))
+		.is_some_and(|results| !results.is_empty())
+}
+
+/// Take the typed result of the async call `key`, for the inbox message that
+/// carries it. `None` once taken, or for a job that is not a tool call.
+pub(crate) fn take_async_result_for_session(session_id: &str, key: &str) -> Option<crate::mcp::McpToolResult> {
+	ASYNC_RESULTS
+		.write()
+		.unwrap()
+		.as_mut()
+		.and_then(|results| results.get_mut(session_id))
+		.and_then(|results| results.remove(key))
+}
+
+/// A call the round answered with a running result while it keeps running.
+/// `read_only` is what the round's barrier took the tool for; `finished` closes
+/// when the call ends, however it ends.
+pub(crate) fn note_detached_call(session_id: &str, read_only: bool, finished: tokio::sync::watch::Receiver<()>) {
+	DETACHED
+		.write()
+		.unwrap()
+		.get_or_insert_with(HashMap::new)
+		.entry(session_id.to_string())
+		.or_default()
+		.push(DetachedCall { read_only, finished });
+}
+
+/// The calls still running from earlier rounds of this session that a call has
+/// to wait for, so the turn's read/write order holds across rounds exactly as
+/// it does inside one: a read must not observe an unfinished earlier write, and
+/// a write must not overtake an earlier read. Each is released when its call
+/// ends. Finished ones are forgotten here.
+pub(crate) fn detached_calls_for_session(session_id: &str, read_only: bool) -> Vec<tokio::sync::watch::Receiver<()>> {
+	let mut guard = DETACHED.write().unwrap();
+	let Some(running) = guard.as_mut().and_then(|registry| registry.get_mut(session_id)) else {
+		return Vec::new();
+	};
+	running.retain(|call| call.finished.has_changed().is_ok());
+	running
+		.iter()
+		.filter(|call| !read_only || !call.read_only)
+		.map(|call| call.finished.clone())
+		.collect()
+}
+
+/// Read the session's outstanding jobs under the registry lock; `None` when
+/// it has none.
+fn with_jobs<T>(session_id: &str, read: impl FnOnce(&HashMap<String, WatchedResource>) -> T) -> Option<T> {
+	let guard = WATCHED.read().unwrap();
+	guard.as_ref().and_then(|registry| registry.get(session_id)).map(read)
+}
+
 /// Test seams: the crate has no tokio `test-util` (paused clock), so a test
 /// marks a registered job as started four hours ago instead of waiting, and
 /// runs out an outage in progress — returning whether there was one, which is
@@ -701,6 +886,12 @@ pub fn clear_for_session(session_id: &str) {
 	}
 	let removed = removed.is_some();
 	if let Some(registry) = COMPLETED.write().unwrap().as_mut() {
+		let _ = registry.remove(session_id);
+	}
+	if let Some(registry) = ASYNC_RESULTS.write().unwrap().as_mut() {
+		let _ = registry.remove(session_id);
+	}
+	if let Some(registry) = DETACHED.write().unwrap().as_mut() {
 		let _ = registry.remove(session_id);
 	}
 	drop(watched);

@@ -14,7 +14,19 @@
 
 // Utilities for model-specific features
 
+use std::collections::HashMap;
+use std::sync::{LazyLock, Mutex};
+use std::time::{Duration, Instant};
+
 use crate::providers::{AiProvider, ProviderFactory};
+
+/// How long a "no" from a provider stands: it is asked again only after that,
+/// so a lookup that keeps failing does not delay every request and every tool
+/// round of the same model. A "yes" is the provider's own to remember.
+const NO_ASYNC_TOOLS_FOR: Duration = Duration::from_secs(600);
+
+// Model string -> when its "no" expires.
+static NO_ASYNC_TOOLS: LazyLock<Mutex<HashMap<String, Instant>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
 
 /// Whether a model may receive image attachments.
 pub fn model_supports_vision(model: &str) -> anyhow::Result<bool> {
@@ -41,6 +53,53 @@ pub fn model_supports_video(model: &str) -> anyhow::Result<bool> {
 		return Ok(true);
 	}
 	Ok(provider.supports_video(&actual_model))
+}
+
+/// Whether the model can be sent the results of async tool calls as Anthropic
+/// defines them (a running result, then the wait tool). Only its provider can
+/// say, for this endpoint: an unknown model and a failed lookup answer false.
+pub async fn model_supports_async_tools(model: &str) -> bool {
+	// The scripted provider of a test has no Models API to ask, so the test states
+	// it itself. Thread-local: a test and its runtime share one thread.
+	#[cfg(test)]
+	if let Some(support) = ASYNC_TOOLS_FOR_TESTS.with(|stated| stated.get()) {
+		return support;
+	}
+	if refused_recently(model) {
+		return false;
+	}
+	let Ok((provider, actual_model)) = ProviderFactory::get_provider_for_model(model) else {
+		return false;
+	};
+	if provider.supports_async_tools(&actual_model).await {
+		return true;
+	}
+	NO_ASYNC_TOOLS
+		.lock()
+		.expect("the memo of unsupported models should be lockable")
+		.insert(model.to_string(), Instant::now() + NO_ASYNC_TOOLS_FOR);
+	false
+}
+
+/// Whether the provider said no to `model` recently enough not to be asked again.
+fn refused_recently(model: &str) -> bool {
+	NO_ASYNC_TOOLS
+		.lock()
+		.expect("the memo of unsupported models should be lockable")
+		.get(model)
+		.is_some_and(|until| *until > Instant::now())
+}
+
+// What a test states about its model's support for async tool results, until
+// reset to `None`.
+#[cfg(test)]
+thread_local! {
+	static ASYNC_TOOLS_FOR_TESTS: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
+#[cfg(test)]
+pub(crate) fn async_tools_for_tests(support: Option<bool>) {
+	ASYNC_TOOLS_FOR_TESTS.with(|stated| stated.set(support));
 }
 
 /// Provider-reported context window (max input tokens) for a model.

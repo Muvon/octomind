@@ -422,6 +422,17 @@ pub fn try_pop_inbox_message() -> Option<InboxMessage> {
 	queue.messages.pop_front()
 }
 
+/// Whether a message shaped as the user's own words is queued for the session:
+/// one ends a `wait` the model is holding, and must not be held past.
+pub(crate) fn user_message_pending(session_id: &str) -> bool {
+	INBOX
+		.read()
+		.unwrap()
+		.as_ref()
+		.and_then(|registry| registry.get(session_id))
+		.is_some_and(|queue| queue.messages.iter().any(|message| !message.source.is_system_managed()))
+}
+
 /// Pop the next pending *system-managed* message for the current session — a
 /// result the running turn may be waiting on (a finished background job, a
 /// monitor batch, a tap reply). Human-shaped injections are left queued: they
@@ -533,10 +544,16 @@ pub fn peek_inbox_preview(session_id: &str) -> Option<String> {
 /// `.await` the notify and be woken the moment a producer pushes a message.
 pub fn get_inbox_notify() -> Option<Arc<Notify>> {
 	let session_id = crate::session::context::current_session_id()?;
+	notify_for_session(&session_id)
+}
+
+/// The same wake-up by explicit session id, for code that holds a `wait` call
+/// and names the session rather than running inside its task-local scope.
+pub(crate) fn notify_for_session(session_id: &str) -> Option<Arc<Notify>> {
 	let guard = INBOX.read().unwrap();
 	guard
 		.as_ref()
-		.and_then(|r| r.get(&session_id))
+		.and_then(|r| r.get(session_id))
 		.map(|q| Arc::clone(&q.notify))
 }
 

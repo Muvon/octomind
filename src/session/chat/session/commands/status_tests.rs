@@ -53,11 +53,13 @@ async fn status_jobs_view_reports_a_task_from_its_polled_status() {
 	let session_id = format!("status-command-task-{}", uuid::Uuid::new_v4());
 	crate::session::context::with_session_id(session_id.clone(), async {
 		let key = "job1-2".to_string();
-		let (_stop, claim) = crate::session::shell_jobs::register_task_for_session(
+		let (_stop, claim) = crate::session::shell_jobs::register_async_call_for_session(
 			&session_id,
 			"octofs-test",
 			&key,
 			"shell: cargo test",
+			"shell",
+			"toolu_1",
 		);
 
 		let data = output_data(handle_status(&["jobs"], &[]).await.expect("status command"));

@@ -105,6 +105,7 @@ pub(super) async fn run_decision_call(
 			thinking: None,
 			id: None,
 			script_calls: Vec::new(),
+			tool_result_status: None,
 		},
 		crate::session::Message {
 			role: "user".to_string(),
@@ -121,6 +122,7 @@ pub(super) async fn run_decision_call(
 			thinking: None,
 			id: None,
 			script_calls: Vec::new(),
+			tool_result_status: None,
 		},
 	];
 

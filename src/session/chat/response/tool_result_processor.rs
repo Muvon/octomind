@@ -397,6 +397,9 @@ pub fn add_tool_results(
 			config,
 			tool_result.extract_images(),
 			crate::mcp::code::kept_calls(&tool_result.script_calls, &tool_content),
+			// The result of a call that outlived its round says whether it found the
+			// call running or ended it.
+			tool_result.async_call.as_ref().map(|call| call.status),
 		)?;
 	}
 	Ok(())

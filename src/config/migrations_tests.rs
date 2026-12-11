@@ -652,3 +652,17 @@ fn v37_adds_plan_advance_from_the_template_and_keeps_an_explicit_opt_out() {
 		assert_eq!(migrated["compression"]["threshold"].as_integer(), Some(0));
 	}
 }
+
+#[test]
+fn v38_adds_the_async_tool_keys_from_the_template_and_keeps_an_explicit_value() {
+	for (mcp, yield_seconds) in [
+		("[mcp]\ncode_mode = true", Some(0)),
+		("[mcp]\ncode_mode = true\nasync_yield_seconds = 45", Some(45)),
+		("mcp = { code_mode = false }", Some(0)),
+	] {
+		let migrated = parse(&migrate_once(&format!("version = 37\n{mcp}\n")));
+		assert_eq!(migrated["mcp"]["async_yield_seconds"].as_integer(), yield_seconds);
+		assert_eq!(migrated["mcp"]["async_max_wait_seconds"].as_integer(), Some(600));
+		assert_eq!(migrated["version"].as_integer(), Some(38));
+	}
+}

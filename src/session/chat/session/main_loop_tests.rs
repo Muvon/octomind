@@ -138,8 +138,14 @@ async fn background_task_left_running_at_turn_end_is_never_reported_however_long
 	let key = "job1-2".to_string();
 	let status = "shell: cargo test · PID 42 (stop: kill -- -42) · running 30s · test a ... ok";
 	crate::session::shell_jobs::clear_for_session(session_id);
-	let (_stop, claim) =
-		crate::session::shell_jobs::register_task_for_session(session_id, "custommcp", &key, "background task");
+	let (_stop, claim) = crate::session::shell_jobs::register_async_call_for_session(
+		session_id,
+		"custommcp",
+		&key,
+		"background task",
+		"shell",
+		"toolu_1",
+	);
 	crate::session::shell_jobs::set_status_for_claim(session_id, &key, claim, status);
 	crate::session::shell_jobs::age_for_tests(session_id, &key);
 
@@ -990,8 +996,17 @@ async fn runtime_guard_drop_cancels_only_its_session_tasks() {
 			.unwrap()
 	})
 	.await;
-	let (stop, _) = crate::session::shell_jobs::register_task_for_session(&session_id, "server", "task", "build");
-	let (other_stop, _) = crate::session::shell_jobs::register_task_for_session(&other_id, "server", "task", "test");
+	let (stop, _) = crate::session::shell_jobs::register_async_call_for_session(
+		&session_id,
+		"server",
+		"task",
+		"build",
+		"shell",
+		"toolu_1",
+	);
+	let (other_stop, _) = crate::session::shell_jobs::register_async_call_for_session(
+		&other_id, "server", "task", "test", "shell", "toolu_1",
+	);
 
 	// Drop outside the task-local scope: the guard must retain its owner's ID.
 	drop(guards);

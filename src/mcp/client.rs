@@ -1596,6 +1596,19 @@ async fn drive_task(
 	}
 }
 
+/// The key of the next background job of this process, all under one
+/// namespace: a server's task and a slow call octomind itself yielded are
+/// tracked side by side in one registry, so two of them must never share a key.
+pub(crate) async fn next_job_key() -> Result<String> {
+	static JOB_NAMESPACE: tokio::sync::OnceCell<String> = tokio::sync::OnceCell::const_new();
+	static JOB_NUMBER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+	let namespace = JOB_NAMESPACE
+		.get_or_try_init(|| async { crate::directories::next_handle("job", None) })
+		.await?;
+	let number = JOB_NUMBER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+	Ok(format!("{namespace}-{number}"))
+}
+
 /// Run an MCP task (SEP-2663) detached from the tool call that created it, the
 /// way a detached shell job runs: register it as a pending background job, poll
 /// it on its own tokio task, and deliver its outcome to the session inbox, which
@@ -1611,6 +1624,7 @@ fn background_task(
 	task: rmcp::model::CreateTaskResult,
 	key: String,
 	session_id: String,
+	call: &crate::mcp::McpToolCall,
 ) -> rmcp::model::CallToolResult {
 	use crate::session::shell_jobs;
 
@@ -1620,7 +1634,16 @@ fn background_task(
 		.clone()
 		.filter(|message| !message.is_empty())
 		.unwrap_or_else(|| format!("{} task", server.name()));
-	let (stop, registration) = shell_jobs::register_task_for_session(&session_id, server.name(), &key, &label);
+	// Registered as the call's own job: where the model can wait for a running
+	// call, the task's outcome comes back as that call's late result.
+	let (stop, registration) = shell_jobs::register_async_call_for_session(
+		&session_id,
+		server.name(),
+		&key,
+		&label,
+		&call.tool_name,
+		&call.tool_id,
+	);
 	let notice = format!(
 		"Still running as background task `{key}` ({label}). Its result arrives by itself as your next user \
 		 message. Do not call `monitor` to check on it: listing shows no progress and does not bring the \
@@ -1661,25 +1684,28 @@ fn background_task(
 			)
 			.await;
 			let stopped = stop.as_ref().is_some_and(|stop| *stop.borrow());
-			let (body, is_error) = match outcome {
-				Ok(result) => (
-					result
+			// The whole result travels with the delivery: a model that waits for
+			// the call gets its structured content as it would have on time.
+			let (body, is_error, whole) = match outcome {
+				Ok(result) => {
+					let body = result
 						.content
 						.iter()
 						.filter_map(|block| block.as_text().map(|text| text.text.as_str()))
 						.collect::<Vec<_>>()
-						.join("\n"),
-					result.is_error == Some(true),
-				),
+						.join("\n");
+					(body, result.is_error == Some(true), Some(result))
+				}
 				// The entry is gone — completed elsewhere, replaced — so there is
 				// nobody to deliver to and nothing to cancel.
 				Err(error) if is_released(&error) => return,
 				Err(_) if stopped => (
 					"stopped on request; the server was asked to cancel it".to_string(),
 					true,
+					None,
 				),
 				Err(error) if crate::session::cancellation::is_cancelled(&error) => {
-					("the server cancelled the task".to_string(), true)
+					("the server cancelled the task".to_string(), true, None)
 				}
 				Err(error) => {
 					let loss = if let Some(TrackingLost(why)) = error.downcast_ref::<TrackingLost>() {
@@ -1701,18 +1727,24 @@ fn background_task(
 							}
 							return;
 						}
-						None => (format!("{error:#}"), true),
+						None => (format!("{error:#}"), true, None),
 					}
 				}
 			};
 			let error = if is_error { shell_jobs::DELIVERY_ERROR_ATTR } else { "" };
-			if !shell_jobs::deliver_for_session(
-				&session_id,
-				&key,
-				&body,
-				registration,
-				&format!("<background_job task=\"{key}\"{error}>"),
-			) {
+			let open_tag = format!("<background_job task=\"{key}\"{error}>");
+			let delivered = match whole {
+				Some(result) => shell_jobs::deliver_async_call_for_session(
+					&session_id,
+					&key,
+					&body,
+					registration,
+					&open_tag,
+					&result,
+				),
+				None => shell_jobs::deliver_for_session(&session_id, &key, &body, registration, &open_tag),
+			};
+			if !delivered {
 				crate::log_debug!(
 					"task {}: registration replaced before its outcome; dropping the result",
 					key
@@ -1895,17 +1927,9 @@ pub async fn call_tool(
 		params = params.with_arguments(arguments);
 	}
 
-	// Any server can answer tools/call with a task. Reserve a process namespace before
-	// dispatch so a naming error can never strand a task already started on the server.
-	static JOB_NAMESPACE: tokio::sync::OnceCell<String> = tokio::sync::OnceCell::const_new();
-	let job_scope = if let Some(session) = crate::session::context::current_session_id() {
-		let namespace = JOB_NAMESPACE
-			.get_or_try_init(|| async { crate::directories::next_handle("job", None) })
-			.await?;
-		Some((session, namespace))
-	} else {
-		None
-	};
+	// A script awaits the value of the call it makes, so its task never runs as
+	// a background job: only a session's own call detaches one.
+	let job_scope = crate::session::context::current_session_id().filter(|_| !crate::mcp::code::is_script_call());
 	let mut state_only_rounds = 0usize;
 	for _ in 0..DEFAULT_MRTR_MAX_ROUNDS {
 		match call_tool_round(&service, server, params.clone(), &call.tool_id, &mut cancellation_token).await? {
@@ -1940,16 +1964,18 @@ pub async fn call_tool(
 			CallToolResponse::Task(task) => {
 				// In a session the task runs in the background like a detached shell
 				// job, so a long one never holds the turn. Outside one there is no
-				// inbox to deliver it to later, so the call waits for it.
-				if let Some((session_id, namespace)) = job_scope {
-					static JOB_NUMBER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
-					let number = JOB_NUMBER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+				// inbox to deliver it to later, so the call waits for it. So does a
+				// script: it awaits the value of the call it makes, and a notice of a
+				// task running elsewhere is no value to go on with.
+				if let Some(session_id) = job_scope {
+					let key = next_job_key().await?;
 					return Ok(background_task(
 						service,
 						server.clone(),
 						task,
-						format!("{namespace}-{number}"),
+						key,
 						session_id.to_string(),
+						call,
 					));
 				}
 				return drive_task(service, server, task, &mut cancellation_token, |_| {}, || true).await;

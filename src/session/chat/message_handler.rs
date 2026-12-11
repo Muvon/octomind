@@ -69,6 +69,7 @@ impl MessageHandler {
 			thinking: None,
 			id: response_id,
 			script_calls: Vec::new(),
+			tool_result_status: None,
 		};
 
 		// ATOMIC ADD: persist BEFORE pushing to in-memory Vec.

@@ -121,6 +121,12 @@ pub struct ChatCompletionParams<'a> {
 	/// Cache pre-warm request (keepalive): refresh the prompt cache TTL without
 	/// generating output. Only providers with a keepalive policy honor it.
 	pub cache_prewarm: bool,
+	/// Offer Anthropic's `wait` tool and send the results of async tool calls
+	/// with their status; the value bounds one hold, in seconds. Only the
+	/// session's own request sets it: a call that sends anything but the
+	/// transcript (compression, a keepalive, an auxiliary completion) inherits
+	/// neither. Unset, such results are sent as ordinary ones.
+	pub wait_tool: Option<u32>,
 }
 
 impl<'a> ChatCompletionParams<'a> {
@@ -149,6 +155,7 @@ impl<'a> ChatCompletionParams<'a> {
 			vision: true,
 			purpose: ModelPurpose::default(),
 			cache_prewarm: false,
+			wait_tool: None,
 		}
 	}
 
@@ -220,15 +227,59 @@ impl<'a> ChatCompletionParams<'a> {
 		self
 	}
 
+	/// Offer Anthropic's `wait` tool; one hold lasts at most `max_wait_seconds`.
+	pub fn with_wait_tool(mut self, max_wait_seconds: u32) -> Self {
+		self.wait_tool = Some(max_wait_seconds);
+		self
+	}
+
 	/// Convert to octolib ChatCompletionParams with MCP tools
 	pub async fn to_octolib_params(
 		&self,
 		provider_name: &str,
 	) -> Result<octolib::llm::ChatCompletionParams, octolib::MessageError> {
+		// Tools come first: whether the results of async tool calls keep their
+		// status depends on what the request defines.
+		let mut mcp_functions = if self.tools && crate::mcp::has_session_tools(self.config) {
+			crate::mcp::get_model_functions(self.config).await
+		} else {
+			Vec::new()
+		};
+		// The wait tool is offered only where the model can take a running result:
+		// the session asked for it, tools go out, none of them is called `wait`
+		// (the API refuses both in one request), and the model supports them on
+		// this endpoint. Anything else gets the transcript as ordinary results.
+		let wanted = self.wait_tool.is_some() && wait_tool_admissible(&mcp_functions, true);
+		// Asked only where the answer can matter: the provider's lookup is a request of its own.
+		let supports_async = wanted && crate::session::model_supports_async_tools(self.model).await;
+		let mut wait_offered = wanted && supports_async;
+
 		let octolib_messages: Result<Vec<octolib::llm::Message>, _> =
 			self.messages.iter().map(convert_message_to_octolib).collect();
-
 		let mut octolib_messages = octolib_messages?;
+		if uses_async_results(&octolib_messages) {
+			// A transcript with async results is brought to the shape this request may
+			// carry. With the wait tool, a running or late result must name a tool the
+			// request defines: one the model is no longer offered (a capability that
+			// expired since) is defined again for this request; one no server provides
+			// any more cannot be, and the request goes without async results instead.
+			let stored = octolib_messages.clone();
+			let (projected, undefined) = project_async_results(octolib_messages, wait_offered);
+			octolib_messages = projected;
+			if wait_offered && !undefined.is_empty() {
+				let restored: Vec<_> = crate::mcp::get_available_functions(self.config)
+					.await
+					.into_iter()
+					.filter(|function| undefined.contains(&function.name))
+					.collect();
+				if restored.len() == undefined.len() {
+					mcp_functions.extend(restored);
+				} else {
+					wait_offered = false;
+					octolib_messages = project_async_results(stored, false).0;
+				}
+			}
+		}
 
 		if !self.vision {
 			for message in &mut octolib_messages {
@@ -337,35 +388,39 @@ impl<'a> ChatCompletionParams<'a> {
 		}
 
 		// Fetch and add MCP tools if MCP is configured
-		if self.tools && crate::mcp::has_session_tools(self.config) {
-			let mcp_functions = crate::mcp::get_model_functions(self.config).await;
-			if !mcp_functions.is_empty() {
-				// Convert MCP functions to octolib FunctionDefinitions
-				let mut octolib_tools: Vec<octolib::llm::FunctionDefinition> = mcp_functions
-					.into_iter()
-					.map(|f| octolib::llm::FunctionDefinition {
-						name: f.name,
-						description: f.description,
-						parameters: f.parameters,
-						freeform: f.freeform,
-						cache_control: None, // Will be set below if needed
-					})
-					.collect();
+		if self.tools && crate::mcp::has_session_tools(self.config) && !mcp_functions.is_empty() {
+			// Convert MCP functions to octolib FunctionDefinitions
+			let mut octolib_tools: Vec<octolib::llm::FunctionDefinition> = mcp_functions
+				.into_iter()
+				.map(|f| octolib::llm::FunctionDefinition {
+					name: f.name,
+					description: f.description,
+					parameters: f.parameters,
+					freeform: f.freeform,
+					cache_control: None, // Will be set below if needed
+				})
+				.collect();
 
-				// Add cache control to the LAST tool if system message is cached
-				// This matches the old Anthropic provider behavior
-				let system_cached = self.messages.iter().any(|m| m.role == "system" && m.cached);
-				if system_cached && !octolib_tools.is_empty() {
-					if let Some(last_tool) = octolib_tools.last_mut() {
-						last_tool.cache_control = Some(serde_json::json!({
-							"type": "ephemeral",
-							"ttl": "1h"
-						}));
-					}
+			// Add cache control to the LAST tool if system message is cached
+			// This matches the old Anthropic provider behavior
+			let system_cached = self.messages.iter().any(|m| m.role == "system" && m.cached);
+			if system_cached && !octolib_tools.is_empty() {
+				if let Some(last_tool) = octolib_tools.last_mut() {
+					last_tool.cache_control = Some(serde_json::json!({
+						"type": "ephemeral",
+						"ttl": "1h"
+					}));
 				}
-
-				params = params.with_tools(octolib_tools);
 			}
+
+			params = params.with_tools(octolib_tools);
+		}
+		// Offered before any call can be answered with a running result, and kept on
+		// every request that sends tools: a transcript may hold one for good.
+		if wait_offered {
+			params = params.with_wait_tool(octolib::llm::WaitTool {
+				max_wait_seconds: Some(self.wait_tool.unwrap_or_default().clamp(1, 86_400)),
+			});
 		}
 
 		// Apply structured output schema if provided
@@ -376,6 +431,203 @@ impl<'a> ChatCompletionParams<'a> {
 
 		Ok(params)
 	}
+}
+
+/// Whether the transcript holds anything of async tool calls: a result with
+/// a status, or a call of the wait tool.
+fn uses_async_results(messages: &[octolib::llm::Message]) -> bool {
+	messages.iter().any(|message| {
+		message.tool_result_status.is_some()
+			|| message.tool_calls.as_ref().is_some_and(|raw| {
+				convert_to_generic_tool_calls(raw)
+					.is_ok_and(|calls| calls.iter().any(|call| call.name == crate::mcp::WAIT_TOOL_NAME))
+			})
+	})
+}
+
+/// Bring a transcript that holds async tool results to the shape a request can
+/// carry, walking it as the API does. A call is answered once, where its first
+/// result stands. The one exception needs the wait tool: a running result
+/// followed by a response from the model and then the call's outcome, which
+/// stays as the late result it is. Anything else the API refuses — two results
+/// with no response between them, a result after a final one, a turn that
+/// ended while the call ran — is merged into the result that stands for the
+/// call, which takes the outcome's content and status. Without the wait tool
+/// every status goes and a `wait` call leaves with its answer. Returns the
+/// tools whose running or late result the request still names.
+fn project_async_results(
+	messages: Vec<octolib::llm::Message>,
+	wait_offered: bool,
+) -> (Vec<octolib::llm::Message>, Vec<String>) {
+	use octolib::llm::ToolResultStatus;
+	use std::collections::{HashMap, HashSet};
+
+	// Every call the model made and every result, each with the number of
+	// responses that precede it.
+	let mut calls = HashSet::new();
+	let mut wait_ids = HashSet::new();
+	let mut wait_calls_of: HashMap<usize, Vec<octolib::llm::GenericToolCall>> = HashMap::new();
+	let mut responses = 0usize;
+	let mut results: Vec<(usize, String, usize)> = Vec::new();
+	for (index, message) in messages.iter().enumerate() {
+		match message.role.as_str() {
+			"assistant" => {
+				responses += 1;
+				let Some(raw) = message.tool_calls.as_ref() else {
+					continue;
+				};
+				let Ok(parsed) = convert_to_generic_tool_calls(raw) else {
+					continue;
+				};
+				for call in &parsed {
+					if call.name == crate::mcp::WAIT_TOOL_NAME {
+						wait_ids.insert(call.id.clone());
+					} else {
+						calls.insert(call.id.clone());
+					}
+				}
+				if parsed.iter().any(|call| call.name == crate::mcp::WAIT_TOOL_NAME) {
+					wait_calls_of.insert(
+						index,
+						parsed
+							.into_iter()
+							.filter(|call| call.name != crate::mcp::WAIT_TOOL_NAME)
+							.collect(),
+					);
+				}
+			}
+			"tool" => {
+				if let Some(id) = message.tool_call_id.clone() {
+					results.push((index, id, responses));
+				}
+			}
+			_ => {}
+		}
+	}
+
+	// What happens to each result: it stands for its call, is a late result of
+	// its own, merges into the result standing for its call, or is dropped.
+	let mut dropped = vec![false; messages.len()];
+	// Source order among several results of one call decides whose outcome
+	// stands, so the merges are a list, not a map.
+	let mut merges: Vec<(usize, usize)> = Vec::new();
+	let mut standing: HashMap<String, usize> = HashMap::new();
+	let mut standing_at: HashMap<String, usize> = HashMap::new();
+	for (index, id, at) in results {
+		if wait_ids.contains(&id) {
+			dropped[index] = !wait_offered;
+			continue;
+		}
+		match standing.get(&id).copied() {
+			// A result whose call is gone (compaction took it): nothing can answer it.
+			None if !calls.contains(&id) => dropped[index] = true,
+			None => {
+				standing.insert(id.clone(), index);
+				standing_at.insert(id, index);
+			}
+			Some(target) => {
+				// A late result is the call's outcome after a response of the model,
+				// and stands on its own. Any other second result folds into the one
+				// that stands for the call.
+				let separate = wait_offered
+					&& messages[target].tool_result_status == Some(ToolResultStatus::Running)
+					&& at > standing_at[&id];
+				if separate {
+					standing.insert(id.clone(), index);
+					standing_at.insert(id, index);
+				} else {
+					merges.push((index, target));
+					dropped[index] = true;
+				}
+			}
+		}
+	}
+
+	let mut messages = messages;
+	// A result that stands for its call takes the outcome that follows while it
+	// says the call runs. Once it says the call has ended it is final, and
+	// whatever arrived after it is dropped, as the API asks. Without the wait
+	// tool no result says either way, so the latest outcome is the call's.
+	merges.sort_unstable_by_key(|(source, _)| *source);
+	for (source, target) in merges {
+		if wait_offered && messages[target].tool_result_status != Some(ToolResultStatus::Running) {
+			continue;
+		}
+		let (content, images, status) = {
+			let outcome = &mut messages[source];
+			(
+				std::mem::take(&mut outcome.content),
+				std::mem::take(&mut outcome.images),
+				outcome.tool_result_status,
+			)
+		};
+		let stood = &mut messages[target];
+		stood.content = content;
+		stood.images = images;
+		if wait_offered {
+			stood.tool_result_status = status;
+		}
+	}
+	let mut undefined = Vec::new();
+	for message in &mut messages {
+		if message.tool_result_status.is_some() {
+			// A failed result is text that can't be empty, and carries no images.
+			if message.tool_result_status == Some(ToolResultStatus::Failed) {
+				message.images = None;
+				if message.content.trim().is_empty() {
+					message.content = FAILED_WITHOUT_MESSAGE.to_string();
+				}
+			}
+			if let Some(name) = message.name.clone() {
+				undefined.push(name);
+			}
+		}
+	}
+	undefined.sort();
+	undefined.dedup();
+
+	let mut projected = Vec::with_capacity(messages.len());
+	for (index, mut message) in messages.into_iter().enumerate() {
+		if dropped[index] {
+			continue;
+		}
+		if !wait_offered {
+			message.tool_result_status = None;
+			if let Some(kept) = wait_calls_of.remove(&index) {
+				// The stored items would replay the call this message no longer makes.
+				message.provider_items = None;
+				if kept.is_empty() && message.content.trim().is_empty() && message.thinking.is_none() {
+					continue;
+				}
+				message.tool_calls = (!kept.is_empty()).then(|| serde_json::to_value(kept).ok()).flatten();
+			}
+		}
+		projected.push(message);
+	}
+	(projected, undefined)
+}
+
+/// What a failed tool result says when the tool left nothing: the API refuses
+/// a failed result with empty content.
+const FAILED_WITHOUT_MESSAGE: &str = "The tool failed without a message.";
+
+/// Whether the session's model takes the results of async tool calls the way
+/// Anthropic defines them — a running result, then the `wait` tool. Opt-in
+/// through `mcp.async_yield_seconds`, and the model's provider decides for its
+/// endpoint; an unknown model and a failed lookup answer false.
+pub(crate) async fn async_results_native(model: &str, config: &crate::config::Config) -> bool {
+	config.mcp.async_yield_seconds > 0 && crate::session::model_supports_async_tools(model).await
+}
+
+/// Whether a request may offer Anthropic's wait tool next to `functions`: only
+/// the model's provider can say for its endpoint, tools have to go out, and no
+/// tool of the request may be called `wait` — the API refuses both in one.
+fn wait_tool_admissible(functions: &[crate::mcp::McpFunction], supports_async: bool) -> bool {
+	supports_async
+		&& !functions.is_empty()
+		&& !functions
+			.iter()
+			.any(|function| function.name == crate::mcp::WAIT_TOOL_NAME)
 }
 
 /// Convert Octomind Message to octolib Message with proper error handling
@@ -410,7 +662,12 @@ fn convert_message_to_octolib(msg: &Message) -> Result<octolib::llm::Message, oc
 				.ok_or_else(|| octolib::MessageError::MissingToolField {
 					field: "name".to_string(),
 				})?;
-			octolib::llm::MessageBuilder::tool(msg.content.clone(), tool_call_id.to_string(), name.to_string())
+			let builder =
+				octolib::llm::MessageBuilder::tool(msg.content.clone(), tool_call_id.to_string(), name.to_string());
+			match msg.tool_result_status {
+				Some(status) => builder.tool_result_status(status),
+				None => builder,
+			}
 		}
 		_ => return Err(octolib::MessageError::InvalidRole { role: msg.role.clone() }),
 	};

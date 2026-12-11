@@ -15,6 +15,7 @@
 // Tool execution module - handles ordered tool execution, display, and error handling
 // Unified interface for main-session and scheduled tool calls
 
+use super::async_calls::{self, HoldEnd, TokioPace};
 use crate::config::Config;
 use crate::log_info;
 use crate::mcp::{McpToolCall, McpToolResult};
@@ -502,6 +503,42 @@ async fn execute_tools_with_context(
 	// Scheduled runs reach this without the main loop's rewrite.
 	let current_tool_calls = crate::mcp::code::script_direct_calls(config, current_tool_calls).await;
 
+	// Anthropic's `wait` tool has no server: the round answers it here, before
+	// anything else reads the batch. It is held only where there is something
+	// to wait for (see `async_calls::answer`); with other calls in the same
+	// response it is answered at once. The answer then takes its place among
+	// the results below, like any call's: shown, and counted as the round it
+	// is. A round cancelled during the hold ends as any cancelled round does.
+	let wait_session = context.session_name().to_string();
+	let alone_in_batch = current_tool_calls.iter().all(async_calls::is_wait_call);
+	let max_wait_seconds = config.mcp.wait_limit();
+	let mut wait_answers: Vec<Option<(McpToolResult, u64)>> = Vec::with_capacity(current_tool_calls.len());
+	for call in &current_tool_calls {
+		if !async_calls::is_wait_call(call) {
+			wait_answers.push(None);
+			continue;
+		}
+		let held = async_calls::answer(
+			&wait_session,
+			call,
+			alone_in_batch,
+			max_wait_seconds,
+			operation_cancelled.clone(),
+			&TokioPace,
+		)
+		.await;
+		if held.end == HoldEnd::Cancelled {
+			// As for any cancelled round: nothing of it reaches the model.
+			crate::session::context::bump_context_epoch();
+			return Ok((Vec::new(), 0));
+		}
+		let content = async_calls::wait_answer(&wait_session, held.seconds, held.end == HoldEnd::User);
+		wait_answers.push(Some((
+			McpToolResult::success(call.tool_name.clone(), call.tool_id.clone(), content),
+			held.seconds * 1000,
+		)));
+	}
+
 	// Guardrails run sequentially over the ordered batch before any tool is
 	// spawned. Tools arrive in the order the model emitted them, so `+/-`
 	// history conditions evaluate against the intent log — earlier allowed
@@ -515,16 +552,33 @@ async fn execute_tools_with_context(
 		ToolExecutionContext::MainSession { .. } => plugin_tree_fingerprint(config),
 		_ => None,
 	};
-	let block_messages = admit_tool_batch(
+	// The wait tool is the round's own answer (above): no guardrail judges it.
+	let judged: Vec<McpToolCall> = current_tool_calls
+		.iter()
+		.filter(|call| !async_calls::is_wait_call(call))
+		.cloned()
+		.collect();
+	let mut verdicts = admit_tool_batch(
 		&session_id_for_guardrails,
 		config,
-		&current_tool_calls,
+		&judged,
 		CallOrigin::Model(match context {
 			ToolExecutionContext::MainSession { chat_session, .. } => Some(&mut **chat_session),
 			_ => None,
 		}),
 	)
-	.await;
+	.await
+	.into_iter();
+	let block_messages: Vec<Option<String>> = current_tool_calls
+		.iter()
+		.map(|call| {
+			if async_calls::is_wait_call(call) {
+				None
+			} else {
+				verdicts.next().expect("one verdict for every judged call")
+			}
+		})
+		.collect();
 	if operation_cancelled.as_ref().is_some_and(|rx| *rx.borrow()) {
 		return Ok((Vec::new(), 0));
 	}
@@ -567,6 +621,19 @@ async fn execute_tools_with_context(
 		_ => None,
 	};
 
+	// A slow call is handed off only where the model can be told about it (see
+	// `async_calls::Yield`). The session's own model decides how; a scheduled run
+	// has no chat session, so it goes by the configuration's.
+	let model = match &*context {
+		ToolExecutionContext::MainSession { chat_session, .. } => chat_session.model.clone(),
+		_ => config.model_profile.model.to_string(),
+	};
+	let native = config.mcp.async_yield_seconds > 0 && crate::providers::async_results_native(&model, config).await;
+
+	// When this round's calls started: a job registered since is one they left
+	// running, not an earlier call that happens to share an id.
+	let round_started = std::time::SystemTime::now();
+
 	// A write is a barrier on both sides: reads must not observe an unfinished
 	// earlier write, and a later write must not overtake earlier reads. Closing
 	// a watch channel releases every dependent, including when a task panics.
@@ -584,6 +651,20 @@ async fn execute_tools_with_context(
 		// Clone tool_name separately for tool task tracking
 		let tool_name = tool_call.tool_name.clone();
 		let tool_index = index + 1; // 1-based index for display
+
+		// A wait call was answered before the batch ran: its answer is the call's
+		// result, with nothing left to run or to wait for.
+		if let Some(answer) = wait_answers[index].take() {
+			let (_never, not_handed_off) = tokio::sync::oneshot::channel();
+			tool_tasks.push((
+				tool_name,
+				tokio::spawn(async move { Ok(answer) }),
+				original_tool_id,
+				tool_index,
+				not_handed_off,
+			));
+			continue;
+		}
 
 		// Execute in a tokio task
 		let config_clone = config.clone();
@@ -608,6 +689,16 @@ async fn execute_tools_with_context(
 			predecessors.push(previous.clone());
 		}
 		let (release, finished) = tokio::sync::watch::channel(());
+		// A call an earlier round handed off is still running and holds its place:
+		// the barrier reaches across rounds exactly as it does inside one.
+		predecessors.extend(crate::session::shell_jobs::detached_calls_for_session(
+			&session_id,
+			read_only,
+		));
+		let yield_plan = async_calls::Yield::for_call(config, tool_call, native);
+		let handed_off_at = yield_plan.is_some().then(|| finished.clone());
+		let (handed_off, handed_off_rx) = tokio::sync::oneshot::channel();
+		let handed_off = yield_plan.as_ref().map(|_| handed_off);
 		if read_only {
 			pending_reads.push(finished);
 		} else {
@@ -616,6 +707,12 @@ async fn execute_tools_with_context(
 		let workdir_override = crate::mcp::workdir::working_directory_override();
 		let snapshot = round_snapshot.clone();
 		let delegation = (tool_name == "tap").then(|| delegation.clone()).flatten();
+		// What a hand-off of this call needs once it runs past its yield.
+		let call_for_handoff = tool_call.clone();
+		let handoff_session = session_id.clone();
+		let server_name = crate::mcp::tool_map::get_server_for_tool(&tool_name)
+			.map(|server| server.name().to_string())
+			.unwrap_or_default();
 		let task = tokio::spawn(crate::session::accounting::inherit(async move {
 			let _release = release;
 			for mut predecessor in predecessors {
@@ -642,14 +739,30 @@ async fn execute_tools_with_context(
 					)
 					.await
 			});
-			if let Some(workdir) = workdir_override {
-				crate::mcp::workdir::with_working_directory(workdir, execution).await
-			} else {
-				execution.await
+			let execution: std::pin::Pin<Box<dyn std::future::Future<Output = async_calls::CallOutcome> + Send>> =
+				if let Some(workdir) = workdir_override {
+					Box::pin(crate::mcp::workdir::with_working_directory(workdir, execution))
+				} else {
+					Box::pin(execution)
+				};
+			match (yield_plan, handed_off_at, handed_off) {
+				(Some(plan), Some(finished), Some(handed_off)) => {
+					plan.run(
+						execution,
+						call_for_handoff,
+						handoff_session,
+						server_name,
+						read_only,
+						finished,
+						handed_off,
+					)
+					.await
+				}
+				_ => execution.await,
 			}
 		}));
 
-		tool_tasks.push((tool_name, task, original_tool_id, tool_index));
+		tool_tasks.push((tool_name, task, original_tool_id, tool_index, handed_off_rx));
 	}
 
 	// FIXED: Proper parallel awaiting with immediate cancellation support
@@ -666,11 +779,14 @@ async fn execute_tools_with_context(
 	// Extract task info for later use
 	let task_info: Vec<(String, String, usize)> = tool_tasks
 		.iter()
-		.map(|(tool_name, _, tool_id, tool_index)| (tool_name.clone(), tool_id.clone(), *tool_index))
+		.map(|(tool_name, _, tool_id, tool_index, _)| (tool_name.clone(), tool_id.clone(), *tool_index))
 		.collect();
 
 	// Extract just the tasks for parallel execution
-	let tasks: Vec<_> = tool_tasks.into_iter().map(|(_, task, _, _)| task).collect();
+	let tasks: Vec<_> = tool_tasks
+		.into_iter()
+		.map(|(_, task, _, _, handed_off)| async_calls::answered(task, handed_off))
+		.collect();
 
 	// Animation lifecycle during tool execution:
 	// - response.rs starts animation AFTER tool header is printed (so header is visible)
@@ -991,6 +1107,15 @@ async fn execute_tools_with_context(
 	)
 	.await;
 
+	// A call that a server's task left running is, where the model takes async
+	// results natively, answered as that call's running result: its outcome then
+	// follows as the late result of the same call.
+	if native {
+		for result in &mut tool_results {
+			async_calls::mark_running(result, &session_id_for_guardrails, round_started);
+		}
+	}
+
 	// Hard per-tool cap first: whatever the agent would actually receive is what
 	// the condenser sees and selects line ranges over. Condensing the untruncated
 	// body would let it keep lines the truncated result never contains.
@@ -1021,6 +1146,73 @@ async fn execute_tools_with_context(
 	}
 
 	Ok((tool_results, total_tool_time_ms))
+}
+
+/// The typed results among `batch`: what became of calls the model was answered
+/// with a running result, each kept whole as the late result of its call. They
+/// go in as the tool results they are, before any text of the batch, shaped as
+/// an on-time result is (the hard cap, then the plugin round). Their deliveries
+/// leave the batch, so the same output is not said twice. Returns the keys of
+/// the jobs whose results went in. A delivery whose call was answered with an
+/// ordinary result — a model without the wait tool, a round cancelled before
+/// its result was stored — is left as it is: its text is what the model gets,
+/// as for any background job.
+pub(crate) async fn add_late_tool_results(
+	batch: &mut Vec<crate::session::inbox::InboxMessage>,
+	chat_session: &mut ChatSession,
+	config: &Config,
+) -> Result<Vec<String>> {
+	use crate::session::inbox::InboxSource;
+
+	let session_id = chat_session.session.info.name.clone();
+	let mut late = Vec::new();
+	let mut kept = Vec::with_capacity(batch.len());
+	for message in batch.drain(..) {
+		let InboxSource::BackgroundJob { id } = &message.source else {
+			kept.push(message);
+			continue;
+		};
+		let Some(result) = crate::session::shell_jobs::take_async_result_for_session(&session_id, id) else {
+			kept.push(message);
+			continue;
+		};
+		if async_calls::answered_as_running(chat_session, &result.tool_id) {
+			late.push(result);
+		} else {
+			kept.push(message);
+		}
+	}
+	*batch = kept;
+	if late.is_empty() {
+		return Ok(Vec::new());
+	}
+	let jobs: Vec<String> = late
+		.iter()
+		.filter_map(|result| result.async_call.as_ref().map(|call| call.key.clone()))
+		.collect();
+	late = handle_large_tool_results(late, config, config.output_mode()).await?;
+	plugin_background_round(chat_session, &mut late).await;
+	super::tool_result_processor::add_tool_results(&late, chat_session, config)?;
+	Ok(jobs)
+}
+
+/// The message that starts a turn made of nothing but late results: a tool
+/// result cannot start one.
+pub(crate) fn late_results_note(jobs: &[String]) -> crate::session::inbox::InboxMessage {
+	use crate::session::inbox::{InboxMessage, InboxSource};
+
+	let keys = jobs.iter().map(|key| format!("`{key}`")).collect::<Vec<_>>().join(", ");
+	let (what, result, these) = if jobs.len() == 1 {
+		("Background job", "Its result is", "this")
+	} else {
+		("Background jobs", "Their results are", "these")
+	};
+	InboxMessage {
+		source: InboxSource::BackgroundJob {
+			id: jobs.first().cloned().unwrap_or_default(),
+		},
+		content: format!("{what} {keys} finished. {result} the tool result right before {these} message."),
+	}
 }
 
 /// A background job's result, delivered when its MCP notification arrives, is

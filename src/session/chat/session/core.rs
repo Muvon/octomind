@@ -1162,6 +1162,7 @@ impl ChatSession {
 			thinking: None,
 			id: None,
 			script_calls: Vec::new(),
+			tool_result_status: None,
 		};
 
 		self.session.messages.insert(index + 1, compressed_msg);

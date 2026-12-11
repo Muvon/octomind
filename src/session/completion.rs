@@ -319,6 +319,12 @@ pub async fn chat_completion_with_validation(
 	if !params.tools {
 		chat_params = chat_params.without_tools();
 	}
+	// A request that sends tools is the session's own: only it offers the wait
+	// tool. An internal call (compression) sends none and inherits neither the
+	// tool nor the status of an async result.
+	if params.tools && params.config.mcp.async_yield_seconds > 0 {
+		chat_params = chat_params.with_wait_tool(params.config.mcp.wait_limit());
+	}
 
 	let chat_params = if let Some(schema) = params.schema {
 		chat_params.with_schema(schema)

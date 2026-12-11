@@ -7,7 +7,7 @@
 #   • Validate config: octomind config --validate
 
 # Configuration version (DO NOT MODIFY - used for automatic upgrades)
-version = 37
+version = 38
 
 # ═══════════════════════════════════════════════════════════════════════════════
 # SYSTEM-WIDE SETTINGS
@@ -407,6 +407,20 @@ allowed_tools = []
 # and the model calls them from scripts. Applies to every session.
 # false sends every tool to the model as a tool definition, with no `code` tool.
 code_mode = true
+
+# Async tool calls. A call still running after this many seconds stops holding
+# the turn: the model gets a running result at once and the call keeps going in
+# the background. Claude is then offered Anthropic's `wait` tool and receives the
+# result as the call's late result; a model without that support is told about
+# the running job and gets its result as the next user message. Applies to the
+# calls the model makes itself; a script awaits the calls it makes.
+# 0 = off: a call holds the turn until it returns, and a server task that a
+# session's call returns runs as a background job, as before.
+async_yield_seconds = 0
+
+# The longest one `wait` call holds for a running call's result, in seconds
+# (1 to 86400). Only read when `async_yield_seconds` is not 0.
+async_max_wait_seconds = 600
 
 # Per-operation timeout. For tool calls this is an idle deadline: each MCP
 # progress notification resets it. Set a larger explicit value only for a

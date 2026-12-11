@@ -38,7 +38,8 @@ mod terminal;
 #[cfg(test)]
 pub(crate) use screen::TestLiveArea;
 pub use screen::{
-	ask_line, is_active, set_activity, set_usage, take_typed_messages, with_live_area_hidden, write_output,
+	ask_line, has_typed_messages, is_active, set_activity, set_usage, take_typed_messages, typed_wake,
+	with_live_area_hidden, write_output,
 };
 pub use session::{echo_user_input, start, InputResult, NextInput, ReplyInput, Tui};
 

@@ -361,6 +361,7 @@ fn submit(screen: &mut Screen, add_only: bool, effects: &mut Vec<Effect>) {
 	if screen.busy {
 		if !queued.text.trim().is_empty() || !queued.attachments.is_empty() {
 			screen.queue.push_back(queued);
+			super::screen::note_typed();
 		}
 	} else {
 		screen.busy = true;

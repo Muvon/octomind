@@ -51,6 +51,8 @@ mod compression_tests {
 			thinking: None,
 			id: None,
 			script_calls: Vec::new(),
+
+			tool_result_status: None,
 		}];
 
 		// Add user/assistant pairs
@@ -70,6 +72,8 @@ mod compression_tests {
 				thinking: None,
 				id: None,
 				script_calls: Vec::new(),
+
+				tool_result_status: None,
 			});
 			messages.push(Message {
 				role: "assistant".to_string(),
@@ -86,6 +90,8 @@ mod compression_tests {
 				thinking: None,
 				id: None,
 				script_calls: Vec::new(),
+
+				tool_result_status: None,
 			});
 		}
 
@@ -297,6 +303,8 @@ mod adaptive_compression_tests {
 			thinking: None,
 			id: None,
 			script_calls: Vec::new(),
+
+			tool_result_status: None,
 		}];
 
 		// Add user/assistant pairs with substantial content to reach token thresholds
@@ -316,6 +324,8 @@ mod adaptive_compression_tests {
 				thinking: None,
 				id: None,
 				script_calls: Vec::new(),
+
+				tool_result_status: None,
 			});
 			messages.push(Message {
 				role: "assistant".to_string(),
@@ -332,6 +342,8 @@ mod adaptive_compression_tests {
 				thinking: None,
 				id: None,
 				script_calls: Vec::new(),
+
+				tool_result_status: None,
 			});
 		}
 

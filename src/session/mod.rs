@@ -61,7 +61,9 @@ pub use crate::providers::{AiProvider, ProviderExchange, ProviderFactory, Provid
 pub use cache::{CacheManager, CacheStatistics};
 pub use helper_functions::summarize_context;
 pub use layers::{InputMode, Layer, LayerConfig, LayerResult};
-pub use model_utils::{model_max_input_tokens, model_supports_caching};
+#[cfg(test)]
+pub(crate) use model_utils::async_tools_for_tests;
+pub use model_utils::{model_max_input_tokens, model_supports_async_tools, model_supports_caching};
 pub use output::{detect_output_mode, JsonlSink, OutputMode, OutputSink, SilentSink, WebSocketSink};
 pub use project_context::ProjectContext;
 pub use smart_summarizer::SmartSummarizer;
@@ -127,6 +129,11 @@ pub struct Message {
 	/// [`crate::mcp::code::kept_calls`] keeps them.
 	#[serde(default, skip_serializing_if = "Vec::is_empty")]
 	pub script_calls: Vec<crate::mcp::ScriptCall>,
+	/// For the result of a call that outlived its round: whether it found the
+	/// call still running, or ended it and how. Unset for an ordinary result,
+	/// which is a final one.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub tool_result_status: Option<octolib::llm::ToolResultStatus>,
 }
 
 fn default_cache_marker() -> bool {
@@ -154,6 +161,7 @@ impl Default for Message {
 			thinking: None,
 			id: None,
 			script_calls: Vec::new(),
+			tool_result_status: None,
 		}
 	}
 }

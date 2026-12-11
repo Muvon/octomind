@@ -553,6 +553,13 @@ impl ChatSession {
 		_operation_cancelled: tokio::sync::watch::Receiver<bool>,
 	) -> Result<()> {
 		shape_background_deliveries(&mut batch, self, config).await?;
+		// The typed results of async tool calls go in first, as the tool results they are.
+		let late =
+			crate::session::chat::response::tool_execution::add_late_tool_results(&mut batch, self, config).await?;
+		// Their deliveries are spent: a turn of nothing else still needs a message to start it.
+		if !late.is_empty() && batch.is_empty() {
+			batch.push(crate::session::chat::response::tool_execution::late_results_note(&late));
+		}
 		// A plugin may refuse an item. It is dropped with the plugin's message
 		// shown, and the next one takes its place at the head of the batch.
 		let mut pending = batch.as_slice();
@@ -599,6 +606,7 @@ impl ChatSession {
 		_operation_cancelled: tokio::sync::watch::Receiver<bool>,
 	) -> Result<()> {
 		shape_background_deliveries(&mut batch, self, config).await?;
+		crate::session::chat::response::tool_execution::add_late_tool_results(&mut batch, self, config).await?;
 		for msg in &batch {
 			self.add_system_managed_user_message(&msg.content)?;
 		}
@@ -617,6 +625,7 @@ impl ChatSession {
 	}
 
 	// Add a tool message
+	#[allow(clippy::too_many_arguments)]
 	pub fn add_tool_message(
 		&mut self,
 		content: &str,
@@ -625,6 +634,7 @@ impl ChatSession {
 		_config: &Config,
 		images: Vec<crate::session::image::ImageAttachment>,
 		script_calls: Vec<crate::mcp::ScriptCall>,
+		tool_result_status: Option<octolib::llm::ToolResultStatus>,
 	) -> Result<()> {
 		// Tool result content is persisted as a Message JSON below; no separate log entry.
 		// Create the tool message
@@ -640,6 +650,7 @@ impl ChatSession {
 			name: Some(tool_name.to_string()),
 			images: (!images.is_empty()).then_some(images),
 			script_calls,
+			tool_result_status,
 			..Default::default()
 		};
 

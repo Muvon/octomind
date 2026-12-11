@@ -221,6 +221,7 @@ fn msg(role: &str, content: &str) -> Message {
 		thinking: None,
 		id: None,
 		script_calls: Vec::new(),
+		tool_result_status: None,
 	}
 }
 
@@ -1019,4 +1020,318 @@ async fn stream_timeout_defaults_disabled_and_is_independent_of_request_deadline
 			);
 		}
 	}
+}
+
+// ── Async tool results in the transcript ──────────────────────
+
+use octolib::llm::ToolResultStatus as Status;
+
+/// An assistant response that calls the `(id, tool)` pairs and says nothing.
+fn calls(calls: &[(&str, &str)]) -> octolib::llm::Message {
+	let raw = serde_json::Value::Array(
+		calls
+			.iter()
+			.map(
+				|(id, tool)| serde_json::json!({"id": id, "type": "function", "function": {"name": tool, "arguments": "{}"}}),
+			)
+			.collect(),
+	);
+	let mut message = octolib::llm::Message::assistant("");
+	message.tool_calls =
+		Some(serde_json::to_value(convert_to_generic_tool_calls(&raw).expect("valid calls")).expect("serializable"));
+	message
+}
+
+/// The result of the call `id` of `tool`.
+fn result(id: &str, tool: &str, text: &str, status: Option<Status>) -> octolib::llm::Message {
+	let mut message = octolib::llm::Message::tool(text, id, tool);
+	message.tool_result_status = status;
+	message
+}
+
+/// One line per message, as the tests compare transcripts: which call said
+/// what, with which status.
+fn shape(messages: &[octolib::llm::Message]) -> Vec<String> {
+	messages
+		.iter()
+		.map(|message| match message.role.as_str() {
+			"tool" => format!(
+				"{}={}{}",
+				message.tool_call_id.as_deref().unwrap_or_default(),
+				message.content,
+				message
+					.tool_result_status
+					.map_or(String::new(), |status| format!(" [{status:?}]"))
+			),
+			"assistant" => {
+				let names: Vec<String> = message
+					.tool_calls
+					.as_ref()
+					.and_then(|raw| serde_json::from_value::<Vec<octolib::llm::GenericToolCall>>(raw.clone()).ok())
+					.map(|made| made.iter().map(|call| call.name.clone()).collect())
+					.unwrap_or_default();
+				format!("assistant:{}{}", names.join("+"), message.content)
+			}
+			role => format!("{role}:{}", message.content),
+		})
+		.collect()
+}
+
+/// A turn as it happened: a slow call answered as running, a wait for it that
+/// a result ended, then the call's late result.
+fn waited_turn() -> Vec<octolib::llm::Message> {
+	vec![
+		octolib::llm::Message::user("run the tests"),
+		calls(&[("c1", "slow")]),
+		result(
+			"c1",
+			"slow",
+			"`slow` is still running as job `j-1`.",
+			Some(Status::Running),
+		),
+		calls(&[("w1", "wait")]),
+		result("w1", "wait", "A result arrived.", None),
+		result(
+			"c1",
+			"slow",
+			"227 passed, 1 failed: test_login",
+			Some(Status::Completed),
+		),
+		octolib::llm::Message::assistant("1 failed"),
+	]
+}
+
+#[test]
+fn a_waited_call_is_sent_as_it_happened() {
+	let (projected, undefined) = project_async_results(waited_turn(), true);
+	assert_eq!(
+		shape(&projected),
+		[
+			"user:run the tests",
+			"assistant:slow",
+			"c1=`slow` is still running as job `j-1`. [Running]",
+			"assistant:wait",
+			"w1=A result arrived.",
+			"c1=227 passed, 1 failed: test_login [Completed]",
+			"assistant:1 failed",
+		]
+	);
+	// Both results of the call name a tool the request has to define.
+	assert_eq!(undefined, ["slow"]);
+}
+
+#[test]
+fn without_the_wait_tool_the_transcript_is_ordinary_results() {
+	let (projected, undefined) = project_async_results(waited_turn(), false);
+	assert_eq!(
+		shape(&projected),
+		[
+			"user:run the tests",
+			"assistant:slow",
+			"c1=227 passed, 1 failed: test_login",
+			"assistant:1 failed",
+		]
+	);
+	assert!(undefined.is_empty(), "no result asks for a tool to be defined again");
+}
+
+#[test]
+fn an_outcome_right_after_the_running_result_replaces_it() {
+	// The model wrote nothing between the two results: an empty response is left
+	// out of the transcript, so the outcome stands where the running result did.
+	let mut transcript = waited_turn();
+	transcript.drain(3..5);
+	let (projected, _) = project_async_results(transcript, true);
+	assert_eq!(
+		shape(&projected),
+		[
+			"user:run the tests",
+			"assistant:slow",
+			"c1=227 passed, 1 failed: test_login [Completed]",
+			"assistant:1 failed",
+		]
+	);
+}
+
+#[test]
+fn nothing_is_sent_after_a_final_result() {
+	let transcript = vec![
+		octolib::llm::Message::user("go"),
+		calls(&[("c1", "slow"), ("c2", "slow")]),
+		result("c1", "slow", "done", Some(Status::Completed)),
+		result("c1", "slow", "output that arrived later", Some(Status::Completed)),
+		result("c2", "slow", "", Some(Status::Failed)),
+	];
+	let (projected, undefined) = project_async_results(transcript.clone(), true);
+	assert_eq!(
+		shape(&projected),
+		[
+			"user:go",
+			"assistant:slow+slow",
+			"c1=done [Completed]",
+			"c2=The tool failed without a message. [Failed]",
+		]
+	);
+	assert_eq!(undefined, ["slow"]);
+
+	// A failed result is text the API takes, with or without the wait tool.
+	let (projected, _) = project_async_results(transcript, false);
+	assert_eq!(shape(&projected)[3], "c2=The tool failed without a message.");
+}
+
+#[test]
+fn a_result_whose_call_is_gone_is_not_sent() {
+	for wait_offered in [true, false] {
+		let transcript = vec![
+			octolib::llm::Message::user("go"),
+			result("c1", "slow", "done", Some(Status::Completed)),
+			octolib::llm::Message::assistant("ok"),
+		];
+		let (projected, undefined) = project_async_results(transcript, wait_offered);
+		assert_eq!(shape(&projected), ["user:go", "assistant:ok"]);
+		assert!(undefined.is_empty());
+	}
+}
+
+#[test]
+fn calls_settle_in_their_own_order() {
+	let transcript = vec![
+		octolib::llm::Message::user("go"),
+		calls(&[("c1", "slow"), ("c2", "slow")]),
+		result("c1", "slow", "c1 running", Some(Status::Running)),
+		result("c2", "slow", "c2 running", Some(Status::Running)),
+		calls(&[("w1", "wait")]),
+		result("w1", "wait", "A result arrived.", None),
+		// The later call finished first.
+		result("c2", "slow", "c2 done", Some(Status::Completed)),
+		octolib::llm::Message::assistant("c2 done"),
+		calls(&[("w2", "wait")]),
+		result("w2", "wait", "A result arrived.", None),
+		result("c1", "slow", "stopped", Some(Status::Failed)),
+		octolib::llm::Message::assistant("all settled"),
+	];
+	let (projected, undefined) = project_async_results(transcript.clone(), true);
+	assert_eq!(shape(&projected), shape(&transcript));
+	assert_eq!(undefined, ["slow"]);
+}
+
+#[test]
+fn the_wait_tool_needs_the_model_s_tools_and_its_name_free() {
+	let tool = |name: &str| crate::mcp::McpFunction {
+		name: name.to_string(),
+		description: String::new(),
+		parameters: serde_json::json!({"type": "object"}),
+		freeform: None,
+		annotations: None,
+	};
+	assert!(!wait_tool_admissible(&[], true), "tools have to go out");
+	assert!(!wait_tool_admissible(&[tool("code")], false), "the model decides");
+	assert!(
+		!wait_tool_admissible(&[tool("code"), tool("wait")], true),
+		"the API refuses both"
+	);
+	assert!(wait_tool_admissible(&[tool("code")], true));
+}
+
+/// A session with one server that provides `slow`, and the code tool on: the
+/// model is offered `code`, not `slow` itself.
+async fn session_with_slow_tool() -> (Config, String) {
+	use crate::config::McpServerConfig;
+	use crate::session::context::{register_dynamic_server_for_session, set_session_mode};
+
+	let mut config = test_config();
+	config.mcp.code_mode = true;
+	config
+		.mcp
+		.servers
+		.push(McpServerConfig::builtin("orchestration", 30, vec![]));
+	let session_id = format!("async-tools-params-{}", uuid::Uuid::new_v4());
+	// A session id with no recorded mode is read-only, which hides the tools this test needs.
+	set_session_mode(&session_id, Default::default());
+	register_dynamic_server_for_session(
+		&session_id,
+		McpServerConfig::http("slow-server", "http://127.0.0.1:1", 30, vec![]),
+	);
+	assert!(crate::session::context::enable_dynamic_server_for_session(
+		&session_id,
+		"slow-server",
+		vec![crate::mcp::McpFunction {
+			name: "slow".to_string(),
+			description: "Runs the suite.".to_string(),
+			parameters: serde_json::json!({"type": "object"}),
+			freeform: None,
+			annotations: None,
+		}],
+	));
+	(config, session_id)
+}
+
+/// The transcript of a call the model made directly, answered as running.
+fn running_call_transcript() -> Vec<Message> {
+	let mut made = msg("assistant", "");
+	made.tool_calls = Some(serde_json::json!([{
+		"id": "c1", "type": "function", "function": {"name": "slow", "arguments": "{}"}
+	}]));
+	vec![
+		msg("user", "run the tests"),
+		made,
+		Message {
+			role: "tool".to_string(),
+			tool_call_id: Some("c1".to_string()),
+			name: Some("slow".to_string()),
+			tool_result_status: Some(Status::Running),
+			..msg("tool", "`slow` is still running as job `j-1`.")
+		},
+	]
+}
+
+#[tokio::test]
+async fn a_model_without_async_tools_is_sent_ordinary_results_and_no_wait_tool() {
+	use crate::session::context::{cleanup_session, with_session_id};
+
+	let (config, session_id) = session_with_slow_tool().await;
+	with_session_id(session_id.clone(), async {
+		let transcript = running_call_transcript();
+		let params = ChatCompletionParams::new(&transcript, "m", 10, &config).with_wait_tool(600);
+		let octo = params.to_octolib_params("openai").await.expect("conversion succeeds");
+		assert!(octo.wait_tool.is_none(), "the model cannot take async results");
+		assert!(octo.messages.iter().all(|message| message.tool_result_status.is_none()));
+	})
+	.await;
+	cleanup_session(&session_id);
+}
+
+#[tokio::test]
+async fn a_model_with_async_tools_gets_the_wait_tool_and_the_tool_defined_again() {
+	use crate::session::context::{cleanup_session, with_session_id};
+
+	// The scripted provider cannot be asked; this model takes async results.
+	crate::session::async_tools_for_tests(Some(true));
+	let (config, session_id) = session_with_slow_tool().await;
+	with_session_id(session_id.clone(), async {
+		let transcript = running_call_transcript();
+		let params = ChatCompletionParams::new(&transcript, "m", 10, &config).with_wait_tool(600);
+		let octo = params.to_octolib_params("openai").await.expect("conversion succeeds");
+		assert_eq!(octo.wait_tool.map(|wait| wait.max_wait_seconds), Some(Some(600)));
+		let running = octo
+			.messages
+			.iter()
+			.find(|message| message.role == "tool")
+			.expect("the result");
+		assert_eq!(running.tool_result_status, Some(Status::Running));
+		// The call is no longer offered for the model to make, with the code tool
+		// on, but its result needs the definition: it goes out again.
+		let tools = octo.tools.expect("tools attached");
+		assert!(
+			tools.iter().any(|tool| tool.name == "code"),
+			"code stays the way to the server's tools"
+		);
+		assert!(
+			tools.iter().any(|tool| tool.name == "slow"),
+			"the running call's tool is defined"
+		);
+	})
+	.await;
+	cleanup_session(&session_id);
+	crate::session::async_tools_for_tests(None);
 }

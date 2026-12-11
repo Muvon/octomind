@@ -660,6 +660,35 @@ code_mode = false
 The embedded compiler is rebuilt with `assets/typescript/vendor.sh` (pinned version, checksum-verified), which writes
 the files next to it.
 
+## Long-Running Tool Calls
+
+A call to an MCP server, a project tool or `code` may run longer than its round should wait. `[mcp]`
+`async_yield_seconds` (default `0`, off) is how long a call may run before the round is answered without it. The
+call is neither restarted nor cut short: it goes on where it was, as a job of the session — listed by `/status`,
+stopped through `monitor` like any job — and its result reaches the model when it ends.
+
+The call keeps its place in the turn's order across that hand-off: a later write waits for a handed-off write, and a
+read does not observe one.
+
+What the model is told depends on its provider.
+
+**A model that takes async tool results natively.** Only a provider that reports the model capable of it on that
+endpoint — Anthropic's own API does, through its Models API — is answered the way Anthropic's
+[Make tool calls async](https://platform.claude.com/docs/en/agents-and-tools/tool-use/make-tool-calls-async) defines it:
+
+- The call's first result is short and says the call is still running; it is sent with `tool_result_status: "running"`.
+  Every request that offers tools to such a session offers the `wait` tool as well.
+- `wait` is held while a call is running, until a result arrives, the user sends a message, the turn is cancelled or
+  `timeout_seconds` passes, whichever comes first. The hold never exceeds `[mcp] async_max_wait_seconds` (default
+  `600`). A `wait` call that is not alone in its response, or that finds nothing running, is answered at once.
+- When the call ends, its outcome is sent as a second result of the same call, with `completed` or `failed`. Its
+  content is what the tool returned, capped as any tool result is.
+
+**Any other model** gets an ordinary result that names the job and says the output will arrive as the next message.
+It does, as the job's delivery: once, as text.
+
+A `code` script is not handed off this way: it awaits the calls it makes and resolves to their result.
+
 ## External Filesystem Tools
 
 Octomind loads external tool schemas at connection time. This repository does not define the parameter contracts of
@@ -713,6 +742,7 @@ that data tree. Exact role names matter for `auto_bind`.
 - [Runtime tools](../../src/mcp/runtime/mod.rs)
 - [Schedules and monitors](../../src/mcp/orchestration/mod.rs)
 - [External server lifecycle](../../src/mcp/health_monitor.rs)
+- [Long-running tool calls](../../src/session/chat/response/async_calls.rs)
 
 ## See also
 

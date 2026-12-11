@@ -34,6 +34,7 @@ fn msg(role: &str, content: &str) -> Message {
 		thinking: None,
 		id: None,
 		script_calls: Vec::new(),
+		tool_result_status: None,
 	}
 }
 
@@ -53,6 +54,7 @@ fn assistant_with_tool_calls(content: &str, tool_calls: serde_json::Value) -> Me
 		thinking: None,
 		id: None,
 		script_calls: Vec::new(),
+		tool_result_status: None,
 	}
 }
 
@@ -72,6 +74,7 @@ fn tool_response(call_id: &str, name: &str, content: &str) -> Message {
 		thinking: None,
 		id: None,
 		script_calls: Vec::new(),
+		tool_result_status: None,
 	}
 }
 

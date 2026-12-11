@@ -32,6 +32,7 @@ fn msg(role: &str, content: &str) -> Message {
 		thinking: None,
 		id: None,
 		script_calls: Vec::new(),
+		tool_result_status: None,
 	}
 }
 

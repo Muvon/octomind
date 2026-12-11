@@ -35,8 +35,10 @@ const REJECTION_PREFIX: &str = "Script rejected by the type check before it ran;
 
 /// Newline-delimited JSON-RPC MCP server over stdio with test tools: `greet`
 /// answers, `explode` fails, `report` answers JSON followed by a hint block the
-/// way octofs sends it. Every `tools/call` appends the tool name to the file
-/// named by `STUB_CALLS_FILE`, so a test can tell whether a tool ran.
+/// way octofs sends it, and `build` and `collapse` answer with a task (SEP-2663)
+/// that `tasks/get` reports working once before it ends, built or failed. Every
+/// `tools/call` appends the tool name, and every `tasks/get` the task id, to
+/// the file named by `STUB_CALLS_FILE`, so a test can tell what reached it.
 const STUB_SERVER: &str = r#"
 import json, os, sys
 
@@ -48,7 +50,11 @@ TOOLS = [
     {"name": "shell", "description": "echo command verbatim", "inputSchema": {"type": "object", "properties": {"command": {"type": "string"}}, "required": ["command"]}},
     {"name": "explode", "description": "always fails", "inputSchema": {"type": "object", "properties": {}}},
     {"name": "report", "description": "JSON with a hint", "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "build", "description": "build an artifact in a task", "inputSchema": {"type": "object", "properties": {}}, "outputSchema": {"type": "object", "properties": {"artifact": {"type": "string"}}, "required": ["artifact"]}},
+    {"name": "collapse", "description": "fail in a task", "inputSchema": {"type": "object", "properties": {}}},
 ]
+
+POLLS = {}
 
 def handle(req):
     method = req.get("method")
@@ -64,6 +70,8 @@ def handle(req):
         name = params.get("name")
         with open(os.environ["STUB_CALLS_FILE"], "a") as calls:
             calls.write(name + "\n")
+        if name in ("build", "collapse"):
+            return result(rid, {"resultType": "task", "taskId": name, "status": "working", "createdAt": "2026-01-01T00:00:00Z", "lastUpdatedAt": "2026-01-01T00:00:00Z", "pollIntervalMs": 20})
         if name == "shell":
             return result(rid, {"content": [{"type": "text", "text": "received: " + params["arguments"]["command"]}]})
         if name == "greet":
@@ -73,6 +81,17 @@ def handle(req):
             hint = {"type": "text", "text": "⚠️ check the count", "_meta": {"io.muvon/hint": True}}
             return result(rid, {"content": [{"type": "text", "text": json.dumps({"count": 2})}, hint], "isError": False})
         return result(rid, {"content": [{"type": "text", "text": "stub refused: boom"}], "isError": True})
+    if method == "tasks/get":
+        task_id = req["params"]["taskId"]
+        with open(os.environ["STUB_CALLS_FILE"], "a") as calls:
+            calls.write("tasks/get " + task_id + "\n")
+        POLLS[task_id] = POLLS.get(task_id, 0) + 1
+        task = {"resultType": "complete", "taskId": task_id, "createdAt": "2026-01-01T00:00:00Z", "lastUpdatedAt": "2026-01-01T00:00:01Z", "status": "working"}
+        if POLLS[task_id] > 1 and task_id == "build":
+            task.update(status="completed", result={"content": [{"type": "text", "text": "built dist/app"}], "structuredContent": {"artifact": "dist/app"}, "isError": False})
+        elif POLLS[task_id] > 1:
+            task.update(status="failed", error={"code": -32603, "message": "the build collapsed"})
+        return result(rid, task)
     if method == "ping":
         return result(rid, {})
     if rid is not None:
@@ -109,7 +128,8 @@ impl Stub {
 		self.dir.path().join("calls")
 	}
 
-	/// Tool names the stub received, in order; empty when it was never called.
+	/// What the stub received, in order: the tool name of each `tools/call`
+	/// and `tasks/get <task id>` of each poll; empty when there was none.
 	fn calls(&self) -> Vec<String> {
 		match std::fs::read_to_string(self.calls_file()) {
 			Ok(text) => text.lines().map(str::to_string).collect(),
@@ -160,14 +180,38 @@ async fn call_code(config: &Config, script: &str) -> McpToolResult {
 
 /// One `code` call in a session of its own.
 async fn run_script(config: &Config, script: &str) -> McpToolResult {
+	run_script_then(config, script, || async {}).await
+}
+
+/// One `code` call in a session of its own; `after` sees the session as the
+/// call left it.
+async fn run_script_then<F: std::future::Future>(
+	config: &Config,
+	script: &str,
+	after: impl FnOnce() -> F,
+) -> McpToolResult {
 	let session = format!("code-e2e-{}", uuid::Uuid::new_v4());
 	let result = crate::session::context::with_session_id(session.clone(), async {
 		crate::session::context::init_session_services("assistant", Default::default());
-		call_code(config, script).await
+		let result = call_code(config, script).await;
+		after().await;
+		result
 	})
 	.await;
 	crate::session::context::cleanup_session(&session);
 	result
+}
+
+/// Nothing is left running for the session once the call returned, and nothing
+/// arrives in its inbox later: the task a script awaited is awaited, not
+/// backgrounded. The stub answers a poll within 20ms, so a poller left running
+/// would deliver within a few.
+async fn assert_nothing_arrives_later() {
+	let session = crate::session::context::current_session_id().expect("a script runs in a session");
+	assert!(!crate::session::shell_jobs::has_pending_for_session(&session));
+	assert!(crate::session::shell_jobs::pending_resources_for_session(&session).is_empty());
+	tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+	assert!(crate::session::inbox::drain_inbox_batch().is_empty());
 }
 
 fn names(functions: &[crate::mcp::McpFunction]) -> Vec<&str> {
@@ -687,5 +731,75 @@ async fn a_guardrail_denial_makes_the_script_call_fail_and_the_tool_does_not_run
 
 	crate::config::runtime_overlay::set_capability_extras(&session, HashMap::new());
 	crate::session::context::cleanup_session(&session);
+	stop();
+}
+
+/// A tool that answers with a task resolves, in a script, to the task's result
+/// once the task ends: the script reads a field of the structured content and
+/// hands it to a second tool, which runs once with it. The task is polled to
+/// its end, never asked for again with `tools/call`, and none of it reaches
+/// the inbox afterwards.
+#[serial]
+#[tokio::test]
+async fn a_script_awaits_a_task_backed_tool_and_reads_its_structured_result() {
+	let stub = Stub::new();
+	let config = stub.config();
+	start(&config).await;
+
+	let script =
+		format!("const build = await {SERVER}.build({{}});\nawait {SERVER}.greet({{ name: build.artifact }});");
+	let result = run_script_then(&config, &script, assert_nothing_arrives_later).await;
+	let text = result.extract_content();
+	assert!(!result.is_error(), "{text}");
+	assert_eq!(text, "hello dist/app");
+	assert_eq!(
+		stub.calls(),
+		vec!["build", "tasks/get build", "tasks/get build", "greet"]
+	);
+	let made: Vec<(&str, bool)> = result
+		.script_calls
+		.iter()
+		.map(|made| (made.tool.as_str(), made.error))
+		.collect();
+	assert_eq!(made, vec![("build", false), ("greet", false)]);
+	stop();
+}
+
+/// A task that fails rejects the promise the script awaits: the script stops
+/// with the server's error, the tool after it does not run, and the failure is
+/// not delivered to the inbox as well.
+#[serial]
+#[tokio::test]
+async fn a_failed_task_rejects_the_promise_and_the_next_tool_does_not_run() {
+	let stub = Stub::new();
+	let config = stub.config();
+	start(&config).await;
+
+	let script = format!("await {SERVER}.collapse({{}});\nawait {SERVER}.greet({{ name: 'ada' }});");
+	let result = run_script_then(&config, &script, assert_nothing_arrives_later).await;
+	let text = result.extract_content();
+	assert!(result.is_error(), "{text}");
+	assert!(
+		text.starts_with(&format!(
+			"Error: {SERVER}.collapse failed: Error executing tool: MCP task 'collapse' failed: "
+		)),
+		"{text}"
+	);
+	assert!(text.contains("the build collapsed"), "{text}");
+	assert!(
+		text.contains(&format!("Tool calls made before the script stopped: {SERVER}.collapse")),
+		"{text}"
+	);
+	assert_eq!(
+		stub.calls(),
+		vec!["collapse", "tasks/get collapse", "tasks/get collapse"],
+		"the task is polled to its end and the next tool does not run"
+	);
+	let made: Vec<(&str, bool)> = result
+		.script_calls
+		.iter()
+		.map(|made| (made.tool.as_str(), made.error))
+		.collect();
+	assert_eq!(made, vec![("collapse", true)]);
 	stop();
 }

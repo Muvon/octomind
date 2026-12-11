@@ -143,7 +143,7 @@ async fn a_task_is_pending_under_its_handle_and_banks_its_call_id() {
 	let key = "job1-2".to_string();
 	clear_for_session(sid);
 	let (_stop, _) = crate::mcp::with_plugin_call_id(Some("launch-4".into()), async {
-		register_task_for_session(sid, "octofs", &key, "shell: cargo test")
+		register_async_call_for_session(sid, "octofs", &key, "shell: cargo test", "shell", "toolu_1")
 	})
 	.await;
 	register_for_session(sid, "octofs", "octofs://jobs/resource", "cargo check");
@@ -169,7 +169,8 @@ fn a_task_records_its_status_and_is_stopped_through_its_entry() {
 	let key = "job1-2".to_string();
 	let resource = "octofs://jobs/not-a-task";
 	clear_for_session(sid);
-	let (mut stop, claim) = register_task_for_session(sid, "octofs", &key, "shell: cargo test");
+	let (mut stop, claim) =
+		register_async_call_for_session(sid, "octofs", &key, "shell: cargo test", "shell", "toolu_1");
 	register_for_session(sid, "octofs", resource, "cargo check");
 
 	assert!(set_status_for_claim(sid, &key, claim, "shell: cargo test · running 5s"));
@@ -368,7 +369,7 @@ async fn a_job_is_never_dropped_by_age_alone() {
 	let fresh = "octofs://jobs/fresh";
 	let key = "job1-2".to_string();
 	clear_for_session(sid);
-	let (stop, claim) = register_task_for_session(sid, "octofs", &key, "shell: cargo test");
+	let (stop, claim) = register_async_call_for_session(sid, "octofs", &key, "shell: cargo test", "shell", "toolu_1");
 	register_for_session(sid, "octofs", fresh, "shell: cargo check");
 	let fresh_claim = registration_for_session(sid, fresh).expect("registered");
 	age_for_tests(sid, &key);
@@ -396,7 +397,8 @@ async fn losing_track_of_the_last_task_releases_its_poller_without_a_stop() {
 	let sid = "shell-jobs-outage-last-task";
 	let key = "job1-2".to_string();
 	clear_for_session(sid);
-	let (mut stop, claim) = register_task_for_session(sid, "octofs", &key, "shell: cargo test");
+	let (mut stop, claim) =
+		register_async_call_for_session(sid, "octofs", &key, "shell: cargo test", "shell", "toolu_1");
 	assert!(!*stop.borrow_and_update());
 	assert_eq!(observation_failed_for_session(sid, &key, claim), Some(false));
 	assert!(exhaust_outage_for_tests(sid, &key));
@@ -482,7 +484,7 @@ fn teardown_requests_a_stop_but_a_dropped_entry_only_closes_the_signal() {
 	let sid = "shell-jobs-stop-ownership";
 	let key = "job1-2".to_string();
 	clear_for_session(sid);
-	let (stop, _) = register_task_for_session(sid, "octofs", &key, "shell: cargo test");
+	let (stop, _) = register_async_call_for_session(sid, "octofs", &key, "shell: cargo test", "shell", "toolu_1");
 	assert!(complete_for_session(sid, &key, "built"));
 	assert!(
 		stop.has_changed().is_err(),
@@ -490,7 +492,7 @@ fn teardown_requests_a_stop_but_a_dropped_entry_only_closes_the_signal() {
 	);
 	assert!(!*stop.borrow(), "but never asks to stop the task");
 
-	let (stop, _) = register_task_for_session(sid, "octofs", &key, "shell: cargo test");
+	let (stop, _) = register_async_call_for_session(sid, "octofs", &key, "shell: cargo test", "shell", "toolu_1");
 	clear_for_session(sid);
 	assert!(stop.has_changed().is_err());
 	assert!(
@@ -730,7 +732,7 @@ fn a_task_registration_comes_with_its_own_claim() {
 	let sid = "shell-jobs-task-claim";
 	let key = "job1-2".to_string();
 	clear_for_session(sid);
-	let (_stop, claim) = register_task_for_session(sid, "octofs", &key, "shell: cargo test");
+	let (_stop, claim) = register_async_call_for_session(sid, "octofs", &key, "shell: cargo test", "shell", "toolu_1");
 
 	assert!(observer_is_current(sid, &key, claim));
 	let (name, config) = server_for_session(sid, &key, claim).expect("the claim names the registration");

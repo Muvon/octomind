@@ -653,6 +653,7 @@ pub async fn execute(
 			CallToolResult::success(content)
 		},
 		script_calls: made.into_iter().map(|(_, made)| made).collect(),
+		async_call: None,
 	}
 }
 

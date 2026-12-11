@@ -241,6 +241,7 @@ pub fn clean_interrupted_tool_calls(messages: &mut Vec<Message>, context: &str) 
 				thinking: None,
 				id: None,
 				script_calls: Vec::new(),
+				tool_result_status: None,
 			},
 		);
 	}

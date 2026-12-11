@@ -126,6 +126,7 @@ fn create_test_message(
 		thinking: None,
 		id: None,
 		script_calls: Vec::new(),
+		tool_result_status: None,
 	}
 }
 #[test]

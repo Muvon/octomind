@@ -176,19 +176,25 @@ fn mcp_config_serialization_default_check() {
 	assert!(McpConfig {
 		servers: vec![],
 		allowed_tools: vec![],
-		code_mode: true
+		code_mode: true,
+		async_yield_seconds: 0,
+		async_max_wait_seconds: 600,
 	}
 	.is_default_for_serialization());
 	assert!(!McpConfig {
 		servers: vec![McpServerConfig::builtin("s", 1, vec![])],
 		allowed_tools: vec![],
-		code_mode: true
+		code_mode: true,
+		async_yield_seconds: 0,
+		async_max_wait_seconds: 600,
 	}
 	.is_default_for_serialization());
 	assert!(!McpConfig {
 		servers: vec![],
 		allowed_tools: vec!["s:*".to_string()],
-		code_mode: true
+		code_mode: true,
+		async_yield_seconds: 0,
+		async_max_wait_seconds: 600,
 	}
 	.is_default_for_serialization());
 }
@@ -218,7 +224,7 @@ fn mcp_config_with_servers_renames_entries_to_map_keys() {
 		McpServerConfig::stdin("wrong-s", "cmd", vec!["--flag".to_string()], 5, vec![]),
 	);
 
-	let mcp = McpConfig::with_servers(servers, Some(vec!["b:*".to_string()]), true);
+	let mcp = McpConfig::with_servers(servers, Some(vec!["b:*".to_string()]), true, 0, 600);
 	let names: Vec<&str> = mcp.servers.iter().map(|s| s.name()).collect();
 	assert_eq!(names.len(), 3);
 	for expected in ["b", "h", "s"] {
@@ -227,7 +233,7 @@ fn mcp_config_with_servers_renames_entries_to_map_keys() {
 	assert_eq!(mcp.allowed_tools, vec!["b:*".to_string()]);
 	assert!(mcp.code_mode);
 
-	let mcp = McpConfig::with_servers(HashMap::new(), None, false);
+	let mcp = McpConfig::with_servers(HashMap::new(), None, false, 0, 600);
 	assert!(mcp.servers.is_empty());
 	assert!(mcp.allowed_tools.is_empty());
 	assert!(!mcp.code_mode);

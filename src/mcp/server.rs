@@ -374,6 +374,7 @@ async fn execute_tool_with_cancellation(
 					tool_id: call.tool_id.clone(),
 					result,
 					script_calls: Vec::new(),
+					async_call: None,
 				}),
 				Err(e) => {
 					crate::log_error!("Error executing tool call '{}': {}", call.tool_name, e);

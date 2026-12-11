@@ -1731,6 +1731,238 @@ async fn session_task_runs_in_the_background_and_reaches_the_inbox() {
 	disconnect(&name);
 }
 
+/// An in-memory server whose every `tools/call` answers with task `id`;
+/// `tasks/get` reports it working once and then ends it with `outcome`.
+/// Counts the `tools/call` and `tasks/get` it received.
+struct TaskPeer {
+	name: String,
+	server: McpServerConfig,
+	responder: tokio::task::JoinHandle<()>,
+	calls: StdArc<AtomicUsize>,
+	polls: StdArc<AtomicUsize>,
+}
+
+impl TaskPeer {
+	fn start(tag: &str, id: &'static str, outcome: TaskPayload) -> Self {
+		let name = unique_server(tag);
+		let peer = serve_in_memory(&name);
+		register(&name, peer.service);
+		let calls = StdArc::new(AtomicUsize::new(0));
+		let polls = StdArc::new(AtomicUsize::new(0));
+		let (called, polled) = (StdArc::clone(&calls), StdArc::clone(&polls));
+		let responder = spawn_responder(peer.outgoing, peer.incoming, move |request| match request {
+			ClientRequest::CallToolRequest(_) => {
+				called.fetch_add(1, Ordering::SeqCst);
+				Some(ServerResult::CreateTaskResult(CreateTaskResult::new(working_task(id))))
+			}
+			ClientRequest::GetTaskRequest(_) => {
+				let first = polled.fetch_add(1, Ordering::SeqCst) == 0;
+				let state = if first { TaskPayload::Working } else { outcome.clone() };
+				Some(ServerResult::GetTaskResult(GetTaskResult::new(DetailedTask::new(
+					working_task(id),
+					state,
+				))))
+			}
+			_ => None,
+		});
+		Self {
+			name: name.clone(),
+			server: stdin_config(&name, "unused", Vec::new(), 5),
+			responder,
+			calls,
+			polls,
+		}
+	}
+
+	fn end(self) {
+		self.responder.abort();
+		disconnect(&self.name);
+	}
+}
+
+/// The payload of a task that ended with `result`.
+fn ended_with(result: CallToolResult) -> TaskPayload {
+	TaskPayload::Completed {
+		result: serde_json::to_value(result)
+			.expect("serialize completed result")
+			.as_object()
+			.expect("object")
+			.clone(),
+	}
+}
+
+/// Nothing is running for the session any more, and nothing reaches its inbox
+/// later: a poller left running polls every 50ms and would deliver within a few.
+async fn assert_nothing_runs_or_arrives() {
+	let session_id = crate::session::context::current_session_id().expect("in a session");
+	assert!(!crate::session::shell_jobs::has_pending_for_session(&session_id));
+	assert!(crate::session::shell_jobs::pending_resources_for_session(&session_id).is_empty());
+	tokio::time::sleep(Duration::from_millis(200)).await;
+	assert!(crate::session::inbox::drain_inbox_batch().is_empty());
+}
+
+/// A script awaits the value of the call it makes: a task its server hands
+/// back is polled to its end and resolves the call with the typed result,
+/// structured content included. No background job starts, `tools/call` is
+/// sent once and nothing reaches the inbox afterwards.
+#[serial]
+#[tokio::test]
+async fn a_script_call_resolves_a_task_to_its_result() {
+	let peer = TaskPeer::start(
+		"task-script",
+		"task-script",
+		ended_with(CallToolResult::structured(
+			serde_json::json!({ "artifact": "dist/app" }),
+		)),
+	);
+	let (calls, polls) = (StdArc::clone(&peer.calls), StdArc::clone(&peer.polls));
+	let server = peer.server.clone();
+
+	let session_id = format!("cov-task-script-{}", uuid::Uuid::new_v4());
+	crate::session::context::with_session_id(session_id, async {
+		crate::session::inbox::init_inbox_for_session();
+		let result = tokio::time::timeout(
+			WAIT,
+			crate::mcp::code::as_script_call(call_tool(&server, &tool_call("script-1"), None)),
+		)
+		.await
+		.expect("the script's call must not hang")
+		.expect("the task's result must resolve the call");
+
+		assert_eq!(result.is_error, Some(false));
+		assert_eq!(
+			result.structured_content,
+			Some(serde_json::json!({ "artifact": "dist/app" }))
+		);
+		assert_eq!(text_of(&result), "{\"artifact\":\"dist/app\"}");
+		assert_eq!(calls.load(Ordering::SeqCst), 1, "tools/call is sent once");
+		assert_eq!(polls.load(Ordering::SeqCst), 2, "the task is polled to its end");
+		assert_nothing_runs_or_arrives().await;
+	})
+	.await;
+
+	peer.end();
+}
+
+/// A task that ends in an error result resolves the script's call to that
+/// error result, flagged as the server flagged it; a task the server failed
+/// fails the call with the server's error.
+#[serial]
+#[tokio::test]
+async fn a_script_call_resolves_a_task_to_its_error() {
+	let flagged = TaskPeer::start(
+		"task-script-error",
+		"task-error",
+		ended_with(CallToolResult::error(vec![ContentBlock::text(
+			"Command failed with exit code 3",
+		)])),
+	);
+	let server = flagged.server.clone();
+	let session_id = format!("cov-task-script-error-{}", uuid::Uuid::new_v4());
+	crate::session::context::with_session_id(session_id, async {
+		crate::session::inbox::init_inbox_for_session();
+		let result = tokio::time::timeout(
+			WAIT,
+			crate::mcp::code::as_script_call(call_tool(&server, &tool_call("error-1"), None)),
+		)
+		.await
+		.expect("the task in error must not hang")
+		.expect("a result in error is still the task's result");
+		assert_eq!(result.is_error, Some(true));
+		assert_eq!(text_of(&result), "Command failed with exit code 3");
+		assert_nothing_runs_or_arrives().await;
+	})
+	.await;
+	flagged.end();
+
+	let failed = TaskPeer::start(
+		"task-script-failed",
+		"task-failed",
+		TaskPayload::Failed {
+			error: serde_json::json!({ "code": -32603, "message": "boom" })
+				.as_object()
+				.expect("object")
+				.clone(),
+		},
+	);
+	let server = failed.server.clone();
+	let session_id = format!("cov-task-script-failed-{}", uuid::Uuid::new_v4());
+	crate::session::context::with_session_id(session_id, async {
+		crate::session::inbox::init_inbox_for_session();
+		let error = tokio::time::timeout(
+			WAIT,
+			crate::mcp::code::as_script_call(call_tool(&server, &tool_call("failed-1"), None)),
+		)
+		.await
+		.expect("the failed task must not hang")
+		.expect_err("a task the server failed fails the call");
+		let error = format!("{error:#}");
+		assert!(
+			error.contains("MCP task 'task-failed' failed") && error.contains("boom"),
+			"unexpected error: {error}"
+		);
+		assert_nothing_runs_or_arrives().await;
+	})
+	.await;
+	failed.end();
+}
+
+/// Only a script awaits the task of its call. The same task called directly,
+/// in the same session, still runs in the background: the call returns a
+/// notice at once and the result reaches the inbox exactly once.
+#[serial]
+#[tokio::test]
+async fn a_direct_call_still_runs_a_task_in_the_background() {
+	let peer = TaskPeer::start(
+		"task-direct",
+		"task-direct",
+		ended_with(CallToolResult::success(vec![ContentBlock::text("built")])),
+	);
+	let calls = StdArc::clone(&peer.calls);
+	let server = peer.server.clone();
+
+	let session_id = format!("cov-task-direct-{}", uuid::Uuid::new_v4());
+	crate::session::context::with_session_id(session_id.clone(), async {
+		crate::session::inbox::init_inbox_for_session();
+		let script = tokio::time::timeout(
+			WAIT,
+			crate::mcp::code::as_script_call(call_tool(&server, &tool_call("script-1"), None)),
+		)
+		.await
+		.expect("the script's call must not hang")
+		.expect("the script's task must resolve");
+		assert_eq!(text_of(&script), "built");
+		assert!(crate::session::inbox::drain_inbox_batch().is_empty());
+
+		let direct = tokio::time::timeout(WAIT, call_tool(&server, &tool_call("direct-1"), None))
+			.await
+			.expect("a direct call must not wait for the task")
+			.expect("the direct call must hand back a notice");
+		let key = launched_job(&direct);
+		assert!(crate::session::shell_jobs::has_pending_for_session(&session_id));
+		let batch = next_inbox_batch().await;
+		assert_eq!(batch.len(), 1);
+		assert!(
+			batch[0]
+				.content
+				.starts_with(&format!("<background_job task=\"{key}\">\nbuilt")),
+			"{}",
+			batch[0].content
+		);
+		assert!(!crate::session::shell_jobs::has_pending_for_session(&session_id));
+
+		assert_eq!(calls.load(Ordering::SeqCst), 2, "one tools/call per call");
+		tokio::time::sleep(Duration::from_millis(200)).await;
+		assert!(
+			crate::session::inbox::drain_inbox_batch().is_empty(),
+			"the result arrives once"
+		);
+	})
+	.await;
+
+	peer.end();
+}
+
 /// Tearing the session down stops a background task on the server, and its
 /// outcome is not delivered to the gone session.
 #[serial]

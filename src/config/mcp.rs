@@ -328,6 +328,14 @@ pub struct McpConfig {
 	// On: external MCP tools are reached only through scripts in the builtin `code`
 	// tool, in every session. Off: every tool is sent to the model as a definition.
 	pub code_mode: bool,
+
+	// Async tool calls. A call still running after this many seconds answers with
+	// a running result and keeps going in the background; its result reaches the
+	// model when it finishes. 0 = off: a call holds its turn until it returns.
+	pub async_yield_seconds: u64,
+
+	// The longest one `wait` call holds for the result of a running call, in seconds.
+	pub async_max_wait_seconds: u64,
 }
 
 // Role-specific MCP configuration with server_refs

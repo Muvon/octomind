@@ -97,6 +97,21 @@ pub struct McpToolResult {
 	/// For a `code` call: every tool call its script made, in call order.
 	#[serde(default, skip_serializing_if = "Vec::is_empty")]
 	pub script_calls: Vec<ScriptCall>,
+	/// Set for a call that outlives the round which started it: its first result
+	/// while it runs, or the one that ends it. Unset for a call that finished
+	/// inside its round.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub async_call: Option<AsyncCall>,
+}
+
+/// A tool call that keeps running after its round answered with a running
+/// result. `key` is the job's own handle in the session's registry — what
+/// `wait`, `monitor` and the late result refer to — while the results travel
+/// to the model under the call's id.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct AsyncCall {
+	pub key: String,
+	pub status: octolib::llm::ToolResultStatus,
 }
 
 /// One tool call a `code` script made. The model sees only what the script
@@ -118,6 +133,10 @@ pub struct ScriptCall {
 	pub denied: bool,
 }
 
+/// The name Anthropic's wait tool is offered and called under. No other tool
+/// of the request may carry it: the API refuses both in one request.
+pub const WAIT_TOOL_NAME: &str = "wait";
+
 // MCP Protocol-compliant result creation helpers
 impl McpToolResult {
 	// Create a successful MCP result with text content
@@ -127,6 +146,7 @@ impl McpToolResult {
 			tool_id,
 			result: rmcp::model::CallToolResult::success(vec![rmcp::model::ContentBlock::text(content)]),
 			script_calls: Vec::new(),
+			async_call: None,
 		}
 	}
 
@@ -146,6 +166,7 @@ impl McpToolResult {
 				r
 			},
 			script_calls: Vec::new(),
+			async_call: None,
 		}
 	}
 
@@ -156,6 +177,7 @@ impl McpToolResult {
 			tool_id,
 			result: rmcp::model::CallToolResult::error(vec![rmcp::model::ContentBlock::text(error_message)]),
 			script_calls: Vec::new(),
+			async_call: None,
 		}
 	}
 

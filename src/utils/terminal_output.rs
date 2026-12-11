@@ -142,6 +142,14 @@ mod live_area {
 	pub fn take_typed_messages() -> Vec<TypedMessage> {
 		tui::take_typed_messages()
 	}
+
+	pub fn has_typed_messages() -> bool {
+		tui::has_typed_messages()
+	}
+
+	pub fn typed_wake() -> impl std::future::Future<Output = ()> + Send {
+		tui::typed_wake()
+	}
 }
 
 /// Builds without the terminal UI have no input area: output goes straight
@@ -173,6 +181,14 @@ mod live_area {
 	pub fn take_typed_messages() -> Vec<TypedMessage> {
 		Vec::new()
 	}
+
+	pub fn has_typed_messages() -> bool {
+		false
+	}
+
+	pub fn typed_wake() -> impl std::future::Future<Output = ()> + Send {
+		std::future::pending()
+	}
 }
 
 /// Show (`Some`) or clear (`None`) the activity row of the input area.
@@ -184,3 +200,6 @@ pub use live_area::shows_activity;
 /// Messages typed while the agent works that can join the running turn now.
 pub use live_area::take_typed_messages;
 use live_area::{ask as live_area_ask, hidden as live_area_hidden, write as live_area_write};
+/// Whether one is queued, and the wake-up when one arrives: a held `wait` call
+/// ends on a message from the user.
+pub use live_area::{has_typed_messages, typed_wake};

@@ -734,11 +734,13 @@ fn seed_session_log(name: &str, lines: Vec<serde_json::Value>) {
 		"session_info": info,
 	})];
 	all.extend(lines);
+	// Every line ends with its newline, the way `append_to_session_file` writes
+	// each entry: a log whose last line is unterminated swallows the next append
+	// into that line, and the reader then drops both.
 	let payload = all
 		.iter()
-		.map(|l| serde_json::to_string(l).unwrap())
-		.collect::<Vec<_>>()
-		.join("\n");
+		.map(|l| format!("{}\n", serde_json::to_string(l).unwrap()))
+		.collect::<String>();
 	let compressed = zstd::encode_all(payload.as_bytes(), 3).expect("compress log");
 	std::fs::write(sessions_dir.join(format!("{name}.jsonl.zst")), compressed).expect("write session log");
 }

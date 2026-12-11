@@ -1718,6 +1718,15 @@ fn handed_off_calls() -> bool {
 	crate::session::background_jobs::has_async_calls_for_session(TEST_SESSION)
 }
 
+/// Nothing left of an earlier test's session: the job registry and the inbox
+/// outlive a test that panicked before its cleanup, and what they hold answers
+/// a `wait` at once or makes a call look already running. Call this before
+/// `init_session_services`, which creates the inbox a delivery needs.
+fn clear_session_work() {
+	crate::session::background_jobs::clear_for_session(TEST_SESSION);
+	crate::session::inbox::clear_inbox_for_session(&TEST_SESSION.to_string());
+}
+
 /// A slow call handed off by its round goes on holding its place in the turn's
 /// order, and a model that cannot be sent a late result gets the job's output
 /// as its delivery: once, as text, with no second result for the call.
@@ -1747,6 +1756,7 @@ async fn test_a_handed_off_call_keeps_its_place_and_reports_as_a_job() {
 	let mut config = template_config();
 	config.mcp.async_yield_seconds = 1;
 	crate::session::context::with_session_id(TEST_SESSION.to_string(), async {
+		clear_session_work();
 		crate::session::context::init_session_services("assistant", Default::default());
 		crate::mcp::workdir::set_session_working_directory(tmp.path().to_path_buf());
 
@@ -1793,7 +1803,7 @@ async fn test_a_handed_off_call_keeps_its_place_and_reports_as_a_job() {
 		.await
 		.expect("local tool execution");
 		assert_eq!(second.len(), 1);
-		assert_eq!(second[0].extract_content(), "fast done");
+		assert_eq!(second[0].extract_content(), "fast done\n");
 		crate::session::chat::response::tool_result_processor::add_tool_results(&first, &mut session, &config)
 			.expect("the notice joins the transcript");
 
@@ -1861,6 +1871,7 @@ async fn test_a_wait_call_is_answered_with_the_result_that_arrived() {
 	let mut config = crate::session::chat::test_support::fake_provider_config();
 	config.mcp.async_yield_seconds = 1;
 	crate::session::context::with_session_id(TEST_SESSION.to_string(), async {
+		clear_session_work();
 		crate::session::context::init_session_services("assistant", Default::default());
 		crate::mcp::workdir::set_session_working_directory(tmp.path().to_path_buf());
 
@@ -1952,7 +1963,7 @@ async fn test_a_wait_call_is_answered_with_the_result_that_arrived() {
 			vec![
 				("w1", receipt.as_str(), Some(ToolResultStatus::Running)),
 				("w2", "A result arrived.", None),
-				("w1", "227 passed, 1 failed", Some(ToolResultStatus::Completed)),
+				("w1", "227 passed, 1 failed\n", Some(ToolResultStatus::Completed)),
 			]
 		);
 		assert!(
@@ -1972,7 +1983,7 @@ async fn test_a_wait_call_is_answered_with_the_result_that_arrived() {
 				.position(|(role, call_id, content)| role == "tool" && call_id == id && content == text)
 				.unwrap_or_else(|| panic!("{id} {text:?} is sent: {sent:?}"))
 		};
-		assert!(position("w2", "A result arrived.") < position("w1", "227 passed, 1 failed"));
+		assert!(position("w2", "A result arrived.") < position("w1", "227 passed, 1 failed\n"));
 		assert!(
 			sent.iter().all(|(_, _, content)| !content.contains("<background_job")),
 			"no job text is sent: {sent:?}"
@@ -1999,6 +2010,7 @@ async fn test_a_wait_call_next_to_another_call_is_answered_at_once() {
 	let mut config = template_config();
 	config.mcp.async_yield_seconds = 1;
 	crate::session::context::with_session_id(TEST_SESSION.to_string(), async {
+		clear_session_work();
 		crate::session::context::init_session_services("assistant", Default::default());
 		crate::mcp::workdir::set_session_working_directory(tmp.path().to_path_buf());
 
@@ -2035,7 +2047,7 @@ async fn test_a_wait_call_next_to_another_call_is_answered_at_once() {
 			answered,
 			vec![
 				("q1", "No call is running.".to_string()),
-				("q2", "quick done".to_string())
+				("q2", "quick done\n".to_string())
 			]
 		);
 
@@ -2054,6 +2066,7 @@ async fn test_wait_rounds_with_nothing_running_count_for_the_repeat_stop() {
 	config.mcp.async_yield_seconds = 1;
 	config.max_identical_rounds = 3;
 	crate::session::context::with_session_id(TEST_SESSION.to_string(), async {
+		clear_session_work();
 		crate::session::context::init_session_services("assistant", Default::default());
 
 		let mut session = ChatSession::for_tests(Vec::new());

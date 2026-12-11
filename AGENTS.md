@@ -5,7 +5,7 @@ Open-source AI coding agent and agent runtime: one Rust binary, any model (multi
 ## Commands
 - Setup: `cargo build` · Hooks: `pip install pre-commit && pre-commit install` (fmt + clippy + check run on every commit)
 - Dev: `cargo run` · Build: `cargo build` / `cargo build --release` (`make build`)
-- One-shot gate: `make dev` (fmt + clippy + test)
+- One-shot gate: `make dev` — `fmt-check`, `check`, Clippy on all four feature sets and the debug tests. It changes no file. Run it on `ssh dev` (see Validation on dev)
 - Fmt: `cargo fmt --all` · Check-only: `make fmt-check`
 - Lint: `cargo clippy --all-targets --all-features -- -D warnings`; also once per feature set your change touches: `--no-default-features`, `--no-default-features --features server`, `--no-default-features --features tui` (CI runs all)
 - Test: `cargo test` (debug build — what CI runs; `make test` = `cargo test --release`, slower first run)
@@ -112,6 +112,15 @@ One codebase for Linux, macOS and Windows — CI runs the full test suite on all
 - OS-specific code lives in cfg-gated modules — follow the `src/sandbox/{linux,macos}.rs` pattern (`landlock` is Linux-only; `libc`/`proctitle` are Unix-only; sandbox backends exist for Linux and macOS only). Don't sprinkle one-off `#[cfg]` where a module split exists
 - A test that cannot pass on every OS must be explicitly gated with the reason stated in code — silent per-OS divergence hides regressions
 - musl/static release builds compile ORT from source in Alpine (see ci.yml `musl-build` + `Cross.toml`); a plain glibc `cargo build --release` binary is what runs in the Debian bench containers
+
+## Validation on dev
+In the auto-synced setup, run the gate on the dev host, not the workstation:
+
+```bash
+ssh dev 'cd /home/box/work/muvon/octomind && make dev'
+```
+
+Before counting a pass, compare the commit SHA and the paths and contents of changed build inputs (including new files) on both machines. The gate tests the remote working tree; CI tests the pushed commit. A filtered test run or an exit code from a log-printing command is not a gate result.
 
 ## Boundaries (telemetry, accounting)
 Separate systems — wiring a metric into one does NOT make it appear in the others:

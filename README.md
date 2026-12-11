@@ -368,7 +368,7 @@ Code contributions are welcome too. Set up the hooks and run the gate before you
 
 ```bash
 pip install pre-commit && pre-commit install
-make dev    # fmt + clippy + test
+make dev    # fmt check, check, Clippy on 4 feature sets, debug tests
 ```
 
 Commits follow [Conventional Commits](https://www.conventionalcommits.org). Full guide, architecture overview, and code conventions: [CONTRIBUTING.md](CONTRIBUTING.md) · internals: [Architecture](doc/dev/02-architecture.md).

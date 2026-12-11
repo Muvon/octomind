@@ -280,10 +280,19 @@ outdated:
 	@echo "Checking for outdated dependencies..."
 	cargo outdated
 
-# Development workflow
+# Development workflow: the validation gate before a push. It changes no file and runs the
+# formatting check, check, Clippy on each feature set CI lints, and the debug tests. CI
+# runs them with no RUSTFLAGS, so this target clears the static-link flags exported above.
+dev: RUSTFLAGS :=
 .PHONY: dev
-dev: fmt clippy test
-	@echo "Development checks complete!"
+dev:
+	cargo fmt --all -- --check
+	cargo check --all-targets --all-features
+	cargo clippy --all-targets --all-features -- -D warnings
+	cargo clippy --all-targets --no-default-features -- -D warnings
+	cargo clippy --all-targets --no-default-features --features server -- -D warnings
+	cargo clippy --all-targets --no-default-features --features tui -- -D warnings
+	cargo test
 
 # Development workflow with pre-commit
 .PHONY: dev-full

@@ -634,7 +634,7 @@ async fn a_task_a_server_left_running_is_the_call_s_running_result() {
 	assert!(failed.async_call.is_none());
 
 	// A job left by a call before this round is not this call's, though the id is the same.
-	let _older = running_call(&sid, "job8-2");
+	let older = running_call(&sid, "job8-2");
 	tokio::time::sleep(Duration::from_millis(20)).await;
 	let round = std::time::SystemTime::now();
 	let mut other = McpToolResult::success(
@@ -646,8 +646,10 @@ async fn a_task_a_server_left_running_is_the_call_s_running_result() {
 	assert!(other.async_call.is_none());
 	assert_eq!(other.extract_content(), "an older task is working");
 
-	// Once the call ended there is nothing running to name.
+	// Once the calls ended there is nothing running to name: the older job shares
+	// the id and was registered since this round started, so it ends as well.
 	assert!(deliver(&sid, "job8-1", claim, &success("227 passed")));
+	assert!(deliver(&sid, "job8-2", older, &success("older done")));
 	let mut ended = McpToolResult::success("slow".to_string(), "toolu_1".to_string(), "done after all".to_string());
 	mark_running(&mut ended, &sid, round_started);
 	assert!(ended.async_call.is_none());
@@ -705,7 +707,16 @@ async fn a_slow_call_is_handed_off_and_ends_with_its_whole_result() {
 		Some(ToolResultStatus::Completed)
 	);
 	assert_eq!(typed.result.structured_content, Some(structured));
-	assert_eq!(typed.extract_content(), "227 passed, 1 failed: test_login");
+	// The text is the call's own; what `extract_content` adds to it is the
+	// structured content every result carries as metadata.
+	let texts: Vec<&str> = typed
+		.result
+		.content
+		.iter()
+		.filter_map(|block| block.as_text())
+		.map(|text| text.text.as_str())
+		.collect();
+	assert_eq!(texts, vec!["227 passed, 1 failed: test_login"]);
 
 	// A model that cannot be sent a late result gets the same by the inbox.
 	let delivered = queued(&sid).await;

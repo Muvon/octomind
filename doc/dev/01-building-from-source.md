@@ -108,7 +108,7 @@ from source:
 | `make fmt-check` | Check formatting without modifying files |
 | `make clippy` | `cargo clippy --all-targets --all-features -- -D warnings` |
 | `make test` | Run tests (`cargo test --release`) |
-| `make dev` | Run `fmt`, `clippy`, and `test` prerequisites (serial unless you enable parallel Make) |
+| `make dev` | Gate before a push: `fmt-check`, `check`, Clippy on all four feature sets and debug tests. Changes no file |
 | `make pre-commit` | Run all pre-commit hooks on all files |
 | `make pre-commit-install` | Install the pre-commit Git hook |
 | `make install` | Build release and copy the binary to `/usr/local/bin` (uses `sudo`) |

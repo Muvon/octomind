@@ -45,7 +45,7 @@ cargo clippy --all-targets --all-features -- -D warnings
 cargo check --all-targets --all-features
 cargo test
 
-# One-shot: fmt + clippy + test
+# One-shot gate: formatting check, check, Clippy on all four feature sets, debug tests
 make dev
 ```
 

@@ -880,14 +880,16 @@ fn is_cargo_target_build(path: &str) -> bool {
 		.any(|pair| pair[0].ends_with("target") && (pair[1] == "debug" || pair[1] == "release"))
 }
 
-fn install_source() -> &'static str {
-	if std::path::Path::new("/.dockerenv").exists() {
+/// How this process was installed: a container wins over the path of the
+/// executable, and an executable that cannot be read is unknown.
+fn install_source(in_container: bool, exe: Option<&Path>) -> &'static str {
+	if in_container {
 		return "docker";
 	}
-	let Ok(exe) = std::env::current_exe() else {
-		return "unknown";
-	};
-	install_source_of(&exe.to_string_lossy().replace('\\', "/"))
+	match exe {
+		Some(exe) => install_source_of(&exe.to_string_lossy().replace('\\', "/")),
+		None => "unknown",
+	}
 }
 
 /// How the executable at `path` was installed. `cargo install` puts binaries in
@@ -945,7 +947,10 @@ async fn send(events: Vec<Event>) {
 		version: env!("CARGO_PKG_VERSION"),
 		os: std::env::consts::OS,
 		arch: std::env::consts::ARCH,
-		install: install_source(),
+		install: install_source(
+			std::path::Path::new("/.dockerenv").exists(),
+			std::env::current_exe().ok().as_deref(),
+		),
 		events: &events,
 	};
 	if LOG_ONLY.load(Ordering::Relaxed) {

@@ -470,10 +470,17 @@ fn transport_errors_classify_by_downcast() {
 }
 
 #[test]
-#[serial_test::serial]
-fn install_source_detects_a_cargo_test_binary() {
-	// The test harness runs from a target build dir (target/debug, or llvm-cov-target/debug under cargo llvm-cov) → "source"
-	assert_eq!(install_source(), "source");
+fn install_source_is_the_container_or_the_executable() {
+	let source_build = std::path::Path::new("/src/octomind/target/debug/deps/octomind-1a2b");
+	// A container wins whatever the executable is, even a source build.
+	assert_eq!(install_source(true, Some(source_build)), "docker");
+	assert_eq!(install_source(true, None), "docker");
+	// Outside one the executable decides, and one that cannot be read is unknown.
+	assert_eq!(install_source(false, None), "unknown");
+	assert_eq!(install_source(false, Some(source_build)), "source");
+	// Windows separators are normalized before the path is classified.
+	let windows_build = std::path::Path::new(r"C:\src\octomind\target\debug\octomind.exe");
+	assert_eq!(install_source(false, Some(windows_build)), "source");
 }
 
 #[test]
@@ -496,6 +503,13 @@ fn install_source_of_classifies_each_install_path() {
 	assert_eq!(
 		install_source_of("/src/octomind/target/llvm-cov-target/debug/deps/octomind-1a2b"),
 		"source"
+	);
+	// A build dir cargo was pointed at under any other name (CARGO_TARGET_DIR)
+	// is not a directory cargo names: it stays a binary, like an arbitrary
+	// `release` directory below.
+	assert_eq!(
+		install_source_of("/dev/shm/octomind-ci-build/debug/deps/octomind-1a2b"),
+		"binary"
 	);
 	assert_eq!(install_source_of("/usr/local/bin/octomind"), "binary");
 	assert_eq!(install_source_of("/home/a/Downloads/release/octomind"), "binary");

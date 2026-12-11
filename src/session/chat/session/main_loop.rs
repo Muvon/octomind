@@ -684,7 +684,7 @@ pub async fn run_interactive_session_with_input(
 			// completion arrives as an inbox message that wakes the model with the
 			// output, so the run must not end here or it would orphan the job and
 			// drop the result the turn is waiting for.
-			let has_background_jobs = crate::session::shell_jobs::has_pending();
+			let has_background_jobs = crate::session::background_jobs::has_pending();
 			// A backgrounded tap-run is the same contract: its reply is injected into
 			// the inbox when the agent finishes, so exiting here would orphan the
 			// subprocess and drop the reply the turn is waiting for.
@@ -802,7 +802,7 @@ pub(crate) async fn reconcile_pending_background_jobs(
 	let Some(session_id) = crate::session::context::current_session_id() else {
 		return;
 	};
-	let pending_jobs = crate::session::shell_jobs::pending_resources_for_session(&session_id);
+	let pending_jobs = crate::session::background_jobs::pending_resources_for_session(&session_id);
 	reported_statuses.retain(|uri, _| pending_jobs.iter().any(|job| job.uri == *uri));
 	checked_jobs.retain(|uri| pending_jobs.iter().any(|job| job.uri == *uri));
 	for job in pending_jobs {
@@ -857,7 +857,7 @@ fn reconcile_delay(checked_jobs: &std::collections::HashSet<String>) -> std::tim
 	let Some(session_id) = crate::session::context::current_session_id() else {
 		return BACKGROUND_JOB_RECONCILE;
 	};
-	let unchecked = crate::session::shell_jobs::pending_resources_for_session(&session_id)
+	let unchecked = crate::session::background_jobs::pending_resources_for_session(&session_id)
 		.iter()
 		.any(|job| !job.delivering && !job.task && !checked_jobs.contains(&job.uri));
 	if unchecked {

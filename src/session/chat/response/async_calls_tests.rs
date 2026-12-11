@@ -24,9 +24,9 @@ use serde_json::json;
 use tokio::sync::{oneshot, watch};
 
 use super::*;
+use crate::session::background_jobs::{self, Claim, DELIVERY_ERROR_ATTR};
 use crate::session::context::with_session_id;
 use crate::session::inbox::{self, InboxMessage, InboxSource};
-use crate::session::shell_jobs::{self, Claim, DELIVERY_ERROR_ATTR};
 
 /// Longer than any step that must not wait; shorter than anyone's patience.
 const STILL: Duration = Duration::from_millis(150);
@@ -91,12 +91,12 @@ async fn session(name: &str) -> String {
 
 fn finish(session_id: &str) {
 	inbox::clear_inbox_for_session(&session_id.to_string());
-	shell_jobs::clear_for_session(session_id);
+	background_jobs::clear_for_session(session_id);
 }
 
 /// A call still running from an earlier round of the session, as its own job.
 fn running_call(session_id: &str, key: &str) -> Claim {
-	shell_jobs::register_async_call_for_session(session_id, "slow-server", key, "slow: build", "slow", "toolu_1").1
+	background_jobs::register_async_call_for_session(session_id, "slow-server", key, "slow: build", "slow", "toolu_1").1
 }
 
 fn success(text: &str) -> CallToolResult {
@@ -104,7 +104,7 @@ fn success(text: &str) -> CallToolResult {
 }
 
 fn deliver(session_id: &str, key: &str, claim: Claim, result: &CallToolResult) -> bool {
-	shell_jobs::deliver_async_call_for_session(
+	background_jobs::deliver_async_call_for_session(
 		session_id,
 		key,
 		&result
@@ -397,15 +397,15 @@ fn a_call_is_answered_once_and_never_after_its_result() {
 		!deliver(sid, "job5-1", stale, &success("first")),
 		"a replaced registration is gone"
 	);
-	assert!(!shell_jobs::has_async_result_for_session(sid));
+	assert!(!background_jobs::has_async_result_for_session(sid));
 
 	assert!(deliver(sid, "job5-1", claim, &success("done")));
 	assert!(
 		!deliver(sid, "job5-1", claim, &success("again")),
 		"nothing after the result"
 	);
-	assert!(!shell_jobs::has_async_calls_for_session(sid));
-	let typed = shell_jobs::take_async_result_for_session(sid, "job5-1").expect("the call's result");
+	assert!(!background_jobs::has_async_calls_for_session(sid));
+	let typed = background_jobs::take_async_result_for_session(sid, "job5-1").expect("the call's result");
 	assert_eq!(typed.tool_id, "toolu_1");
 	assert_eq!(typed.tool_name, "slow");
 	assert_eq!(typed.extract_content(), "done");
@@ -414,7 +414,7 @@ fn a_call_is_answered_once_and_never_after_its_result() {
 		Some(ToolResultStatus::Completed)
 	);
 	assert!(
-		shell_jobs::take_async_result_for_session(sid, "job5-1").is_none(),
+		background_jobs::take_async_result_for_session(sid, "job5-1").is_none(),
 		"a result is handed over once"
 	);
 
@@ -426,7 +426,7 @@ fn a_call_is_answered_once_and_never_after_its_result() {
 		&CallToolResult::error(vec![ContentBlock::text("all good")])
 	));
 	assert_eq!(
-		shell_jobs::take_async_result_for_session(sid, "job5-2")
+		background_jobs::take_async_result_for_session(sid, "job5-2")
 			.unwrap()
 			.async_call
 			.as_ref()
@@ -440,7 +440,7 @@ fn a_call_is_answered_once_and_never_after_its_result() {
 		&success("failed: 1 test")
 	));
 	assert_eq!(
-		shell_jobs::take_async_result_for_session(sid, "job5-3")
+		background_jobs::take_async_result_for_session(sid, "job5-3")
 			.unwrap()
 			.async_call
 			.as_ref()
@@ -523,7 +523,7 @@ async fn a_late_result_is_the_tool_result_of_its_running_call() {
 	// Its delivery is spent with it; the text of the user's own comes next.
 	assert_eq!(batch.len(), 1);
 	assert_eq!(batch[0].content, "first");
-	assert!(!shell_jobs::has_async_result_for_session(&sid));
+	assert!(!background_jobs::has_async_result_for_session(&sid));
 	finish(&sid);
 }
 
@@ -558,7 +558,7 @@ async fn a_delivery_for_an_ordinary_result_stays_text() {
 			.count(),
 		1
 	);
-	assert!(!shell_jobs::has_async_result_for_session(&sid));
+	assert!(!background_jobs::has_async_result_for_session(&sid));
 	finish(&sid);
 }
 
@@ -598,7 +598,7 @@ async fn a_turn_of_late_results_alone_keeps_a_note_to_start_it() {
 	assert_eq!(result.tool_call_id.as_deref(), Some("toolu_1"));
 	assert_eq!(result.content, "build failed");
 	assert_eq!(result.tool_result_status, Some(ToolResultStatus::Failed));
-	assert!(!shell_jobs::has_async_result_for_session(&sid));
+	assert!(!background_jobs::has_async_result_for_session(&sid));
 	finish(&sid);
 }
 
@@ -688,17 +688,17 @@ async fn a_slow_call_is_handed_off_and_ends_with_its_whole_result() {
 	assert_eq!(first.tool_id, "toolu_1");
 	assert_eq!(first.extract_content(), running_receipt("slow", &running.key));
 	assert!(
-		!shell_jobs::has_async_result_for_session(&sid),
+		!background_jobs::has_async_result_for_session(&sid),
 		"the call is still running"
 	);
 
 	// It keeps the place its kind of call held in the turn's read/write order.
-	assert!(shell_jobs::has_async_calls_for_session(&sid));
-	assert_eq!(shell_jobs::detached_calls_for_session(&sid, false).len(), 1);
-	assert_eq!(shell_jobs::detached_calls_for_session(&sid, true).len(), 1);
+	assert!(background_jobs::has_async_calls_for_session(&sid));
+	assert_eq!(background_jobs::detached_calls_for_session(&sid, false).len(), 1);
+	assert_eq!(background_jobs::detached_calls_for_session(&sid, true).len(), 1);
 
-	wait_for(|| shell_jobs::has_async_result_for_session(&sid)).await;
-	let typed = shell_jobs::take_async_result_for_session(&sid, &running.key).expect("the call's typed result");
+	wait_for(|| background_jobs::has_async_result_for_session(&sid)).await;
+	let typed = background_jobs::take_async_result_for_session(&sid, &running.key).expect("the call's typed result");
 	assert_eq!(typed.tool_id, "toolu_1");
 	assert_eq!(
 		typed.async_call.as_ref().map(|call| call.status),
@@ -723,7 +723,8 @@ async fn a_slow_call_is_handed_off_and_ends_with_its_whole_result() {
 	assert!(!delivered[0].content.contains(DELIVERY_ERROR_ATTR));
 
 	wait_for(|| {
-		!shell_jobs::has_async_calls_for_session(&sid) && shell_jobs::detached_calls_for_session(&sid, false).is_empty()
+		!background_jobs::has_async_calls_for_session(&sid)
+			&& background_jobs::detached_calls_for_session(&sid, false).is_empty()
 	})
 	.await;
 	finish(&sid);
@@ -740,8 +741,8 @@ async fn a_call_that_answers_in_time_is_never_handed_off() {
 	.await;
 	assert_eq!(first.async_call, None);
 	assert_eq!(first.extract_content(), "done at once");
-	assert!(!shell_jobs::has_async_calls_for_session(&sid));
-	assert!(shell_jobs::detached_calls_for_session(&sid, false).is_empty());
+	assert!(!background_jobs::has_async_calls_for_session(&sid));
+	assert!(background_jobs::detached_calls_for_session(&sid, false).is_empty());
 	assert!(queued(&sid).await.is_empty());
 	finish(&sid);
 }
@@ -812,13 +813,13 @@ async fn a_stopped_call_ends_as_stopped_and_the_call_is_cancelled() {
 	let key = first.async_call.expect("handed off").key;
 	assert!(!dropped.load(Ordering::SeqCst), "the call runs on its own");
 
-	assert!(shell_jobs::stop_task_for_session(&sid, &key));
-	wait_for(|| shell_jobs::has_async_result_for_session(&sid)).await;
+	assert!(background_jobs::stop_task_for_session(&sid, &key));
+	wait_for(|| background_jobs::has_async_result_for_session(&sid)).await;
 	assert!(
 		dropped.load(Ordering::SeqCst),
 		"stopping the job cancels the call where it runs"
 	);
-	let typed = shell_jobs::take_async_result_for_session(&sid, &key).expect("the call's result");
+	let typed = background_jobs::take_async_result_for_session(&sid, &key).expect("the call's result");
 	assert_eq!(
 		typed.async_call.as_ref().map(|call| call.status),
 		Some(ToolResultStatus::Failed)
@@ -833,6 +834,6 @@ async fn a_stopped_call_ends_as_stopped_and_the_call_is_cancelled() {
 	);
 
 	// What is gone cannot be stopped again.
-	assert!(!shell_jobs::stop_task_for_session(&sid, &key));
+	assert!(!background_jobs::stop_task_for_session(&sid, &key));
 	finish(&sid);
 }

@@ -94,14 +94,14 @@ async fn test_is_session_idle_walks_every_busy_source() {
 		assert!(is_session_idle(), "clearing taps restores idle");
 
 		// Pending watched shell job keeps the session busy.
-		crate::session::shell_jobs::register_for_session(
+		crate::session::background_jobs::register_for_session(
 			"sched-idle-probe",
 			"test-mcp",
 			"file:///tmp/sched-idle-job",
 			"job",
 		);
 		assert!(!is_session_idle());
-		crate::session::shell_jobs::clear_for_session("sched-idle-probe");
+		crate::session::background_jobs::clear_for_session("sched-idle-probe");
 		assert!(is_session_idle(), "clearing watched jobs restores idle");
 
 		crate::session::inbox::clear_inbox_for_session(&"sched-idle-probe".to_string());

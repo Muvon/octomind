@@ -869,8 +869,8 @@ async fn image_results_bypass_text_only_rebuilding_and_deduplication() {
 /// A status snapshot and every other inbox message pass through untouched.
 #[tokio::test]
 async fn background_job_results_get_the_tool_result_hard_cap() {
+	use crate::session::background_jobs::{delivery_message, split_delivery};
 	use crate::session::inbox::{InboxMessage, InboxSource};
-	use crate::session::shell_jobs::{delivery_message, split_delivery};
 
 	let mut config = template_config();
 	config.mcp_response_tokens_threshold = 50;
@@ -1352,8 +1352,8 @@ async fn without_a_plugin_nothing_is_sent_and_repeated_rounds_still_end_the_turn
 #[tokio::test]
 #[serial_test::serial]
 async fn background_output_is_replaced_by_a_plugin() {
+	use crate::session::background_jobs::{delivery_message, split_delivery};
 	use crate::session::inbox::{InboxMessage, InboxSource};
-	use crate::session::shell_jobs::{delivery_message, split_delivery};
 
 	let stub = StubPlugin::new(&[event::TOOL_AFTER])
 		.answer(json!({"replace": [{"call_id": "octofs://jobs/1", "text": "cleaned"}]}));
@@ -1715,7 +1715,7 @@ fn sent_messages(request: &serde_json::Value) -> Vec<(String, String, String)> {
 /// A call the session has left running on its own (`TEST_SESSION`).
 #[cfg(unix)]
 fn handed_off_calls() -> bool {
-	crate::session::shell_jobs::has_async_calls_for_session(TEST_SESSION)
+	crate::session::background_jobs::has_async_calls_for_session(TEST_SESSION)
 }
 
 /// A slow call handed off by its round goes on holding its place in the turn's

@@ -208,8 +208,8 @@ async fn run_script_then<F: std::future::Future>(
 /// would deliver within a few.
 async fn assert_nothing_arrives_later() {
 	let session = crate::session::context::current_session_id().expect("a script runs in a session");
-	assert!(!crate::session::shell_jobs::has_pending_for_session(&session));
-	assert!(crate::session::shell_jobs::pending_resources_for_session(&session).is_empty());
+	assert!(!crate::session::background_jobs::has_pending_for_session(&session));
+	assert!(crate::session::background_jobs::pending_resources_for_session(&session).is_empty());
 	tokio::time::sleep(std::time::Duration::from_millis(200)).await;
 	assert!(crate::session::inbox::drain_inbox_batch().is_empty());
 }

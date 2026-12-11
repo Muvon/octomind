@@ -93,7 +93,7 @@ fn build_monitors_status(session_id: &crate::session::context::SessionId) -> ser
 }
 
 async fn build_jobs_status(session_id: &crate::session::context::SessionId) -> serde_json::Value {
-	let pending = crate::session::shell_jobs::pending_resources_for_session(session_id);
+	let pending = crate::session::background_jobs::pending_resources_for_session(session_id);
 	let jobs = join_all(pending.into_iter().map(read_mcp_job)).await;
 	let items: Vec<serde_json::Value> = jobs
 		.iter()
@@ -116,7 +116,7 @@ async fn build_jobs_status(session_id: &crate::session::context::SessionId) -> s
 }
 
 fn concise_job_items(session_id: &crate::session::context::SessionId) -> Vec<serde_json::Value> {
-	crate::session::shell_jobs::pending_resources_for_session(session_id)
+	crate::session::background_jobs::pending_resources_for_session(session_id)
 		.into_iter()
 		.map(|job| {
 			json!({
@@ -148,7 +148,7 @@ fn monitor_items(session_id: &crate::session::context::SessionId) -> Vec<serde_j
 		.collect()
 }
 
-async fn read_mcp_job(job: crate::session::shell_jobs::PendingResource) -> RenderedMcpJob {
+async fn read_mcp_job(job: crate::session::background_jobs::PendingResource) -> RenderedMcpJob {
 	let elapsed_secs = job.started_at.elapsed().unwrap_or_default().as_secs();
 	// An MCP task has no resource to read; its poller keeps the latest status.
 	let resource_status = if job.task {

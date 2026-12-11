@@ -1125,7 +1125,7 @@ async fn two_jobs_from_one_code_call_keep_the_launch_id_at_turn_end() {
 	use crate::config::McpServerConfig;
 	use crate::session::chat::response::tool_execution::{execute_tools_parallel, shape_background_deliveries};
 	use crate::session::chat::tool_processor::ToolProcessor;
-	use crate::session::{context, inbox, shell_jobs};
+	use crate::session::{background_jobs, context, inbox};
 
 	const SERVER: &str = "background_link_stub";
 	const OUTER_CALL: &str = "opaque:outer:call";
@@ -1207,8 +1207,8 @@ for line in sys.stdin:
 		assert!(!results[0].is_error(), "{}", results[0].extract_content());
 		assert_eq!(stub.sent(event::TOOL_BEFORE)[0]["calls"][0]["id"], OUTER_CALL);
 		for (resource, output) in RESOURCES.into_iter().zip(["first finished", "second finished"]) {
-			let claim = shell_jobs::claim_delivery_for_session(&sid, SERVER, resource).unwrap();
-			assert!(shell_jobs::deliver_for_session(
+			let claim = background_jobs::claim_delivery_for_session(&sid, SERVER, resource).unwrap();
+			assert!(background_jobs::deliver_for_session(
 				&sid,
 				resource,
 				output,
@@ -1217,9 +1217,9 @@ for line in sys.stdin:
 			));
 		}
 		// A delivery without a tool launch remains visible in both events.
-		shell_jobs::register_for_session(&sid, SERVER, "unlinked", "unlinked work");
-		let claim = shell_jobs::claim_delivery_for_session(&sid, SERVER, "unlinked").unwrap();
-		assert!(shell_jobs::deliver_for_session(
+		background_jobs::register_for_session(&sid, SERVER, "unlinked", "unlinked work");
+		let claim = background_jobs::claim_delivery_for_session(&sid, SERVER, "unlinked").unwrap();
+		assert!(background_jobs::deliver_for_session(
 			&sid,
 			"unlinked",
 			"also finished",

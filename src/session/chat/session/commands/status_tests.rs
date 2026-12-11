@@ -28,7 +28,7 @@ fn output_data(result: CommandResult) -> serde_json::Value {
 async fn status_lists_pending_mcp_jobs_without_scheme_assumptions() {
 	let session_id = format!("status-command-jobs-{}", uuid::Uuid::new_v4());
 	crate::session::context::with_session_id(session_id.clone(), async {
-		crate::session::shell_jobs::register_for_session(
+		crate::session::background_jobs::register_for_session(
 			&session_id,
 			"octofs-test",
 			"octofs://jobs/1234-7",
@@ -43,7 +43,7 @@ async fn status_lists_pending_mcp_jobs_without_scheme_assumptions() {
 		assert_eq!(data["jobs"][0]["label"], "ssh dev 'cargo test --lib'");
 		assert!(data["monitors"].as_array().unwrap().is_empty());
 
-		crate::session::shell_jobs::clear_for_session(&session_id);
+		crate::session::background_jobs::clear_for_session(&session_id);
 	})
 	.await;
 }
@@ -53,7 +53,7 @@ async fn status_jobs_view_reports_a_task_from_its_polled_status() {
 	let session_id = format!("status-command-task-{}", uuid::Uuid::new_v4());
 	crate::session::context::with_session_id(session_id.clone(), async {
 		let key = "job1-2".to_string();
-		let (_stop, claim) = crate::session::shell_jobs::register_async_call_for_session(
+		let (_stop, claim) = crate::session::background_jobs::register_async_call_for_session(
 			&session_id,
 			"octofs-test",
 			&key,
@@ -69,11 +69,16 @@ async fn status_jobs_view_reports_a_task_from_its_polled_status() {
 			"the task has reported no status yet"
 		);
 
-		crate::session::shell_jobs::set_status_for_claim(&session_id, &key, claim, "shell: cargo test · running 30s");
+		crate::session::background_jobs::set_status_for_claim(
+			&session_id,
+			&key,
+			claim,
+			"shell: cargo test · running 30s",
+		);
 		let data = output_data(handle_status(&["jobs"], &[]).await.expect("status command"));
 		assert_eq!(data["jobs"][0]["resource_status"], "shell: cargo test · running 30s");
 
-		crate::session::shell_jobs::clear_for_session(&session_id);
+		crate::session::background_jobs::clear_for_session(&session_id);
 	})
 	.await;
 }
@@ -113,7 +118,7 @@ async fn status_combines_mcp_jobs_with_command_monitors() {
 			.await
 			.expect("start monitor");
 		assert!(!started.is_error(), "{}", started.extract_content());
-		crate::session::shell_jobs::register_for_session(
+		crate::session::background_jobs::register_for_session(
 			&session_id,
 			"generic-mcp",
 			"custom://tasks/7",
@@ -137,7 +142,7 @@ async fn status_combines_mcp_jobs_with_command_monitors() {
 			.unwrap_or_default()
 			.contains("is not active"));
 
-		crate::session::shell_jobs::clear_for_session(&session_id);
+		crate::session::background_jobs::clear_for_session(&session_id);
 		crate::mcp::orchestration::monitor::clear_for_session(&session_id);
 	})
 	.await;

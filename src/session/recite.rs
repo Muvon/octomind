@@ -459,7 +459,7 @@ fn inject_pinned_recital(
 	};
 	let waiting = waiting_on_background_jobs(
 		&chat_session.session.messages,
-		crate::session::shell_jobs::has_pending(),
+		crate::session::background_jobs::has_pending(),
 	);
 	if !waiting && needs_recital(&chat_session.session.messages, &note, refresh) {
 		chat_session.add_system_managed_user_message(&note)?;
@@ -490,7 +490,7 @@ pub fn inject_standing_blocks(
 	// reads as an instruction to stop waiting.
 	if waiting_on_background_jobs(
 		&chat_session.session.messages,
-		crate::session::shell_jobs::has_pending(),
+		crate::session::background_jobs::has_pending(),
 	) {
 		return Ok(());
 	}

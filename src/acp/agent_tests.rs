@@ -305,7 +305,7 @@ async fn graceful_shutdown_waits_for_pending_work_in_every_session() {
 		})
 		.await;
 	}
-	crate::session::shell_jobs::register_for_session(
+	crate::session::background_jobs::register_for_session(
 		&busy_session,
 		"test-mcp",
 		"job://coverage",
@@ -321,7 +321,7 @@ async fn graceful_shutdown_waits_for_pending_work_in_every_session() {
 		"one busy session must hold ACP open"
 	);
 
-	assert!(crate::session::shell_jobs::complete_for_session(
+	assert!(crate::session::background_jobs::complete_for_session(
 		&busy_session,
 		"job://coverage",
 		"status: exited with code 0"

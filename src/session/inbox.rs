@@ -155,8 +155,8 @@ fn injection_display(msg: &InboxMessage) -> (String, &str) {
 	let content = msg.content.as_str();
 	let (prefix, close) = match &msg.source {
 		InboxSource::BackgroundJob { .. } | InboxSource::BackgroundJobStatus { .. } => {
-			if let Some((open, body)) = crate::session::shell_jobs::split_delivery(content) {
-				if open.contains(crate::session::shell_jobs::DELIVERY_ERROR_ATTR) {
+			if let Some((open, body)) = crate::session::background_jobs::split_delivery(content) {
+				if open.contains(crate::session::background_jobs::DELIVERY_ERROR_ATTR) {
 					label.push_str(" · failed");
 				} else if let Some((_, seconds)) =
 					open.strip_suffix("\">").and_then(|s| s.rsplit_once(" elapsed_secs=\""))

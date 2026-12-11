@@ -359,7 +359,7 @@ async fn monitor_lists_and_stops_a_background_task() {
 	crate::session::context::with_session_id(sid.clone(), async {
 		init_for_session();
 		let key = "job1-2".to_string();
-		let (stop, claim) = crate::session::shell_jobs::register_async_call_for_session(
+		let (stop, claim) = crate::session::background_jobs::register_async_call_for_session(
 			&sid,
 			"octofs",
 			&key,
@@ -367,7 +367,7 @@ async fn monitor_lists_and_stops_a_background_task() {
 			"shell",
 			"toolu_1",
 		);
-		crate::session::shell_jobs::set_status_for_claim(
+		crate::session::background_jobs::set_status_for_claim(
 			&sid,
 			&key,
 			claim,
@@ -390,7 +390,7 @@ async fn monitor_lists_and_stops_a_background_task() {
 		assert!(listing.ends_with(BACKGROUND_TASKS_NOTE), "{listing}");
 
 		// A status that only repeats the label says nothing new.
-		crate::session::shell_jobs::set_status_for_claim(&sid, &key, claim, "shell: cargo test");
+		crate::session::background_jobs::set_status_for_claim(&sid, &key, claim, "shell: cargo test");
 		let listing = text_of(
 			&execute_monitor_tool(&monitor_call(serde_json::json!({"action": "list"})))
 				.await
@@ -413,7 +413,7 @@ async fn monitor_lists_and_stops_a_background_task() {
 			.await
 			.expect("dispatch");
 		assert!(is_err(&missing));
-		crate::session::shell_jobs::clear_for_session(&sid);
+		crate::session::background_jobs::clear_for_session(&sid);
 	})
 	.await;
 	crate::session::context::cleanup_session(&sid);

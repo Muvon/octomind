@@ -1375,7 +1375,7 @@ fn print_turn_summary(elapsed: std::time::Duration) {
 	let monitors = crate::session::context::current_session_id()
 		.map_or(0, |id| crate::mcp::orchestration::monitor::running_monitor_count(&id));
 	let running: Vec<String> = [
-		(crate::session::shell_jobs::pending_labels().len(), "shell"),
+		(crate::session::background_jobs::pending_labels().len(), "shell"),
 		(crate::session::tap_runs::pending_labels().len(), "tap run"),
 		(monitors, "monitor"),
 	]

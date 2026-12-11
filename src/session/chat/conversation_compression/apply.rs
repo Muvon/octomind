@@ -190,7 +190,7 @@ fn build_continuation_content(
 	// compaction). This is read straight from the registry, not left to the
 	// summarizer. Empty outside a live session (e.g. in unit tests).
 	let jobs_block = {
-		let pending = crate::session::shell_jobs::pending_labels();
+		let pending = crate::session::background_jobs::pending_labels();
 		if pending.is_empty() {
 			String::new()
 		} else {

@@ -852,12 +852,14 @@ async fn background_task_registration_retains_the_outer_plugin_call_id() {
 		crate::mcp::with_plugin_call_id(Some("outer-call".into()), call_tool(&server, &call, None))
 			.await
 			.unwrap();
-		let key = crate::session::shell_jobs::pending_resources_for_session(&sid)[0]
+		let key = crate::session::background_jobs::pending_resources_for_session(&sid)[0]
 			.uri
 			.clone();
 		assert!(key.starts_with("job"));
-		assert!(crate::session::shell_jobs::complete_for_session(&sid, &key, "finished"));
-		let completed = crate::session::shell_jobs::take_completed_for_session(&sid);
+		assert!(crate::session::background_jobs::complete_for_session(
+			&sid, &key, "finished"
+		));
+		let completed = crate::session::background_jobs::take_completed_for_session(&sid);
 		assert_eq!(completed.len(), 1);
 		assert_eq!(completed[0].call_id.as_deref(), Some("outer-call"));
 	})

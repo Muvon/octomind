@@ -22,7 +22,7 @@
 
 use crate::config::{McpConnectionType, McpServerConfig};
 use crate::mcp::{oauth, McpToolCall};
-use crate::session::shell_jobs::{Claim, TrackingLoss, WatchEvent};
+use crate::session::background_jobs::{Claim, TrackingLoss, WatchEvent};
 use anyhow::{anyhow, Result};
 use rmcp::model::{
 	CacheScope, CallToolRequest, CallToolRequestParams, CallToolResponse, CancelTaskParams, CancelledNotificationParam,
@@ -370,12 +370,12 @@ fn deliver_resource_update(server_name: &str, session_id: Option<&str>, uri: Str
 	// that session, so a colliding URI on another server claims nothing.
 	let (session_id, claim) = match session_id
 		.and_then(|id| {
-			crate::session::shell_jobs::claim_delivery_for_session(id, server_name, &uri)
+			crate::session::background_jobs::claim_delivery_for_session(id, server_name, &uri)
 				.map(|claim| (id.to_string(), claim))
 		})
 		.or_else(|| {
-			let id = crate::session::shell_jobs::find_session_for_server_uri(server_name, &uri)?;
-			crate::session::shell_jobs::claim_delivery_for_session(&id, server_name, &uri).map(|claim| (id, claim))
+			let id = crate::session::background_jobs::find_session_for_server_uri(server_name, &uri)?;
+			crate::session::background_jobs::claim_delivery_for_session(&id, server_name, &uri).map(|claim| (id, claim))
 		}) {
 		Some(claimed) => claimed,
 		None => {
@@ -420,7 +420,7 @@ fn deliver_resource_update(server_name: &str, session_id: Option<&str>, uri: Str
 		// Only the registration this read claimed gets the result, and it is queued
 		// before the job stops being pending: a job launched again under the same
 		// key meanwhile keeps its own outcome.
-		if !crate::session::shell_jobs::deliver_for_session(
+		if !crate::session::background_jobs::deliver_for_session(
 			&session_id,
 			&uri,
 			&body,
@@ -456,7 +456,7 @@ pub(crate) enum ResourceObservation {
 /// under the observer's claim. Nothing is resubmitted and no tool is called.
 pub(crate) async fn observe_resource(
 	session_id: &str,
-	claim: &crate::session::shell_jobs::Claim,
+	claim: &crate::session::background_jobs::Claim,
 	uri: &str,
 ) -> ResourceObservation {
 	let read = async {
@@ -469,15 +469,15 @@ pub(crate) async fn observe_resource(
 		.map_err(|_| anyhow!("reading '{uri}' timed out"))
 	}
 	.await;
-	let failed = |why: String| match crate::session::shell_jobs::observation_failed_for_session(session_id, uri, *claim)
-	{
-		None => ResourceObservation::Gone,
-		Some(true) => ResourceObservation::Lost(TrackingLoss::Unreachable(why)),
-		Some(false) => ResourceObservation::Unavailable(why),
-	};
+	let failed =
+		|why: String| match crate::session::background_jobs::observation_failed_for_session(session_id, uri, *claim) {
+			None => ResourceObservation::Gone,
+			Some(true) => ResourceObservation::Lost(TrackingLoss::Unreachable(why)),
+			Some(false) => ResourceObservation::Unavailable(why),
+		};
 	match read {
 		Ok(Ok(result)) => {
-			if crate::session::shell_jobs::observation_recovered_for_session(session_id, uri, *claim) {
+			if crate::session::background_jobs::observation_recovered_for_session(session_id, uri, *claim) {
 				ResourceObservation::Seen(resource_text(result))
 			} else {
 				ResourceObservation::Gone
@@ -490,7 +490,7 @@ pub(crate) async fn observe_resource(
 			if error.code == rmcp::model::ErrorCode::RESOURCE_NOT_FOUND
 				|| error.code == rmcp::model::ErrorCode::INVALID_PARAMS =>
 		{
-			if crate::session::shell_jobs::observer_is_current(session_id, uri, *claim) {
+			if crate::session::background_jobs::observer_is_current(session_id, uri, *claim) {
 				ResourceObservation::Lost(TrackingLoss::Forgotten(error.message.to_string()))
 			} else {
 				ResourceObservation::Gone
@@ -507,7 +507,7 @@ pub(crate) async fn observe_resource(
 /// is asked again. A job registered without its server only has the connection
 /// open now.
 async fn job_peer(session_id: &str, uri: &str, claim: &Claim) -> Result<Peer<RoleClient>> {
-	let (name, server) = crate::session::shell_jobs::server_for_session(session_id, uri, *claim)
+	let (name, server) = crate::session::background_jobs::server_for_session(session_id, uri, *claim)
 		.ok_or_else(|| anyhow!("registration of '{uri}' is gone"))?;
 	match server {
 		Some(server) => Ok(reconnect_job_server(&server).await?.peer().clone()),
@@ -533,7 +533,7 @@ async fn reconnect_job_server(server: &McpServerConfig) -> Result<Arc<McpService
 /// when the registration was replaced meanwhile.
 pub(crate) fn lose_tracking(session_id: &str, uri: &str, claim: Claim, loss: &TrackingLoss) {
 	crate::log_error!("background job {}: {}; tracking lost", uri, loss);
-	if !crate::session::shell_jobs::tracking_lost_for_session(session_id, uri, false, claim, loss) {
+	if !crate::session::background_jobs::tracking_lost_for_session(session_id, uri, false, claim, loss) {
 		crate::log_debug!(
 			"background job {}: registration replaced before tracking was lost; dropping the result",
 			uri
@@ -1403,7 +1403,7 @@ fn probe_backoff(failures: u32) -> Duration {
 }
 
 /// The task could not be observed for the whole outage budget
-/// (`shell_jobs::OUTAGE_BUDGET`): its outcome is unknown, and nothing was
+/// (`background_jobs::OUTAGE_BUDGET`): its outcome is unknown, and nothing was
 /// cancelled. Carries the last failure.
 #[derive(Debug, thiserror::Error)]
 #[error("lost track of the task: every check on it failed for the whole outage budget ({0})")]
@@ -1626,7 +1626,7 @@ fn background_task(
 	session_id: String,
 	call: &crate::mcp::McpToolCall,
 ) -> rmcp::model::CallToolResult {
-	use crate::session::shell_jobs;
+	use crate::session::background_jobs;
 
 	let label = task
 		.task
@@ -1636,7 +1636,7 @@ fn background_task(
 		.unwrap_or_else(|| format!("{} task", server.name()));
 	// Registered as the call's own job: where the model can wait for a running
 	// call, the task's outcome comes back as that call's late result.
-	let (stop, registration) = shell_jobs::register_async_call_for_session(
+	let (stop, registration) = background_jobs::register_async_call_for_session(
 		&session_id,
 		server.name(),
 		&key,
@@ -1667,9 +1667,9 @@ fn background_task(
 				&mut stop,
 				|state| {
 					// Any answer is an observation: the outage budget starts over, whatever the task said.
-					shell_jobs::observation_recovered_for_session(&session_id, &key, registration);
+					background_jobs::observation_recovered_for_session(&session_id, &key, registration);
 					if let Some(status) = state.status_message.as_deref() {
-						shell_jobs::set_status_for_claim(&session_id, &key, registration, status);
+						background_jobs::set_status_for_claim(&session_id, &key, registration, status);
 					}
 				},
 				// Polling goes on while there is a registration to observe. A claim
@@ -1677,7 +1677,7 @@ fn background_task(
 				// the lost-tracking result that follows then finds nothing to land on.
 				|| {
 					matches!(
-						shell_jobs::observation_failed_for_session(&session_id, &key, registration),
+						background_jobs::observation_failed_for_session(&session_id, &key, registration),
 						Some(false)
 					)
 				},
@@ -1719,7 +1719,8 @@ fn background_task(
 						// Not the task's outcome: nobody can observe it any more, and the
 						// result says so rather than passing for a failure.
 						Some(loss) => {
-							if !shell_jobs::tracking_lost_for_session(&session_id, &key, true, registration, &loss) {
+							if !background_jobs::tracking_lost_for_session(&session_id, &key, true, registration, &loss)
+							{
 								crate::log_debug!(
 									"task {}: registration replaced before tracking was lost; dropping the result",
 									key
@@ -1731,10 +1732,14 @@ fn background_task(
 					}
 				}
 			};
-			let error = if is_error { shell_jobs::DELIVERY_ERROR_ATTR } else { "" };
+			let error = if is_error {
+				background_jobs::DELIVERY_ERROR_ATTR
+			} else {
+				""
+			};
 			let open_tag = format!("<background_job task=\"{key}\"{error}>");
 			let delivered = match whole {
-				Some(result) => shell_jobs::deliver_async_call_for_session(
+				Some(result) => background_jobs::deliver_async_call_for_session(
 					&session_id,
 					&key,
 					&body,
@@ -1742,7 +1747,7 @@ fn background_task(
 					&open_tag,
 					&result,
 				),
-				None => shell_jobs::deliver_for_session(&session_id, &key, &body, registration, &open_tag),
+				None => background_jobs::deliver_for_session(&session_id, &key, &body, registration, &open_tag),
 			};
 			if !delivered {
 				crate::log_debug!(
@@ -1763,7 +1768,7 @@ fn background_task(
 /// unsolicited-push path in `on_resource_updated` still covers delivery, so
 /// this only upgrades the channel, never gates the feature.
 async fn watch_resource_links(server: &McpServerConfig, result: &rmcp::model::CallToolResult) {
-	let links = crate::session::shell_jobs::resource_links_in(result);
+	let links = crate::session::background_jobs::resource_links_in(result);
 	if links.is_empty() {
 		return;
 	}
@@ -1774,7 +1779,7 @@ async fn watch_resource_links(server: &McpServerConfig, result: &rmcp::model::Ca
 	let session_id = session_id.to_string();
 	for (uri, _label) in links {
 		// The watcher acts for the registration there now, and only while it is.
-		let Some(claim) = crate::session::shell_jobs::registration_for_session(&session_id, &uri) else {
+		let Some(claim) = crate::session::background_jobs::registration_for_session(&session_id, &uri) else {
 			continue;
 		};
 		let Some(mut subscription) = listen_for_job(server, &uri).await else {
@@ -1782,11 +1787,11 @@ async fn watch_resource_links(server: &McpServerConfig, result: &rmcp::model::Ca
 		};
 		// The unsolicited push may have won the race with stream establishment
 		// and already delivered the update — nothing left to wait for.
-		if !crate::session::shell_jobs::is_watched_for_session(&session_id, &uri) {
+		if !crate::session::background_jobs::is_watched_for_session(&session_id, &uri) {
 			let _ = subscription.cancel().await;
 			continue;
 		}
-		let events = crate::session::shell_jobs::subscribe_events();
+		let events = crate::session::background_jobs::subscribe_events();
 		let server = Arc::new(server.clone());
 		let scope = session_id.clone();
 		tokio::spawn(crate::session::context::with_session_id(
@@ -1886,7 +1891,7 @@ async fn re_arm_job_stream(
 	loop {
 		match observe_resource(session_id, &claim, uri).await {
 			ResourceObservation::Seen(text) => {
-				crate::session::shell_jobs::set_status_for_claim(session_id, uri, claim, &text);
+				crate::session::background_jobs::set_status_for_claim(session_id, uri, claim, &text);
 				if let Some(fresh) = listen_for_job(server, uri).await {
 					return Some(fresh);
 				}
@@ -1953,7 +1958,7 @@ pub async fn call_tool(
 						.is_some_and(|resources| resources.subscribe == Some(true))
 				});
 				if signals_updates {
-					crate::session::shell_jobs::note_watched_from_server_config(server, &result);
+					crate::session::background_jobs::note_watched_from_server_config(server, &result);
 					// Upgrade delivery to a subscriptions/listen stream where the
 					// server supports it (2026-07-28). Established before the result
 					// is returned so the stream is active before the job can exit.

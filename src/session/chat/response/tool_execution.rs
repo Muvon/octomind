@@ -691,7 +691,7 @@ async fn execute_tools_with_context(
 		let (release, finished) = tokio::sync::watch::channel(());
 		// A call an earlier round handed off is still running and holds its place:
 		// the barrier reaches across rounds exactly as it does inside one.
-		predecessors.extend(crate::session::shell_jobs::detached_calls_for_session(
+		predecessors.extend(crate::session::background_jobs::detached_calls_for_session(
 			&session_id,
 			read_only,
 		));
@@ -1172,7 +1172,7 @@ pub(crate) async fn add_late_tool_results(
 			kept.push(message);
 			continue;
 		};
-		let Some(result) = crate::session::shell_jobs::take_async_result_for_session(&session_id, id) else {
+		let Some(result) = crate::session::background_jobs::take_async_result_for_session(&session_id, id) else {
 			kept.push(message);
 			continue;
 		};
@@ -1226,7 +1226,7 @@ pub(crate) async fn shape_background_deliveries(
 	chat_session: &ChatSession,
 	config: &Config,
 ) -> Result<()> {
-	use crate::session::shell_jobs::{delivery_message, split_delivery, DELIVERY_ERROR_ATTR};
+	use crate::session::background_jobs::{delivery_message, split_delivery, DELIVERY_ERROR_ATTR};
 
 	let mut framings = Vec::new();
 	let mut results = Vec::new();

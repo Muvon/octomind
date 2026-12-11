@@ -1104,7 +1104,7 @@ fn shell_granted_follows_the_server_tool_filter() {
 	assert!(granted(&["sh*"]), "prefix pattern covers shell");
 	assert!(granted(&["*"]));
 	assert!(!granted(&["view", "text_edit"]));
-	assert!(!granted(&["shell_jobs"]), "a longer name is not shell");
+	assert!(!granted(&["background_jobs"]), "a longer name is not shell");
 }
 
 #[serial]

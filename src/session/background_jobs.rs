@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Watched MCP resources, tracked per session.
+//! Session-owned background jobs: watched MCP resources, server tasks, and handed-off tool calls.
 //!
 //! When a tool result carries an MCP `ResourceLink`, the tool is handing back a
 //! resource for the client to follow — octofs does this for every detached
@@ -903,5 +903,5 @@ pub fn clear_for_session(session_id: &str) {
 }
 
 #[cfg(test)]
-#[path = "shell_jobs_tests.rs"]
-mod shell_jobs_tests;
+#[path = "background_jobs_tests.rs"]
+mod background_jobs_tests;

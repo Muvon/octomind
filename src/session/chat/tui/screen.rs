@@ -471,7 +471,7 @@ pub(super) fn terminal_size() -> (usize, usize) {
 /// locked inside it.
 pub(super) fn background_jobs(session_id: &str, runs: &[TapJobInfo]) -> Vec<BackgroundJob> {
 	let first_line = |text: &str| text.lines().next().unwrap_or_default().trim().to_string();
-	let mut jobs: Vec<BackgroundJob> = crate::session::shell_jobs::pending_resources_for_session(session_id)
+	let mut jobs: Vec<BackgroundJob> = crate::session::background_jobs::pending_resources_for_session(session_id)
 		.into_iter()
 		.map(|job| BackgroundJob {
 			kind: "job",

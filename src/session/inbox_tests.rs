@@ -105,7 +105,7 @@ fn job_display_keeps_output_and_status_without_the_envelope() {
 	] {
 		let msg = InboxMessage {
 			source,
-			content: crate::session::shell_jobs::delivery_message(open, body),
+			content: crate::session::background_jobs::delivery_message(open, body),
 		};
 		assert_eq!(injection_display(&msg), (label.into(), body));
 	}

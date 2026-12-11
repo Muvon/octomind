@@ -79,7 +79,7 @@ pub fn flush_due_to_inbox(config: &crate::config::Config) {
 pub fn is_session_idle() -> bool {
 	!crate::session::tap_runs::has_running_jobs()
 		&& !super::execution::has_running()
-		&& !crate::session::shell_jobs::has_pending()
+		&& !crate::session::background_jobs::has_pending()
 }
 
 /// Flush all idle-mode entries into the session inbox iff the session is

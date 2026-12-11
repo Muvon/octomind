@@ -36,6 +36,7 @@ pub mod output; // Output abstraction for streaming messages
 mod project_context;
 pub mod video; // Video processing and attachment utilities // Project context collection and management
 			   // Provider abstraction layer moved to src/providers
+pub mod background_jobs; // Session-owned background tool jobs
 pub(crate) mod delegation_context;
 pub mod guardrails; // Project-local deny rules evaluated before each tool call
 pub mod hooks; // Post-result hooks → inbox injection
@@ -48,7 +49,6 @@ pub mod repeat_guard; // Octomind's own count of repeated tool rounds, for the h
 pub mod report; // Session usage reporting
 pub mod self_report; // The status line the agent ends each response with
 pub mod share; // /share: upload session JSONL → octomind.run/r/<id>
-pub mod shell_jobs; // Pending octofs background shell jobs (detached builds/tests)
 pub mod smart_summarizer; // Smart text summarization for context management
 pub mod tap_runs; // Registry for agents launched via the `tap` core tool
 pub mod timing; // Human time and energy estimate behind /report
@@ -79,7 +79,7 @@ pub fn has_pending_async_work() -> bool {
 	has_pending_handback()
 		|| crate::mcp::orchestration::has_pending_schedules()
 		|| crate::mcp::orchestration::has_deadline_monitors()
-		|| shell_jobs::has_pending()
+		|| background_jobs::has_pending()
 }
 
 /// Work that comes back into the current session by itself, as a follow-up

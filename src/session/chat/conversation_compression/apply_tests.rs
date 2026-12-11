@@ -1069,7 +1069,12 @@ fn select_continuation_action_is_disabled_without_pact() {
 async fn apply_compression_surfaces_pending_jobs_and_tap_runs_in_wrapper() {
 	let config = default_config();
 	let session_id = "apply-jobs-unit".to_string();
-	crate::session::shell_jobs::register_for_session(&session_id, "test-mcp", "file:///tmp/watched", "watch the build");
+	crate::session::background_jobs::register_for_session(
+		&session_id,
+		"test-mcp",
+		"file:///tmp/watched",
+		"watch the build",
+	);
 	let mut session = drained_session(&session_id);
 	let summary = CompressionSummary {
 		should_compress: true,
@@ -1131,7 +1136,7 @@ async fn apply_compression_surfaces_pending_jobs_and_tap_runs_in_wrapper() {
 	)));
 	assert!(wrapper.content.contains("<tap_runs_running>"));
 	assert!(wrapper.content.contains("developer:general (tap-unit-1)"));
-	crate::session::shell_jobs::clear_for_session(&session_id);
+	crate::session::background_jobs::clear_for_session(&session_id);
 	crate::session::tap_runs::clear_for_session(&session_id);
 }
 

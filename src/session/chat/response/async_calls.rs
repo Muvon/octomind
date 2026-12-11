@@ -35,8 +35,8 @@ use tokio::sync::{oneshot, watch};
 
 use crate::config::Config;
 use crate::mcp::{AsyncCall, McpToolCall, McpToolResult, WAIT_TOOL_NAME};
+use crate::session::background_jobs::{self, Claim};
 use crate::session::chat::session::ChatSession;
-use crate::session::shell_jobs::{self, Claim};
 use crate::utils::terminal_output;
 
 /// Whether a slow call of `tool_name` is answered with a running result: one
@@ -134,7 +134,7 @@ impl Yield {
 		let Ok(key) = crate::mcp::client::next_job_key().await else {
 			return execution.await;
 		};
-		let (mut stop, claim) = shell_jobs::register_async_call_for_session(
+		let (mut stop, claim) = background_jobs::register_async_call_for_session(
 			&session_id,
 			&server_name,
 			&key,
@@ -142,7 +142,7 @@ impl Yield {
 			&call.tool_name,
 			&call.tool_id,
 		);
-		shell_jobs::note_detached_call(&session_id, read_only, finished);
+		background_jobs::note_detached_call(&session_id, read_only, finished);
 		crate::log_info!(
 			"tool call '{}' handed off as job {}: still running after {}s",
 			call.tool_name,
@@ -255,12 +255,12 @@ impl LateCall {
 			async_call: None,
 		};
 		let failed = if whole.is_error() {
-			shell_jobs::DELIVERY_ERROR_ATTR
+			background_jobs::DELIVERY_ERROR_ATTR
 		} else {
 			""
 		};
 		let open_tag = format!("<background_job task=\"{}\"{failed}>", self.key);
-		if !shell_jobs::deliver_async_call_for_session(
+		if !background_jobs::deliver_async_call_for_session(
 			&self.session_id,
 			&self.key,
 			&whole.extract_content(),
@@ -296,7 +296,7 @@ pub(crate) fn mark_running(result: &mut McpToolResult, session_id: &str, since: 
 	if result.async_call.is_some() || result.is_error() {
 		return;
 	}
-	let Some(running) = shell_jobs::async_call_for_session(session_id, &result.tool_id, since) else {
+	let Some(running) = background_jobs::async_call_for_session(session_id, &result.tool_id, since) else {
 		return;
 	};
 	result.result = CallToolResult::success(vec![ContentBlock::text(running_receipt(
@@ -404,7 +404,7 @@ async fn hold(session_id: &str, limit: Duration, cancelled: Option<watch::Receiv
 		let typed = terminal_output::typed_wake();
 		tokio::pin!(inbox, typed);
 		let elapsed = pace.now().duration_since(started);
-		let end = if shell_jobs::has_async_result_for_session(session_id) {
+		let end = if background_jobs::has_async_result_for_session(session_id) {
 			HoldEnd::Result
 		} else if user_pending(session_id) {
 			HoldEnd::User
@@ -458,7 +458,7 @@ pub(crate) async fn answer(
 	cancelled: Option<watch::Receiver<bool>>,
 	pace: &impl Pace,
 ) -> Held {
-	if !alone || !shell_jobs::has_async_calls_for_session(session_id) {
+	if !alone || !background_jobs::has_async_calls_for_session(session_id) {
 		return Held {
 			seconds: 0,
 			end: HoldEnd::Limit,
@@ -481,8 +481,8 @@ pub(crate) async fn answer(
 /// The text of a wait call's answer, in Anthropic's recommended wording: it
 /// tells how the wait ended. Never a running result.
 pub(crate) fn wait_answer(session_id: &str, held_seconds: u64, user_follows: bool) -> String {
-	let running = shell_jobs::has_async_calls_for_session(session_id);
-	let text = if shell_jobs::has_async_result_for_session(session_id) {
+	let running = background_jobs::has_async_calls_for_session(session_id);
+	let text = if background_jobs::has_async_result_for_session(session_id) {
 		"A result arrived.".to_string()
 	} else if !running {
 		"No call is running.".to_string()

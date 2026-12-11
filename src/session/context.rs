@@ -1239,7 +1239,7 @@ pub fn cleanup_session(session_id: &SessionId) {
 	clear_skill_capability_servers(session_id);
 	crate::config::runtime_overlay::clear_session_skill_extras(session_id);
 	crate::session::inbox::clear_inbox_for_session(session_id);
-	crate::session::shell_jobs::clear_for_session(session_id);
+	crate::session::background_jobs::clear_for_session(session_id);
 	crate::session::tap_runs::clear_for_session(session_id);
 	crate::agent::manifest::clear(session_id);
 	crate::session::delegation_context::clear_for_session(session_id);

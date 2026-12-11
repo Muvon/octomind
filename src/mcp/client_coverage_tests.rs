@@ -1175,7 +1175,7 @@ async fn watch_resource_links_continues_when_listen_fails() {
 	let linked = result_with_resource_link("job://fail-1");
 
 	crate::session::context::with_session_id(format!("cov-watch-fail-{}", uuid::Uuid::new_v4()), async {
-		crate::session::shell_jobs::note_watched_from_server_config(&server, &linked);
+		crate::session::background_jobs::note_watched_from_server_config(&server, &linked);
 		// Answer the listen request with an unrelated result type → the
 		// client treats the stream as misbehaving and returns Err.
 		let responder = spawn_responder(peer.outgoing, peer.incoming, |request| match request {
@@ -1206,7 +1206,7 @@ async fn watch_resource_links_cancels_unacknowledged_subscription() {
 	let linked = result_with_resource_link("job://unack-1");
 
 	crate::session::context::with_session_id(format!("cov-watch-unack-{}", uuid::Uuid::new_v4()), async {
-		crate::session::shell_jobs::note_watched_from_server_config(&server, &linked);
+		crate::session::background_jobs::note_watched_from_server_config(&server, &linked);
 
 		let mut outgoing = peer.outgoing;
 		let incoming = peer.incoming;
@@ -1278,8 +1278,8 @@ async fn watch_resource_links_delivers_update_and_completes() {
 	let uri = "job://full-1".to_string();
 
 	crate::session::context::with_session_id(format!("cov-watch-full-{}", uuid::Uuid::new_v4()), async {
-		crate::session::shell_jobs::note_watched_from_server_config(&server, &linked);
-		let mut events = crate::session::shell_jobs::subscribe_events();
+		crate::session::background_jobs::note_watched_from_server_config(&server, &linked);
+		let mut events = crate::session::background_jobs::subscribe_events();
 
 		let mut outgoing = peer.outgoing;
 		let incoming = peer.incoming;
@@ -1362,7 +1362,7 @@ async fn watch_resource_links_delivers_update_and_completes() {
 			.expect("update must be delivered within the wait")
 			.expect("watch event channel must stay open");
 		match event {
-			crate::session::shell_jobs::WatchEvent::Completed { session_id: s, uri: u } => {
+			crate::session::background_jobs::WatchEvent::Completed { session_id: s, uri: u } => {
 				assert_eq!(s, session_id);
 				assert_eq!(u, uri);
 			}
@@ -1710,7 +1710,7 @@ async fn session_task_runs_in_the_background_and_reaches_the_inbox() {
 		let notice = result.content[0].as_text().expect("text notice").text.clone();
 		assert!(notice.contains(&key), "{notice}");
 		assert!(notice.contains("shell: cargo test"), "{notice}");
-		assert!(crate::session::shell_jobs::has_pending_for_session(&session_id));
+		assert!(crate::session::background_jobs::has_pending_for_session(&session_id));
 
 		let batch = next_inbox_batch().await;
 		assert!(
@@ -1720,8 +1720,8 @@ async fn session_task_runs_in_the_background_and_reaches_the_inbox() {
 			"{}",
 			batch[0].content
 		);
-		assert!(!crate::session::shell_jobs::has_pending_for_session(&session_id));
-		let completed = crate::session::shell_jobs::take_completed_for_session(&session_id);
+		assert!(!crate::session::background_jobs::has_pending_for_session(&session_id));
+		let completed = crate::session::background_jobs::take_completed_for_session(&session_id);
 		assert_eq!(completed.len(), 1);
 		assert_eq!(completed[0].body, "built");
 	})
@@ -1795,8 +1795,8 @@ fn ended_with(result: CallToolResult) -> TaskPayload {
 /// later: a poller left running polls every 50ms and would deliver within a few.
 async fn assert_nothing_runs_or_arrives() {
 	let session_id = crate::session::context::current_session_id().expect("in a session");
-	assert!(!crate::session::shell_jobs::has_pending_for_session(&session_id));
-	assert!(crate::session::shell_jobs::pending_resources_for_session(&session_id).is_empty());
+	assert!(!crate::session::background_jobs::has_pending_for_session(&session_id));
+	assert!(crate::session::background_jobs::pending_resources_for_session(&session_id).is_empty());
 	tokio::time::sleep(Duration::from_millis(200)).await;
 	assert!(crate::session::inbox::drain_inbox_batch().is_empty());
 }
@@ -1939,7 +1939,7 @@ async fn a_direct_call_still_runs_a_task_in_the_background() {
 			.expect("a direct call must not wait for the task")
 			.expect("the direct call must hand back a notice");
 		let key = launched_job(&direct);
-		assert!(crate::session::shell_jobs::has_pending_for_session(&session_id));
+		assert!(crate::session::background_jobs::has_pending_for_session(&session_id));
 		let batch = next_inbox_batch().await;
 		assert_eq!(batch.len(), 1);
 		assert!(
@@ -1949,7 +1949,7 @@ async fn a_direct_call_still_runs_a_task_in_the_background() {
 			"{}",
 			batch[0].content
 		);
-		assert!(!crate::session::shell_jobs::has_pending_for_session(&session_id));
+		assert!(!crate::session::background_jobs::has_pending_for_session(&session_id));
 
 		assert_eq!(calls.load(Ordering::SeqCst), 2, "one tools/call per call");
 		tokio::time::sleep(Duration::from_millis(200)).await;
@@ -1998,7 +1998,7 @@ async fn session_teardown_cancels_a_background_task() {
 			.expect("a session task must not hold the call")
 			.expect("the call must hand back a notice");
 
-		crate::session::shell_jobs::clear_for_session(&session_id);
+		crate::session::background_jobs::clear_for_session(&session_id);
 		tokio::time::timeout(WAIT, async {
 			while !saw_cancel.load(Ordering::SeqCst) {
 				tokio::time::sleep(Duration::from_millis(20)).await;
@@ -2093,8 +2093,8 @@ async fn session_task_errors_reach_the_inbox_flagged() {
 			batch[0].content
 		);
 		assert!(batch[0].content.contains("boom"), "{}", batch[0].content);
-		assert!(!crate::session::shell_jobs::has_pending_for_session(&session_id));
-		crate::session::shell_jobs::clear_for_session(&session_id);
+		assert!(!crate::session::background_jobs::has_pending_for_session(&session_id));
+		crate::session::background_jobs::clear_for_session(&session_id);
 	})
 	.await;
 
@@ -2146,7 +2146,7 @@ async fn stopping_a_background_task_cancels_it_and_reports_the_stop() {
 
 		tokio::time::timeout(WAIT, async {
 			loop {
-				let status = crate::session::shell_jobs::pending_resources_for_session(&session_id)
+				let status = crate::session::background_jobs::pending_resources_for_session(&session_id)
 					.into_iter()
 					.find(|job| job.uri == key)
 					.and_then(|job| job.status);
@@ -2159,7 +2159,10 @@ async fn stopping_a_background_task_cancels_it_and_reports_the_stop() {
 		.await
 		.expect("the polled status message must be recorded");
 
-		assert!(crate::session::shell_jobs::stop_task_for_session(&session_id, &key));
+		assert!(crate::session::background_jobs::stop_task_for_session(
+			&session_id,
+			&key
+		));
 		let batch = next_inbox_batch().await;
 		assert!(
 			batch[0].content.starts_with(&format!(
@@ -2170,8 +2173,8 @@ async fn stopping_a_background_task_cancels_it_and_reports_the_stop() {
 			batch[0].content
 		);
 		assert_eq!(cancels.load(Ordering::SeqCst), 1, "tasks/cancel is sent once");
-		assert!(!crate::session::shell_jobs::has_pending_for_session(&session_id));
-		crate::session::shell_jobs::clear_for_session(&session_id);
+		assert!(!crate::session::background_jobs::has_pending_for_session(&session_id));
+		crate::session::background_jobs::clear_for_session(&session_id);
 	})
 	.await;
 
@@ -2374,11 +2377,11 @@ async fn a_background_task_is_tracked_for_as_long_as_it_keeps_answering() {
 		let key = launched_job(&result);
 
 		// Four hours in and silent: still tracked, nothing delivered, nobody woken.
-		crate::session::shell_jobs::age_for_tests(&session_id, &key);
+		crate::session::background_jobs::age_for_tests(&session_id, &key);
 		tokio::time::sleep(Duration::from_millis(200)).await;
 		assert!(polls.load(Ordering::SeqCst) >= 2, "the poller is at work");
 		assert!(
-			crate::session::shell_jobs::has_pending_for_session(&session_id),
+			crate::session::background_jobs::has_pending_for_session(&session_id),
 			"a silent job four hours old is still tracked"
 		);
 		assert!(
@@ -2399,9 +2402,9 @@ async fn a_background_task_is_tracked_for_as_long_as_it_keeps_answering() {
 			0,
 			"a job is never cancelled for its age"
 		);
-		assert!(!crate::session::shell_jobs::has_pending_for_session(&session_id));
+		assert!(!crate::session::background_jobs::has_pending_for_session(&session_id));
 		assert_eq!(
-			crate::session::shell_jobs::take_completed_for_session(&session_id).len(),
+			crate::session::background_jobs::take_completed_for_session(&session_id).len(),
 			1
 		);
 	})
@@ -2573,7 +2576,7 @@ async fn a_task_nobody_could_observe_for_the_whole_budget_is_reported_lost_once(
 		// The first miss starts the budget; mark it as run out, as two hours of
 		// misses would.
 		tokio::time::timeout(WAIT, async {
-			while !crate::session::shell_jobs::exhaust_outage_for_tests(&session_id, &key) {
+			while !crate::session::background_jobs::exhaust_outage_for_tests(&session_id, &key) {
 				tokio::time::sleep(Duration::from_millis(10)).await;
 			}
 		})
@@ -2585,7 +2588,7 @@ async fn a_task_nobody_could_observe_for_the_whole_budget_is_reported_lost_once(
 		assert!(
 			content.starts_with(&format!(
 				"<background_job task=\"{key}\"{}>",
-				crate::session::shell_jobs::DELIVERY_ERROR_ATTR
+				crate::session::background_jobs::DELIVERY_ERROR_ATTR
 			)),
 			"{content}"
 		);
@@ -2596,7 +2599,7 @@ async fn a_task_nobody_could_observe_for_the_whole_budget_is_reported_lost_once(
 				&& content.contains("Nothing was cancelled"),
 			"{content}"
 		);
-		assert!(!crate::session::shell_jobs::has_pending_for_session(&session_id));
+		assert!(!crate::session::background_jobs::has_pending_for_session(&session_id));
 		assert_eq!(cancels.load(Ordering::SeqCst), 0, "nothing is cancelled");
 		assert_eq!(launches.load(Ordering::SeqCst), 1, "never resubmitted");
 		assert!(polls.load(Ordering::SeqCst) >= 2, "the same id was asked for again");
@@ -2676,7 +2679,7 @@ async fn a_recovered_task_clears_its_outage_and_still_completes() {
 		let key = launched_job(&result);
 
 		tokio::time::timeout(WAIT, async {
-			while !crate::session::shell_jobs::exhaust_outage_for_tests(&session_id, &key) {
+			while !crate::session::background_jobs::exhaust_outage_for_tests(&session_id, &key) {
 				tokio::time::sleep(Duration::from_millis(10)).await;
 			}
 		})
@@ -2696,7 +2699,7 @@ async fn a_recovered_task_clears_its_outage_and_still_completes() {
 		);
 		assert!(polls.load(Ordering::SeqCst) >= 4);
 		assert_eq!(
-			crate::session::shell_jobs::take_completed_for_session(&session_id)[0].body,
+			crate::session::background_jobs::take_completed_for_session(&session_id)[0].body,
 			"done after a blip"
 		);
 	})
@@ -2762,7 +2765,7 @@ async fn a_background_task_its_server_forgot_is_reported_lost_at_once() {
 			content.contains("lost track") && content.contains("no longer knows it"),
 			"{content}"
 		);
-		assert!(!crate::session::shell_jobs::has_pending_for_session(&session_id));
+		assert!(!crate::session::background_jobs::has_pending_for_session(&session_id));
 		assert_eq!(cancels.load(Ordering::SeqCst), 0, "nothing is cancelled");
 		tokio::time::sleep(Duration::from_millis(150)).await;
 		assert!(
@@ -2826,7 +2829,7 @@ async fn dropping_the_observer_ends_the_polling_without_cancelling_the_task() {
 		.await
 		.expect("the task must be polled");
 		assert!(
-			crate::session::shell_jobs::complete_for_session(&session_id, &key, "gone"),
+			crate::session::background_jobs::complete_for_session(&session_id, &key, "gone"),
 			"the entry is dropped the way a completion drops it"
 		);
 		tokio::time::sleep(Duration::from_millis(200)).await;
@@ -2860,7 +2863,7 @@ async fn a_resource_update_whose_read_fails_is_retried_not_delivered_as_the_outc
 
 	crate::session::context::with_session_id(format!("cov-watch-retry-{}", uuid::Uuid::new_v4()), async {
 		crate::session::inbox::init_inbox_for_session();
-		crate::session::shell_jobs::note_watched_from_server_config(&server, &linked);
+		crate::session::background_jobs::note_watched_from_server_config(&server, &linked);
 		let session_id = crate::session::context::current_session_id()
 			.expect("session id")
 			.to_string();
@@ -2891,7 +2894,7 @@ async fn a_resource_update_whose_read_fails_is_retried_not_delivered_as_the_outc
 		tokio::time::sleep(Duration::from_millis(100)).await;
 		assert_eq!(reads.load(Ordering::SeqCst), 1, "one bounded read, then backoff");
 		assert!(
-			crate::session::shell_jobs::has_pending_for_session(&session_id),
+			crate::session::background_jobs::has_pending_for_session(&session_id),
 			"a failed read is not the job's outcome"
 		);
 		assert!(crate::session::inbox::drain_inbox_batch().is_empty());
@@ -2900,13 +2903,13 @@ async fn a_resource_update_whose_read_fails_is_retried_not_delivered_as_the_outc
 		assert_eq!(batch.len(), 1, "{batch:?}");
 		assert_eq!(
 			batch[0].content,
-			crate::session::shell_jobs::delivery_message(
+			crate::session::background_jobs::delivery_message(
 				"<background_job resource=\"job://retry-1\">",
 				"job output body"
 			)
 		);
 		assert_eq!(reads.load(Ordering::SeqCst), 2);
-		assert!(!crate::session::shell_jobs::has_pending_for_session(&session_id));
+		assert!(!crate::session::background_jobs::has_pending_for_session(&session_id));
 		responder.abort();
 	})
 	.await;
@@ -2929,7 +2932,7 @@ async fn a_resource_update_nobody_could_read_for_the_whole_budget_is_reported_lo
 
 	crate::session::context::with_session_id(format!("cov-watch-lost-{}", uuid::Uuid::new_v4()), async {
 		crate::session::inbox::init_inbox_for_session();
-		crate::session::shell_jobs::note_watched_from_server_config(&server, &linked);
+		crate::session::background_jobs::note_watched_from_server_config(&server, &linked);
 		let session_id = crate::session::context::current_session_id()
 			.expect("session id")
 			.to_string();
@@ -2957,7 +2960,7 @@ async fn a_resource_update_nobody_could_read_for_the_whole_budget_is_reported_lo
 		// The first failed read starts the budget; mark it as run out, as two
 		// hours of failed reads would.
 		tokio::time::timeout(WAIT, async {
-			while !crate::session::shell_jobs::exhaust_outage_for_tests(&session_id, &uri) {
+			while !crate::session::background_jobs::exhaust_outage_for_tests(&session_id, &uri) {
 				tokio::time::sleep(Duration::from_millis(10)).await;
 			}
 		})
@@ -2969,7 +2972,7 @@ async fn a_resource_update_nobody_could_read_for_the_whole_budget_is_reported_lo
 		assert!(
 			content.starts_with(&format!(
 				"<background_job resource=\"{uri}\"{}>",
-				crate::session::shell_jobs::DELIVERY_ERROR_ATTR
+				crate::session::background_jobs::DELIVERY_ERROR_ATTR
 			)),
 			"{content}"
 		);
@@ -2978,7 +2981,7 @@ async fn a_resource_update_nobody_could_read_for_the_whole_budget_is_reported_lo
 			"{content}"
 		);
 		assert_eq!(reads.load(Ordering::SeqCst), 2, "retried on backoff, then lost");
-		assert!(!crate::session::shell_jobs::has_pending_for_session(&session_id));
+		assert!(!crate::session::background_jobs::has_pending_for_session(&session_id));
 		tokio::time::sleep(Duration::from_millis(100)).await;
 		assert!(
 			crate::session::inbox::drain_inbox_batch().is_empty(),
@@ -3006,7 +3009,7 @@ async fn a_resource_update_its_server_no_longer_knows_is_reported_lost_at_once()
 
 	crate::session::context::with_session_id(format!("cov-watch-forgotten-{}", uuid::Uuid::new_v4()), async {
 		crate::session::inbox::init_inbox_for_session();
-		crate::session::shell_jobs::note_watched_from_server_config(&server, &linked);
+		crate::session::background_jobs::note_watched_from_server_config(&server, &linked);
 		let session_id = crate::session::context::current_session_id()
 			.expect("session id")
 			.to_string();
@@ -3035,7 +3038,7 @@ async fn a_resource_update_its_server_no_longer_knows_is_reported_lost_at_once()
 		assert!(
 			content.starts_with(&format!(
 				"<background_job resource=\"{uri}\"{}>",
-				crate::session::shell_jobs::DELIVERY_ERROR_ATTR
+				crate::session::background_jobs::DELIVERY_ERROR_ATTR
 			)),
 			"{content}"
 		);
@@ -3043,8 +3046,11 @@ async fn a_resource_update_its_server_no_longer_knows_is_reported_lost_at_once()
 			content.contains("lost track") && content.contains("no longer knows it"),
 			"{content}"
 		);
-		assert!(!crate::session::shell_jobs::has_pending_for_session(&session_id));
-		assert!(!crate::session::shell_jobs::is_watched_for_session(&session_id, &uri));
+		assert!(!crate::session::background_jobs::has_pending_for_session(&session_id));
+		assert!(!crate::session::background_jobs::is_watched_for_session(
+			&session_id,
+			&uri
+		));
 		tokio::time::sleep(Duration::from_millis(100)).await;
 		assert!(
 			crate::session::inbox::drain_inbox_batch().is_empty(),
@@ -3073,7 +3079,7 @@ async fn a_resource_update_survives_a_closed_connection_and_delivers_once() {
 
 	crate::session::context::with_session_id(format!("cov-watch-reconnect-{}", uuid::Uuid::new_v4()), async {
 		crate::session::inbox::init_inbox_for_session();
-		crate::session::shell_jobs::note_watched_from_server_config(&server, &linked);
+		crate::session::background_jobs::note_watched_from_server_config(&server, &linked);
 		let session_id = crate::session::context::current_session_id()
 			.expect("session id")
 			.to_string();
@@ -3147,7 +3153,7 @@ async fn a_resource_update_survives_a_closed_connection_and_delivers_once() {
 		assert_eq!(batch.len(), 1, "{batch:?}");
 		assert_eq!(
 			batch[0].content,
-			crate::session::shell_jobs::delivery_message(
+			crate::session::background_jobs::delivery_message(
 				"<background_job resource=\"job://reconnect-1\">",
 				"job output after reconnect"
 			)
@@ -3158,9 +3164,9 @@ async fn a_resource_update_survives_a_closed_connection_and_delivers_once() {
 			"one read on the reopened connection"
 		);
 		assert_eq!(reads_first.load(Ordering::SeqCst), 1, "no more on the closed one");
-		assert!(!crate::session::shell_jobs::has_pending_for_session(&session_id));
+		assert!(!crate::session::background_jobs::has_pending_for_session(&session_id));
 		assert_eq!(
-			crate::session::shell_jobs::take_completed_for_session(&session_id).len(),
+			crate::session::background_jobs::take_completed_for_session(&session_id).len(),
 			1
 		);
 		tokio::time::sleep(Duration::from_millis(200)).await;
@@ -3190,7 +3196,7 @@ async fn a_resource_waiter_stops_once_its_registration_is_replaced() {
 
 	crate::session::context::with_session_id(format!("cov-watch-replaced-{}", uuid::Uuid::new_v4()), async {
 		crate::session::inbox::init_inbox_for_session();
-		crate::session::shell_jobs::note_watched_from_server_config(&server, &linked);
+		crate::session::background_jobs::note_watched_from_server_config(&server, &linked);
 		let session_id = crate::session::context::current_session_id()
 			.expect("session id")
 			.to_string();
@@ -3223,7 +3229,7 @@ async fn a_resource_waiter_stops_once_its_registration_is_replaced() {
 		.expect("the first read is attempted");
 
 		// The job is launched again under the same URI while the waiter backs off.
-		crate::session::shell_jobs::register_for_session(&session_id, &name, &uri, "shell: cargo build");
+		crate::session::background_jobs::register_for_session(&session_id, &name, &uri, "shell: cargo build");
 		// The backoff's one retry finds its registration gone and ends the wait
 		// before it reads or reconnects again.
 		tokio::time::sleep(Duration::from_millis(4000)).await;
@@ -3237,10 +3243,10 @@ async fn a_resource_waiter_stops_once_its_registration_is_replaced() {
 			"nothing is delivered for the replaced registration"
 		);
 		assert!(
-			crate::session::shell_jobs::is_watched_for_session(&session_id, &uri),
+			crate::session::background_jobs::is_watched_for_session(&session_id, &uri),
 			"the replacement is tracked"
 		);
-		let pending = crate::session::shell_jobs::pending_resources_for_session(&session_id);
+		let pending = crate::session::background_jobs::pending_resources_for_session(&session_id);
 		assert!(!pending[0].delivering, "and not claimed by the stale waiter");
 		assert_eq!(pending[0].label, "shell: cargo build");
 		responder.abort();
@@ -3266,8 +3272,8 @@ async fn a_watcher_re_arms_on_a_reopened_connection_and_delivers_the_signal_once
 
 	crate::session::context::with_session_id(format!("cov-watch-rearm-{}", uuid::Uuid::new_v4()), async {
 		crate::session::inbox::init_inbox_for_session();
-		crate::session::shell_jobs::note_watched_from_server_config(&server, &linked);
-		let mut events = crate::session::shell_jobs::subscribe_events();
+		crate::session::background_jobs::note_watched_from_server_config(&server, &linked);
+		let mut events = crate::session::background_jobs::subscribe_events();
 
 		// First connection: the stream is acknowledged, then its transport goes.
 		let listens_first = StdArc::new(AtomicUsize::new(0));
@@ -3375,9 +3381,12 @@ async fn a_watcher_re_arms_on_a_reopened_connection_and_delivers_the_signal_once
 		let session_id = crate::session::context::current_session_id()
 			.expect("session id")
 			.to_string();
-		assert!(crate::session::shell_jobs::is_watched_for_session(&session_id, &uri));
+		assert!(crate::session::background_jobs::is_watched_for_session(
+			&session_id,
+			&uri
+		));
 		assert_eq!(
-			crate::session::shell_jobs::pending_resources_for_session(&session_id)[0]
+			crate::session::background_jobs::pending_resources_for_session(&session_id)[0]
 				.status
 				.as_deref(),
 			Some("status: running, half done")
@@ -3409,14 +3418,14 @@ async fn a_watcher_re_arms_on_a_reopened_connection_and_delivers_the_signal_once
 			.expect("update must be delivered within the wait")
 			.expect("watch event channel must stay open");
 		assert!(
-			matches!(&event, crate::session::shell_jobs::WatchEvent::Completed { uri: u, .. } if *u == uri),
+			matches!(&event, crate::session::background_jobs::WatchEvent::Completed { uri: u, .. } if *u == uri),
 			"{event:?}"
 		);
 		let batch = next_inbox_batch().await;
 		assert_eq!(batch.len(), 1, "{batch:?}");
 		assert_eq!(
 			batch[0].content,
-			crate::session::shell_jobs::delivery_message(
+			crate::session::background_jobs::delivery_message(
 				"<background_job resource=\"job://rearm-1\">",
 				"status: exited with code 0"
 			)
@@ -3449,7 +3458,7 @@ async fn a_watcher_retries_a_failed_listen_when_re_arming_and_delivers_the_repla
 
 	crate::session::context::with_session_id(format!("cov-watch-rearm-retry-{}", uuid::Uuid::new_v4()), async {
 		crate::session::inbox::init_inbox_for_session();
-		crate::session::shell_jobs::note_watched_from_server_config(&server, &linked);
+		crate::session::background_jobs::note_watched_from_server_config(&server, &linked);
 
 		// First connection: the stream is acknowledged, then its transport goes.
 		let first_responder = tokio::spawn(async move {
@@ -3548,7 +3557,7 @@ async fn a_watcher_retries_a_failed_listen_when_re_arming_and_delivers_the_repla
 		assert_eq!(batch.len(), 1, "{batch:?}");
 		assert_eq!(
 			batch[0].content,
-			crate::session::shell_jobs::delivery_message(
+			crate::session::background_jobs::delivery_message(
 				"<background_job resource=\"job://rearm-retry-1\">",
 				"status: exited with code 0"
 			)
@@ -3582,7 +3591,7 @@ async fn a_resource_status_reaches_the_model_once_per_distinct_reading() {
 
 	crate::session::context::with_session_id(format!("cov-watch-status-{}", uuid::Uuid::new_v4()), async {
 		crate::session::inbox::init_inbox_for_session();
-		crate::session::shell_jobs::note_watched_from_server_config(&server, &linked);
+		crate::session::background_jobs::note_watched_from_server_config(&server, &linked);
 		let session_id = crate::session::context::current_session_id()
 			.expect("session id")
 			.to_string();
@@ -3628,7 +3637,7 @@ async fn a_resource_status_reaches_the_model_once_per_distinct_reading() {
 			"{}",
 			batch[1].content
 		);
-		assert!(crate::session::shell_jobs::is_watched_for_session(
+		assert!(crate::session::background_jobs::is_watched_for_session(
 			&session_id,
 			"job://status-1"
 		));
@@ -3657,7 +3666,7 @@ async fn a_signal_from_another_server_claims_nothing_for_the_same_uri() {
 
 	crate::session::context::with_session_id(format!("cov-watch-cross-server-{}", uuid::Uuid::new_v4()), async {
 		crate::session::inbox::init_inbox_for_session();
-		crate::session::shell_jobs::note_watched_from_server_config(&server, &linked);
+		crate::session::background_jobs::note_watched_from_server_config(&server, &linked);
 		let session_id = crate::session::context::current_session_id()
 			.expect("session id")
 			.to_string();
@@ -3708,8 +3717,11 @@ async fn a_signal_from_another_server_claims_nothing_for_the_same_uri() {
 			"the owner is not read on another server's word"
 		);
 		assert!(crate::session::inbox::drain_inbox_batch().is_empty());
-		assert!(crate::session::shell_jobs::is_watched_for_session(&session_id, &uri));
-		assert!(!crate::session::shell_jobs::pending_resources_for_session(&session_id)[0].delivering);
+		assert!(crate::session::background_jobs::is_watched_for_session(
+			&session_id,
+			&uri
+		));
+		assert!(!crate::session::background_jobs::pending_resources_for_session(&session_id)[0].delivering);
 
 		// The owner's own signal delivers once.
 		let owner_push = owner_peer.incoming.clone();
@@ -3718,7 +3730,7 @@ async fn a_signal_from_another_server_claims_nothing_for_the_same_uri() {
 		assert_eq!(batch.len(), 1, "{batch:?}");
 		assert_eq!(
 			batch[0].content,
-			crate::session::shell_jobs::delivery_message(
+			crate::session::background_jobs::delivery_message(
 				"<background_job resource=\"job://shared\">",
 				"done from the owner"
 			)
@@ -3951,10 +3963,10 @@ async fn link_is_watched_after_call_tool(tag: &str, advertises_subscribe: bool) 
 			.await
 			.expect("the call must not hang")
 			.expect("the call must return the result");
-		let watched = crate::session::shell_jobs::is_watched_for_session(&session_id, &uri);
+		let watched = crate::session::background_jobs::is_watched_for_session(&session_id, &uri);
 		// Teardown ends the watcher, which would otherwise retry the dead server
 		// for the whole outage budget once the responder is gone.
-		crate::session::shell_jobs::clear_for_session(&session_id);
+		crate::session::background_jobs::clear_for_session(&session_id);
 		watched
 	})
 	.await;

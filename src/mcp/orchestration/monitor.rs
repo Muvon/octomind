@@ -19,7 +19,7 @@
 //! session inbox no more often than the configured flush interval.
 //!
 //! `list` and `stop` also cover the session's background MCP tasks (a tool call
-//! a server turned into a task, `session::shell_jobs`): stopping one has its
+//! a server turned into a task, `session::background_jobs`): stopping one has its
 //! poller send `tasks/cancel`.
 
 use crate::mcp::{McpFunction, McpToolCall, McpToolResult};
@@ -335,7 +335,7 @@ const BACKGROUND_TASKS_NOTE: &str = "Results arrive by themselves as your next u
 /// nothing changed, or every repeated `list` looks novel to the loop detector
 /// and a polling model is never told that its results are delivered anyway.
 fn render_background_tasks(session_id: &SessionId) -> Option<String> {
-	let lines: Vec<String> = crate::session::shell_jobs::pending_resources_for_session(session_id)
+	let lines: Vec<String> = crate::session::background_jobs::pending_resources_for_session(session_id)
 		.into_iter()
 		.filter(|job| job.task)
 		.map(|job| {
@@ -410,7 +410,7 @@ fn handle_stop(call: &McpToolCall) -> McpToolResult {
 			format!("Stopping monitor [{id}]."),
 		);
 	}
-	if crate::session::shell_jobs::stop_task_for_session(&session_id, &id) {
+	if crate::session::background_jobs::stop_task_for_session(&session_id, &id) {
 		return McpToolResult::success(
 			call.tool_name.clone(),
 			call.tool_id.clone(),

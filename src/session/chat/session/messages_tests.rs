@@ -579,7 +579,7 @@ async fn inbox_sinks_shape_background_job_results() {
 		source: InboxSource::BackgroundJob {
 			id: "octofs://jobs/1".to_string(),
 		},
-		content: crate::session::shell_jobs::delivery_message(
+		content: crate::session::background_jobs::delivery_message(
 			"<background_job resource=\"octofs://jobs/1\">",
 			&"line of output\n".repeat(500),
 		),

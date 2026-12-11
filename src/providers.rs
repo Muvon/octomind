@@ -512,7 +512,9 @@ fn project_async_results(
 	// stands, so the merges are a list, not a map.
 	let mut merges: Vec<(usize, usize)> = Vec::new();
 	let mut standing: HashMap<String, usize> = HashMap::new();
-	let mut standing_at: HashMap<String, usize> = HashMap::new();
+	// Responses that precede the result standing for each call: a later result of
+	// the same call is late only when a response of the model came between them.
+	let mut standing_responses: HashMap<String, usize> = HashMap::new();
 	for (index, id, at) in results {
 		if wait_ids.contains(&id) {
 			dropped[index] = !wait_offered;
@@ -523,7 +525,7 @@ fn project_async_results(
 			None if !calls.contains(&id) => dropped[index] = true,
 			None => {
 				standing.insert(id.clone(), index);
-				standing_at.insert(id, index);
+				standing_responses.insert(id, at);
 			}
 			Some(target) => {
 				// A late result is the call's outcome after a response of the model,
@@ -531,10 +533,10 @@ fn project_async_results(
 				// that stands for the call.
 				let separate = wait_offered
 					&& messages[target].tool_result_status == Some(ToolResultStatus::Running)
-					&& at > standing_at[&id];
+					&& at > standing_responses[&id];
 				if separate {
 					standing.insert(id.clone(), index);
-					standing_at.insert(id, index);
+					standing_responses.insert(id, at);
 				} else {
 					merges.push((index, target));
 					dropped[index] = true;
@@ -568,28 +570,20 @@ fn project_async_results(
 			stood.tool_result_status = status;
 		}
 	}
+	// Only what goes out can ask for a tool to be defined: a result that was
+	// dropped, or one whose status left with the wait tool, names nothing.
 	let mut undefined = Vec::new();
-	for message in &mut messages {
-		if message.tool_result_status.is_some() {
-			// A failed result is text that can't be empty, and carries no images.
-			if message.tool_result_status == Some(ToolResultStatus::Failed) {
-				message.images = None;
-				if message.content.trim().is_empty() {
-					message.content = FAILED_WITHOUT_MESSAGE.to_string();
-				}
-			}
-			if let Some(name) = message.name.clone() {
-				undefined.push(name);
-			}
-		}
-	}
-	undefined.sort();
-	undefined.dedup();
-
 	let mut projected = Vec::with_capacity(messages.len());
 	for (index, mut message) in messages.into_iter().enumerate() {
 		if dropped[index] {
 			continue;
+		}
+		// A failed result is text that can't be empty, and carries no images.
+		if message.tool_result_status == Some(ToolResultStatus::Failed) {
+			message.images = None;
+			if message.content.trim().is_empty() {
+				message.content = FAILED_WITHOUT_MESSAGE.to_string();
+			}
 		}
 		if !wait_offered {
 			message.tool_result_status = None;
@@ -602,8 +596,15 @@ fn project_async_results(
 				message.tool_calls = (!kept.is_empty()).then(|| serde_json::to_value(kept).ok()).flatten();
 			}
 		}
+		if message.tool_result_status.is_some() {
+			if let Some(name) = message.name.clone() {
+				undefined.push(name);
+			}
+		}
 		projected.push(message);
 	}
+	undefined.sort();
+	undefined.dedup();
 	(projected, undefined)
 }
 

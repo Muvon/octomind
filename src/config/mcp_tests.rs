@@ -193,6 +193,8 @@ fn mcp_config_deserializes_servers_and_allowed_tools() {
 		r#"
 allowed_tools = ["core:*"]
 code_mode = false
+async_yield_seconds = 0
+async_max_wait_seconds = 600
 
 [[servers]]
 type = "builtin"

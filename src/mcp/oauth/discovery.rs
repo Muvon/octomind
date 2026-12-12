@@ -29,7 +29,6 @@
 //! 6. Build OAuthConfig from discovered endpoints (client_id from CIMD/DCR)
 
 use anyhow::{anyhow, Context, Result};
-use regex::Regex;
 use reqwest;
 use serde::Deserialize;
 use std::collections::HashMap;
@@ -107,21 +106,203 @@ pub struct BearerChallenge {
 	pub scopes: Vec<String>,
 }
 
-/// Parse a Bearer challenge, e.g.
-/// `Bearer resource_metadata="https://example.com/.well-known/oauth-protected-resource", scope="files:read"`
-pub fn parse_bearer_challenge(header_value: &str) -> BearerChallenge {
-	let param = |name: &str| {
-		Regex::new(&format!(r#"(?:^|[\s,]){name}="([^"]*)""#))
-			.ok()
-			.and_then(|re| re.captures(header_value))
-			.map(|c| c[1].to_string())
-	};
-	BearerChallenge {
-		resource_metadata: param("resource_metadata").filter(|url| !url.is_empty()),
-		scopes: param("scope")
-			.map(|scope| scope.split_whitespace().map(str::to_string).collect())
-			.unwrap_or_default(),
+struct ChallengeParser<'a> {
+	src: &'a str,
+	pos: usize,
+}
+
+impl<'a> ChallengeParser<'a> {
+	fn new(src: &'a str) -> Self {
+		Self { src, pos: 0 }
 	}
+
+	fn peek(&self) -> Option<u8> {
+		self.src.as_bytes().get(self.pos).copied()
+	}
+
+	fn skip_ws(&mut self) {
+		while matches!(self.peek(), Some(b' ' | b'\t')) {
+			self.pos += 1;
+		}
+	}
+
+	/// Advance past horizontal whitespace and commas; returns `true` if a comma was crossed.
+	fn skip_ws_and_commas(&mut self) -> bool {
+		let mut saw_comma = false;
+		while let Some(b) = self.peek() {
+			match b {
+				b' ' | b'\t' => self.pos += 1,
+				b',' => {
+					saw_comma = true;
+					self.pos += 1;
+				}
+				_ => break,
+			}
+		}
+		saw_comma
+	}
+
+	fn read_token(&mut self) -> &'a str {
+		let start = self.pos;
+		while let Some(b) = self.peek() {
+			if matches!(b, b' ' | b'\t' | b',' | b'=' | b'"') {
+				break;
+			}
+			self.pos += 1;
+		}
+		&self.src[start..self.pos]
+	}
+
+	fn read_unquoted_value(&mut self) -> &'a str {
+		let start = self.pos;
+		while let Some(b) = self.peek() {
+			if matches!(b, b' ' | b'\t' | b',') {
+				break;
+			}
+			self.pos += 1;
+		}
+		&self.src[start..self.pos]
+	}
+
+	fn read_quoted_string(&mut self) -> Option<String> {
+		if self.peek() != Some(b'"') {
+			return None;
+		}
+		self.pos += 1;
+		let rest = &self.src[self.pos..];
+		let mut chars = rest.char_indices();
+		let mut out = String::new();
+		while let Some((idx, ch)) = chars.next() {
+			match ch {
+				'"' => {
+					self.pos += idx + 1;
+					return Some(out);
+				}
+				'\\' => match chars.next() {
+					Some((_, escaped)) => out.push(escaped),
+					None => {
+						self.pos = self.src.len();
+						return None;
+					}
+				},
+				_ => out.push(ch),
+			}
+		}
+		self.pos = self.src.len();
+		None
+	}
+}
+
+/// RFC 9110 §5.6.2 `tchar`
+fn is_tchar(b: u8) -> bool {
+	b.is_ascii_alphanumeric()
+		|| matches!(
+			b,
+			b'!' | b'#' | b'$' | b'%' | b'&' | b'\'' | b'*' | b'+' | b'-' | b'.' | b'^' | b'_' | b'`' | b'|' | b'~'
+		)
+}
+
+/// Extract each individual Bearer challenge from a single `WWW-Authenticate` header value
+/// without merging parameters across distinct challenges (RFC 9110 §11.2, §11.6.1).
+fn parse_bearer_challenges_in_header(header_value: &str) -> Vec<BearerChallenge> {
+	let mut challenges = Vec::new();
+	let mut current_bearer: Option<BearerChallenge> = None;
+	let mut at_boundary = true;
+	let mut p = ChallengeParser::new(header_value);
+
+	while p.pos < p.src.len() {
+		if p.skip_ws_and_commas() {
+			at_boundary = true;
+		}
+		if p.pos >= p.src.len() {
+			break;
+		}
+		if p.peek() == Some(b'"') {
+			let _ = p.read_quoted_string();
+			at_boundary = false;
+			continue;
+		}
+		let word = p.read_token();
+		if word.is_empty() {
+			p.pos += 1;
+			at_boundary = false;
+			continue;
+		}
+		let after_word = p.pos;
+		p.skip_ws();
+		if p.peek() == Some(b'=') {
+			let mut eq_end = p.pos;
+			while p.src.as_bytes().get(eq_end) == Some(&b'=') {
+				eq_end += 1;
+			}
+			let mut after_eq_ws = eq_end;
+			while matches!(p.src.as_bytes().get(after_eq_ws), Some(b' ' | b'\t')) {
+				after_eq_ws += 1;
+			}
+			let has_no_value = matches!(p.src.as_bytes().get(after_eq_ws), None | Some(b','));
+			// Trailing '=' padding with no value (or repeated '=') belongs to a token68 credential,
+			// whereas `token BWS "=" BWS ( token / quoted-string )` is an auth-param (RFC 9110 §11.2).
+			let is_token68_padding = after_word == p.pos && (eq_end > p.pos + 1 || has_no_value);
+			if is_token68_padding {
+				p.pos = eq_end;
+				at_boundary = false;
+				continue;
+			}
+			p.pos += 1;
+			p.skip_ws();
+			let value = if p.peek() == Some(b'"') {
+				p.read_quoted_string().map(|v| (v, true))
+			} else {
+				let raw = p.read_unquoted_value();
+				(!raw.is_empty() && raw.bytes().all(is_tchar)).then(|| (raw.to_string(), false))
+			};
+			if let (Some(current), Some((value, is_quoted))) = (current_bearer.as_mut(), value) {
+				if word.eq_ignore_ascii_case("resource_metadata")
+					&& is_quoted && current.resource_metadata.is_none()
+					&& !value.is_empty()
+				{
+					current.resource_metadata = Some(value);
+				} else if word.eq_ignore_ascii_case("scope") && current.scopes.is_empty() {
+					current.scopes = value.split_whitespace().map(str::to_string).collect();
+				}
+			}
+			at_boundary = false;
+		} else if at_boundary {
+			if let Some(finished) = current_bearer.take() {
+				challenges.push(finished);
+			}
+			if word.eq_ignore_ascii_case("bearer") {
+				current_bearer = Some(BearerChallenge::default());
+			}
+			at_boundary = false;
+		}
+	}
+	if let Some(finished) = current_bearer {
+		challenges.push(finished);
+	}
+	challenges
+}
+
+/// Select a single whole Bearer challenge without mixing parameters across challenges.
+/// Prefers the first challenge carrying `resource_metadata`, then the first carrying `scopes`.
+fn select_bearer_challenge(challenges: impl IntoIterator<Item = BearerChallenge>) -> BearerChallenge {
+	let mut fallback = None;
+	for challenge in challenges {
+		if challenge.resource_metadata.is_some() {
+			return challenge;
+		}
+		if fallback.is_none() && !challenge.scopes.is_empty() {
+			fallback = Some(challenge);
+		}
+	}
+	fallback.unwrap_or_default()
+}
+
+/// Parse one whole Bearer challenge out of a 401's `WWW-Authenticate` header lines
+/// (RFC 9110 §11.6.1, RFC 6750 §3, RFC 9728 §5.1), e.g.
+/// `Bearer resource_metadata="https://example.com/.well-known/oauth-protected-resource", scope="files:read"`
+pub fn parse_bearer_challenge<'a>(headers: impl IntoIterator<Item = &'a str>) -> BearerChallenge {
+	select_bearer_challenge(headers.into_iter().flat_map(parse_bearer_challenges_in_header))
 }
 
 /// Well-known Protected Resource Metadata URLs for an MCP server without a challenge URL,
@@ -375,13 +556,14 @@ pub async fn discover_oauth_from_mcp_server(server_url: &str, server_name: &str)
 		.context(format!("Failed to connect to MCP server at {}", server_url))?;
 	let status = response.status();
 	let challenge = if status == reqwest::StatusCode::UNAUTHORIZED {
-		let header = response
+		let headers: Vec<&str> = response
 			.headers()
-			.get(reqwest::header::WWW_AUTHENTICATE)
-			.and_then(|value| value.to_str().ok())
-			.unwrap_or_default();
-		crate::log_debug!("401 challenge: {}", header);
-		Some(parse_bearer_challenge(header))
+			.get_all(reqwest::header::WWW_AUTHENTICATE)
+			.iter()
+			.filter_map(|value| value.to_str().ok())
+			.collect();
+		crate::log_debug!("401 challenges: {:?}", headers);
+		Some(parse_bearer_challenge(headers))
 	} else {
 		None
 	};

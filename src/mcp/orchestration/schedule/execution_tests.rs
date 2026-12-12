@@ -301,13 +301,20 @@ async fn due_tick_skips_stored_running_tap_then_dispatches_after_tap_finishes() 
 }
 
 fn force_due(session: &SessionId, id: &str) {
-	assert!(get_schedule_storage(session).lock().unwrap().edit(
-		id,
-		None,
-		None,
-		Some(chrono::Local::now() - chrono::Duration::seconds(1)),
-		None,
-	));
+	assert!(get_schedule_storage(session)
+		.lock()
+		.unwrap()
+		.edit(
+			id,
+			None,
+			None,
+			Some(super::super::storage::WhenUpdate::Time(
+				chrono::Local::now() - chrono::Duration::seconds(1),
+			)),
+			None,
+		)
+		.unwrap()
+		.is_some());
 }
 
 #[tokio::test]

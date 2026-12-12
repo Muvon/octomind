@@ -165,6 +165,26 @@ impl ScheduleEntry {
 	}
 }
 
+/// Desired trigger-time change when editing a schedule entry.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WhenUpdate {
+	/// Fire at the given local wall-clock time (`TriggerMode::Time`).
+	Time(DateTime<Local>),
+	/// Fire when the session becomes idle (`TriggerMode::Idle`).
+	Idle,
+}
+
+/// Desired repeat-interval change when editing a schedule entry.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EveryUpdate {
+	/// Repeat every positive number of seconds (`TriggerMode::Time` only).
+	Seconds(i64),
+	/// Repeat on every session idle (`TriggerMode::Idle` only).
+	Idle,
+	/// Clear any existing repeat interval (one-shot).
+	Clear,
+}
+
 /// In-memory store for scheduled entries. Sorted by trigger_at ascending.
 #[derive(Default)]
 pub struct ScheduleStore {
@@ -213,37 +233,101 @@ impl ScheduleStore {
 		self.entries.len() < before
 	}
 
-	/// Edit an existing entry. Only provided fields are updated.
-	/// `interval_secs`: Some(Some(x)) = set interval, Some(None) = clear interval, None = no change.
+	/// Edit an existing entry atomically. Only provided fields are updated.
+	/// Returns `Ok(Some(entry))` with the updated entry, `Ok(None)` when `id`
+	/// does not exist, or `Err(reason)` when the requested `when`/`every`
+	/// update would produce an inconsistent idle/time combination (leaving the
+	/// stored entry untouched).
 	pub fn edit(
 		&mut self,
 		id: &str,
 		description: Option<String>,
 		action: Option<ScheduleAction>,
-		trigger_at: Option<DateTime<Local>>,
-		interval_secs: Option<Option<i64>>,
-	) -> bool {
-		let entry = self.entries.iter_mut().find(|e| e.id == id);
-		match entry {
-			None => false,
-			Some(e) => {
-				if let Some(d) = description {
-					e.description = d;
-				}
-				if let Some(a) = action {
-					e.action = a;
-				}
-				if let Some(t) = trigger_at {
-					e.trigger_at = t;
-				}
-				if let Some(i) = interval_secs {
-					e.interval_secs = i;
-				}
-				// Re-sort after potential time change.
-				self.entries.sort_by_key(|e| e.trigger_at);
-				true
+		when: Option<WhenUpdate>,
+		every: Option<EveryUpdate>,
+	) -> std::result::Result<Option<ScheduleEntry>, String> {
+		let Some(e) = self.entries.iter_mut().find(|e| e.id == id) else {
+			return Ok(None);
+		};
+
+		let target_mode = match when {
+			Some(WhenUpdate::Time(_)) => TriggerMode::Time,
+			Some(WhenUpdate::Idle) => TriggerMode::Idle,
+			None => e.trigger_mode,
+		};
+
+		let target_interval = match (target_mode, when, every) {
+			(TriggerMode::Time, Some(_), Some(EveryUpdate::Idle)) => {
+				return Err(
+					"cannot combine a time-based 'when' with idle scheduling — use when=\"idle\" or omit when"
+						.to_string(),
+				);
 			}
+			(TriggerMode::Idle, Some(_), Some(EveryUpdate::Seconds(_))) => {
+				return Err(
+					"cannot combine time-based 'every' with idle scheduling — use every=\"idle\" or omit every"
+						.to_string(),
+				);
+			}
+			(TriggerMode::Time, None, Some(EveryUpdate::Idle)) => {
+				return Err(
+					"cannot combine every=\"idle\" with a time-based entry — pass when=\"idle\" as well".to_string(),
+				);
+			}
+			(TriggerMode::Idle, None, Some(EveryUpdate::Seconds(_))) => {
+				return Err(
+					"cannot combine time-based 'every' with an idle entry — pass a time-based 'when' as well"
+						.to_string(),
+				);
+			}
+			(_, _, Some(EveryUpdate::Clear)) => None,
+			(TriggerMode::Time, _, Some(EveryUpdate::Seconds(secs))) => Some(secs),
+			(TriggerMode::Idle, _, Some(EveryUpdate::Idle)) => Some(0),
+			(TriggerMode::Time, _, None) => {
+				// Idle repeating entries store `Some(0)` as a sentinel; carrying it into
+				// `TriggerMode::Time` would create a 0-second repeating timer.
+				if e.trigger_mode == TriggerMode::Idle && e.interval_secs.is_some() {
+					return Err(
+						"cannot switch a repeating idle entry to a time-based 'when' without updating 'every' — pass a time interval or every=\"none\""
+							.to_string(),
+					);
+				}
+				e.interval_secs
+			}
+			(TriggerMode::Idle, _, None) => {
+				if e.trigger_mode == TriggerMode::Time && e.interval_secs.is_some() {
+					return Err(
+						"cannot switch a time-repeating entry to when=\"idle\" without updating 'every' — pass every=\"idle\" or every=\"none\""
+							.to_string(),
+					);
+				}
+				e.interval_secs
+			}
+		};
+
+		if let Some(d) = description {
+			e.description = d;
 		}
+		if let Some(a) = action {
+			e.action = a;
+		}
+		match when {
+			Some(WhenUpdate::Time(t)) => {
+				e.trigger_mode = TriggerMode::Time;
+				e.trigger_at = t;
+			}
+			Some(WhenUpdate::Idle) if e.trigger_mode != TriggerMode::Idle => {
+				e.trigger_mode = TriggerMode::Idle;
+				e.trigger_at = Local::now();
+			}
+			_ => {}
+		}
+		e.interval_secs = target_interval;
+		let updated = e.clone();
+
+		// Re-sort after potential time change.
+		self.entries.sort_by_key(|e| e.trigger_at);
+		Ok(Some(updated))
 	}
 
 	/// Pop the earliest time-mode entry that is due (trigger_at <= now).

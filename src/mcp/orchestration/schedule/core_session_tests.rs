@@ -550,3 +550,247 @@ async fn test_render_pending_entries_formats_idle_truncation_and_repeats() {
 	})
 	.await;
 }
+
+#[tokio::test]
+async fn test_edit_transitions_between_idle_and_time_modes_and_rejects_mismatches() {
+	let sid = "sched-edit-mode-transitions".to_string();
+	crate::session::context::with_session_id(sid.clone(), async {
+		// Start with a one-shot idle entry.
+		let added = execute_schedule_tool(&call(serde_json::json!({
+			"command": "add",
+			"message": "check status"
+		})))
+		.await
+		.expect("add one-shot idle");
+		assert!(!added.is_error(), "{}", added.extract_content());
+		let id = extract_id(&added.extract_content());
+		assert!(has_pending_idle_schedules());
+		assert_eq!(next_due_in(), None);
+
+		// Reject time-based `every` on an idle entry without a time `when` (no mutation).
+		let bad_every = execute_schedule_tool(&call(serde_json::json!({
+			"command": "edit",
+			"id": id,
+			"description": "must not apply",
+			"every": "10m"
+		})))
+		.await
+		.expect("tool result");
+		assert!(bad_every.is_error(), "{}", bad_every.extract_content());
+		assert!(
+			bad_every.extract_content().contains("idle entry"),
+			"{}",
+			bad_every.extract_content()
+		);
+		assert!(has_pending_idle_schedules());
+		assert_eq!(get_store().lock().unwrap().entries()[0].interval_secs, None);
+		assert!(get_store().lock().unwrap().entries()[0].description.is_empty());
+
+		// Promote one-shot idle -> repeating idle via `every = "IDLE"` (case-insensitive).
+		let repeat_idle = execute_schedule_tool(&call(serde_json::json!({
+			"command": "edit",
+			"id": id,
+			"every": "IDLE"
+		})))
+		.await
+		.expect("edit every=IDLE");
+		assert!(!repeat_idle.is_error(), "{}", repeat_idle.extract_content());
+		assert!(
+			repeat_idle.extract_content().contains("repeats every idle"),
+			"{}",
+			repeat_idle.extract_content()
+		);
+		assert_eq!(get_store().lock().unwrap().entries()[0].trigger_mode, TriggerMode::Idle);
+		assert_eq!(get_store().lock().unwrap().entries()[0].interval_secs, Some(0));
+
+		// Reject switching repeating idle -> time without updating `every` (must not leak Some(0) sentinel).
+		let bad_switch = execute_schedule_tool(&call(serde_json::json!({
+			"command": "edit",
+			"id": id,
+			"when": "in 1h"
+		})))
+		.await
+		.expect("tool result");
+		assert!(bad_switch.is_error(), "{}", bad_switch.extract_content());
+		assert!(
+			bad_switch.extract_content().contains("repeating idle"),
+			"{}",
+			bad_switch.extract_content()
+		);
+		assert!(has_pending_idle_schedules());
+		assert_eq!(next_due_in(), None);
+
+		// Switch repeating idle -> repeating time with explicit `when` + `every`.
+		let to_time = execute_schedule_tool(&call(serde_json::json!({
+			"command": "edit",
+			"id": id,
+			"when": "in 1h",
+			"every": "15m"
+		})))
+		.await
+		.expect("edit idle to repeating time");
+		assert!(!to_time.is_error(), "{}", to_time.extract_content());
+		assert!(
+			to_time.extract_content().contains("fires at") && to_time.extract_content().contains("repeats every 15m"),
+			"{}",
+			to_time.extract_content()
+		);
+		assert!(!has_pending_idle_schedules());
+		assert!(next_due_in().is_some());
+
+		// Reject `when = "idle"` alone on a time-repeating entry, and `every = "idle"` alone on a time entry.
+		for (params, expect) in [
+			(
+				serde_json::json!({"command": "edit", "id": id, "when": "idle"}),
+				"time-repeating",
+			),
+			(
+				serde_json::json!({"command": "edit", "id": id, "every": "idle"}),
+				"time-based entry",
+			),
+			(
+				serde_json::json!({"command": "edit", "id": id, "when": "in 5m", "every": "idle"}),
+				"cannot combine a time-based 'when' with idle scheduling",
+			),
+			(
+				serde_json::json!({"command": "edit", "id": id, "when": "idle", "every": "5m"}),
+				"cannot combine time-based 'every' with idle scheduling",
+			),
+			(
+				serde_json::json!({"command": "edit", "id": id, "when": 123}),
+				"'when' must be a string",
+			),
+			(
+				serde_json::json!({"command": "edit", "id": id, "every": 600}),
+				"'every' must be a string",
+			),
+		] {
+			let res = execute_schedule_tool(&call(params.clone())).await.expect("tool result");
+			assert!(res.is_error(), "expected error for {params}: {}", res.extract_content());
+			assert!(
+				res.extract_content().contains(expect),
+				"expected '{expect}' for {params}, got: {}",
+				res.extract_content()
+			);
+		}
+		assert_eq!(get_store().lock().unwrap().entries()[0].trigger_mode, TriggerMode::Time);
+		assert_eq!(get_store().lock().unwrap().entries()[0].interval_secs, Some(900));
+
+		// Switch repeating time -> repeating idle using `when = "idle"` + `every = "idle"`.
+		let to_repeating_idle = execute_schedule_tool(&call(serde_json::json!({
+			"command": "edit",
+			"id": id,
+			"when": "idle",
+			"every": "idle"
+		})))
+		.await
+		.expect("edit repeating time to repeating idle");
+		assert!(!to_repeating_idle.is_error(), "{}", to_repeating_idle.extract_content());
+		assert!(
+			to_repeating_idle.extract_content().contains("repeats every idle"),
+			"{}",
+			to_repeating_idle.extract_content()
+		);
+		assert!(has_pending_idle_schedules());
+		assert_eq!(get_store().lock().unwrap().entries()[0].interval_secs, Some(0));
+
+		// Switch repeating idle -> one-shot time using `when = "in 1h"` + `every = "NONE"`.
+		let to_one_shot_time = execute_schedule_tool(&call(serde_json::json!({
+			"command": "edit",
+			"id": id,
+			"when": "in 1h",
+			"every": "NONE"
+		})))
+		.await
+		.expect("edit repeating idle to one-shot time");
+		assert!(!to_one_shot_time.is_error(), "{}", to_one_shot_time.extract_content());
+		assert!(
+			to_one_shot_time.extract_content().contains("fires at")
+				&& !to_one_shot_time.extract_content().contains("repeats every"),
+			"{}",
+			to_one_shot_time.extract_content()
+		);
+		assert!(!has_pending_idle_schedules());
+		assert_eq!(get_store().lock().unwrap().entries()[0].interval_secs, None);
+
+		// Switch repeating time -> one-shot idle using `when = "IDLE"` + `every = "OFF"`.
+		let add_rep = execute_schedule_tool(&call(serde_json::json!({
+			"command": "edit",
+			"id": id,
+			"every": "15m"
+		})))
+		.await
+		.expect("re-add interval");
+		assert!(!add_rep.is_error(), "{}", add_rep.extract_content());
+		let to_idle = execute_schedule_tool(&call(serde_json::json!({
+			"command": "edit",
+			"id": id,
+			"when": "IDLE",
+			"every": "OFF"
+		})))
+		.await
+		.expect("edit repeating time to one-shot idle");
+		assert!(!to_idle.is_error(), "{}", to_idle.extract_content());
+		assert!(
+			to_idle.extract_content().contains("fires when idle")
+				&& !to_idle.extract_content().contains("repeats every"),
+			"{}",
+			to_idle.extract_content()
+		);
+		assert!(has_pending_idle_schedules());
+		assert_eq!(next_due_in(), None);
+
+		// One-shot idle -> one-shot time succeeds with `when` alone and does not fire via idle flush.
+		crate::session::inbox::init_inbox_for_session();
+		let to_due = execute_schedule_tool(&call(serde_json::json!({
+			"command": "edit",
+			"id": id,
+			"when": "now"
+		})))
+		.await
+		.expect("edit one-shot idle to due now");
+		assert!(!to_due.is_error(), "{}", to_due.extract_content());
+		assert!(
+			to_due.extract_content().contains("fires at"),
+			"{}",
+			to_due.extract_content()
+		);
+		assert!(!has_pending_idle_schedules());
+		assert_eq!(next_due_in(), Some(std::time::Duration::ZERO));
+		flush_idle_to_inbox(&test_config());
+		assert!(
+			!crate::session::inbox::has_inbox_messages(),
+			"entry switched to Time must not fire on idle flush"
+		);
+
+		// Switch one-shot time -> one-shot idle with `when = "idle"` alone and verify idle flush delivers it.
+		let back_idle = execute_schedule_tool(&call(serde_json::json!({
+			"command": "edit",
+			"id": id,
+			"when": "idle"
+		})))
+		.await
+		.expect("edit one-shot time back to idle");
+		assert!(!back_idle.is_error(), "{}", back_idle.extract_content());
+		assert!(
+			back_idle.extract_content().contains("fires when idle"),
+			"{}",
+			back_idle.extract_content()
+		);
+		assert!(has_pending_idle_schedules());
+		assert_eq!(next_due_in(), None);
+		flush_due_to_inbox(&test_config());
+		assert!(
+			!crate::session::inbox::has_inbox_messages(),
+			"entry switched to Idle must not fire on due flush"
+		);
+		flush_idle_to_inbox(&test_config());
+		let delivered = crate::session::inbox::try_pop_inbox_message().expect("idle flush delivers switched entry");
+		assert_eq!(delivered.content, "check status");
+		assert!(!has_pending_schedules());
+
+		crate::session::inbox::clear_inbox_for_session(&sid);
+		crate::session::context::clear_schedule_storage(&sid);
+	})
+	.await;
+}

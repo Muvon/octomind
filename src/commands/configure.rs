@@ -145,7 +145,8 @@ pub async fn execute(config_path: &Path, first_run: bool) -> Result<()> {
 			Some(name) => {
 				let found = match key_source(name)? {
 					Some(source) => format!("in {}", source.label()),
-					None => format!("missing, set {name}"),
+					None if key_required(&info) => format!("missing, set {name}"),
+					None => "optional, not set".to_string(),
 				};
 				block_row("key", &found, kw);
 			}
@@ -154,7 +155,7 @@ pub async fn execute(config_path: &Path, first_run: bool) -> Result<()> {
 				let signed_in = chatgpt::current_account()?.is_some();
 				block_row("signed in", if signed_in { "yes" } else { "no" }, kw);
 			}
-			// Local servers (ollama, local) need no credential.
+			// Google Vertex reads a credentials file, not a key.
 			None => {}
 		}
 	}
@@ -218,6 +219,11 @@ fn setup_title() -> String {
 			.to_string(),
 	]);
 	lines.join("\n")
+}
+
+/// A local server works without its key, so setup must not demand one; every other provider needs it.
+fn key_required(provider: &ProviderSetupInfo) -> bool {
+	provider.name != "local"
 }
 
 fn providers_for_setup(
@@ -294,11 +300,11 @@ fn setup_labels(providers: &[(ProviderSetupInfo, Option<KeySource>)], hub_signed
 		let name = provider.name.bold();
 		match (provider.api_key_env, key) {
 			(Some(_), Some(source)) => format!("{name} — {}", format!("key in {}", source.label()).green()),
-			(Some(env), None) => format!("{name} — {}", format!("needs {env}").dimmed()),
+			(Some(env), None) if key_required(provider) => format!("{name} — {}", format!("needs {env}").dimmed()),
 			(None, _) if provider.name == "chatgpt" => {
 				format!("{name} — {}", "sign in with your ChatGPT plan".cyan())
 			}
-			(None, _) => name.to_string(),
+			_ => name.to_string(),
 		}
 	}));
 	labels.push("Skip for now — keep the current models".dimmed().to_string());
@@ -384,6 +390,7 @@ async fn configure_provider(provider: &ProviderSetupInfo) -> Result<Option<[Stri
 	}
 	for name in provider
 		.api_key_env
+		.filter(|_| key_required(provider))
 		.into_iter()
 		.chain(provider.extra_env.iter().copied())
 	{

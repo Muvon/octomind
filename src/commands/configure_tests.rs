@@ -186,6 +186,7 @@ fn configure_lists_hub_first_providers_then_skip() {
 			Some(KeySource::ProjectEnvFile),
 		),
 		(provider("anthropic", Some("ANTHROPIC_API_KEY")), None),
+		(provider("local", Some("LOCAL_API_KEY")), None),
 		(provider("chatgpt", None), None),
 		(provider("ollama", None), None),
 	];
@@ -203,6 +204,7 @@ fn configure_lists_hub_first_providers_then_skip() {
 			"openai — key in octomind's .env",
 			"deepseek — key in ./.env",
 			"anthropic — needs ANTHROPIC_API_KEY",
+			"local",
 			"chatgpt — sign in with your ChatGPT plan",
 			"ollama",
 			"Skip for now — keep the current models",

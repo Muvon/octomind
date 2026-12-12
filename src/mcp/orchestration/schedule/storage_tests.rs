@@ -245,13 +245,25 @@ fn store_edit_preserves_or_replaces_entire_action_and_workdir() {
 	let mut store = ScheduleStore::new();
 	store.add(time_entry("edittool", Local::now()));
 	let initial = tool_action("initial-workdir");
-	assert!(store.edit("edittool", None, Some(initial.clone()), None, None));
+	assert!(store
+		.edit("edittool", None, Some(initial.clone()), None, None)
+		.unwrap()
+		.is_some());
 	assert_eq!(
 		serde_json::to_value(&store.entries()[0].action).unwrap(),
 		serde_json::to_value(&initial).unwrap()
 	);
 
-	assert!(store.edit("edittool", Some("new description".into()), None, None, Some(Some(60))));
+	assert!(store
+		.edit(
+			"edittool",
+			Some("new description".into()),
+			None,
+			None,
+			Some(EveryUpdate::Seconds(60))
+		)
+		.unwrap()
+		.is_some());
 	assert_eq!(
 		serde_json::to_value(&store.entries()[0].action).unwrap(),
 		serde_json::to_value(&initial).unwrap()
@@ -264,7 +276,10 @@ fn store_edit_preserves_or_replaces_entire_action_and_workdir() {
 		},
 		workdir: "replacement-workdir".into(),
 	};
-	assert!(store.edit("edittool", None, Some(replacement.clone()), None, None));
+	assert!(store
+		.edit("edittool", None, Some(replacement.clone()), None, None)
+		.unwrap()
+		.is_some());
 	assert_eq!(
 		serde_json::to_value(&store.entries()[0].action).unwrap(),
 		serde_json::to_value(&replacement).unwrap()
@@ -272,15 +287,18 @@ fn store_edit_preserves_or_replaces_entire_action_and_workdir() {
 	assert_eq!(store.entries()[0].description, "new description");
 	assert_eq!(store.entries()[0].interval_secs, Some(60));
 
-	assert!(store.edit(
-		"edittool",
-		None,
-		Some(Message {
-			message: "back to message".into()
-		}),
-		None,
-		None
-	));
+	assert!(store
+		.edit(
+			"edittool",
+			None,
+			Some(Message {
+				message: "back to message".into()
+			}),
+			None,
+			None
+		)
+		.unwrap()
+		.is_some());
 	let json = serde_json::to_value(&store.entries()[0]).unwrap();
 	assert_eq!(json["message"], "back to message");
 	assert!(json.get("tool_call").is_none());
@@ -332,30 +350,46 @@ fn store_edit_updates_only_provided_fields() {
 	let mut store = ScheduleStore::new();
 	store.add(time_entry("edit00001", Local::now() + Duration::minutes(10)));
 
-	assert!(store.edit("edit00001", Some("new desc".into()), None, None, None));
+	assert!(store
+		.edit("edit00001", Some("new desc".into()), None, None, None)
+		.unwrap()
+		.is_some());
 	let e = &store.entries()[0];
 	assert_eq!(e.description, "new desc");
 	assert!(matches!(&e.action, Message { message } if message == "msg-edit00001"));
 	assert_eq!(e.interval_secs, None);
 
-	assert!(store.edit(
-		"edit00001",
-		None,
-		Some(Message {
-			message: "new msg".into()
-		}),
-		None,
-		Some(Some(300))
-	));
+	assert!(store
+		.edit(
+			"edit00001",
+			None,
+			Some(Message {
+				message: "new msg".into()
+			}),
+			None,
+			Some(EveryUpdate::Seconds(300))
+		)
+		.unwrap()
+		.is_some());
 	let e = &store.entries()[0];
 	assert_eq!(e.description, "new desc");
 	assert!(matches!(&e.action, Message { message } if message == "new msg"));
 	assert_eq!(e.interval_secs, Some(300));
 
-	assert!(store.edit("edit00001", None, None, None, Some(None)));
-	assert_eq!(store.entries()[0].interval_secs, None, "Some(None) clears the interval");
+	assert!(store
+		.edit("edit00001", None, None, None, Some(EveryUpdate::Clear))
+		.unwrap()
+		.is_some());
+	assert_eq!(
+		store.entries()[0].interval_secs,
+		None,
+		"EveryUpdate::Clear clears the interval"
+	);
 
-	assert!(!store.edit("missing-id", Some("x".into()), None, None, None));
+	assert!(store
+		.edit("missing-id", Some("x".into()), None, None, None)
+		.unwrap()
+		.is_none());
 }
 
 #[test]
@@ -366,9 +400,121 @@ fn store_edit_retriggers_sorting_by_new_time() {
 	assert_eq!(store.entries()[0].id, "early000");
 
 	let pushed = Local::now() + Duration::minutes(60);
-	assert!(store.edit("early000", None, None, Some(pushed), None));
+	assert!(store
+		.edit("early000", None, None, Some(WhenUpdate::Time(pushed)), None)
+		.unwrap()
+		.is_some());
 	assert_eq!(store.entries()[0].id, "later000");
 	assert_eq!(store.entries()[1].id, "early000");
+}
+
+#[test]
+fn store_edit_handles_idle_and_time_mode_transitions_atomically() {
+	let mut store = ScheduleStore::new();
+	store.add(ScheduleEntry::new_idle(
+		"idle0001".into(),
+		"idle task".into(),
+		Message {
+			message: "idle msg".into(),
+		},
+		false,
+	));
+
+	// Reject time-based `every` on an idle entry without switching `when`, leaving entry unchanged.
+	let err = store
+		.edit(
+			"idle0001",
+			Some("must not apply".into()),
+			None,
+			None,
+			Some(EveryUpdate::Seconds(600)),
+		)
+		.expect_err("time interval without time when must fail on idle entry");
+	assert!(err.contains("idle entry"), "{err}");
+	assert_eq!(store.entries()[0].description, "idle task");
+	assert_eq!(store.entries()[0].trigger_mode, TriggerMode::Idle);
+	assert_eq!(store.entries()[0].interval_secs, None);
+
+	// Make one-shot idle entry repeat every idle.
+	let updated = store
+		.edit("idle0001", None, None, None, Some(EveryUpdate::Idle))
+		.unwrap()
+		.expect("entry exists");
+	assert_eq!(updated.trigger_mode, TriggerMode::Idle);
+	assert_eq!(updated.interval_secs, Some(0));
+
+	// Switching a repeating idle entry to Time without updating `every` must fail rather than
+	// leaking the `Some(0)` idle sentinel into TriggerMode::Time.
+	let target = Local::now() + Duration::minutes(15);
+	let err = store
+		.edit(
+			"idle0001",
+			Some("must not apply".into()),
+			None,
+			Some(WhenUpdate::Time(target)),
+			None,
+		)
+		.expect_err("repeating idle to time without every update must fail");
+	assert!(err.contains("repeating idle"), "{err}");
+	assert_eq!(store.entries()[0].description, "idle task");
+	assert_eq!(store.entries()[0].trigger_mode, TriggerMode::Idle);
+	assert_eq!(store.entries()[0].interval_secs, Some(0));
+
+	// Providing `every` converts repeating idle -> repeating time cleanly.
+	let updated = store
+		.edit(
+			"idle0001",
+			None,
+			None,
+			Some(WhenUpdate::Time(target)),
+			Some(EveryUpdate::Seconds(300)),
+		)
+		.unwrap()
+		.expect("entry exists");
+	assert_eq!(updated.trigger_mode, TriggerMode::Time);
+	assert_eq!(updated.trigger_at, target);
+	assert_eq!(updated.interval_secs, Some(300));
+
+	// Switching a time-repeating entry to Idle without updating `every` must fail atomically.
+	let err = store
+		.edit("idle0001", None, None, Some(WhenUpdate::Idle), None)
+		.expect_err("time-repeating to idle without every update must fail");
+	assert!(err.contains("time-repeating"), "{err}");
+	assert_eq!(store.entries()[0].trigger_mode, TriggerMode::Time);
+	assert_eq!(store.entries()[0].interval_secs, Some(300));
+
+	// `every = Idle` on a Time entry without `when = Idle` must fail atomically.
+	let err = store
+		.edit("idle0001", None, None, None, Some(EveryUpdate::Idle))
+		.expect_err("every=idle on time entry without when=idle must fail");
+	assert!(err.contains("time-based entry"), "{err}");
+	assert_eq!(store.entries()[0].trigger_mode, TriggerMode::Time);
+	assert_eq!(store.entries()[0].interval_secs, Some(300));
+
+	// Providing `when = Idle` + `every = Clear` converts back to one-shot idle.
+	let updated = store
+		.edit("idle0001", None, None, Some(WhenUpdate::Idle), Some(EveryUpdate::Clear))
+		.unwrap()
+		.expect("entry exists");
+	assert_eq!(updated.trigger_mode, TriggerMode::Idle);
+	assert_eq!(updated.interval_secs, None);
+
+	// One-shot idle -> one-shot time succeeds with `when` alone.
+	let updated = store
+		.edit("idle0001", None, None, Some(WhenUpdate::Time(target)), None)
+		.unwrap()
+		.expect("entry exists");
+	assert_eq!(updated.trigger_mode, TriggerMode::Time);
+	assert_eq!(updated.trigger_at, target);
+	assert_eq!(updated.interval_secs, None);
+
+	// One-shot time -> one-shot idle succeeds with `when = Idle` alone.
+	let updated = store
+		.edit("idle0001", None, None, Some(WhenUpdate::Idle), None)
+		.unwrap()
+		.expect("entry exists");
+	assert_eq!(updated.trigger_mode, TriggerMode::Idle);
+	assert_eq!(updated.interval_secs, None);
 }
 
 #[test]

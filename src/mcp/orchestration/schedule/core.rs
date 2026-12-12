@@ -15,7 +15,8 @@
 //! Core schedule tool: global store, MCP handler, and session-loop helpers.
 
 use super::storage::{
-	parse_duration_secs, parse_when, ScheduleAction, ScheduleEntry, ScheduleStore, ScheduledToolCall, TriggerMode,
+	parse_duration_secs, parse_when, EveryUpdate, ScheduleAction, ScheduleEntry, ScheduleStore, ScheduledToolCall,
+	TriggerMode, WhenUpdate,
 };
 use crate::mcp::{McpFunction, McpToolCall, McpToolResult};
 use anyhow::Result;
@@ -710,8 +711,11 @@ fn handle_edit(call: &McpToolCall) -> Result<McpToolResult> {
 	};
 
 	let new_when = match call.parameters.get("when") {
-		Some(Value::String(s)) if !s.trim().is_empty() => match parse_when(s) {
-			Ok(t) => Some(t),
+		None | Some(Value::Null) => None,
+		Some(Value::String(s)) if s.trim().is_empty() => None,
+		Some(Value::String(s)) if s.trim().eq_ignore_ascii_case("idle") => Some(WhenUpdate::Idle),
+		Some(Value::String(s)) => match parse_when(s.trim()) {
+			Ok(t) => Some(WhenUpdate::Time(t)),
 			Err(e) => {
 				return Ok(McpToolResult::error(
 					call.tool_name.clone(),
@@ -720,7 +724,13 @@ fn handle_edit(call: &McpToolCall) -> Result<McpToolResult> {
 				))
 			}
 		},
-		_ => None,
+		Some(_) => {
+			return Ok(McpToolResult::error(
+				call.tool_name.clone(),
+				call.tool_id.clone(),
+				"'when' must be a string".to_string(),
+			))
+		}
 	};
 
 	let new_action = match parse_action(call) {
@@ -739,12 +749,16 @@ fn handle_edit(call: &McpToolCall) -> Result<McpToolResult> {
 		_ => None,
 	};
 
-	// Some(Some(secs)) = set interval, Some(None) = clear interval, None = no change.
-	// Pass `every = ""` or omit to leave unchanged; pass `every = "0"` is rejected.
-	let new_interval: Option<Option<i64>> = match call.parameters.get("every") {
-		Some(Value::String(s)) if s.trim() == "none" || s.trim() == "off" => Some(None),
-		Some(Value::String(s)) if !s.trim().is_empty() => match parse_duration_secs(s.trim()) {
-			Ok(secs) if secs > 0 => Some(Some(secs)),
+	// Pass `every = ""` or omit to leave unchanged; `every = "0s"` is rejected.
+	let new_every = match call.parameters.get("every") {
+		None | Some(Value::Null) => None,
+		Some(Value::String(s)) if s.trim().is_empty() => None,
+		Some(Value::String(s)) if s.trim().eq_ignore_ascii_case("none") || s.trim().eq_ignore_ascii_case("off") => {
+			Some(EveryUpdate::Clear)
+		}
+		Some(Value::String(s)) if s.trim().eq_ignore_ascii_case("idle") => Some(EveryUpdate::Idle),
+		Some(Value::String(s)) => match parse_duration_secs(s.trim()) {
+			Ok(secs) if secs > 0 => Some(EveryUpdate::Seconds(secs)),
 			Ok(_) => {
 				return Ok(McpToolResult::error(
 					call.tool_name.clone(),
@@ -760,35 +774,37 @@ fn handle_edit(call: &McpToolCall) -> Result<McpToolResult> {
 				))
 			}
 		},
-		_ => None,
+		Some(_) => {
+			return Ok(McpToolResult::error(
+				call.tool_name.clone(),
+				call.tool_id.clone(),
+				"'every' must be a string".to_string(),
+			))
+		}
 	};
 
-	if new_when.is_none() && new_action.is_none() && new_description.is_none() && new_interval.is_none() {
+	if new_when.is_none() && new_action.is_none() && new_description.is_none() && new_every.is_none() {
 		return Ok(McpToolResult::error(
 			call.tool_name.clone(),
 			call.tool_id.clone(),
 			"edit requires at least one of: when, message, tool_call, description, every".to_string(),
 		));
 	}
-	let store = get_store();
-	let updated = store
+
+	let edited = get_store()
 		.lock()
 		.unwrap()
-		.edit(&id, new_description, new_action, new_when, new_interval);
+		.edit(&id, new_description, new_action, new_when, new_every);
 
-	if updated {
-		persist_schedule_snapshot();
-		// Wake up the schedule monitor so it recalculates the next due time
-		if let Some(sid) = crate::session::context::current_session_id() {
-			crate::session::context::notify_schedule_change(&sid);
-		}
+	match edited {
+		Ok(Some(entry)) => {
+			persist_schedule_snapshot();
+			// Wake up the schedule monitor so it recalculates the next due time
+			if let Some(sid) = crate::session::context::current_session_id() {
+				crate::session::context::notify_schedule_change(&sid);
+			}
 
-		// Read back the updated entry for confirmation.
-		let store = get_store();
-		let guard = store.lock().unwrap();
-		let entry = guard.entries().iter().find(|e| e.id == id);
-		let summary = entry
-			.map(|e| match (e.trigger_mode, e.interval_secs) {
+			let summary = match (entry.trigger_mode, entry.interval_secs) {
 				// Idle entries have no trigger time; their interval is a 0s sentinel.
 				(TriggerMode::Idle, Some(_)) => " → fires when idle, repeats every idle".to_string(),
 				(TriggerMode::Idle, None) => " → fires when idle".to_string(),
@@ -799,25 +815,29 @@ fn handle_edit(call: &McpToolCall) -> Result<McpToolResult> {
 					};
 					format!(
 						" → fires at {} ({}){}",
-						e.trigger_at.format("%Y-%m-%d %H:%M:%S"),
-						e.countdown(),
+						entry.trigger_at.format("%Y-%m-%d %H:%M:%S"),
+						entry.countdown(),
 						repeat,
 					)
 				}
-			})
-			.unwrap_or_default();
+			};
 
-		Ok(McpToolResult::success(
-			call.tool_name.clone(),
-			call.tool_id.clone(),
-			format!("✅ Updated scheduled entry [{}]{}.", id, summary),
-		))
-	} else {
-		Ok(McpToolResult::error(
+			Ok(McpToolResult::success(
+				call.tool_name.clone(),
+				call.tool_id.clone(),
+				format!("✅ Updated scheduled entry [{}]{}.", id, summary),
+			))
+		}
+		Ok(None) => Ok(McpToolResult::error(
 			call.tool_name.clone(),
 			call.tool_id.clone(),
 			format!("No scheduled entry found with id '{}'.", id),
-		))
+		)),
+		Err(error) => Ok(McpToolResult::error(
+			call.tool_name.clone(),
+			call.tool_id.clone(),
+			error,
+		)),
 	}
 }
 

@@ -230,6 +230,123 @@ fn oauth_error_response_deserializes() {
 }
 
 // ------------------------------------------------------------------
+// Debug log redaction for token responses
+// ------------------------------------------------------------------
+
+#[derive(Clone, Default)]
+struct LogBuffer(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+
+impl std::io::Write for LogBuffer {
+	fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+		self.0.lock().unwrap().extend_from_slice(buf);
+		Ok(buf.len())
+	}
+
+	fn flush(&mut self) -> std::io::Result<()> {
+		Ok(())
+	}
+}
+
+impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for LogBuffer {
+	type Writer = LogBuffer;
+
+	fn make_writer(&'a self) -> Self::Writer {
+		self.clone()
+	}
+}
+
+impl LogBuffer {
+	fn contents(&self) -> String {
+		String::from_utf8_lossy(&self.0.lock().unwrap()).into_owned()
+	}
+}
+
+#[tokio::test]
+async fn exchange_code_for_token_redacts_tokens_in_debug_log() {
+	enable_debug_logging();
+	let log_buf = LogBuffer::default();
+	let subscriber = tracing_subscriber::fmt()
+		.with_max_level(tracing::Level::DEBUG)
+		.with_ansi(false)
+		.with_writer(log_buf.clone())
+		.finish();
+	let _guard = tracing::subscriber::set_default(subscriber);
+
+	// 1. JSON token response
+	let (token_url, json_endpoint) = spawn_token_endpoint(
+		"200 OK",
+		"application/json",
+		r#"{"access_token":"secret-at-json-123","refresh_token":"secret-rt-json-456","id_token":"secret-id-json-789","token_type":"Bearer","expires_in":3600}"#,
+	)
+	.await;
+	let mut oauth_cfg = test_config();
+	oauth_cfg.token_url = token_url;
+
+	let tok = exchange_code_for_token(
+		&oauth_cfg,
+		"auth-code",
+		"verifier",
+		"http://localhost:34567/oauth/callback",
+	)
+	.await
+	.unwrap();
+	assert_eq!(tok.access_token, "secret-at-json-123");
+	assert_eq!(tok.refresh_token.as_deref(), Some("secret-rt-json-456"));
+	json_endpoint.await.expect("token request served");
+
+	// 2. URL-encoded token response (GitHub-style)
+	let (form_url, form_endpoint) = spawn_token_endpoint(
+		"200 OK",
+		"application/x-www-form-urlencoded",
+		"access_token=secret-at-form-123&refresh_token=secret-rt-form-456&token_type=bearer&scope=repo",
+	)
+	.await;
+	oauth_cfg.token_url = form_url;
+
+	let form_tok = exchange_code_for_token(
+		&oauth_cfg,
+		"auth-code",
+		"verifier",
+		"http://localhost:34567/oauth/callback",
+	)
+	.await
+	.unwrap();
+	assert_eq!(form_tok.access_token, "secret-at-form-123");
+	assert_eq!(form_tok.refresh_token.as_deref(), Some("secret-rt-form-456"));
+	form_endpoint.await.expect("token request served");
+
+	let logs = log_buf.contents();
+	assert!(
+		logs.contains("Token exchange response"),
+		"expected debug log line, got: {logs}"
+	);
+	assert!(
+		!logs.contains("secret-at-json-123"),
+		"JSON access_token leaked in debug log: {logs}"
+	);
+	assert!(
+		!logs.contains("secret-rt-json-456"),
+		"JSON refresh_token leaked in debug log: {logs}"
+	);
+	assert!(
+		!logs.contains("secret-id-json-789"),
+		"JSON id_token leaked in debug log: {logs}"
+	);
+	assert!(
+		!logs.contains("secret-at-form-123"),
+		"form access_token leaked in debug log: {logs}"
+	);
+	assert!(
+		!logs.contains("secret-rt-form-456"),
+		"form refresh_token leaked in debug log: {logs}"
+	);
+	assert!(
+		logs.contains("[REDACTED]"),
+		"expected [REDACTED] marker in debug log: {logs}"
+	);
+}
+
+// ------------------------------------------------------------------
 // exchange_code_for_token against a local token endpoint
 // ------------------------------------------------------------------
 

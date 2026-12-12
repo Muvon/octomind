@@ -47,10 +47,6 @@ pub fn validate(wf: &WorkflowDef) -> Result<()> {
 		structural_check(step)?;
 	}
 
-	if wf.is_graph() {
-		validate_graph(wf, &all_names)?;
-	}
-
 	// Reference resolution — walk in execution order, tracking what names
 	// are available at each prompt.
 	let mut available: HashSet<String> = HashSet::new();
@@ -58,6 +54,7 @@ pub fn validate(wf: &WorkflowDef) -> Result<()> {
 
 	if wf.is_graph() {
 		available.extend(all_names);
+		validate_graph(wf, &available)?;
 		for step in &wf.steps {
 			check_graph_step_refs(step, &available)?;
 		}
@@ -70,7 +67,7 @@ pub fn validate(wf: &WorkflowDef) -> Result<()> {
 	Ok(())
 }
 
-fn validate_graph(wf: &WorkflowDef, all_names: &HashSet<String>) -> Result<()> {
+fn validate_graph(wf: &WorkflowDef, known_outputs: &HashSet<String>) -> Result<()> {
 	let entry = wf
 		.entry
 		.as_deref()
@@ -89,7 +86,7 @@ fn validate_graph(wf: &WorkflowDef, all_names: &HashSet<String>) -> Result<()> {
 	for step in &wf.steps {
 		if let Step::Parallel(p) = step {
 			if let Some(source) = &p.source {
-				if !all_names.contains(source) {
+				if !known_outputs.contains(source) {
 					bail!(
 						"dynamic parallel '{}' source references unknown output '{}'",
 						p.name,
@@ -111,7 +108,7 @@ fn validate_graph(wf: &WorkflowDef, all_names: &HashSet<String>) -> Result<()> {
 		if let Some(cond) = &edge.when {
 			validate_condition(&format!("edge '{} -> {}'", edge.from, edge.to), cond)?;
 			if let Some(output) = &cond.output {
-				if !all_names.contains(output) {
+				if !known_outputs.contains(output) {
 					bail!(
 						"edge '{} -> {}' condition references unknown output '{}'",
 						edge.from,

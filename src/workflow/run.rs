@@ -235,10 +235,8 @@ impl Executor {
 		let after_wf = re
 			.replace_all(prompt, |caps: &regex::Captures| {
 				let var = &caps[1];
-				if var == "input" {
-					input.to_string()
-				} else if let Some(val) = self.outputs.get(var) {
-					val.clone()
+				if let Some(val) = resolve_output(&self.outputs, input, var) {
+					val.to_string()
 				} else {
 					caps.get(0).unwrap().as_str().to_string()
 				}
@@ -446,10 +444,10 @@ impl Executor {
 		let is_dynamic = p.match_pattern.is_some();
 		let mut replicas: Vec<PreparedReplica> = Vec::new();
 		if let Some(pattern) = &p.match_pattern {
-			// Pre-flight guarantees exactly one sub-step and a non-first step.
+			// Pre-flight guarantees exactly one sub-step and a known source.
 			let template = &p.run[0];
 			let source_name = p.source.as_ref().expect("validation requires dynamic fan-out source");
-			let source = self.outputs.get(source_name).ok_or_else(|| {
+			let source = resolve_output(&self.outputs, input, source_name).ok_or_else(|| {
 				anyhow::anyhow!(
 					"dynamic parallel '{}' source output '{}' is unavailable on the current route",
 					p.name,
@@ -726,9 +724,9 @@ impl Executor {
 					.clone()
 					.unwrap_or_else(|| l.run.last().unwrap().name.clone()),
 			};
-			// Pre-flight guarantees the target is a known step; a miss here is an
+			// Pre-flight guarantees the target is a known step or `input`; a miss here is an
 			// executor bug — fail loudly instead of silently burning iterations.
-			let value = self.outputs.get(&target).ok_or_else(|| {
+			let value = resolve_output(&self.outputs, input, &target).ok_or_else(|| {
 				anyhow::anyhow!(
 					"loop '{}': exit_when target '{}' has no output at iteration {}",
 					l.name,
@@ -783,14 +781,14 @@ impl Executor {
 		// Skipped-branch steps resolve to empty entries (inserted below), so a
 		// genuine miss means the target never ran — an executor bug, not a
 		// condition that should silently evaluate against "".
-		let value = self.outputs.get(&target).cloned().ok_or_else(|| {
+		let value = resolve_output(&self.outputs, input, &target).ok_or_else(|| {
 			anyhow::anyhow!(
 				"conditional step '{}': condition target '{}' has no output",
 				c.name,
 				target
 			)
 		})?;
-		let matched = condition_matches(&c.condition, &value);
+		let matched = condition_matches(&c.condition, value);
 
 		let branch_names: &[String] = if matched { &c.on_match } else { &c.on_no_match };
 		info_line(&format!(
@@ -843,8 +841,8 @@ impl Executor {
 		Ok(())
 	}
 
-	fn next_graph_node(&self, wf: &WorkflowDef, current: &str) -> Result<String> {
-		select_graph_edge(&wf.edges, &self.outputs, current)
+	fn next_graph_node(&self, wf: &WorkflowDef, current: &str, input: &str) -> Result<String> {
+		select_graph_edge(&wf.edges, &self.outputs, input, current)
 	}
 }
 
@@ -981,13 +979,23 @@ fn condition_matches(cond: &Condition, value: &str) -> bool {
 	false
 }
 
-fn select_graph_edge(edges: &[Edge], outputs: &HashMap<String, String>, current: &str) -> Result<String> {
+/// Resolve a named workflow output: `"input"` is reserved for workflow stdin,
+/// everything else comes from previously completed steps in `outputs`.
+fn resolve_output<'a>(outputs: &'a HashMap<String, String>, input: &'a str, name: &str) -> Option<&'a str> {
+	if name == "input" {
+		Some(input)
+	} else {
+		outputs.get(name).map(String::as_str)
+	}
+}
+
+fn select_graph_edge(edges: &[Edge], outputs: &HashMap<String, String>, input: &str, current: &str) -> Result<String> {
 	for edge in edges.iter().filter(|edge| edge.from == current) {
 		let selected = match &edge.when {
 			None => true,
 			Some(condition) => {
 				let output_name = condition.output.as_deref().unwrap_or(current);
-				let value = outputs.get(output_name).ok_or_else(|| {
+				let value = resolve_output(outputs, input, output_name).ok_or_else(|| {
 					anyhow::anyhow!(
 						"edge '{} -> {}' condition output '{}' is unavailable",
 						edge.from,
@@ -1185,7 +1193,7 @@ pub async fn execute(wf: &WorkflowDef, input: &str, config: &Config, format: Opt
 				ex.exec_node(step, input).await?;
 				transitions += 1;
 
-				let next = ex.next_graph_node(wf, &current)?;
+				let next = ex.next_graph_node(wf, &current, input)?;
 				info_line(&format!("route: {current} -> {next}"));
 				if next == END_NODE {
 					break;

@@ -156,10 +156,10 @@ fn graph_edge_selects_condition_then_default() {
 		},
 	];
 	let mut outputs = HashMap::from([("review".to_string(), "needs work".to_string())]);
-	assert_eq!(select_graph_edge(&edges, &outputs, "review").unwrap(), "fix");
+	assert_eq!(select_graph_edge(&edges, &outputs, "", "review").unwrap(), "fix");
 
 	outputs.insert("review".into(), "PASS".into());
-	assert_eq!(select_graph_edge(&edges, &outputs, "review").unwrap(), END_NODE);
+	assert_eq!(select_graph_edge(&edges, &outputs, "", "review").unwrap(), END_NODE);
 }
 
 #[test]
@@ -173,7 +173,7 @@ fn graph_edge_rejects_unavailable_condition_output() {
 			matches: None,
 		}),
 	}];
-	let err = select_graph_edge(&edges, &HashMap::new(), "review").expect_err("missing route output must fail");
+	let err = select_graph_edge(&edges, &HashMap::new(), "", "review").expect_err("missing route output must fail");
 	assert!(err.to_string().contains("unavailable"), "got: {err}");
 }
 
@@ -184,7 +184,8 @@ fn graph_edge_without_route_is_an_error() {
 		to: "b".into(),
 		when: None,
 	}];
-	let err = select_graph_edge(&edges, &HashMap::new(), "orphan").expect_err("a node with no outgoing edge must fail");
+	let err =
+		select_graph_edge(&edges, &HashMap::new(), "", "orphan").expect_err("a node with no outgoing edge must fail");
 	assert!(err.to_string().contains("no matching route"), "got: {err}");
 }
 
@@ -211,7 +212,35 @@ fn graph_edge_named_output_is_read_instead_of_current_node() {
 		("fix".to_string(), "PASS".to_string()),
 		("verdict".to_string(), "FAIL".to_string()),
 	]);
-	assert_eq!(select_graph_edge(&edges, &outputs, "fix").unwrap(), "review");
+	assert_eq!(select_graph_edge(&edges, &outputs, "", "fix").unwrap(), "review");
+}
+
+#[test]
+fn graph_edge_input_output_reads_workflow_stdin() {
+	let edges = vec![
+		Edge {
+			from: "start".into(),
+			to: END_NODE.into(),
+			when: Some(Condition {
+				output: Some("input".into()),
+				contains: Some("FAST".into()),
+				matches: None,
+			}),
+		},
+		Edge {
+			from: "start".into(),
+			to: "full".into(),
+			when: None,
+		},
+	];
+	assert_eq!(
+		select_graph_edge(&edges, &HashMap::new(), "FAST mode", "start").unwrap(),
+		END_NODE
+	);
+	assert_eq!(
+		select_graph_edge(&edges, &HashMap::new(), "normal mode", "start").unwrap(),
+		"full"
+	);
 }
 
 #[test]
@@ -228,7 +257,7 @@ fn graph_edge_ignores_other_nodes_edges() {
 			when: None,
 		},
 	];
-	assert_eq!(select_graph_edge(&edges, &HashMap::new(), "here").unwrap(), "right");
+	assert_eq!(select_graph_edge(&edges, &HashMap::new(), "", "here").unwrap(), "right");
 }
 
 #[test]
@@ -480,10 +509,13 @@ to = "fix"
 
 	let mut ex = Executor::new("g".to_string(), &template_config(), false, None, true, HashSet::new());
 	ex.outputs.insert("review".to_string(), "needs work".to_string());
-	assert_eq!(ex.next_graph_node(&wf, "review").expect("default edge"), "fix");
+	assert_eq!(ex.next_graph_node(&wf, "review", "").expect("default edge"), "fix");
 
 	ex.outputs.insert("review".to_string(), "PASS".to_string());
-	assert_eq!(ex.next_graph_node(&wf, "review").expect("conditional edge"), END_NODE);
+	assert_eq!(
+		ex.next_graph_node(&wf, "review", "").expect("conditional edge"),
+		END_NODE
+	);
 }
 
 // ---- Totals ----
@@ -1789,4 +1821,144 @@ async fn execute_jsonl_mode_emits_aggregated_cost_event() {
 	execute(&wf, "DO", &template_config(), Some("jsonl"))
 		.await
 		.expect("jsonl workflow completes");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn exec_parallel_dynamic_reads_workflow_input_as_source() {
+	install_step_fixture();
+	let wf: WorkflowDef = toml::from_str(
+		r#"
+		name = "wf"
+		[[steps]]
+		parallel = true
+		name = "fanout"
+		match = "(?s)<task>(.*?)</task>"
+		source = "input"
+		[[steps.run]]
+		name = "worker"
+		role = "developer:general"
+		prompt = "do {{fanout}}"
+		"#,
+	)
+	.expect("workflow parses");
+	validate::validate(&wf).expect("ordered dynamic parallel with source = \"input\" validates");
+	let mut ex = executor_for("wf", false);
+	ex.exec_node(&wf.steps[0], "<task>SUCCEED: one</task><task>SUCCEED: two</task>")
+		.await
+		.expect("dynamic parallel reads stdin when source = \"input\"");
+	let worker = ex.outputs.get("worker").expect("sub-step output stored");
+	assert!(worker.contains("do SUCCEED: one"), "got: {worker}");
+	assert!(worker.contains("do SUCCEED: two"), "got: {worker}");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn exec_conditional_reads_workflow_input_as_condition_target() {
+	install_step_fixture();
+	let wf: WorkflowDef = toml::from_str(
+		r#"
+		name = "wf"
+		[[steps]]
+		conditional = true
+		name = "gate"
+		on_match = ["urgent"]
+		on_no_match = ["normal"]
+		[steps.condition]
+		contains = "URGENT"
+		output = "input"
+		[[steps.run]]
+		name = "urgent"
+		role = "developer:general"
+		prompt = "fast path"
+		[[steps.run]]
+		name = "normal"
+		role = "developer:general"
+		prompt = "standard path"
+		"#,
+	)
+	.expect("workflow parses");
+	validate::validate(&wf).expect("conditional with condition.output = \"input\" validates");
+
+	let mut matched_ex = executor_for("wf", false);
+	matched_ex
+		.exec_node(&wf.steps[0], "URGENT fix")
+		.await
+		.expect("conditional evaluates workflow input");
+	assert_eq!(matched_ex.outputs.get("urgent"), Some(&"fast path".to_string()));
+	assert_eq!(matched_ex.outputs.get("normal"), Some(&String::new()));
+
+	let mut fallback_ex = executor_for("wf", false);
+	fallback_ex
+		.exec_node(&wf.steps[0], "routine task")
+		.await
+		.expect("conditional evaluates workflow input for fallback branch");
+	assert_eq!(fallback_ex.outputs.get("urgent"), Some(&String::new()));
+	assert_eq!(fallback_ex.outputs.get("normal"), Some(&"standard path".to_string()));
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn exec_loop_reads_workflow_input_as_exit_when_target() {
+	install_step_fixture();
+	let wf: WorkflowDef = toml::from_str(
+		r#"
+		name = "wf"
+		[[steps]]
+		loop = true
+		name = "refine"
+		max_iterations = 3
+		[steps.exit_when]
+		contains = "SINGLE_PASS"
+		output = "input"
+		[[steps.run]]
+		name = "worker"
+		role = "developer:general"
+		prompt = "SUCCEED: work"
+		"#,
+	)
+	.expect("workflow parses");
+	validate::validate(&wf).expect("loop with exit_when.output = \"input\" validates");
+	let mut ex = executor_for("wf", false);
+	ex.exec_node(&wf.steps[0], "SINGLE_PASS request")
+		.await
+		.expect("loop evaluates exit_when against workflow input");
+	// Exiting on iteration 1 runs the fixture once ($0.01) rather than 3 times.
+	assert!((ex.totals.cost - 0.01).abs() < 1e-9, "got: {}", ex.totals.cost);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn execute_graph_mode_routes_edge_condition_on_workflow_input() {
+	install_step_fixture();
+	let wf: WorkflowDef = toml::from_str(
+		r#"
+		name = "wf"
+		entry = "start"
+		max_transitions = 3
+		[[edges]]
+		from = "start"
+		to = "$end"
+		when = { output = "input", contains = "SKIP_FINISH" }
+		[[edges]]
+		from = "start"
+		to = "finish"
+		[[edges]]
+		from = "finish"
+		to = "$end"
+		[[steps]]
+		name = "start"
+		role = "developer:general"
+		prompt = "SUCCEED: begin"
+		[[steps]]
+		name = "finish"
+		role = "developer:general"
+		prompt = "FAIL: should not run when input skips finish"
+		"#,
+	)
+	.expect("workflow parses");
+	validate::validate(&wf).expect("graph workflow routing on input validates");
+	execute(&wf, "SKIP_FINISH please", &template_config(), None)
+		.await
+		.expect("edge when.output = \"input\" takes the $end route");
 }

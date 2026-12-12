@@ -17,7 +17,7 @@ use super::*;
 #[test]
 fn test_parse_bearer_challenge() {
 	let header = r#"Bearer resource_metadata="https://api.example.com/.well-known/oauth-protected-resource""#;
-	let challenge = parse_bearer_challenge(header);
+	let challenge = parse_bearer_challenge([header]);
 	assert_eq!(
 		challenge.resource_metadata.as_deref(),
 		Some("https://api.example.com/.well-known/oauth-protected-resource")
@@ -28,7 +28,7 @@ fn test_parse_bearer_challenge() {
 #[test]
 fn test_parse_bearer_challenge_without_params() {
 	assert_eq!(
-		parse_bearer_challenge("Bearer realm=\"example\""),
+		parse_bearer_challenge(["Bearer realm=\"example\""]),
 		BearerChallenge::default()
 	);
 }
@@ -36,14 +36,14 @@ fn test_parse_bearer_challenge_without_params() {
 #[test]
 fn test_parse_bearer_challenge_scopes() {
 	let header = r#"Bearer resource_metadata="https://mcp.example.com/prm", scope="files:read files:write""#;
-	let challenge = parse_bearer_challenge(header);
+	let challenge = parse_bearer_challenge([header]);
 	assert_eq!(
 		challenge.scopes,
 		vec!["files:read".to_string(), "files:write".to_string()]
 	);
 	// An error code naming a scope is not a scope parameter
 	let header = r#"Bearer error="insufficient_scope", resource_metadata="https://mcp.example.com/prm""#;
-	assert!(parse_bearer_challenge(header).scopes.is_empty());
+	assert!(parse_bearer_challenge([header]).scopes.is_empty());
 }
 
 #[test]
@@ -81,7 +81,7 @@ fn test_build_oauth_config() {
 
 #[test]
 fn test_parse_header_edge_cases() {
-	let resource_metadata = |header: &str| parse_bearer_challenge(header).resource_metadata;
+	let resource_metadata = |header: &str| parse_bearer_challenge([header]).resource_metadata;
 	// Empty header
 	assert!(resource_metadata("").is_none());
 	// Multiple params — resource_metadata still extracted
@@ -176,6 +176,12 @@ fn test_protected_resource_metadata_deserialization() {
 	);
 	assert_eq!(full.authorization_servers.len(), 2);
 
+	let empty_scopes: ProtectedResourceMetadata = serde_json::from_str(
+		r#"{"resource":"https://api.example.com","authorization_servers":["https://auth.example.com"],"scopes_supported":[]}"#,
+	)
+	.unwrap();
+	assert_eq!(empty_scopes.scopes_supported, Some(Vec::new()));
+
 	// authorization_servers is required
 	assert!(serde_json::from_str::<ProtectedResourceMetadata>(r#"{"resource":"https://api.example.com"}"#).is_err());
 }
@@ -261,6 +267,206 @@ fn test_build_oauth_config_scope_precedence() {
 	let auth_no_scopes = auth_metadata_fixture(None, None, None);
 	let config = build_oauth_config_from_metadata(&auth_no_scopes, &resource_metadata_fixture(None), &[]);
 	assert!(config.scopes.is_empty());
+
+	// Explicit empty resource scopes_supported stays empty instead of falling back to all auth server scopes
+	let config = build_oauth_config_from_metadata(&auth, &resource_metadata_fixture(Some(vec![])), &[]);
+	assert!(config.scopes.is_empty());
+}
+
+#[test]
+fn test_parse_bearer_challenge_rfc9110_edge_cases() {
+	// Non-Bearer schemes must not be mistaken for a Bearer challenge
+	assert_eq!(
+		parse_bearer_challenge([r#"Basic realm="api", scope="basic_only""#]),
+		BearerChallenge::default()
+	);
+	assert_eq!(
+		parse_bearer_challenge([r#"DPoP resource_metadata="https://dpop.example.com/prm", scope="dpop:read""#]),
+		BearerChallenge::default()
+	);
+
+	// Comma-joined multi-challenge header: take only Bearer's parameters
+	let header = r#"Basic realm="api", scope="basic_only", Bearer resource_metadata="https://mcp.example.com/prm", scope="mcp:read mcp:write""#;
+	assert_eq!(
+		parse_bearer_challenge([header]),
+		BearerChallenge {
+			resource_metadata: Some("https://mcp.example.com/prm".to_string()),
+			scopes: vec!["mcp:read".to_string(), "mcp:write".to_string()],
+		}
+	);
+
+	// Trailing non-Bearer challenge must not leak its scope into Bearer
+	let header = r#"Bearer resource_metadata="https://mcp.example.com/prm", Basic realm="api", scope="basic_only""#;
+	assert_eq!(
+		parse_bearer_challenge([header]),
+		BearerChallenge {
+			resource_metadata: Some("https://mcp.example.com/prm".to_string()),
+			scopes: Vec::new(),
+		}
+	);
+
+	// Quoted string with embedded comma and escaped quotes does not trigger a false Bearer match
+	let header = r#"Basic realm="a, Bearer resource_metadata=\"https://fake.example/prm\"", Bearer resource_metadata="https://real.example.com/prm""#;
+	assert_eq!(
+		parse_bearer_challenge([header]).resource_metadata.as_deref(),
+		Some("https://real.example.com/prm")
+	);
+
+	// Case-insensitive scheme and auth-param names (RFC 9110 §11.1–11.2)
+	let header = r#"bearer Resource_Metadata="https://mcp.example.com/prm", SCOPE="files:read files:write""#;
+	assert_eq!(
+		parse_bearer_challenge([header]),
+		BearerChallenge {
+			resource_metadata: Some("https://mcp.example.com/prm".to_string()),
+			scopes: vec!["files:read".to_string(), "files:write".to_string()],
+		}
+	);
+
+	// Preceding token68 challenge with trailing '=' padding
+	let header = r#"CustomScheme dXNlcjpwYXNz==, Bearer resource_metadata="https://mcp.example.com/prm""#;
+	assert_eq!(
+		parse_bearer_challenge([header]).resource_metadata.as_deref(),
+		Some("https://mcp.example.com/prm")
+	);
+
+	// A bare token68 argument named "Bearer" does not start a Bearer challenge
+	let header = r#"CustomScheme Bearer, Basic realm="x", resource_metadata="https://fake.example/prm""#;
+	assert_eq!(parse_bearer_challenge([header]), BearerChallenge::default());
+
+	// Unterminated quoted string fails safely without panicking
+	assert_eq!(
+		parse_bearer_challenge([r#"Bearer resource_metadata="https://unterminated"#]),
+		BearerChallenge::default()
+	);
+}
+
+#[test]
+fn test_parse_bearer_multiple_challenges_separate_headers_keeps_fields_grouped() {
+	// Realm A's resource_metadata must not be paired with realm B's scope
+	let headers = [
+		r#"Bearer realm="a", resource_metadata="https://a.example/prm""#,
+		r#"Bearer realm="b", scope="b:read""#,
+	];
+	assert_eq!(
+		parse_bearer_challenge(headers),
+		BearerChallenge {
+			resource_metadata: Some("https://a.example/prm".to_string()),
+			scopes: Vec::new(),
+		}
+	);
+
+	// Reverse order still selects one whole challenge without mixing fields
+	let reversed = [
+		r#"Bearer realm="b", scope="b:read""#,
+		r#"Bearer realm="a", resource_metadata="https://a.example/prm""#,
+	];
+	assert_eq!(
+		parse_bearer_challenge(reversed),
+		BearerChallenge {
+			resource_metadata: Some("https://a.example/prm".to_string()),
+			scopes: Vec::new(),
+		}
+	);
+
+	// Two challenges with resource_metadata keep the first whole challenge intact
+	let both_meta = [
+		r#"Bearer realm="a", resource_metadata="https://a.example/prm""#,
+		r#"Bearer realm="b", resource_metadata="https://b.example/prm", scope="b:read""#,
+	];
+	assert_eq!(
+		parse_bearer_challenge(both_meta),
+		BearerChallenge {
+			resource_metadata: Some("https://a.example/prm".to_string()),
+			scopes: Vec::new(),
+		}
+	);
+
+	// An earlier Bearer challenge with no discovery fields yields to a later complete Bearer challenge
+	let bare_then_complete = [
+		r#"Bearer realm="a""#,
+		r#"Bearer realm="b", resource_metadata="https://b.example/prm", scope="b:read""#,
+	];
+	assert_eq!(
+		parse_bearer_challenge(bare_then_complete),
+		BearerChallenge {
+			resource_metadata: Some("https://b.example/prm".to_string()),
+			scopes: vec!["b:read".to_string()],
+		}
+	);
+}
+
+#[test]
+fn test_parse_bearer_multiple_challenges_comma_joined_keeps_fields_grouped() {
+	let header = r#"Bearer realm="a", resource_metadata="https://a.example/prm", Bearer realm="b", scope="b:read""#;
+	assert_eq!(
+		parse_bearer_challenge([header]),
+		BearerChallenge {
+			resource_metadata: Some("https://a.example/prm".to_string()),
+			scopes: Vec::new(),
+		}
+	);
+
+	let reversed = r#"Bearer realm="b", scope="b:read", Bearer realm="a", resource_metadata="https://a.example/prm""#;
+	assert_eq!(
+		parse_bearer_challenge([reversed]),
+		BearerChallenge {
+			resource_metadata: Some("https://a.example/prm".to_string()),
+			scopes: Vec::new(),
+		}
+	);
+
+	let both_meta = r#"Bearer realm="a", resource_metadata="https://a.example/prm", Bearer realm="b", resource_metadata="https://b.example/prm", scope="b:read""#;
+	assert_eq!(
+		parse_bearer_challenge([both_meta]),
+		BearerChallenge {
+			resource_metadata: Some("https://a.example/prm".to_string()),
+			scopes: Vec::new(),
+		}
+	);
+}
+
+#[test]
+fn test_parse_bearer_challenge_rfc9110_token_and_bws() {
+	// RFC 9110 §11.2: auth-param = token BWS "=" BWS ( token / quoted-string )
+	for header in [
+		r#"Bearer scope=read"#,
+		r#"Bearer scope= "read""#,
+		r#"Bearer scope = "read""#,
+		r#"Bearer scope= read"#,
+		"Bearer scope=\t\"read\"",
+	] {
+		assert_eq!(
+			parse_bearer_challenge([header]),
+			BearerChallenge {
+				resource_metadata: None,
+				scopes: vec!["read".to_string()],
+			},
+			"header: {header}"
+		);
+	}
+
+	// Token scope combined with BWS around quoted resource_metadata
+	let header = r#"Bearer resource_metadata= "https://mcp.example.com/prm", scope=read"#;
+	assert_eq!(
+		parse_bearer_challenge([header]),
+		BearerChallenge {
+			resource_metadata: Some("https://mcp.example.com/prm".to_string()),
+			scopes: vec!["read".to_string()],
+		}
+	);
+
+	// Single '=' token68 padding before a Bearer challenge still skips cleanly
+	let header = r#"CustomScheme dXNlcjpwYXNz=, Bearer scope= "read""#;
+	assert_eq!(
+		parse_bearer_challenge([header]),
+		BearerChallenge {
+			resource_metadata: None,
+			scopes: vec!["read".to_string()],
+		}
+	);
+
+	// Non-tchar characters in an unquoted value are not a valid RFC 9110 token
+	assert!(parse_bearer_challenge(["Bearer scope=files:read"]).scopes.is_empty());
 }
 
 #[test]
@@ -738,4 +944,49 @@ async fn test_second_discovery_reuses_stored_dcr_registration() {
 
 	clear_discovered_oauth_cache(&name);
 	super::super::token_store::clear_registration(&name).await.unwrap();
+}
+
+#[tokio::test]
+#[serial_test::serial]
+async fn test_discover_reads_bearer_from_multiple_www_authenticate_headers() {
+	let base = spawn_http_stub(move |method, path, host| {
+		let prm = format!(
+			"{{\"resource\":\"http://{host}/mcp\",\"authorization_servers\":[\"http://{host}\"],\"scopes_supported\":[]}}"
+		);
+		let asm = format!(
+			"{{\"issuer\":\"http://{host}\",\"authorization_endpoint\":\"http://{host}/authorize\",\"token_endpoint\":\"http://{host}/token\",\"code_challenge_methods_supported\":[\"S256\"],\"client_id_metadata_document_supported\":true}}"
+		);
+		if method == "POST" && path == "/mcp/" {
+			(
+				401,
+				vec![
+					(
+						"WWW-Authenticate".to_string(),
+						"Basic realm=\"mcp\", scope=\"basic_only\"".to_string(),
+					),
+					(
+						"WWW-Authenticate".to_string(),
+						format!("Bearer resource_metadata=\"http://{host}/custom/prm\", scope=\"mcp:read\""),
+					),
+				],
+				String::new(),
+			)
+		} else if method == "GET" && path == "/custom/prm" {
+			(200, vec![], prm)
+		} else if method == "GET" && path == "/.well-known/oauth-authorization-server" {
+			(200, vec![], asm)
+		} else {
+			(404, vec![], String::new())
+		}
+	})
+	.await;
+	let name = unique_server_name("multi-www-auth");
+	clear_discovered_oauth_cache(&name);
+
+	let config = discover_oauth_from_mcp_server(&format!("{base}/mcp/"), &name)
+		.await
+		.unwrap();
+	assert_eq!(config.scopes, vec!["mcp:read".to_string()]);
+	assert_eq!(config.token_url, format!("{base}/token"));
+	clear_discovered_oauth_cache(&name);
 }

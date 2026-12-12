@@ -651,6 +651,30 @@ fn graph_dynamic_parallel_source_must_be_a_known_output() {
 }
 
 #[test]
+fn graph_dynamic_parallel_accepts_input_as_source() {
+	let wf = parse(
+		r#"
+		name = "g"
+		entry = "fan"
+		max_transitions = 2
+		[[steps]]
+		name = "fan"
+		parallel = true
+		source = "input"
+		match = "<task>(.*?)</task>"
+		  [[steps.run]]
+		  name = "worker"
+		  role = "developer"
+		  prompt = "{{fan}}"
+		[[edges]]
+		from = "fan"
+		to = "$end"
+		"#,
+	);
+	validate(&wf).expect("graph dynamic parallel with source = \"input\" must validate");
+}
+
+#[test]
 fn graph_edge_endpoints_must_reference_known_steps() {
 	let bad_from = parse(
 		r#"
@@ -752,6 +776,33 @@ fn graph_edge_condition_output_must_be_a_known_step() {
 		"#,
 	);
 	validate(&good).expect("condition output naming a real step validates");
+
+	let input_route = parse(
+		r#"
+		name = "g"
+		entry = "a"
+		max_transitions = 3
+		[[steps]]
+		name = "a"
+		role = "developer"
+		prompt = "{{input}}"
+		[[steps]]
+		name = "b"
+		role = "developer"
+		prompt = "p"
+		[[edges]]
+		from = "a"
+		to = "b"
+		when = { contains = "go", output = "input" }
+		[[edges]]
+		from = "a"
+		to = "$end"
+		[[edges]]
+		from = "b"
+		to = "$end"
+		"#,
+	);
+	validate(&input_route).expect("graph edge condition with output = \"input\" must validate");
 }
 
 #[test]

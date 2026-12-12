@@ -24,6 +24,46 @@ use uuid::Uuid;
 
 const PKCE_CODE_VERIFIER_LENGTH: usize = 64;
 
+fn is_sensitive_token_field(key: &str) -> bool {
+	matches!(
+		key.to_ascii_lowercase().as_str(),
+		"access_token" | "refresh_token" | "id_token" | "client_secret"
+	)
+}
+
+/// Redact sensitive OAuth token fields from a token endpoint response body
+/// before writing it to debug logs. Handles both JSON and URL-encoded bodies.
+fn redact_token_response_body(body: &str) -> String {
+	if let Ok(serde_json::Value::Object(mut map)) = serde_json::from_str::<serde_json::Value>(body) {
+		for (k, v) in map.iter_mut() {
+			if is_sensitive_token_field(k) && !v.is_null() {
+				*v = serde_json::Value::String("[REDACTED]".to_string());
+			}
+		}
+		return serde_json::to_string(&serde_json::Value::Object(map)).expect("a JSON object always serializes");
+	}
+
+	if body.contains('=') {
+		if let Ok(pairs) = serde_urlencoded::from_str::<Vec<(String, String)>>(body) {
+			if !pairs.is_empty() {
+				return pairs
+					.into_iter()
+					.map(|(k, v)| {
+						if is_sensitive_token_field(&k) {
+							format!("{k}=[REDACTED]")
+						} else {
+							format!("{k}={v}")
+						}
+					})
+					.collect::<Vec<_>>()
+					.join("&");
+			}
+		}
+	}
+
+	body.to_string()
+}
+
 /// Custom deserializer for OAuth scope field.
 /// Handles both comma-separated strings (GitHub) and arrays (standard OAuth).
 fn deserialize_scope<'de, D>(deserializer: D) -> Result<Option<Vec<String>>, D::Error>
@@ -172,7 +212,11 @@ pub async fn exchange_code_for_token(
 	let status = response.status();
 	let text = response.text().await.map_err(|e| format!("Read error: {}", e))?;
 
-	crate::log_debug!("Token exchange response - status: {}, body: {}", status, text);
+	crate::log_debug!(
+		"Token exchange response - status: {}, body: {}",
+		status,
+		redact_token_response_body(&text)
+	);
 
 	if !status.is_success() {
 		// Try to parse OAuth error
@@ -204,7 +248,12 @@ pub async fn exchange_code_for_token(
 			// Convert URL-encoded params to OAuthTokenResponse
 			let access_token = params
 				.get("access_token")
-				.ok_or_else(|| format!("Missing access_token in response: {}", text))?
+				.ok_or_else(|| {
+					format!(
+						"Missing access_token in response: {}",
+						redact_token_response_body(&text)
+					)
+				})?
 				.clone();
 
 			let token_type = params.get("token_type").unwrap_or(&"Bearer".to_string()).clone();

@@ -227,9 +227,17 @@ async fn test_process_tool_results_cancelled_returns_none() {
 		"body".to_string(),
 	)];
 
-	let outcome = process_tool_results(results, 500, &mut session, &config, "assistant", rx)
-		.await
-		.expect("cancelled path returns Ok(None)");
+	let outcome = process_tool_results(
+		results,
+		500,
+		&mut session,
+		&config,
+		"assistant",
+		rx,
+		config.output_mode(),
+	)
+	.await
+	.expect("cancelled path returns Ok(None)");
 
 	assert!(outcome.is_none());
 	// The accumulated tool time is recorded before the cancellation check
@@ -251,9 +259,17 @@ async fn test_process_tool_results_request_spending_stop_returns_none() {
 	];
 	let (_tx, rx) = tokio::sync::watch::channel(false);
 
-	let outcome = process_tool_results(results, 700, &mut session, &config, "assistant", rx)
-		.await
-		.expect("spending stop is a clean exit, not an error");
+	let outcome = process_tool_results(
+		results,
+		700,
+		&mut session,
+		&config,
+		"assistant",
+		rx,
+		config.output_mode(),
+	)
+	.await
+	.expect("spending stop is a clean exit, not an error");
 
 	assert!(outcome.is_none());
 	assert_eq!(
@@ -267,6 +283,41 @@ async fn test_process_tool_results_request_spending_stop_returns_none() {
 	assert_eq!(tool_messages[0].content, "body one");
 	assert_eq!(tool_messages[1].content, "boom");
 	assert_eq!(session.session.info.total_tool_time_ms, 700);
+}
+
+#[tokio::test]
+async fn test_process_tool_results_non_interactive_mode_auto_declines_session_cap() {
+	let mut config = template_config();
+	config.runtime_output_mode = Some("interactive".to_string());
+	config.max_session_spending_threshold = 0.0001;
+
+	let mut session = crate::session::chat::session::ChatSession::for_tests(Vec::new());
+	session.session.info.total_cost = 1.0;
+
+	let results = vec![crate::mcp::McpToolResult::success(
+		"view".to_string(),
+		"i1".to_string(),
+		"body".to_string(),
+	)];
+	let (_tx, rx) = tokio::sync::watch::channel(false);
+
+	let outcome = process_tool_results(
+		results,
+		10,
+		&mut session,
+		&config,
+		"assistant",
+		rx,
+		crate::session::output::OutputMode::NonInteractive,
+	)
+	.await
+	.expect("non-interactive run auto-declines session spending cap cleanly");
+
+	assert!(outcome.is_none());
+	assert_eq!(
+		session.spending_stop,
+		Some(crate::session::chat::session::SpendingStop::Session)
+	);
 }
 
 #[tokio::test]
@@ -287,9 +338,17 @@ async fn test_process_tool_results_follow_up_final_answer() {
 	)];
 	let (_tx, rx) = tokio::sync::watch::channel(false);
 
-	let outcome = process_tool_results(results, 10, &mut session, &config, "assistant", rx)
-		.await
-		.expect("follow-up round trip");
+	let outcome = process_tool_results(
+		results,
+		10,
+		&mut session,
+		&config,
+		"assistant",
+		rx,
+		config.output_mode(),
+	)
+	.await
+	.expect("follow-up round trip");
 
 	let (content, _exchange, tool_calls, _response_id, _thinking) = outcome.expect("final answer is Some");
 	assert!(content.contains("All done"));
@@ -318,9 +377,17 @@ async fn test_process_tool_results_follow_up_more_tools_continues() {
 	)];
 	let (_tx, rx) = tokio::sync::watch::channel(false);
 
-	let outcome = process_tool_results(results, 10, &mut session, &config, "assistant", rx)
-		.await
-		.expect("follow-up round trip");
+	let outcome = process_tool_results(
+		results,
+		10,
+		&mut session,
+		&config,
+		"assistant",
+		rx,
+		config.output_mode(),
+	)
+	.await
+	.expect("follow-up round trip");
 
 	let (_content, _exchange, tool_calls, _response_id, _thinking) =
 		outcome.expect("tool_calls finish keeps the loop alive");
@@ -351,9 +418,17 @@ async fn test_process_tool_results_injects_pending_hints_before_follow_up() {
 		)];
 		let (_tx, rx) = tokio::sync::watch::channel(false);
 
-		let outcome = process_tool_results(results, 10, &mut session, &config, "assistant", rx)
-			.await
-			.expect("follow-up round trip");
+		let outcome = process_tool_results(
+			results,
+			10,
+			&mut session,
+			&config,
+			"assistant",
+			rx,
+			config.output_mode(),
+		)
+		.await
+		.expect("follow-up round trip");
 		assert!(outcome.is_some());
 
 		let hint_message = session
@@ -391,7 +466,16 @@ async fn test_process_tool_results_follow_up_error_propagates() {
 	)];
 	let (_tx, rx) = tokio::sync::watch::channel(false);
 
-	let outcome = process_tool_results(results, 10, &mut session, &config, "assistant", rx).await;
+	let outcome = process_tool_results(
+		results,
+		10,
+		&mut session,
+		&config,
+		"assistant",
+		rx,
+		config.output_mode(),
+	)
+	.await;
 	assert!(outcome.is_err(), "provider failure must propagate to the caller");
 }
 
@@ -427,9 +511,17 @@ async fn test_process_tool_results_delivers_background_results_mid_turn() {
 		)];
 		let (_tx, rx) = tokio::sync::watch::channel(false);
 
-		let outcome = process_tool_results(results, 10, &mut session, &config, "assistant", rx)
-			.await
-			.expect("follow-up round trip");
+		let outcome = process_tool_results(
+			results,
+			10,
+			&mut session,
+			&config,
+			"assistant",
+			rx,
+			config.output_mode(),
+		)
+		.await
+		.expect("follow-up round trip");
 		assert!(outcome.is_some());
 
 		let tool_index = session
@@ -486,10 +578,12 @@ async fn mixed_and_image_only_tool_results_keep_images_when_text_is_capped() {
 		})
 		.collect();
 	let (_tx, rx) = tokio::sync::watch::channel(false);
-	assert!(process_tool_results(results, 1, &mut session, &config, "assistant", rx)
-		.await
-		.unwrap()
-		.is_none());
+	assert!(
+		process_tool_results(results, 1, &mut session, &config, "assistant", rx, config.output_mode())
+			.await
+			.unwrap()
+			.is_none()
+	);
 	let messages: Vec<_> = session
 		.session
 		.messages
@@ -534,9 +628,17 @@ async fn test_process_tool_results_asks_plugins_before_the_follow_up_request() {
 	)];
 	let (_tx, rx) = tokio::sync::watch::channel(false);
 
-	let outcome = process_tool_results(results, 10, &mut session, &config, "assistant", rx)
-		.await
-		.expect("follow-up round trip");
+	let outcome = process_tool_results(
+		results,
+		10,
+		&mut session,
+		&config,
+		"assistant",
+		rx,
+		config.output_mode(),
+	)
+	.await
+	.expect("follow-up round trip");
 	assert!(outcome.is_some());
 
 	let heard = &stub.sent(event::REQUEST_BEFORE)[0];
@@ -588,9 +690,17 @@ async fn test_unchanged_plugin_context_is_sent_once_and_each_request_extends_the
 			"body".to_string(),
 		)];
 		let (_tx, rx) = tokio::sync::watch::channel(false);
-		process_tool_results(results, 10, &mut session, &config, "assistant", rx)
-			.await
-			.expect("follow-up round trip");
+		process_tool_results(
+			results,
+			10,
+			&mut session,
+			&config,
+			"assistant",
+			rx,
+			config.output_mode(),
+		)
+		.await
+		.expect("follow-up round trip");
 	}
 
 	// Role and text of each message: cache marks may change a message's wire

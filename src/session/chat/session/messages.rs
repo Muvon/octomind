@@ -199,6 +199,17 @@ impl ChatSession {
 
 	// Check if spending threshold is exceeded and prompt user if needed
 	pub fn check_spending_threshold(&mut self, config: &Config) -> Result<bool> {
+		self.check_spending_threshold_for_mode(config, config.output_mode())
+	}
+
+	// Check if spending threshold is exceeded using an explicit execution OutputMode
+	// so non-interactive runners (e.g. `octomind run` from a terminal) auto-decline
+	// without removing terminal setup semantics (spinner / plugin interactivity).
+	pub fn check_spending_threshold_for_mode(
+		&mut self,
+		config: &Config,
+		mode: crate::session::output::OutputMode,
+	) -> Result<bool> {
 		// If threshold is 0 or negative, feature is disabled
 		if config.max_session_spending_threshold <= 0.0 {
 			return Ok(true); // Continue without checking
@@ -210,8 +221,12 @@ impl ChatSession {
 
 		// Check if we've exceeded the threshold since last checkpoint
 		if cost_since_checkpoint >= threshold {
+			let config_mode = config.output_mode();
 			// In ACP/WebSocket mode stdout/stderr are reserved for protocol — auto-decline silently
-			if crate::logging::tracing_setup::is_structured_output_mode() {
+			if crate::logging::tracing_setup::is_structured_output_mode()
+				|| mode == crate::session::output::OutputMode::WebSocket
+				|| config_mode == crate::session::output::OutputMode::WebSocket
+			{
 				self.spending_stop = Some(SpendingStop::Session);
 				return Ok(false);
 			}
@@ -233,7 +248,7 @@ impl ChatSession {
 			eprintln!("{}", "Continuing may result in additional charges.".bright_yellow());
 
 			// Auto-decline in non-interactive mode (run command, piped input, etc.)
-			if !std::io::stdin().is_terminal() {
+			if !mode.is_interactive() || !config_mode.is_interactive() || !std::io::stdin().is_terminal() {
 				eprintln!(
 					"{}",
 					"Spending threshold reached but automatically declining in non-interactive mode. Stopping execution.".bright_red()
@@ -269,6 +284,15 @@ impl ChatSession {
 
 	// Check if request spending threshold is exceeded and stop execution if needed
 	pub fn check_request_spending_threshold(&mut self, config: &Config) -> Result<bool> {
+		self.check_request_spending_threshold_for_mode(config, config.output_mode())
+	}
+
+	// Check if request spending threshold is exceeded using an explicit OutputMode
+	pub fn check_request_spending_threshold_for_mode(
+		&mut self,
+		config: &Config,
+		mode: crate::session::output::OutputMode,
+	) -> Result<bool> {
 		// If threshold is 0 or negative, feature is disabled
 		if config.max_request_spending_threshold <= 0.0 {
 			return Ok(true); // Continue without checking
@@ -282,7 +306,10 @@ impl ChatSession {
 		if cost_since_request_start >= threshold {
 			// In ACP/WebSocket mode stdout/stderr are reserved for protocol — suppress UI output.
 			// Elsewhere the notice goes to stderr: stdout carries the session's data.
-			if !crate::logging::tracing_setup::is_structured_output_mode() {
+			if !crate::logging::tracing_setup::is_structured_output_mode()
+				&& mode != crate::session::output::OutputMode::WebSocket
+				&& config.output_mode() != crate::session::output::OutputMode::WebSocket
+			{
 				use colored::*;
 
 				eprintln!();

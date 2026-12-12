@@ -130,6 +130,32 @@ pub async fn execute_api_call_and_process_response<S: OutputSink>(
 	.await
 }
 
+/// End-of-turn bookkeeping shared by normal completion and continuation stops:
+/// record deferred gate state, settle any in-flight background fold, and close
+/// turn timing.
+async fn finish_turn_round(chat_session: &mut ChatSession, config: &Config) {
+	let pending_async = crate::session::has_pending_async_work();
+	// A session-owned background job (or an unread inbox result) means the turn is a
+	// wait, not a stop: the inbox monitor resumes the agent when the result lands,
+	// and that later turn inherits this turn's eligibility.
+	chat_session.gate_deferred = chat_session.completion_gate_eligible && pending_async;
+
+	// A background fold still in flight at turn end: collect and apply it so
+	// the session persists compacted — replace only, never auto-continue (no
+	// agent call is made here; the summary was already paid for).
+	match crate::session::chat::conversation_compression::settle_pending_fold(chat_session, config).await {
+		Ok(true) => {
+			if let Err(error) = chat_session.save() {
+				crate::log_debug!("Session save after settled fold failed: {}", error);
+			}
+		}
+		Ok(false) => {}
+		Err(error) => crate::log_debug!("Settling background fold failed: {}", error),
+	}
+
+	chat_session.finish_turn_timing();
+}
+
 /// One model request and the end-of-turn work after it. A re-run of the turn
 /// calls this again with `RequestPhase::Continuation`.
 async fn run_request_round<S: OutputSink>(
@@ -152,41 +178,57 @@ async fn run_request_round<S: OutputSink>(
 	// Clone operation_rx for response processing
 	let operation_rx_for_response = operation_rx.clone();
 
-	// CRITICAL FIX: Check spending threshold BEFORE starting animation
-	// This prevents animation from covering the Y/N prompt
-	if mode.is_interactive() {
-		match chat_session.check_spending_threshold(config) {
-			Ok(should_continue) => {
-				if !should_continue {
-					// User chose not to continue due to spending threshold
-					return Ok(());
+	// On a plugin continuation, if this turn already stopped for spending during
+	// an earlier round (e.g. tool follow-up), skip any second provider call or
+	// duplicate prompt/banner while still closing out end-of-turn bookkeeping.
+	if phase == RequestPhase::Continuation && chat_session.spending_stop.is_some() {
+		finish_turn_round(chat_session, &config_clone).await;
+		return Ok(());
+	}
+
+	// Check spending thresholds before starting animation or making any provider
+	// call, across every output mode so resumed, multi-turn, and continuation
+	// rounds cannot bypass spending caps.
+	match chat_session.check_spending_threshold_for_mode(config, mode) {
+		Ok(should_continue) => {
+			if !should_continue {
+				if phase == RequestPhase::Continuation {
+					finish_turn_round(chat_session, &config_clone).await;
 				}
+				return Ok(());
 			}
-			Err(e) => {
-				// Error checking threshold, log and continue
-				println!(
+		}
+		Err(e) => {
+			if mode.is_terminal_mode() {
+				eprintln!(
 					"{}: {}",
 					"Warning: Error checking spending threshold".bright_yellow(),
 					e
 				);
+			} else {
+				crate::log_error!("Error checking spending threshold: {}", e);
 			}
 		}
+	}
 
-		// Check request spending threshold
-		match chat_session.check_request_spending_threshold(config) {
-			Ok(should_continue) => {
-				if !should_continue {
-					// Request spending threshold exceeded - stop execution
-					return Ok(());
+	match chat_session.check_request_spending_threshold_for_mode(config, mode) {
+		Ok(should_continue) => {
+			if !should_continue {
+				if phase == RequestPhase::Continuation {
+					finish_turn_round(chat_session, &config_clone).await;
 				}
+				return Ok(());
 			}
-			Err(e) => {
-				// Error checking request threshold, log and continue
-				println!(
+		}
+		Err(e) => {
+			if mode.is_terminal_mode() {
+				eprintln!(
 					"{}: {}",
 					"Warning: Error checking request spending threshold".bright_yellow(),
 					e
 				);
+			} else {
+				crate::log_error!("Error checking request spending threshold: {}", e);
 			}
 		}
 	}
@@ -336,26 +378,7 @@ async fn run_request_round<S: OutputSink>(
 		.await;
 	}
 
-	let pending_async = crate::session::has_pending_async_work();
-	// A session-owned background job (or an unread inbox result) means the turn is a
-	// wait, not a stop: the inbox monitor resumes the agent when the result lands,
-	// and that later turn inherits this turn's eligibility.
-	chat_session.gate_deferred = chat_session.completion_gate_eligible && pending_async;
-
-	// A background fold still in flight at turn end: collect and apply it so
-	// the session persists compacted — replace only, never auto-continue (no
-	// agent call is made here; the summary was already paid for).
-	match crate::session::chat::conversation_compression::settle_pending_fold(chat_session, &config_clone).await {
-		Ok(true) => {
-			if let Err(error) = chat_session.save() {
-				crate::log_debug!("Session save after settled fold failed: {}", error);
-			}
-		}
-		Ok(false) => {}
-		Err(error) => crate::log_debug!("Settling background fold failed: {}", error),
-	}
-
-	chat_session.finish_turn_timing();
+	finish_turn_round(chat_session, &config_clone).await;
 
 	Ok(())
 }

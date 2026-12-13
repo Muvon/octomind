@@ -689,13 +689,18 @@ async fn execute_tools_with_context(
 			predecessors.push(previous.clone());
 		}
 		let (release, finished) = tokio::sync::watch::channel(());
-		// A call an earlier round handed off is still running and holds its place:
-		// the barrier reaches across rounds exactly as it does inside one.
-		predecessors.extend(crate::session::background_jobs::detached_calls_for_session(
-			&session_id,
-			read_only,
-		));
 		let yield_plan = async_calls::Yield::for_call(config, tool_call, native);
+		// A call an earlier round handed off is still running and holds its place:
+		// the barrier reaches across rounds exactly as it does inside one. Only a
+		// call that can be handed off itself queues behind it: any other would
+		// hold the turn for as long as that call runs, and `monitor` could never
+		// stop the call it waits for.
+		if yield_plan.is_some() {
+			predecessors.extend(crate::session::background_jobs::detached_calls_for_session(
+				&session_id,
+				read_only,
+			));
+		}
 		let handed_off_at = yield_plan.is_some().then(|| finished.clone());
 		let (handed_off, handed_off_rx) = tokio::sync::oneshot::channel();
 		let handed_off = yield_plan.as_ref().map(|_| handed_off);
@@ -715,17 +720,20 @@ async fn execute_tools_with_context(
 			.unwrap_or_default();
 		let task = tokio::spawn(crate::session::accounting::inherit(async move {
 			let _release = release;
-			for mut predecessor in predecessors {
-				let _ = predecessor.changed().await;
-			}
 			if let Some(msg) = block_msg {
 				return Ok((
 					crate::mcp::McpToolResult::error(tool_call_clone.tool_name, tool_id_for_task, msg),
 					0u64,
 				));
 			}
-			// Queueing precedes the executor's timer and cancellation check.
 			let execution = crate::session::context::with_session_id(session_id, async move {
+				// Queueing is part of the call, so the yield timer covers it: a call
+				// queued behind a long one is handed off like any slow call instead
+				// of holding the turn. The executor's own timer and cancellation
+				// check start after it.
+				for mut predecessor in predecessors {
+					let _ = predecessor.changed().await;
+				}
 				let mut call_with_id = tool_call_clone;
 				call_with_id.tool_id = tool_id_for_task;
 				let execution = crate::mcp::execute_tool_call(&call_with_id, &config_clone, cancel_token_for_task);

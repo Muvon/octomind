@@ -1367,3 +1367,29 @@ async fn idle_compaction_skips_a_fold_that_costs_more_than_it_saves() {
 
 	std::env::remove_var("OLLAMA_API_URL");
 }
+
+#[serial_test::serial]
+#[tokio::test]
+async fn test_unparseable_summary_still_counts_the_call_cost() {
+	let _guard = ENV_LOCK.lock().await;
+	let url = spawn_stub(vec![final_response("not xml at all")]).await;
+	std::env::set_var("OLLAMA_API_URL", &url);
+
+	let mut config = fake_provider_config();
+	config.compression.model.model = Some("ollama:fake-model".to_string());
+
+	crate::session::external_spend::isolated(async {
+		let mut session = compressible_session();
+		let (_tx, rx) = tokio::sync::watch::channel(false);
+		let result = check_and_compress_conversation(&mut session, &config, rx, CompressionTrigger::Done).await;
+		assert!(result.is_err(), "unparseable summary must error");
+
+		// The provider billed the call even though its answer was unusable.
+		session.session.fold_external_spend();
+		let total = session.session.info.total_cost;
+		assert!((total - 0.001).abs() < 1e-9, "decision call cost missing: {total}");
+	})
+	.await;
+
+	std::env::remove_var("OLLAMA_API_URL");
+}

@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.79.2] - 2026-12-13
+
+Non-yielding tool calls now skip detached-job waits.
+
+### 🔧 Improvements & Optimizations
+
+- **tool-execution**: test queued handoffs and nonblocking monitor stops `496e6571`
+
+### 🐛 Bug Fixes & Stability
+
+- **tool-execution**: skip detached-job waits for non-yielding calls `3d6336ca`
+
 ## [0.79.1] - 2026-12-13
 
 Spending limits are checked before each model request; workflow input and graph validation, schedule edits, and MCP authentication and callbacks are fixed.

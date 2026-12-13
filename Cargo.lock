@@ -3397,7 +3397,7 @@ dependencies = [
 
 [[package]]
 name = "octomind"
-version = "0.79.1"
+version = "0.79.2"
 dependencies = [
  "agent-client-protocol",
  "anyhow",

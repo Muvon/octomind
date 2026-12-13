@@ -137,17 +137,11 @@ impl ActivateCheck {
 			"file" => Some(Self::File(args.trim().to_string())),
 			"content" => Some(Self::Content(args.trim().to_string())),
 			"grep" => {
-				if let Some((pattern, path)) = args.split_once(',') {
-					Some(Self::Grep {
-						pattern: pattern.trim().to_string(),
-						path: Some(path.trim().to_string()),
-					})
-				} else {
-					Some(Self::Grep {
-						pattern: args.trim().to_string(),
-						path: None,
-					})
-				}
+				let (pattern, path) = split_grep_args(args)?;
+				Some(Self::Grep {
+					pattern: pattern.to_string(),
+					path: path.map(str::to_string),
+				})
 			}
 			"env" => {
 				if let Some((var, val)) = args.trim().split_once('=') {
@@ -272,9 +266,78 @@ impl std::fmt::Display for ActivateCheck {
 	}
 }
 
-/// Word-boundary match: case-insensitive regex with \b boundaries, fallback to contains.
+fn is_word_char(c: char) -> bool {
+	c.is_alphanumeric() || c == '_'
+}
+
+/// Split `grep(pattern[, path_glob])` on its last top-level comma, ignoring
+/// commas inside regex quantifiers (`{m,n}`), groups (`(...)`), character
+/// classes (`[...]`), or backslash escapes.
+fn split_grep_args(args: &str) -> Option<(&str, Option<&str>)> {
+	let mut escaped = false;
+	let mut in_class = false;
+	let mut class_start = false;
+	let mut paren_depth = 0usize;
+	let mut brace_depth = 0usize;
+	let mut last_comma = None;
+
+	for (idx, c) in args.char_indices() {
+		if escaped {
+			escaped = false;
+			class_start = false;
+			continue;
+		}
+		if c == '\\' {
+			escaped = true;
+			class_start = false;
+			continue;
+		}
+		if in_class {
+			if c == ']' && !class_start {
+				in_class = false;
+			} else if !(c == '^' && class_start) {
+				class_start = false;
+			}
+			continue;
+		}
+		match c {
+			'[' => {
+				in_class = true;
+				class_start = true;
+			}
+			'(' => paren_depth += 1,
+			')' => paren_depth = paren_depth.saturating_sub(1),
+			'{' => brace_depth += 1,
+			'}' => brace_depth = brace_depth.saturating_sub(1),
+			',' if paren_depth == 0 && brace_depth == 0 => last_comma = Some(idx),
+			_ => {}
+		}
+	}
+
+	let (pattern, path) = match last_comma {
+		Some(idx) => {
+			let pat = args[..idx].trim();
+			let path = args[idx + 1..].trim();
+			(pat, (!path.is_empty()).then_some(path))
+		}
+		None => (args.trim(), None),
+	};
+	if pattern.is_empty() {
+		return None;
+	}
+	Some((pattern, path))
+}
+
+/// Word-boundary match: case-insensitive regex with `\b` on word edges and
+/// non-word boundaries on symbol edges (so tokens like `c++`, `c#`, and `.net`
+/// match as standalone terms), fallback to contains.
 fn match_word_pattern(pattern: &str, text: &str) -> bool {
-	let re_pattern = format!(r"(?i)\b{}\b", regex::escape(pattern));
+	let (Some(first), Some(last)) = (pattern.chars().next(), pattern.chars().next_back()) else {
+		return false;
+	};
+	let left = if is_word_char(first) { r"\b" } else { r"(?:^|\W)" };
+	let right = if is_word_char(last) { r"\b" } else { r"(?:$|\W)" };
+	let re_pattern = format!(r"(?i){left}{}{right}", regex::escape(pattern));
 	regex::Regex::new(&re_pattern)
 		.map(|re| re.is_match(text))
 		.unwrap_or_else(|_| text.to_lowercase().contains(&pattern.to_lowercase()))
@@ -282,6 +345,22 @@ fn match_word_pattern(pattern: &str, text: &str) -> bool {
 
 /// Search file contents in workdir for pattern, respecting .gitignore.
 fn grep_workdir(pattern: &str, path_filter: Option<&str>, workdir: &std::path::Path) -> bool {
+	let path_matcher = match path_filter {
+		Some(filter) => {
+			let normalized = filter.replace('\\', "/");
+			let normalized = normalized.strip_prefix("./").unwrap_or(&normalized);
+			let Ok(compiled) = glob::Pattern::new(normalized) else {
+				return false;
+			};
+			Some((compiled, normalized.contains('/')))
+		}
+		None => None,
+	};
+	let rel_opts = glob::MatchOptions {
+		require_literal_separator: true,
+		..Default::default()
+	};
+
 	let walker = ignore::WalkBuilder::new(workdir).hidden(true).git_ignore(true).build();
 
 	let re = regex::Regex::new(pattern).ok();
@@ -290,10 +369,19 @@ fn grep_workdir(pattern: &str, path_filter: Option<&str>, workdir: &std::path::P
 		if !entry.file_type().map(|ft| ft.is_file()).unwrap_or(false) {
 			continue;
 		}
-		// Apply path filter if specified
-		if let Some(filter) = path_filter {
-			let fname = entry.file_name().to_string_lossy();
-			if !glob::Pattern::new(filter).map(|p| p.matches(&fname)).unwrap_or(false) {
+		// Apply path filter if specified: relative path when the filter includes
+		// directory separators, otherwise basename.
+		if let Some((ref compiled, match_relative)) = path_matcher {
+			let matched = if match_relative {
+				entry.path().strip_prefix(workdir).ok().is_some_and(|rel| {
+					let rel_str = rel.to_string_lossy().replace('\\', "/");
+					compiled.matches_with(&rel_str, rel_opts)
+				})
+			} else {
+				let fname = entry.file_name().to_string_lossy();
+				compiled.matches(&fname)
+			};
+			if !matched {
 				continue;
 			}
 		}
@@ -319,14 +407,38 @@ pub(crate) fn parse_rule_line(line: &str) -> Vec<ActivateCheck> {
 	let mut rest = line.trim();
 	while !rest.is_empty() {
 		let Some(open) = rest.find('(') else { break };
-		// Scan for the paren that CLOSES this check, not the first `)` in the
-		// line: check args legitimately nest parens (`match(\b(deploy|ship)\b)`),
-		// and cutting at the first one hands ActivateCheck a truncated regex
-		// that compiles to nothing and never fires.
+		// Scan for the paren that CLOSES this check, ignoring escaped parens
+		// (`\(`, `\)`) and parens inside regex character classes (`[()]`) as
+		// well as balanced nested groups (`match(\b(deploy|ship)\b)`).
 		let mut depth = 0usize;
+		let mut escaped = false;
+		let mut in_class = false;
+		let mut class_start = false;
 		let mut close = None;
 		for (offset, c) in rest[open..].char_indices() {
+			if escaped {
+				escaped = false;
+				class_start = false;
+				continue;
+			}
+			if c == '\\' {
+				escaped = true;
+				class_start = false;
+				continue;
+			}
+			if in_class {
+				if c == ']' && !class_start {
+					in_class = false;
+				} else if !(c == '^' && class_start) {
+					class_start = false;
+				}
+				continue;
+			}
 			match c {
+				'[' if depth > 0 => {
+					in_class = true;
+					class_start = true;
+				}
 				'(' => depth += 1,
 				')' => {
 					depth -= 1;
@@ -396,23 +508,42 @@ pub(crate) fn message_tap_namespace(content: &str) -> Option<&str> {
 		.map(|(ns, _)| ns)
 }
 
+/// Split a SKILL.md into its YAML frontmatter block and body, requiring exact
+/// `---` fence lines and handling both LF and CRLF line endings.
+fn split_frontmatter(content: &str) -> Option<(&str, &str)> {
+	let trimmed = content.trim_start();
+	let after_fence = trimmed.strip_prefix("---")?;
+	let after_open = after_fence
+		.strip_prefix("\r\n")
+		.or_else(|| after_fence.strip_prefix('\n'))?;
+
+	let mut pos = 0;
+	while pos <= after_open.len() {
+		let line_end = match after_open[pos..].find('\n') {
+			Some(rel) => pos + rel,
+			None => after_open.len(),
+		};
+		if after_open[pos..line_end].trim_end_matches('\r') == "---" {
+			let fm = after_open[..pos].trim_end_matches(['\r', '\n']);
+			let body_start = if line_end < after_open.len() {
+				line_end + 1
+			} else {
+				line_end
+			};
+			let body = after_open[body_start..].trim_start_matches(['\r', '\n']);
+			return Some((fm, body));
+		}
+		if line_end == after_open.len() {
+			break;
+		}
+		pos = line_end + 1;
+	}
+	None
+}
+
 /// Strip frontmatter from SKILL.md content, returning only the body.
 pub(crate) fn strip_frontmatter(content: &str) -> &str {
-	let trimmed = content.trim_start();
-	if !trimmed.starts_with("---") {
-		return content;
-	}
-	let after_open = match trimmed.strip_prefix("---") {
-		Some(s) => s.trim_start_matches('\n'),
-		None => return content,
-	};
-	match after_open.find("\n---") {
-		Some(end) => {
-			let after_close = &after_open[end + 4..];
-			after_close.trim_start_matches('\n')
-		}
-		None => content,
-	}
+	split_frontmatter(content).map_or(content, |(_, body)| body)
 }
 
 /// Parse YAML frontmatter from a SKILL.md file.
@@ -425,8 +556,7 @@ pub(crate) fn parse_skill_meta(content: &str) -> Option<SkillMeta> {
 /// The frontmatter block of a SKILL.md, between its `---` fences and without
 /// them. `None` when the file opens with no fence or the block never closes.
 fn frontmatter(content: &str) -> Option<&str> {
-	let after_open = content.trim_start().strip_prefix("---")?.trim_start_matches('\n');
-	Some(&after_open[..after_open.find("\n---")?])
+	split_frontmatter(content).map(|(fm, _)| fm)
 }
 
 /// The `title` of a SKILL.md's frontmatter, when it is not empty. The

@@ -381,3 +381,111 @@ async fn a_frontmatter_name_no_directory_carries_does_not_resolve() {
 	})
 	.await;
 }
+
+#[test]
+fn rule_line_handles_escaped_parens_and_char_classes() {
+	let checks = parse_rule_line(r"match(fn\s+\w+\() file(Cargo.toml)");
+	assert_eq!(
+		checks.len(),
+		2,
+		"escaped `(` must not swallow the rest of the rule line"
+	);
+	assert!(matches!(&checks[0], ActivateCheck::Match(p) if p == r"fn\s+\w+\("));
+	assert_eq!(checks[1].to_string(), "file(Cargo.toml)");
+
+	let checks = parse_rule_line(r"match(\)) match(\\) match([()]) file(Cargo.toml)");
+	assert_eq!(checks.len(), 4);
+	assert!(matches!(&checks[0], ActivateCheck::Match(p) if p == r"\)"));
+	assert!(matches!(&checks[1], ActivateCheck::Match(p) if p == r"\\"));
+	assert!(matches!(&checks[2], ActivateCheck::Match(p) if p == r"[()]"));
+	assert_eq!(checks[3].to_string(), "file(Cargo.toml)");
+
+	let checks = parse_rule_line(r"grep(fn\s+\w+\(, *.rs) bin(cargo)");
+	assert_eq!(checks.len(), 2);
+	assert!(matches!(
+		&checks[0],
+		ActivateCheck::Grep { pattern, path }
+			if pattern == r"fn\s+\w+\(" && path.as_deref() == Some("*.rs")
+	));
+	assert_eq!(checks[1].to_string(), "bin(cargo)");
+}
+
+#[test]
+fn grep_args_preserve_regex_quantifier_commas() {
+	let checks = parse_rule_line(r"grep(\d{2,4}, *.toml) grep(a{1,3}) grep(foo, bar, *.rs)");
+	assert_eq!(checks.len(), 3);
+	assert!(matches!(
+		&checks[0],
+		ActivateCheck::Grep { pattern, path }
+			if pattern == r"\d{2,4}" && path.as_deref() == Some("*.toml")
+	));
+	assert!(matches!(
+		&checks[1],
+		ActivateCheck::Grep { pattern, path }
+			if pattern == "a{1,3}" && path.is_none()
+	));
+	assert!(matches!(
+		&checks[2],
+		ActivateCheck::Grep { pattern, path }
+			if pattern == "foo, bar" && path.as_deref() == Some("*.rs")
+	));
+	assert!(ActivateCheck::parse("grep()").is_none());
+	assert!(ActivateCheck::parse("grep(   )").is_none());
+}
+
+#[test]
+fn word_pattern_matches_symbol_edged_tokens_and_rejects_empty() {
+	assert!(match_word_pattern("c++", "I write c++ code"));
+	assert!(match_word_pattern("c++", "Learn C++"));
+	assert!(match_word_pattern("c++", "use (c++)."));
+	assert!(!match_word_pattern("c++", "c++foo"));
+	assert!(!match_word_pattern("c++", "abc++"));
+
+	assert!(match_word_pattern("c#", "write C# code"));
+	assert!(!match_word_pattern("c#", "c#9"));
+
+	assert!(match_word_pattern(".net", "build a .net app"));
+	assert!(match_word_pattern(".net", ".NET core"));
+	assert!(!match_word_pattern(".net", "foo.net"));
+	assert!(!match_word_pattern(".net", ".network"));
+
+	assert!(!match_word_pattern("", "anything"));
+}
+
+#[test]
+fn grep_workdir_matches_relative_path_globs() {
+	let dir = tempfile::tempdir().expect("tempdir");
+	std::fs::create_dir_all(dir.path().join("src/sub")).expect("mkdir src/sub");
+	std::fs::create_dir_all(dir.path().join("tests")).expect("mkdir tests");
+	std::fs::write(dir.path().join("src/main.rs"), "fn main() {}").expect("write src/main.rs");
+	std::fs::write(dir.path().join("src/sub/deep.rs"), "pub fn deep_marker() {}").expect("write deep.rs");
+	std::fs::write(dir.path().join("tests/helper.rs"), "fn test_only_marker() {}").expect("write helper.rs");
+
+	assert!(grep_workdir("fn main", Some("src/*.rs"), dir.path()));
+	assert!(grep_workdir("fn main", Some("./src/*.rs"), dir.path()));
+	assert!(!grep_workdir("test_only_marker", Some("src/*.rs"), dir.path()));
+	assert!(!grep_workdir("deep_marker", Some("src/*.rs"), dir.path()));
+	assert!(grep_workdir("deep_marker", Some("src/**/*.rs"), dir.path()));
+	assert!(!grep_workdir("fn main", Some("other/*.rs"), dir.path()));
+}
+
+#[test]
+fn frontmatter_handles_crlf_empty_and_exact_delimiters() {
+	let crlf = "---\r\nname: win-skill\r\ndescription: CRLF skill\r\n---\r\n\r\nbody text\r\n";
+	let meta = parse_skill_meta(crlf).expect("CRLF frontmatter must parse");
+	assert_eq!(meta.name, "win-skill");
+	assert_eq!(meta.description, "CRLF skill");
+	assert_eq!(strip_frontmatter(crlf), "body text\r\n");
+
+	assert_eq!(strip_frontmatter("---\n---\nbody\n"), "body\n");
+
+	let not_fence = "---not-fence\nname: x\ndescription: d\n---\nbody\n";
+	assert!(parse_skill_meta(not_fence).is_none());
+	assert_eq!(strip_frontmatter(not_fence), not_fence);
+
+	let four_dashes = "---\nname: x\n----\ndescription: d\n---\nbody\n";
+	let meta = parse_skill_meta(four_dashes).expect("four-dash line must not close frontmatter");
+	assert_eq!(meta.name, "x");
+	assert_eq!(meta.description, "d");
+	assert_eq!(strip_frontmatter(four_dashes), "body\n");
+}

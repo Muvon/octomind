@@ -99,57 +99,47 @@ fn disabled_spending_limits_continue_and_request_checkpoint_tracks_cost() {
 	config.max_session_spending_threshold = 0.0;
 	config.max_request_spending_threshold = -1.0;
 	session.session.info.total_cost = 2.5;
-	assert!(session.check_spending_threshold(&config).unwrap());
-	assert!(session.check_request_spending_threshold(&config).unwrap());
+	assert!(session
+		.spending_allows_request(&config, OutputMode::NonInteractive)
+		.unwrap());
 	session.start_request_spending_tracking();
 	assert_eq!(session.request_spending_checkpoint, 2.5);
 }
 
 #[test]
-#[serial_test::serial]
-fn spending_thresholds_stop_execution_only_when_exceeded() {
-	// Over a threshold the session asks the user: stdin at /dev/null so the
-	// answer is the non-interactive decline whatever stdin the harness inherited.
-	#[cfg(unix)]
-	let _stdin = crate::session::chat::test_support::StdinNullGuard::new();
-
+fn unattended_run_stops_at_either_spending_limit() {
 	let mut session = ChatSession::for_tests(Vec::new());
 	let mut config = crate::session::chat::test_support::fake_provider_config();
-
-	// Disabled thresholds never gate
-	config.max_session_spending_threshold = 0.0;
-	config.max_request_spending_threshold = 0.0;
-	assert!(session.check_spending_threshold(&config).unwrap());
-	assert!(session.check_request_spending_threshold(&config).unwrap());
-
-	// Under threshold → continue
 	config.max_session_spending_threshold = 1.0;
+
+	// Under the session limit: the request goes out
 	session.session.info.total_cost = 0.5;
-	assert!(session.check_spending_threshold(&config).unwrap());
+	assert!(session
+		.spending_allows_request(&config, OutputMode::NonInteractive)
+		.unwrap());
 
-	// Over threshold with non-interactive stdin → auto-decline
+	// Over it, a piped or JSONL run stops without asking
 	session.session.info.total_cost = 2.0;
-	assert!(!session.check_spending_threshold(&config).unwrap());
-	assert_eq!(session.spending_stop, Some(SpendingStop::Session));
+	for mode in [OutputMode::NonInteractive, OutputMode::Jsonl] {
+		session.spending_stop = None;
+		assert!(!session.spending_allows_request(&config, mode).unwrap());
+		assert_eq!(session.spending_stop, Some(SpendingStop::Session));
+	}
 
-	// Request-level threshold stops the request
+	// The request limit stops the request
+	config.max_session_spending_threshold = 0.0;
 	config.max_request_spending_threshold = 0.5;
 	session.start_request_spending_tracking();
-	session.session.info.total_cost += 1.0;
-	assert!(!session.check_request_spending_threshold(&config).unwrap());
-	assert_eq!(session.spending_stop, Some(SpendingStop::Request));
-	session.start_request_spending_tracking();
 	assert_eq!(session.spending_stop, None);
+	session.session.info.total_cost += 1.0;
+	assert!(!session
+		.spending_allows_request(&config, OutputMode::NonInteractive)
+		.unwrap());
+	assert_eq!(session.spending_stop, Some(SpendingStop::Request));
 }
 
 #[test]
-#[serial_test::serial]
 fn session_spending_threshold_trips_at_the_limit_and_not_just_below() {
-	// At the limit the session asks the user: stdin at /dev/null so the answer
-	// is the non-interactive decline whatever stdin the harness inherited.
-	#[cfg(unix)]
-	let _stdin = crate::session::chat::test_support::StdinNullGuard::new();
-
 	let mut session = ChatSession::for_tests(Vec::new());
 	let mut config = crate::session::chat::test_support::fake_provider_config();
 	config.max_session_spending_threshold = 1.0;
@@ -157,13 +147,17 @@ fn session_spending_threshold_trips_at_the_limit_and_not_just_below() {
 
 	// Just below the limit: nothing is asked, the checkpoint stays where it was
 	session.session.info.total_cost = 1.49;
-	assert!(session.check_spending_threshold(&config).unwrap());
+	assert!(session
+		.spending_allows_request(&config, OutputMode::NonInteractive)
+		.unwrap());
 	assert_eq!(session.spending_stop, None);
 	assert_eq!(session.spending_threshold_checkpoint, 0.5);
 
-	// Exactly at the limit: `>=` trips and the session stops
+	// Exactly at the limit: `>=` trips and the run stops
 	session.session.info.total_cost = 1.5;
-	assert!(!session.check_spending_threshold(&config).unwrap());
+	assert!(!session
+		.spending_allows_request(&config, OutputMode::NonInteractive)
+		.unwrap());
 	assert_eq!(session.spending_stop, Some(SpendingStop::Session));
 }
 
@@ -178,7 +172,9 @@ fn request_spending_threshold_continues_while_under_its_limit() {
 	// $0.90 spent since the request started: under the $1.00 turn limit
 	session.session.info.total_cost = 1.3;
 
-	assert!(session.check_request_spending_threshold(&config).unwrap());
+	assert!(session
+		.spending_allows_request(&config, OutputMode::NonInteractive)
+		.unwrap());
 	assert_eq!(session.spending_stop, None);
 }
 

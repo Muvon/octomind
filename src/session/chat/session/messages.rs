@@ -20,6 +20,7 @@ use crate::plugins::payload::{tool_infos, ContextParts};
 use crate::plugins::protocol::{event, PromptSubmit, RequestBefore, RequestPhase, TurnKind};
 use crate::session::chat::response::tool_execution::shape_background_deliveries;
 use crate::session::inbox::InboxMessage;
+use crate::session::output::OutputMode;
 use crate::session::ProviderExchange;
 use crate::{log_debug, log_info};
 use anyhow::Result;
@@ -197,113 +198,77 @@ impl ChatSession {
 		self.session.save()
 	}
 
-	// Check if spending threshold is exceeded and prompt user if needed
-	pub fn check_spending_threshold(&mut self, config: &Config) -> Result<bool> {
-		// If threshold is 0 or negative, feature is disabled
-		if config.max_session_spending_threshold <= 0.0 {
-			return Ok(true); // Continue without checking
-		}
-
+	/// Whether the next model request may go out. Only the interactive terminal asks to continue
+	/// at the session limit; every other run (piped, JSONL, ACP, WebSocket) stops at either limit.
+	/// `mode` is the turn's output mode, not the config's: `octomind run` in a terminal keeps
+	/// an interactive config but runs its turns as `NonInteractive`.
+	pub fn spending_allows_request(&mut self, config: &Config, mode: OutputMode) -> Result<bool> {
+		// ACP and WebSocket reserve stdout/stderr for the protocol: stop without a notice.
+		let quiet = crate::logging::tracing_setup::is_structured_output_mode();
 		let current_cost = self.session.info.total_cost;
-		let threshold = config.max_session_spending_threshold;
-		let cost_since_checkpoint = current_cost - self.spending_threshold_checkpoint;
 
-		// Check if we've exceeded the threshold since last checkpoint
-		if cost_since_checkpoint >= threshold {
-			// In ACP/WebSocket mode stdout/stderr are reserved for protocol — auto-decline silently
-			if crate::logging::tracing_setup::is_structured_output_mode() {
+		// Notices and the y/N prompt go to stderr: stdout carries the session's data
+		// (`--format jsonl` events, plain answers) and must stay parseable.
+		let session_limit = config.max_session_spending_threshold;
+		let session_spent = current_cost - self.spending_threshold_checkpoint;
+		if session_limit > 0.0 && session_spent >= session_limit {
+			if quiet {
 				self.spending_stop = Some(SpendingStop::Session);
 				return Ok(false);
 			}
-
-			use colored::*;
-
-			// The notice and the y/N prompt go to stderr: stdout carries the session's
-			// data (`--format jsonl` events, plain answers) and must stay parseable.
 			eprintln!();
 			eprintln!("{}", "⚠️  SPENDING THRESHOLD REACHED ⚠️".bright_yellow().bold());
 			eprintln!("{} ${:.5}", "Current session cost:".bright_cyan(), current_cost);
-			eprintln!("{} ${:.5}", "Threshold:".bright_cyan(), threshold);
-			eprintln!(
-				"{} ${:.5}",
-				"Cost since last checkpoint:".bright_cyan(),
-				cost_since_checkpoint
-			);
+			eprintln!("{} ${:.5}", "Threshold:".bright_cyan(), session_limit);
+			eprintln!("{} ${:.5}", "Cost since last checkpoint:".bright_cyan(), session_spent);
 			eprintln!();
 			eprintln!("{}", "Continuing may result in additional charges.".bright_yellow());
 
-			// Auto-decline in non-interactive mode (run command, piped input, etc.)
-			if !std::io::stdin().is_terminal() {
+			if !mode.is_interactive() || !std::io::stdin().is_terminal() {
 				eprintln!(
 					"{}",
-					"Spending threshold reached but automatically declining in non-interactive mode. Stopping execution.".bright_red()
+					"Spending threshold reached but automatically declining in non-interactive mode. Stopping execution."
+						.bright_red()
 				);
 				self.spending_stop = Some(SpendingStop::Session);
 				return Ok(false);
 			}
 
-			// Interactive mode - ask user for confirmation
 			let question = format!("{}", "Do you want to continue? (y/N): ".bright_white().bold());
 			let response = crate::utils::terminal_output::read_answer(&question)?
 				.trim()
 				.to_lowercase();
-
-			if response == "y" || response == "yes" {
-				// User confirmed, reset checkpoint to current cost
-				self.spending_threshold_checkpoint = current_cost;
-				eprintln!("{}", "✓ Continuing session. Threshold checkpoint reset.".bright_green());
-				eprintln!();
-				Ok(true)
-			} else {
+			if response != "y" && response != "yes" {
 				eprintln!(
 					"{}",
 					"✗ Session cancelled by user due to spending threshold.".bright_red()
 				);
 				self.spending_stop = Some(SpendingStop::Session);
-				Ok(false)
+				return Ok(false);
 			}
-		} else {
-			Ok(true) // Under threshold, continue
-		}
-	}
-
-	// Check if request spending threshold is exceeded and stop execution if needed
-	pub fn check_request_spending_threshold(&mut self, config: &Config) -> Result<bool> {
-		// If threshold is 0 or negative, feature is disabled
-		if config.max_request_spending_threshold <= 0.0 {
-			return Ok(true); // Continue without checking
+			self.spending_threshold_checkpoint = current_cost;
+			eprintln!("{}", "✓ Continuing session. Threshold checkpoint reset.".bright_green());
+			eprintln!();
 		}
 
-		let current_cost = self.session.info.total_cost;
-		let threshold = config.max_request_spending_threshold;
-		let cost_since_request_start = current_cost - self.request_spending_checkpoint;
-
-		// Check if we've exceeded the threshold since request start
-		if cost_since_request_start >= threshold {
-			// In ACP/WebSocket mode stdout/stderr are reserved for protocol — suppress UI output.
-			// Elsewhere the notice goes to stderr: stdout carries the session's data.
-			if !crate::logging::tracing_setup::is_structured_output_mode() {
-				use colored::*;
-
-				eprintln!();
-				eprintln!("{}", "⚠️  REQUEST SPENDING THRESHOLD EXCEEDED ⚠️".bright_red().bold());
-				eprintln!(
-					"{} ${:.5}",
-					"Current request cost:".bright_cyan(),
-					cost_since_request_start
-				);
-				eprintln!("{} ${:.5}", "Threshold:".bright_cyan(), threshold);
-				eprintln!("{} ${:.5}", "Total session cost:".bright_cyan(), current_cost);
-				eprintln!();
-				eprintln!("{}", "Request execution stopped to prevent overspending.".bright_red());
-				eprintln!();
-			}
-
+		let request_limit = config.max_request_spending_threshold;
+		let request_spent = current_cost - self.request_spending_checkpoint;
+		if request_limit > 0.0 && request_spent >= request_limit {
 			self.spending_stop = Some(SpendingStop::Request);
-			return Ok(false); // Stop execution
+			if quiet {
+				return Ok(false);
+			}
+			eprintln!();
+			eprintln!("{}", "⚠️  REQUEST SPENDING THRESHOLD EXCEEDED ⚠️".bright_red().bold());
+			eprintln!("{} ${:.5}", "Current request cost:".bright_cyan(), request_spent);
+			eprintln!("{} ${:.5}", "Threshold:".bright_cyan(), request_limit);
+			eprintln!("{} ${:.5}", "Total session cost:".bright_cyan(), current_cost);
+			eprintln!();
+			eprintln!("{}", "Request execution stopped to prevent overspending.".bright_red());
+			eprintln!();
+			return Ok(false);
 		}
-
-		Ok(true) // Under threshold, continue
+		Ok(true)
 	}
 
 	// Initialize request spending checkpoint at the start of a new request

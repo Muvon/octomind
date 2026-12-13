@@ -667,19 +667,26 @@ async fn info_throughput_counts_reasoning_tokens() {
 }
 
 #[tokio::test]
-async fn info_reports_what_a_long_session_spent_recently() {
+async fn info_reports_what_a_long_session_used_recently() {
 	const DAY_SECS: u64 = 24 * 60 * 60;
 	let dir = tempfile::tempdir().unwrap();
 	let log = dir.path().join("long.jsonl.zst");
 	let now = crate::utils::time::now_secs();
-	for (days_ago, total_cost) in [(10, 0.4), (2, 1.0)] {
-		let row =
-			serde_json::json!({"type": "STATS", "timestamp": now - days_ago * DAY_SECS, "total_cost": total_cost});
+	for (days_ago, total_cost, main_cost, input_tokens) in [(10, 0.5, 0.25, 100), (2, 1.0, 0.75, 300)] {
+		let row = serde_json::json!({
+			"type": "STATS",
+			"timestamp": now - days_ago * DAY_SECS,
+			"total_cost": total_cost,
+			"main_cost": main_cost,
+			"input_tokens": input_tokens,
+		});
 		crate::session::append_to_session_file(&log, &row.to_string()).unwrap();
 	}
 	let mut session = ChatSession::for_tests(Vec::new());
 	session.session.session_file = Some(log);
 	session.session.info.total_cost = 1.5;
+	session.session.info.main_cost = Some(1.25);
+	session.session.info.input_tokens = 450;
 	let mut config = test_config();
 
 	let result = dispatch(&mut session, &mut config, "/info")
@@ -688,11 +695,15 @@ async fn info_reports_what_a_long_session_spent_recently() {
 	let CommandResult::HandledWithOutput(output) = result else {
 		panic!("expected rendered info output");
 	};
-	let spend = &output.to_json()["spend_windows"];
-	assert_eq!(spend["last_24h"], 0.5);
-	assert_eq!(spend["last_7d"], 1.1);
+	let usage = &output.to_json()["usage_windows"];
+	assert_eq!(usage["last_24h"]["cost"], 0.5);
+	assert_eq!(usage["last_24h"]["main_cost"], 0.5);
+	assert_eq!(usage["last_24h"]["input_tokens"], 150);
+	assert_eq!(usage["last_7d"]["cost"], 1.0);
+	assert_eq!(usage["last_7d"]["main_cost"], 1.0);
+	assert_eq!(usage["last_7d"]["input_tokens"], 350);
 	// The month opened somewhere before now: it holds at least the last day.
-	assert!(spend["this_month"].as_f64().unwrap() >= 0.5, "{spend}");
+	assert!(usage["this_month"]["cost"].as_f64().unwrap() >= 0.5, "{usage}");
 }
 
 #[tokio::test]

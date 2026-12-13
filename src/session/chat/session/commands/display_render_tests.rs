@@ -162,7 +162,7 @@ fn render_case(case: &str) {
 				tokens_reasoning: 0,
 				total_cost: 0.0,
 				main_cost: Some(0.0),
-				spend_windows: Default::default(),
+				usage_windows: Default::default(),
 				cache_savings: 0.0,
 				tokens_per_second: 0.0,
 				timing: Default::default(),
@@ -194,7 +194,7 @@ fn render_case(case: &str) {
 			total_cost: 0.5,
 			// The main model's own cost is unknown: the row says so.
 			main_cost: None,
-			spend_windows: Default::default(),
+			usage_windows: Default::default(),
 			cache_savings: 0.0,
 			tokens_per_second: 55.5,
 			// No model time was measured, so the throughput row leaves it off.
@@ -1215,7 +1215,7 @@ fn render_case(case: &str) {
 				tokens_reasoning: 1_500,
 				total_cost: 1.2345,
 				main_cost: Some(1.2345),
-				spend_windows: Default::default(),
+				usage_windows: Default::default(),
 				cache_savings: 0.42,
 				tokens_per_second: 55.5,
 				timing: crate::session::chat::session::commands::InfoTiming {
@@ -1268,7 +1268,7 @@ fn render_case(case: &str) {
 			tokens_reasoning: 0,
 			total_cost: 0.0,
 			main_cost: Some(0.0),
-			spend_windows: Default::default(),
+			usage_windows: Default::default(),
 			cache_savings: 0.0,
 			tokens_per_second: 0.0,
 			timing: Default::default(),
@@ -1298,7 +1298,7 @@ fn render_case(case: &str) {
 			tokens_reasoning: 0,
 			total_cost: 0.01,
 			main_cost: Some(0.01),
-			spend_windows: Default::default(),
+			usage_windows: Default::default(),
 			cache_savings: 0.0,
 			tokens_per_second: 0.0,
 			timing: Default::default(),
@@ -1825,6 +1825,9 @@ fn test_render_info_full_and_minimal() {
 	assert!(row(full, "cost").contains("$1.23450 total · $1.23450 main"), "{full}");
 	// The model time was measured, so the throughput row names it.
 	assert!(row(full, "throughput").contains("55.5 tok/s · 3m model time"), "{full}");
+	// One row per period, even before anything was used in it.
+	assert!(full.contains("│ recent usage"), "{full}");
+	assert!(row(full, "last 24h").contains("$0.00000 total"), "{full}");
 	// Timing rows exist only because the session measured them.
 	assert!(full.contains("│ timing"), "{full}");
 	assert!(row(full, "requests").contains("12 · 15s avg"), "{full}");
@@ -2886,7 +2889,7 @@ fn info_restyle_render_samples() {
 		tokens_reasoning: 0,
 		total_cost: 0.0,
 		main_cost: Some(0.0),
-		spend_windows: Default::default(),
+		usage_windows: Default::default(),
 		cache_savings: 0.0,
 		tokens_per_second: 0.0,
 		timing: Default::default(),

@@ -144,8 +144,8 @@ pub(super) async fn run_decision_call(
 	.await?;
 	let usage = response.exchange.usage.clone();
 
-	let summary = if schema.is_some() {
-		parse_json_response(&response, &decision_config.model)?
+	let parsed = if schema.is_some() {
+		parse_json_response(&response, &decision_config.model)
 	} else {
 		parse_xml_summary(&response.content).map_err(|e| {
 			anyhow::anyhow!(
@@ -153,8 +153,15 @@ pub(super) async fn run_decision_call(
 				decision_config.model,
 				e
 			)
-		})?
+		})
 	};
+	let summary = parsed.inspect_err(|_| {
+		// The provider billed this call, but the error path never hands `usage`
+		// to `record_decision_usage`: bank the cost so the session still pays it.
+		if let Some(cost) = usage.as_ref().and_then(|u| u.cost) {
+			crate::session::external_spend::record(cost);
+		}
+	})?;
 	Ok((summary, usage))
 }
 

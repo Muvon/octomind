@@ -20,6 +20,8 @@ use crate::session::{Message, Session};
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 
+const TOKENS_PER_MILLION: f64 = 1_000_000.0;
+
 /// Cache marker types to track different caching strategies
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub enum CacheMarkerType {
@@ -173,6 +175,23 @@ impl CacheManager {
 		session.info.cache_read_tokens += cache_read_tokens;
 		session.info.cache_write_tokens += cache_write_tokens;
 		session.info.reasoning_tokens += reasoning_tokens;
+
+		// Priced now, for the model of this call: the model can change later in the session.
+		let model = &session.info.model;
+		let model_for_lookup = model.split_once(':').map_or(model.as_str(), |(_, name)| name);
+		if let Some(pricing) = octolib::llm::reference_pricing::get_reference_pricing(model_for_lookup) {
+			let per_million = |tokens: u64, rate: f64| (tokens as f64 / TOKENS_PER_MILLION) * rate;
+			let priced = &mut session.info.priced_usage;
+			priced.input += per_million(input_tokens, pricing.input_price_per_1m);
+			priced.output += per_million(output_tokens, pricing.output_price_per_1m);
+			priced.cache_write += per_million(cache_write_tokens, pricing.cache_write_price_per_1m);
+			priced.cache_read += per_million(cache_read_tokens, pricing.cache_read_price_per_1m);
+			priced.cache_savings += per_million(
+				cache_read_tokens,
+				pricing.input_price_per_1m - pricing.cache_read_price_per_1m,
+			)
+			.max(0.0);
+		}
 
 		// For threshold checking:
 		// - current_total_tokens tracks all input tokens (cached + non-cached)

@@ -172,8 +172,13 @@ fn test_display_cost_line_known_model_renders_priced_breakdown() {
 	session.session.info.output_tokens = 500;
 	session.session.info.cache_read_tokens = 200;
 	session.session.info.cache_write_tokens = 50;
-	// Provider-prefixed model exercises the `split_once(':')` strip before lookup.
-	session.session.info.model = "anthropic:claude-opus-4-7".to_string();
+	session.session.info.priced_usage = crate::session::PricedUsage {
+		input: 0.005,
+		output: 0.0125,
+		cache_write: 0.0003,
+		cache_read: 0.0001,
+		cache_savings: 0.0009,
+	};
 	CostTracker::display_cost_line(&session);
 	CostTracker::display_intermediate_cost_breakdown(&session);
 }

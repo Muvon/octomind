@@ -33,6 +33,8 @@ const SOURCE_RESUME: &str = "resume";
 pub const REASON_EXIT: &str = "exit";
 /// The session ends because the user starts another one.
 pub const REASON_SWITCH: &str = "switch";
+/// The session ends because its run failed before the turn ended.
+pub const REASON_ERROR: &str = "error";
 
 /// Tools that can open a file the host saved a full tool output to.
 const SPILL_READER_TOOLS: [&str; 3] = ["view", "batch_edit", "shell"];

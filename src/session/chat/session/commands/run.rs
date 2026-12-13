@@ -14,7 +14,7 @@
 
 // Run command handler
 
-use super::super::core::ChatSession;
+use super::super::core::{ChatSession, SpendingStop};
 use super::{CommandOutput, CommandResult};
 use crate::config::Config;
 use crate::session::chat::command_executor;
@@ -75,61 +75,30 @@ pub async fn handle_run(
 			.unwrap_or_else(|| "No recent user input found".to_string())
 	};
 
-	// Check spending threshold before executing command layer
-	// For /run commands, any threshold breach results in instant decline and stop
-	match session.check_spending_threshold(config) {
-		Ok(should_continue) => {
-			if !should_continue {
-				// Spending threshold reached - instant decline for /run commands
-				return Ok(CommandResult::HandledWithOutput(Box::new(CommandOutput::Run {
-					command_executed: command_name.to_string(),
-					data: serde_json::json!({
-						"action": "execute",
-						"success": false,
-						"error": "Command execution cancelled due to spending threshold."
-					}),
-				})));
+	// The command layer makes model requests: check spending limits before it runs.
+	let declined = match session.spending_allows_request(config, config.output_mode()) {
+		Ok(true) => None,
+		Ok(false) => Some(
+			match session
+				.spending_stop
+				.expect("a declined spending check records its stop")
+			{
+				SpendingStop::Session => "Command execution cancelled due to spending threshold.",
+				SpendingStop::Request => "Command execution cancelled due to request spending threshold.",
 			}
-		}
-		Err(e) => {
-			// Error checking threshold, log warning and stop execution
-			return Ok(CommandResult::HandledWithOutput(Box::new(CommandOutput::Run {
-				command_executed: command_name.to_string(),
-				data: serde_json::json!({
-					"action": "execute",
-					"success": false,
-					"error": format!("Error checking spending threshold: {}", e)
-				}),
-			})));
-		}
-	}
-
-	// Check request spending threshold before executing command layer
-	match session.check_request_spending_threshold(config) {
-		Ok(should_continue) => {
-			if !should_continue {
-				// Request spending threshold exceeded - stop execution
-				return Ok(CommandResult::HandledWithOutput(Box::new(CommandOutput::Run {
-					command_executed: command_name.to_string(),
-					data: serde_json::json!({
-						"action": "execute",
-						"success": false,
-						"error": "Command execution cancelled due to request spending threshold."
-					}),
-				})));
-			}
-		}
-		Err(e) => {
-			// Error checking request threshold, log warning and stop execution
-			return Ok(CommandResult::HandledWithOutput(Box::new(CommandOutput::Run {
-				command_executed: command_name.to_string(),
-				data: serde_json::json!({
-					"action": "execute",
-					"success": false,
-					"error": format!("Error checking request spending threshold: {}", e)
-				}),
-			})));
-		}
+			.to_string(),
+		),
+		Err(e) => Some(format!("Error checking spending threshold: {e}")),
+	};
+	if let Some(error) = declined {
+		return Ok(CommandResult::HandledWithOutput(Box::new(CommandOutput::Run {
+			command_executed: command_name.to_string(),
+			data: serde_json::json!({
+				"action": "execute",
+				"success": false,
+				"error": error
+			}),
+		})));
 	}
 
 	// Execute the command layer

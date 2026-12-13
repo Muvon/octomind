@@ -1940,6 +1940,7 @@ async fn test_a_wait_call_is_answered_with_the_result_that_arrived() {
 			&config,
 			"assistant",
 			rx,
+			config.output_mode(),
 		)
 		.await
 		.expect("follow-up round trip");

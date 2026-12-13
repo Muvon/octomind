@@ -3383,6 +3383,56 @@ async fn user_turn_request_spending_stop_sends_the_stopped_status_before_cost() 
 	crate::session::context::cleanup_session(&session_id);
 }
 
+/// A second user turn after a session already crossed `max_session_spending_threshold`
+/// must stop before calling the provider and report the session spending stop.
+#[tokio::test]
+#[serial_test::serial]
+async fn user_turn_session_spending_stop_skips_api_call_on_later_turn() {
+	let _data = SharedDataDir::new();
+	// Only one stub reply is queued: turn 1 spends 0.002 (over the 0.0001
+	// session cap), so turn 2 must decline before hitting the provider.
+	let _env = StubEnv::new(vec![crate::session::chat::test_support::final_response("first reply")]).await;
+	let mut config = ws_fake_config();
+	config.max_session_spending_threshold = 0.0001;
+	let server = LoopbackServer::start(Arc::new(config)).await;
+	let mut ws = connect_ws(server.addr).await;
+	let _welcome = read_json(&mut ws).await;
+	let session_id = create_session(&mut ws, None).await;
+
+	send_json(
+		&mut ws,
+		serde_json::json!({
+			"type": "message", "session_id": session_id, "content": "turn one"
+		}),
+	)
+	.await;
+	let _cost1 = read_until(&mut ws, |v| v["type"] == "cost").await;
+
+	send_json(
+		&mut ws,
+		serde_json::json!({
+			"type": "message", "session_id": session_id, "content": "turn two"
+		}),
+	)
+	.await;
+	let stopped = read_until(&mut ws, |v| {
+		v["type"] == "status" && v["message"].as_str().unwrap_or_default().contains("Stopped:")
+	})
+	.await;
+	assert!(
+		stopped["message"]
+			.as_str()
+			.unwrap_or_default()
+			.contains("session spending threshold"),
+		"got: {stopped}"
+	);
+	assert_eq!(stopped["session_id"], session_id);
+	let cost2 = read_until(&mut ws, |v| v["type"] == "cost").await;
+	assert_eq!(cost2["session_id"], session_id);
+
+	crate::session::context::cleanup_session(&session_id);
+}
+
 /// The inbox monitor drives its own turns; a budget stop there must produce the
 /// same "Stopped" status over the background channel, not just a cost frame.
 #[tokio::test]

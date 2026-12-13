@@ -16,7 +16,7 @@
 
 use crate::config::Config;
 use crate::plugins::protocol::RequestPhase;
-use crate::session::chat::session::ChatSession;
+use crate::session::chat::session::{ChatSession, SpendingStop};
 use crate::session::ChatCompletionWithValidationParams;
 use crate::{log_debug, log_info};
 use anyhow::Result;
@@ -30,6 +30,7 @@ pub async fn process_tool_results(
 	config: &Config,
 	role: &str,
 	operation_cancelled: tokio::sync::watch::Receiver<bool>,
+	mode: crate::session::output::OutputMode,
 ) -> Result<
 	Option<(
 		String,
@@ -146,59 +147,20 @@ pub async fn process_tool_results(
 		);
 	}
 
-	// Check spending threshold before making follow-up API call
-	match chat_session.check_spending_threshold(config) {
-		Ok(should_continue) => {
-			if !should_continue {
-				// User chose not to continue due to spending threshold
-				// Stop global animation before returning
-				animation_manager.stop_current().await;
-				// stderr: stdout carries the session's data (`--format jsonl` events).
-				if !crate::logging::tracing_setup::is_structured_output_mode() {
-					eprintln!(
-						"{}",
-						"✗ Tool follow-up cancelled due to spending threshold.".bright_red()
-					);
-				}
-				return Ok(None);
-			}
-		}
-		Err(e) => {
-			// Error checking threshold, log warning and continue
-			use colored::*;
+	if !chat_session.spending_allows_request(config, mode)? {
+		animation_manager.stop_current().await;
+		// stderr: stdout carries the session's data (`--format jsonl` events).
+		if !crate::logging::tracing_setup::is_structured_output_mode() {
+			let threshold = match chat_session.spending_stop {
+				Some(SpendingStop::Request) => "request spending threshold",
+				_ => "spending threshold",
+			};
 			eprintln!(
-				"{}: {}",
-				"Warning: Error checking spending threshold".bright_yellow(),
-				e
+				"{}",
+				format!("✗ Tool follow-up cancelled due to {threshold}.").bright_red()
 			);
 		}
-	}
-
-	// Check request spending threshold before making follow-up API call
-	match chat_session.check_request_spending_threshold(config) {
-		Ok(should_continue) => {
-			if !should_continue {
-				// Request spending threshold exceeded - stop execution
-				// Stop global animation before returning
-				animation_manager.stop_current().await;
-				if !crate::logging::tracing_setup::is_structured_output_mode() {
-					eprintln!(
-						"{}",
-						"✗ Tool follow-up cancelled due to request spending threshold.".bright_red()
-					);
-				}
-				return Ok(None);
-			}
-		}
-		Err(e) => {
-			// Error checking request threshold, log warning and continue
-			use colored::*;
-			eprintln!(
-				"{}: {}",
-				"Warning: Error checking request spending threshold".bright_yellow(),
-				e
-			);
-		}
+		return Ok(None);
 	}
 
 	// CRITICAL FIX: Check for cancellation before making follow-up API call

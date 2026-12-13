@@ -1866,6 +1866,12 @@ async fn test_monitor_stops_a_handed_off_call_without_waiting_for_it() {
 		clear_session_work();
 		crate::session::context::init_session_services("assistant", Default::default());
 		crate::mcp::workdir::set_session_working_directory(tmp.path().to_path_buf());
+		// `monitor` is routed through the tool map. A map of this session's own
+		// makes the test independent of what other tests left in the process map.
+		crate::mcp::tool_map::isolate_session_tool_map(TEST_SESSION);
+		crate::mcp::tool_map::initialize_tool_map(&config)
+			.await
+			.expect("init tool map");
 
 		let mut session = ChatSession::for_tests(Vec::new());
 		let mut processor = ToolProcessor::new();

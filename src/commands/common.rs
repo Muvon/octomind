@@ -12,66 +12,19 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Shared helpers used by run, acp, and server commands.
-//!
-//! Tag resolution lives in `octomind::agent::resolver` (library-visible so
-//! the runtime `/role` command can reuse it). This module wraps it with the
-//! spinner-driven startup UX specific to the binary.
+//! MCP startup of the server command, with the spinner the binary shows for it.
 
 use anyhow::Result;
 use indicatif::ProgressBar;
 #[cfg(not(test))]
 use indicatif::ProgressStyle;
-use octomind::agent::resolver;
 use octomind::config::Config;
 #[cfg(not(test))]
 use std::time::Duration;
 
-/// Run the full startup sequence (tap/dep resolution + MCP init) under a single spinner.
-///
-/// Interactive mode: shows an animated spinner with live status messages.
-/// Non-interactive mode: silent (errors still propagate).
-pub async fn startup(tag: Option<&str>, config: &Config, is_interactive: bool) -> Result<(Config, String)> {
-	if is_interactive {
-		let spinner = make_spinner();
-
-		// Phase 1: resolve config + deps (spinner shows tap/dep status)
-		let spinner_ref = &spinner;
-		let status_cb = |msg: &str| spinner_ref.set_message(msg.to_string());
-		let resolve_result = resolver::resolve_config_and_role(tag, config, Some(&status_cb)).await;
-		let (run_config, role) = match resolve_result {
-			Ok(v) => v,
-			Err(e) => {
-				spinner.finish_and_clear();
-				print!("\x1B[2K\r");
-				std::io::Write::flush(&mut std::io::stdout()).ok();
-				return Err(e);
-			}
-		};
-
-		// Phase 2: MCP init under the same spinner
-		if let Err(e) = mcp_init_with_spinner(&role, &run_config, &spinner).await {
-			spinner.finish_and_clear();
-			print!("\x1B[2K\r");
-			std::io::Write::flush(&mut std::io::stdout()).ok();
-			return Err(e);
-		}
-		spinner.finish_and_clear();
-		print!("\x1B[2K\r");
-		std::io::Write::flush(&mut std::io::stdout()).ok();
-		Ok((run_config, role))
-	} else {
-		// Non-interactive: silent
-		let (run_config, role) = resolver::resolve_config_and_role(tag, config, None).await?;
-		octomind::mcp::initialize_mcp_for_role(&role, &run_config).await?;
-		Ok((run_config, role))
-	}
-}
-
 /// Initialize MCP servers only (no tap/dep resolution). Used by the server command,
 /// which sets up tracing between config resolution and MCP init.
 /// Shows a spinner in interactive mode, silent otherwise.
-#[cfg(feature = "server")]
 pub async fn startup_mcp_only(role: &str, config: &Config, is_interactive: bool) -> Result<()> {
 	if is_interactive {
 		let spinner = make_spinner();

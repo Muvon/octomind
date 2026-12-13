@@ -24,6 +24,10 @@ use uuid::Uuid;
 
 const PKCE_CODE_VERIFIER_LENGTH: usize = 64;
 
+/// Limit for one request to a token endpoint. Both kinds of request run under the
+/// per-server lock, so one that never came back would keep every other caller waiting.
+const TOKEN_REQUEST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+
 fn is_sensitive_token_field(key: &str) -> bool {
 	matches!(
 		key.to_ascii_lowercase().as_str(),
@@ -205,6 +209,7 @@ pub async fn exchange_code_for_token(
 		.header(reqwest::header::ACCEPT, "application/json")
 		.header(reqwest::header::CONTENT_TYPE, "application/x-www-form-urlencoded")
 		.body(serde_urlencoded::to_string(&params).map_err(|e| format!("Encode error: {}", e))?)
+		.timeout(TOKEN_REQUEST_TIMEOUT)
 		.send()
 		.await
 		.map_err(|e| format!("Network error: {}", e))?;
@@ -324,6 +329,7 @@ pub async fn refresh_access_token(
 			serde_urlencoded::to_string(&params)
 				.map_err(|e| RefreshError::Transient(format!("Encode error: {}", e)))?,
 		)
+		.timeout(TOKEN_REQUEST_TIMEOUT)
 		.send()
 		.await
 		.map_err(|e| RefreshError::Transient(format!("Network error: {}", e)))?;

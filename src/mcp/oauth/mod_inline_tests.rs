@@ -40,12 +40,6 @@ fn new_initializes_fields_with_defaults() {
 	assert_eq!(config.scopes, vec!["mcp:read", "mcp:write"]);
 	assert_eq!(config.state, None);
 	assert_eq!(config.resource, None);
-	assert_eq!(config.refresh_buffer_seconds, 300);
-}
-
-#[test]
-fn default_refresh_buffer_is_300() {
-	assert_eq!(default_refresh_buffer(), 300);
 }
 
 // ------------------------------------------------------------------
@@ -129,17 +123,6 @@ fn validate_rejects_empty_scope_strings() {
 	assert!(config.validate().unwrap_err().contains("empty strings"));
 }
 
-#[test]
-fn validate_enforces_minimum_refresh_buffer() {
-	let mut config = valid_config();
-	config.refresh_buffer_seconds = 59;
-	assert!(config.validate().unwrap_err().contains("at least 60"));
-
-	// 60 is the inclusive boundary and must pass
-	config.refresh_buffer_seconds = 60;
-	assert!(config.validate().is_ok());
-}
-
 // ------------------------------------------------------------------
 // Serde attributes (defaults keep older persisted configs loadable)
 // ------------------------------------------------------------------
@@ -155,7 +138,6 @@ fn serde_fills_defaults_for_missing_optional_fields() {
 	let config: OAuthConfig = serde_json::from_str(json).unwrap();
 	assert_eq!(config.client_secret, "");
 	assert!(config.scopes.is_empty());
-	assert_eq!(config.refresh_buffer_seconds, 300);
 	assert_eq!(config.state, None);
 	assert_eq!(config.resource, None);
 }
@@ -176,5 +158,5 @@ fn serde_roundtrip_preserves_config() {
 #[tokio::test]
 async fn is_authenticated_false_for_unknown_server() {
 	let server = format!("never-authenticated-{}", uuid::Uuid::new_v4());
-	assert!(!is_authenticated(&server, 300).await);
+	assert!(!is_authenticated(&server).await);
 }

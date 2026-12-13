@@ -13,7 +13,6 @@
 // limitations under the License.
 
 use super::*;
-#[cfg(feature = "server")]
 use octomind::config::McpServerConfig;
 
 fn template_config() -> Config {
@@ -45,42 +44,6 @@ fn make_spinner_renders_without_a_terminal() {
 
 #[tokio::test]
 #[serial_test::serial]
-async fn startup_non_interactive_plain_role_succeeds() {
-	let config = template_config();
-	let (run_config, role) = startup(Some("assistant"), &config, false)
-		.await
-		.expect("plain role resolves and MCP init returns Ok");
-	assert_eq!(role, "assistant");
-	assert!(!run_config.model.is_empty());
-}
-
-#[tokio::test]
-async fn startup_non_interactive_malformed_tap_tag_errors() {
-	let config = template_config();
-	let result = startup(Some("no-such-category:"), &config, false).await;
-	assert!(result.is_err());
-}
-
-#[tokio::test]
-#[serial_test::serial]
-async fn startup_interactive_plain_role_succeeds() {
-	let config = template_config();
-	let (_run_config, role) = startup(Some("assistant"), &config, true)
-		.await
-		.expect("interactive startup clears the spinner and returns the role");
-	assert_eq!(role, "assistant");
-}
-
-#[tokio::test]
-async fn startup_interactive_malformed_tap_tag_errors() {
-	let config = template_config();
-	let result = startup(Some("no-such-category:"), &config, true).await;
-	assert!(result.is_err());
-}
-
-#[cfg(feature = "server")]
-#[tokio::test]
-#[serial_test::serial]
 async fn startup_mcp_only_non_interactive_initializes_role() {
 	let config = template_config();
 	startup_mcp_only("assistant", &config, false)
@@ -88,7 +51,6 @@ async fn startup_mcp_only_non_interactive_initializes_role() {
 		.expect("MCP init is tolerant of per-server failures and returns Ok");
 }
 
-#[cfg(feature = "server")]
 #[tokio::test]
 #[serial_test::serial]
 async fn startup_mcp_only_interactive_tracks_external_server_progress() {

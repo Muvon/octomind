@@ -384,9 +384,10 @@ fn serve_on_this_thread(
 	}
 }
 
-/// Resolve the role, start its MCP servers, then serve the driver until it closes
-/// the pipe. Returns `Some` when the agent declines before serving so the caller
-/// sends the outcome only after releasing `scope`.
+/// Resolve the role, then serve the driver until it closes the pipe. The role's MCP
+/// servers start with its first session, so `initialize` is answered at once. Returns
+/// `Some` when the agent declines before serving so the caller sends the outcome
+/// only after releasing `scope`.
 async fn host(
 	command: AcpCommand,
 	config: Config,
@@ -410,19 +411,12 @@ async fn host(
 				));
 			}
 			let _ = launched.send(Ok(Launch::Serving));
-			// A server this role starts is told who starts it and where. Without both
-			// recorded for the scope it would be told the host's role and directory.
+			// The role's servers start with the first session. Each is told who starts
+			// it and where: without both recorded for the scope it would be told the
+			// host's role and directory.
 			crate::session::context::set_session_role(&scope, &role);
 			crate::session::context::set_session_workdir(&scope, workdir);
-			let started = crate::session::context::with_session_id(
-				scope.clone(),
-				crate::mcp::initialize_mcp_for_role(&role, &resolved),
-			)
-			.await;
-			match started {
-				Ok(()) => (resolved, role, None),
-				Err(error) => super::failed_start(&args, &config, &error),
-			}
+			(resolved, role, None)
 		}
 		Err(error) => {
 			let _ = launched.send(Ok(Launch::Serving));

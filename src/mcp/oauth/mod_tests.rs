@@ -89,6 +89,66 @@ async fn get_access_token_returns_stored_valid_token_without_flow() {
 	clear_token(&server, false, None, None, None).await.unwrap();
 }
 
+/// Agent processes that start together all ask for the token at once. With a
+/// valid one stored, none of them waits for the lock or the network.
+#[serial]
+#[tokio::test]
+async fn get_access_token_returns_valid_token_while_the_server_lock_is_held() {
+	const NO_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
+	let server = unique_server("oauth-valid-locked");
+	store_token(&server, "stored-access-token", now_secs() + 3600).await;
+	let _held = token_store::lock_server(&server).await.expect("hold the server lock");
+
+	// A failed discovery reads as "no token", so the assertion below also proves
+	// discovery was never asked.
+	let lookup = get_access_token(&server, TokenMode::AllowSignIn, || async {
+		Err::<OAuthConfig, _>(anyhow::anyhow!("a valid stored token needs no discovery"))
+	});
+	let token = tokio::time::timeout(NO_WAIT, lookup)
+		.await
+		.expect("a valid stored token must not wait for the lock")
+		.expect("valid stored token must be returned");
+	assert_eq!(token.as_deref(), Some("stored-access-token"));
+
+	clear_token(&server, false, None, None, None).await.unwrap();
+}
+
+/// Callers that find the token inside its refresh window share one renewal. The
+/// first one asks the server; the rest wait for it and ask nothing, discovery included.
+#[serial]
+#[tokio::test]
+async fn callers_inside_the_refresh_window_share_one_renewal() {
+	use std::sync::atomic::{AtomicUsize, Ordering};
+	const CALLERS: usize = 14;
+	let server = unique_server("oauth-shared-renewal");
+	store_refreshable_token(&server, now_secs() + 60).await;
+	let (token_url, requests) = spawn_counting_token_endpoint(
+		"200 OK",
+		r#"{"access_token":"refreshed-token","token_type":"Bearer","expires_in":3600}"#,
+	)
+	.await;
+	let mut config = valid_config();
+	config.token_url = token_url;
+	let discoveries = AtomicUsize::new(0);
+
+	let lookups = (0..CALLERS).map(|_| {
+		get_access_token(&server, TokenMode::RefreshOnly, || async {
+			discoveries.fetch_add(1, Ordering::SeqCst);
+			Ok(config.clone())
+		})
+	});
+	for token in futures::future::join_all(lookups).await {
+		assert_eq!(token.unwrap().as_deref(), Some("refreshed-token"));
+	}
+	assert_eq!(requests.load(Ordering::SeqCst), 1, "one renewal for all callers");
+	assert_eq!(
+		discoveries.load(Ordering::SeqCst),
+		1,
+		"only the renewing caller discovers"
+	);
+
+	clear_token(&server, false, None, None, None).await.unwrap();
+}
 #[serial]
 #[tokio::test]
 async fn get_access_token_expired_token_falls_through_to_flow() {
@@ -383,21 +443,15 @@ async fn sign_in_unavailable_is_reported_for_a_session_nobody_answers_only() {
 async fn is_authenticated_reflects_stored_token_lifecycle() {
 	let server = unique_server("oauth-authed");
 	assert!(
-		!is_authenticated(&server, 300).await,
+		!is_authenticated(&server).await,
 		"unknown server must be unauthenticated"
 	);
 
 	store_token(&server, "live-token", now_secs() + 3600).await;
-	assert!(
-		is_authenticated(&server, 300).await,
-		"valid stored token must authenticate"
-	);
+	assert!(is_authenticated(&server).await, "valid stored token must authenticate");
 
 	clear_token(&server, false, None, None, None).await.unwrap();
-	assert!(
-		!is_authenticated(&server, 300).await,
-		"cleared token must deauthenticate"
-	);
+	assert!(!is_authenticated(&server).await, "cleared token must deauthenticate");
 }
 
 // ------------------------------------------------------------------

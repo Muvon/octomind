@@ -13,6 +13,7 @@
 // limitations under the License.
 
 pub mod acp;
+#[cfg(feature = "server")]
 pub mod common;
 pub mod compact;
 pub mod complete;

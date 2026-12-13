@@ -507,6 +507,32 @@ async fn malformed_open_handshake_stream_times_out() {
 	);
 }
 
+/// `session/new` waits for the agent's MCP servers, which may take longer than the
+/// handshake allows: an answer too late for the bounded wait is still read.
+#[tokio::test]
+async fn a_late_answer_ends_only_the_bounded_wait() {
+	const LIMIT: Duration = Duration::from_millis(25);
+	let answer_late = |id: u64| {
+		let (mut writer, reader) = tokio::io::duplex(128);
+		tokio::spawn(async move {
+			tokio::time::sleep(LIMIT * 4).await;
+			let line = format!("{}\n", json!({"jsonrpc": "2.0", "id": id, "result": {}}));
+			writer
+				.write_all(line.as_bytes())
+				.await
+				.expect("write the late response");
+		});
+		BufReader::new(reader).lines()
+	};
+
+	let mut lines = answer_late(1);
+	assert!(wait_for_response(&mut lines, 1, LIMIT).await.is_err());
+
+	let mut lines = answer_late(2);
+	let response = read_response(&mut lines, 2).await.expect("the late answer is read");
+	assert_eq!(response["id"], 2);
+}
+
 #[tokio::test]
 async fn non_json_and_blank_lines_are_skipped() {
 	let script = format!(

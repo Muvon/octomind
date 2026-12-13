@@ -19,9 +19,11 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::Command;
 use tokio::sync::watch;
 
-/// ACP children are local protocol servers and must answer each startup
-/// request promptly. Without a deadline, a silent or malformed child can keep
-/// a tap run or layer waiting forever while its stdout stays open.
+/// A started ACP agent answers `initialize` as soon as it knows its role, so one
+/// that stays silent or sends something else is given up on after this long.
+/// `session/new` has no limit of its own: it starts the role's MCP servers, each
+/// within that server's `timeout_seconds`, and the wait for it ends when the agent
+/// answers, exits or the run is cancelled.
 const ACP_HANDSHAKE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 
 /// `clientInfo.name` the ACP `initialize` of a delegated child carries. The child cannot tell an
@@ -248,7 +250,7 @@ async fn run_acp_peer(
 	)
 	.await?;
 
-	let session_resp = wait_for_response(&mut lines, 2, ACP_HANDSHAKE_TIMEOUT).await?;
+	let session_resp = read_response(&mut lines, 2).await?;
 	let session_id = session_resp.pointer("/result/sessionId").and_then(Value::as_str)
 		.ok_or_else(|| anyhow::anyhow!("No sessionId in session/new response"))?;
 	let session_id = session_id.to_string();
@@ -768,47 +770,52 @@ fn acp_prompt_params(session_id: &str, task: &str) -> Value {
 }
 
 /// Read lines until we find a JSON-RPC response with the given id, return it.
+async fn read_response<R>(lines: &mut tokio::io::Lines<R>, id: u64) -> Result<Value>
+where
+	R: tokio::io::AsyncBufRead + Unpin,
+{
+	loop {
+		let Some(line) = lines.next_line().await? else {
+			return Err(anyhow::anyhow!("Subprocess closed before response id={id}"));
+		};
+		if line.trim().is_empty() {
+			continue;
+		}
+		let msg: Value = match serde_json::from_str(&line) {
+			Ok(v) => v,
+			Err(_) => continue,
+		};
+		if msg.get("id").and_then(|i| i.as_u64()) == Some(id) {
+			if let Some(err) = msg.get("error") {
+				// `data` carries the agent's own explanation (e.g. which keys a
+				// agent is missing); `message` is only the JSON-RPC category.
+				let detail = err
+					.get("data")
+					.and_then(Value::as_str)
+					.or_else(|| err.get("message").and_then(Value::as_str));
+				return Err(match detail {
+					Some(detail) => anyhow::anyhow!("ACP error: {detail}"),
+					None => anyhow::anyhow!("ACP error: {err}"),
+				});
+			}
+			return Ok(msg);
+		}
+	}
+}
+
+/// [`read_response`], given up on after `timeout`.
 async fn wait_for_response<R>(lines: &mut tokio::io::Lines<R>, id: u64, timeout: std::time::Duration) -> Result<Value>
 where
 	R: tokio::io::AsyncBufRead + Unpin,
 {
-	let response = tokio::time::timeout(timeout, async {
-		loop {
-			let Some(line) = lines.next_line().await? else {
-				return Err(anyhow::anyhow!("Subprocess closed before response id={id}"));
-			};
-			if line.trim().is_empty() {
-				continue;
-			}
-			let msg: Value = match serde_json::from_str(&line) {
-				Ok(v) => v,
-				Err(_) => continue,
-			};
-			if msg.get("id").and_then(|i| i.as_u64()) == Some(id) {
-				if let Some(err) = msg.get("error") {
-					// `data` carries the agent's own explanation (e.g. which keys a
-					// agent is missing); `message` is only the JSON-RPC category.
-					let detail = err
-						.get("data")
-						.and_then(Value::as_str)
-						.or_else(|| err.get("message").and_then(Value::as_str));
-					return Err(match detail {
-						Some(detail) => anyhow::anyhow!("ACP error: {detail}"),
-						None => anyhow::anyhow!("ACP error: {err}"),
-					});
-				}
-				return Ok(msg);
-			}
-		}
-	})
-	.await;
-
-	response.map_err(|_| {
-		anyhow::anyhow!(
-			"Timed out waiting for ACP response id={id} after {:.0}s",
-			timeout.as_secs_f64()
-		)
-	})?
+	tokio::time::timeout(timeout, read_response(lines, id))
+		.await
+		.map_err(|_| {
+			anyhow::anyhow!(
+				"Timed out waiting for ACP response id={id} after {:.0}s",
+				timeout.as_secs_f64()
+			)
+		})?
 }
 
 /// Lifecycle tests for `run_acp_command` — drive it against a fake ACP server

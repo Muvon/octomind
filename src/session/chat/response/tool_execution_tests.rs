@@ -1792,7 +1792,9 @@ async fn test_a_handed_off_call_keeps_its_place_and_reports_as_a_job() {
 		assert!(first[0].async_call.is_none());
 		assert!(handed_off_calls());
 
-		// A later write waits for the handed-off one, as it would inside one round.
+		// A later write queues behind the handed-off one, as it would inside one
+		// round. The wait counts toward its own yield, so it is handed off too
+		// instead of holding the turn for as long as the first call runs.
 		let (second, _) = execute_tools_in_context(
 			vec![call("handedofffast", "w2")],
 			&mut context,
@@ -1803,7 +1805,8 @@ async fn test_a_handed_off_call_keeps_its_place_and_reports_as_a_job() {
 		.await
 		.expect("local tool execution");
 		assert_eq!(second.len(), 1);
-		assert_eq!(second[0].extract_content(), "fast done\n");
+		let queued = second[0].extract_content();
+		assert!(queued.starts_with("Still running in the background as job"), "{queued}");
 		crate::session::chat::response::tool_result_processor::add_tool_results(&first, &mut session, &config)
 			.expect("the notice joins the transcript");
 
@@ -1815,8 +1818,9 @@ async fn test_a_handed_off_call_keeps_its_place_and_reports_as_a_job() {
 		.await
 		.expect("the handed-off call ends");
 		let deliveries: Vec<_> = std::iter::from_fn(crate::session::inbox::try_pop_inbox_message).collect();
-		assert_eq!(deliveries.len(), 1, "{}", deliveries[0].content);
+		assert_eq!(deliveries.len(), 2, "{}", deliveries[0].content);
 		assert!(deliveries[0].content.contains("slow done"), "{}", deliveries[0].content);
+		assert!(deliveries[1].content.contains("fast done"), "{}", deliveries[1].content);
 
 		session
 			.add_inbox_batch(deliveries, &config, rx)
@@ -1840,6 +1844,81 @@ async fn test_a_handed_off_call_keeps_its_place_and_reports_as_a_job() {
 	})
 	.await;
 	assert_eq!(std::fs::read_to_string(&log).expect("order log"), "slow\nfast\n");
+	crate::session::async_tools_for_tests(None);
+}
+
+/// `monitor` stops a handed-off call while it runs: it does not queue behind
+/// the call it is asked to stop.
+#[tokio::test]
+#[serial_test::serial]
+#[cfg(unix)]
+async fn test_monitor_stops_a_handed_off_call_without_waiting_for_it() {
+	crate::session::async_tools_for_tests(Some(false));
+	let tmp = tempfile::tempdir().expect("tempdir");
+	write_local_tool(
+		tmp.path(),
+		"handedoffstuck",
+		"#!/bin/sh\n# @description Never ends in time.\nsleep 120\necho 'stuck done'\n",
+	);
+	let mut config = template_config();
+	config.mcp.async_yield_seconds = 1;
+	crate::session::context::with_session_id(TEST_SESSION.to_string(), async {
+		clear_session_work();
+		crate::session::context::init_session_services("assistant", Default::default());
+		crate::mcp::workdir::set_session_working_directory(tmp.path().to_path_buf());
+
+		let mut session = ChatSession::for_tests(Vec::new());
+		let mut processor = ToolProcessor::new();
+		let mut context = main_session_context(&mut session, &mut processor);
+		let (_tx, rx) = tokio::sync::watch::channel(false);
+		let (first, _) = execute_tools_in_context(
+			vec![crate::mcp::McpToolCall {
+				tool_name: "handedoffstuck".to_string(),
+				parameters: serde_json::json!({}),
+				tool_id: "w1".to_string(),
+			}],
+			&mut context,
+			&config,
+			Some(rx.clone()),
+			OutputMode::NonInteractive,
+		)
+		.await
+		.expect("local tool execution");
+		let notice = first[0].extract_content();
+		let key = notice.split('`').nth(1).expect("the notice names the job").to_string();
+		assert!(handed_off_calls());
+
+		let started = std::time::Instant::now();
+		let (stop, _) = execute_tools_in_context(
+			vec![crate::mcp::McpToolCall {
+				tool_name: "monitor".to_string(),
+				parameters: serde_json::json!({"action": "stop", "id": key}),
+				tool_id: "m1".to_string(),
+			}],
+			&mut context,
+			&config,
+			Some(rx.clone()),
+			OutputMode::NonInteractive,
+		)
+		.await
+		.expect("monitor execution");
+		assert!(
+			started.elapsed() < std::time::Duration::from_secs(10),
+			"monitor waited for the call it stops: {:?}",
+			started.elapsed()
+		);
+		assert!(!stop[0].is_error(), "{}", stop[0].extract_content());
+
+		tokio::time::timeout(std::time::Duration::from_secs(20), async {
+			while handed_off_calls() {
+				tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+			}
+		})
+		.await
+		.expect("the stopped call ends");
+		crate::session::context::cleanup_session(&TEST_SESSION.to_string());
+	})
+	.await;
 	crate::session::async_tools_for_tests(None);
 }
 

@@ -383,6 +383,7 @@ pub fn display_info(output: &CommandOutput) {
 		tokens_reasoning,
 		total_cost,
 		main_cost,
+		spend_windows,
 		tokens_per_second,
 		timing,
 		avg_tokens_per_compression,
@@ -405,7 +406,7 @@ pub fn display_info(output: &CommandOutput) {
 
 		// ── session ────────────────────────────────────────────────────
 		block_section_with("session", session_name);
-		let kw_sess = key_width(["title", "model", "tokens", "breakdown", "cost", "throughput"]);
+		let kw_sess = key_width(["title", "model", "tokens", "breakdown", "cost", "spend", "throughput"]);
 		if let Some(title) = crate::session::titles::get_session_meta(session_name).and_then(|m| m.title) {
 			block_row("title", &title.bright_white().to_string(), kw_sess);
 		}
@@ -440,6 +441,18 @@ pub fn display_info(output: &CommandOutput) {
 			None => "unknown".dimmed(),
 		};
 		block_row("cost", &format!("{} total · {} main", total_str, main_str), kw_sess);
+		block_row(
+			"spend",
+			&format!(
+				"{} last 24h {} {} last 7d {} {} this month",
+				format!("${:.5}", spend_windows.last_24h).bright_yellow(),
+				dot,
+				format!("${:.5}", spend_windows.last_7d).bright_yellow(),
+				dot,
+				format!("${:.5}", spend_windows.this_month).bright_yellow(),
+			),
+			kw_sess,
+		);
 		if *tokens_per_second > 0.0 {
 			let model_time = if timing.model_time_ms > 0 {
 				format!(" {} {} model time", dot, format_duration(timing.model_time_ms))

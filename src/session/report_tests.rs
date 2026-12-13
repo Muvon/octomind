@@ -373,3 +373,29 @@ fn project_of_reads_generated_names_and_keeps_custom_ones_whole() {
 	assert_eq!(project_of("tap-content-social-326a0b"), "tap-content-social-326a0b");
 	assert_eq!(project_of("release-notes"), "release-notes");
 }
+
+#[test]
+fn spent_since_subtracts_the_total_of_the_last_snapshot_before_each_moment() {
+	let dir = tempfile::tempdir().unwrap();
+	let log = dir.path().join("long.jsonl.zst");
+	let summary = crate::session::SessionInfo {
+		total_cost: 0.25,
+		..Default::default()
+	};
+	let rows = [
+		serde_json::json!({"type": "SUMMARY", "timestamp": 100, "session_info": summary}),
+		serde_json::json!({"type": "STATS", "timestamp": 1_000, "total_cost": 1.0}),
+		// A message row and a snapshot without a time say nothing about spend.
+		serde_json::json!({"role": "user", "content": "hi", "timestamp": 1_200}),
+		serde_json::json!({"type": "STATS", "timestamp": "soon", "total_cost": 9.0}),
+		serde_json::json!({"type": "STATS", "timestamp": 2_000, "total_cost": 3.0}),
+	];
+	for row in rows {
+		crate::session::append_to_session_file(&log, &row.to_string()).unwrap();
+	}
+
+	let spent = spent_since(&log, 4.5, [50, 500, 1_500, 2_500]).unwrap();
+	// Before the first snapshot: the whole total. Then the total minus what
+	// the SUMMARY, the first STATS and the last STATS had recorded.
+	assert_eq!(spent, [4.5, 4.25, 3.5, 1.5]);
+}

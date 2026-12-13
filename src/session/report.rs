@@ -586,6 +586,59 @@ impl SessionReport {
 	}
 }
 
+/// A row of the session log that carries the running cost: a `STATS` checkpoint
+/// holds the total itself, a `SUMMARY` holds it inside `session_info`.
+#[derive(serde::Deserialize)]
+struct CostSnapshot {
+	#[serde(default, deserialize_with = "crate::session::persistence::lenient")]
+	timestamp: Option<u64>,
+	#[serde(default)]
+	total_cost: Option<f64>,
+	#[serde(default)]
+	session_info: Option<SnapshotCost>,
+}
+
+#[derive(serde::Deserialize)]
+struct SnapshotCost {
+	total_cost: f64,
+}
+
+/// US dollars the session spent since each moment of `since` (unix seconds),
+/// given `total_cost`, its running total now.
+///
+/// The log holds the running total at every request boundary
+/// (`log_stats_checkpoint`) and at every save, so the spend since a moment is
+/// the total now minus the total of the last snapshot written before it. A
+/// moment earlier than the first snapshot gets the whole total.
+pub fn spent_since<const N: usize>(session_log: &Path, total_cost: f64, since: [u64; N]) -> Result<[f64; N]> {
+	let mut spent_before = [0.0_f64; N];
+	for line in crate::session::persistence::SessionLog::open(session_log)? {
+		let line = line?;
+		if !matches!(
+			crate::session::persistence::entry_kind(&line),
+			Some("STATS" | "SUMMARY")
+		) {
+			continue;
+		}
+		let snapshot: CostSnapshot = serde_json::from_str(&line)
+			.with_context(|| format!("cost snapshot malformed in {}", session_log.display()))?;
+		let cost = snapshot
+			.total_cost
+			.or(snapshot.session_info.map(|info| info.total_cost));
+		let (Some(written_at), Some(cost)) = (snapshot.timestamp, cost) else {
+			continue;
+		};
+		for (before, moment) in spent_before.iter_mut().zip(since) {
+			if written_at < moment {
+				// The total only grows; `max` keeps a snapshot a detached writer
+				// appended late from lowering it.
+				*before = before.max(cost);
+			}
+		}
+	}
+	Ok(spent_before.map(|before| total_cost - before))
+}
+
 #[cfg(test)]
 #[path = "report_tests.rs"]
 mod tests;

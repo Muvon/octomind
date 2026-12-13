@@ -254,6 +254,9 @@ Display comprehensive session statistics:
 
 - Token usage (input, output, cached, reasoning)
 - Total and main-model cost, recorded separately and preserved on resume
+- Spend of this session in the last 24 hours, the last 7 days and the current calendar month (local time), read from
+  the cost snapshots in the session log. Other clients get it as `spend_windows` with `last_24h`, `last_7d` and
+  `this_month`, in US dollars
 - Saved tap-agent history and reported usage; historical runs without a live handle are shown as unattached
 - Cache savings (tokens and accounting estimate)
 - Compression statistics (if compression has occurred)

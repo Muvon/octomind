@@ -85,6 +85,16 @@ pub struct PluginRows {
 	pub rows: Vec<crate::plugins::protocol::Row>,
 }
 
+/// US dollars the session spent in recent periods. A session can run for
+/// weeks, and its total alone does not say what it costs now.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct SpendWindows {
+	pub last_24h: f64,
+	pub last_7d: f64,
+	/// Since the local midnight that opened the current calendar month.
+	pub this_month: f64,
+}
+
 // Strongly-typed command outputs
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "command_type", rename_all = "snake_case")]
@@ -107,6 +117,7 @@ pub enum CommandOutput {
 		tokens_reasoning: u64,
 		total_cost: f64,
 		main_cost: Option<f64>,
+		spend_windows: SpendWindows,
 		cache_savings: f64,
 		tokens_per_second: f64,
 		timing: InfoTiming,

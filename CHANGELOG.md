@@ -1,5 +1,37 @@
 # Changelog
 
+## [0.79.1] - 2026-12-13
+
+Spending limits are checked before each model request; workflow input and graph validation, schedule edits, and MCP authentication and callbacks are fixed.
+
+### 🔧 Improvements & Optimizations
+
+- **workflow**: use a separate producer for graph condition.output pass case `2c62b66b`
+- **telemetry**: pass install context into classifier `5064661b`
+
+### 🐛 Bug Fixes & Stability
+
+- **session**: check spending limits before every model request of a turn `6a1627df`
+- **workflow**: resolve `input` in sources, conditions, and graph edges `6585a970`
+- **schedule**: update trigger_mode and validate idle/time edits `1c5ec77f`
+- **commands**: do not demand an optional API key in configure `2e4093e7`
+- **session**: record cost of discarded empty-completion attempts `ac52d6f8`
+- **acp**: host only this binary's own file name and free the id of an agent that panicked before start returns `60d01df5`
+- **mcp**: parse RFC 9110 Bearer challenges across WWW-Authenticate headers `5765912c`
+- **mcp**: honor callback_url path, IPv6 loopback, form decoding, and shutdown on timeout `1b478519`
+- **mcp**: avoid local_tool stdin/stdout pipe deadlock, sort discovery, and support multiline @param descriptions `bc5ec04d`
+- **oauth**: redact sensitive tokens in debug log for token exchange `524cbdfd`
+- **workflow**: reject count on a dynamic parallel template `1a4e3823`
+- **workflow**: reject unknown step refs in graph loop and conditional `d6767f06`
+
+### 📚 Documentation & Examples
+
+- **mcp**: clarify async tool hand-off behavior `151f5688`
+
+### 🔄 Other Changes
+
+3 maintenance, dependency, and tooling updates not listed individually.
+
 ## [0.79.0] - 2026-12-11
 
 Sessions surface spending and usage; async tools support handoff and waiting, eligible ACP agents run in-process, and telemetry reporting includes log-only mode.

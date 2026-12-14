@@ -452,3 +452,63 @@ fn used_since_subtracts_the_totals_of_the_snapshots_before_each_moment() {
 	assert_eq!(recent.main_cost, None);
 	assert_eq!(recent.cost, 1.5);
 }
+
+#[test]
+fn used_since_saturates_cost_when_resumed_totals_are_lower_than_snapshot() {
+	let dir = tempfile::tempdir().unwrap();
+	let log = dir.path().join("resumed.jsonl.zst");
+	write_log(
+		&log,
+		&[serde_json::json!({
+			"type": "STATS", "timestamp": 1_000, "total_cost": 5.0, "main_cost": 4.0,
+			"input_tokens": 500, "output_tokens": 100
+		})],
+	);
+	let now = UsageTotals {
+		cost: 2.0,
+		main_cost: Some(1.5),
+		input_tokens: 200,
+		output_tokens: 50,
+		..Default::default()
+	};
+
+	let [recent] = used_since(&log, now, [2_000]).unwrap();
+	assert_eq!(recent.cost, 0.0);
+	assert_eq!(recent.main_cost, Some(0.0));
+	assert_eq!(recent.input_tokens, 0);
+	assert_eq!(recent.output_tokens, 0);
+}
+
+#[test]
+fn used_since_returns_none_main_cost_when_earlier_spend_lacks_main_cost() {
+	let dir = tempfile::tempdir().unwrap();
+	let log = dir.path().join("legacy.jsonl.zst");
+	// Pre-main_cost snapshot recorded spend without a main_cost field.
+	write_log(
+		&log,
+		&[serde_json::json!({
+			"type": "STATS", "timestamp": 1_000, "total_cost": 5.0,
+			"input_tokens": 500, "output_tokens": 100
+		})],
+	);
+	let now = UsageTotals {
+		cost: 6.0,
+		main_cost: Some(6.0),
+		input_tokens: 600,
+		output_tokens: 120,
+		..Default::default()
+	};
+
+	let [recent] = used_since(&log, now, [2_000]).unwrap();
+	assert!((recent.cost - 1.0).abs() < f64::EPSILON);
+	assert_eq!(recent.main_cost, None);
+	assert_eq!(recent.input_tokens, 100);
+	assert_eq!(recent.output_tokens, 20);
+}
+
+#[test]
+fn truncate_request_handles_very_small_max_len() {
+	assert_eq!(SessionReport::truncate_request("abcdef", 3), "abc");
+	assert_eq!(SessionReport::truncate_request("abcdef", 2), "ab");
+	assert_eq!(SessionReport::truncate_request("abcdef", 0), "");
+}

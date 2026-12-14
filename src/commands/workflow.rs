@@ -60,12 +60,11 @@ pub async fn execute(args: &WorkflowArgs, config: &Config) -> Result<()> {
 	};
 
 	// Resolve source: an existing local file vs. a tap workflow name.
-	let path = PathBuf::from(target);
-	let (raw, from_tap) = if path.exists() {
+	let (raw, from_tap) = if let Some(path) = local_workflow_file(target) {
 		let raw = std::fs::read_to_string(&path).with_context(|| format!("failed to read {}", path.display()))?;
 		(raw, false)
 	} else if looks_like_path(target) {
-		bail!("workflow file not found: {}", path.display());
+		bail!("workflow file not found: {target}");
 	} else {
 		let (raw, source_tap) =
 			taps::fetch_workflow(target).with_context(|| format!("failed to fetch workflow '{target}' from taps"))?;
@@ -110,6 +109,14 @@ pub async fn execute(args: &WorkflowArgs, config: &Config) -> Result<()> {
 
 	execute_workflow(&wf, &input, config, args.format.as_deref()).await?;
 	Ok(())
+}
+
+/// The local file a workflow target names, if it names one. A directory is
+/// never a workflow file, so a bare name like `docs` must fall through to taps
+/// even when a `docs/` folder exists in the project (#242).
+fn local_workflow_file(target: &str) -> Option<PathBuf> {
+	let path = PathBuf::from(target);
+	path.is_file().then_some(path)
 }
 
 /// True when the argument is clearly meant as a filesystem path rather than a

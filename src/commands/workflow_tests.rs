@@ -595,3 +595,18 @@ async fn local_workflow_requires_input_via_stdin() {
 	let err = result.expect_err("empty stdin must be rejected");
 	assert!(err.to_string().contains("requires input via stdin"), "got: {err}");
 }
+
+#[test]
+fn a_directory_is_not_a_local_workflow_file() {
+	// #242: `octomind workflow docs` in a project with a `docs/` folder tried
+	// to read the folder as TOML ("Is a directory") instead of the tap.
+	let dir = tempdir().unwrap();
+	let folder = dir.path().join("docs");
+	std::fs::create_dir(&folder).unwrap();
+	assert!(local_workflow_file(folder.to_str().unwrap()).is_none());
+
+	let file = dir.path().join("wf.toml");
+	std::fs::write(&file, "name = \"x\"\n").unwrap();
+	assert_eq!(local_workflow_file(file.to_str().unwrap()), Some(file.clone()));
+	assert!(local_workflow_file(dir.path().join("absent.toml").to_str().unwrap()).is_none());
+}

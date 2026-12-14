@@ -307,7 +307,7 @@ impl SessionReport {
 		for (i, ctx) in contexts.iter().enumerate() {
 			let tool_calls: u32 = ctx.tools.values().sum();
 			let tools_used = Self::format_tools_used(&ctx.tools);
-			let cost_delta = ctx.cost_after - ctx.cost_before;
+			let cost_delta = clamp_non_negative(ctx.cost_after - ctx.cost_before);
 
 			// AI Time = API latency delta from STATS entries
 			let ai_time_ms = ctx.api_time_after.saturating_sub(ctx.api_time_before);
@@ -448,6 +448,8 @@ impl SessionReport {
 		let flat = flat.trim_end();
 		if flat.chars().count() <= max_len {
 			flat.to_string()
+		} else if max_len <= 3 {
+			flat.chars().take(max_len).collect()
 		} else {
 			let truncated: String = flat.chars().take(max_len - 3).collect();
 			format!("{}...", truncated)
@@ -619,15 +621,36 @@ impl UsageTotals {
 	/// What was used after `earlier`. Saturating: a log without a SUMMARY is
 	/// restored from its last checkpoint, which can hold less than an earlier one.
 	fn since(&self, earlier: &Self) -> Self {
+		let had_earlier_usage = earlier.cost > 0.0
+			|| earlier.input_tokens > 0
+			|| earlier.output_tokens > 0
+			|| earlier.cache_read_tokens > 0
+			|| earlier.cache_write_tokens > 0
+			|| earlier.reasoning_tokens > 0;
+		let main_cost = match (self.main_cost, earlier.main_cost) {
+			(Some(main), Some(prev)) => Some(clamp_non_negative(main - prev)),
+			// Without an earlier main_cost, subtracting 0 would attribute pre-window
+			// spend to this window when an older snapshot already recorded usage.
+			(Some(main), None) if !had_earlier_usage => Some(clamp_non_negative(main)),
+			_ => None,
+		};
 		Self {
-			cost: self.cost - earlier.cost,
-			main_cost: self.main_cost.map(|main| main - earlier.main_cost.unwrap_or(0.0)),
+			cost: clamp_non_negative(self.cost - earlier.cost),
+			main_cost,
 			input_tokens: self.input_tokens.saturating_sub(earlier.input_tokens),
 			output_tokens: self.output_tokens.saturating_sub(earlier.output_tokens),
 			cache_read_tokens: self.cache_read_tokens.saturating_sub(earlier.cache_read_tokens),
 			cache_write_tokens: self.cache_write_tokens.saturating_sub(earlier.cache_write_tokens),
 			reasoning_tokens: self.reasoning_tokens.saturating_sub(earlier.reasoning_tokens),
 		}
+	}
+}
+
+fn clamp_non_negative(value: f64) -> f64 {
+	if value > 0.0 {
+		value
+	} else {
+		0.0
 	}
 }
 

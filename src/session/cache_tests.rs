@@ -696,4 +696,30 @@ fn format_for_display_renders_empty_and_populated_states() {
 	assert!(text.contains("Active markers:"));
 	assert!(text.contains("Overall cache efficiency"));
 	assert!(text.contains("Session totals:"));
+	// 300 / 425 = 70.588...% -> 70.6% cache read, 29.4% processed.
+	assert!(text.contains("70.6"), "expected 70.6% in display output, got:\n{text}");
+	assert!(text.contains("29.4"), "expected 29.4% in display output, got:\n{text}");
+	assert!(
+		!text.contains("\u{1b}%"),
+		"percentage formatting must not truncate ANSI sequences:\n{text}"
+	);
+}
+
+#[test]
+fn format_for_display_saturates_uncached_token_count() {
+	let skewed = CacheStatistics {
+		content_markers: 0,
+		system_markers: 0,
+		tool_markers: 0,
+		total_cache_read_tokens: 300,
+		total_cache_write_tokens: 200,
+		total_input_tokens: 400,
+		total_output_tokens: 10,
+		current_non_cached_tokens: 0,
+		current_total_tokens: 400,
+		cache_efficiency: 75.0,
+	};
+	let text = skewed.format_for_display();
+	assert!(text.contains("75.0"), "expected 75.0% in display output, got:\n{text}");
+	assert!(text.contains("uncached"));
 }

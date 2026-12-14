@@ -76,6 +76,8 @@ Built for the work that keeps going after you leave:
 
 ```bash
 # Interactive
+
+[![Spark](https://spark.entire.vc/badges/muvon-octomind/spark.svg?style=flat&theme=orange&metric=none)](https://spark.entire.vc/tools/muvon-octomind?utm_source=github&utm_medium=readme&utm_campaign=badge&utm_content=flat-orange-none)
 octomind run developer
 
 # Non-interactive — CI, scripts, automation

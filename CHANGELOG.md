@@ -1,5 +1,34 @@
 # Changelog
 
+## [0.79.4] - 2026-12-15
+
+Resumed sessions show only visible messages, compression accounts for unparseable decision-call costs, and skill parsing handles whitespace, CRLF, and glob edge cases.
+
+### 🔧 Improvements & Optimizations
+
+- **session**: update usage fixtures and call formatting `59531d71`
+
+### 🐛 Bug Fixes & Stability
+
+- **session**: filter resumed-session context to visible messages `303e1ffc`
+- **compression**: record a billed decision call that fails to parse\n\nThe parse error dropped the call's usage, so the cost never reached the\nsession. The error now carries the usage, and each caller records it the\nway it records a successful call: the inline fold and the background fold\nthrough record_decision_usage (session total and compression stats), the\ndetached fold child through its accounting journal.\n\nThis replaces banking the cost in external_spend, which gave background\nfold spend no owner and still lost the detached child's spend. `ea2a84bb`
+- **compression**: count the decision call cost when the summary is unparseable `9d3143ea`
+- **skill**: accept fence lines with trailing whitespace `57936cfe`
+- **skill**: fix rule parsing, symbol word boundaries, relative grep globs, and CRLF frontmatter `8b4eb33b`
+- **session**: drop the unreachable short truncate_request branch `eb5c1bb5`
+- **session**: saturate usage window costs and fix cache percentage formatting `88ac6d96`
+
+### 📚 Documentation & Examples
+
+- **docs**: clarify documented integration and usage behavior `235f292a`
+- **use-cases**: document cross-session lesson recall `67e20641`
+- **docs**: refine Russian documentation wording `dd6788b7`
+- **docs**: add Russian-language project documentation `0ac6c597`
+
+### 🔄 Other Changes
+
+1 maintenance, dependency, and tooling update not listed individually.
+
 ## [0.79.3] - 2026-12-14
 
 Recent usage and spend windows appear in session info; failed turns notify plugins, per-call model pricing and ACP/OAuth/tap handling are fixed.

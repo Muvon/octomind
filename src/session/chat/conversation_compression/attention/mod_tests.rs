@@ -968,6 +968,31 @@ fn prior_summary_packet_strips_regenerated_file_context() {
 }
 
 #[test]
+fn prior_summary_packet_with_earlier_requests_prefix_strips_regrown_sections_without_name() {
+	let prior = message(
+		"assistant",
+		concat!(
+			"## EARLIER USER REQUESTS (history — already superseded, NOT the active task)\n",
+			"1. first ask\n\n",
+			"<conversation_summary id=\"old\">\n",
+			"<folded_state><unit refs=\"b:required\">keep this</unit></folded_state>\n",
+			"<file_context>\nSECRET STALE FILE BYTES\n</file_context>\n",
+			"<recall_index>\nb:unreferenced L1-2 — stale entry\n</recall_index>\n",
+			"</conversation_summary>"
+		),
+	);
+	let messages = vec![prior];
+	let packets = build_packets("session", &messages, "openrouter:test");
+	assert_eq!(packets[0].kind, PacketKind::PriorSummary);
+	let rendered = render_packet(&messages, &packets[0], usize::MAX);
+	assert!(rendered.contains("b:required"));
+	assert!(!rendered.contains("SECRET STALE FILE BYTES"));
+	assert!(!rendered.contains("<file_context>"));
+	assert!(!rendered.contains("b:unreferenced"));
+	assert!(!rendered.contains("<recall_index"));
+}
+
+#[test]
 fn pact_packet_includes_assistant_thinking() {
 	let mut assistant = message("assistant", "Selected the narrow fix.");
 	assistant.thinking = Some(serde_json::json!({

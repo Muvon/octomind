@@ -121,6 +121,39 @@ fn latest_analysis_findings_is_empty_without_a_summary() {
 }
 
 #[test]
+fn latest_analysis_findings_handles_earlier_user_requests_prefix() {
+	let mut prefixed = Message {
+		role: "assistant".to_string(),
+		name: Some(super::super::apply::COMPRESSION_MESSAGE_NAME.to_string()),
+		content: concat!(
+			"## EARLIER USER REQUESTS (history — already superseded, NOT the active task)\n",
+			"1. first ask\n\n",
+			"<conversation_summary id=\"s2\">\nbody\n",
+			"<analysis_findings>\n<finding>multi-turn finding</finding>\n</analysis_findings>\n",
+			"</conversation_summary>"
+		)
+		.to_string(),
+		..Default::default()
+	};
+	assert_eq!(
+		latest_analysis_findings(&[summary_message(&["stale"]), prefixed.clone()]),
+		vec!["multi-turn finding".to_string()]
+	);
+
+	// Even when the newer prefixed summary has no findings (and even without
+	// `name`), it must stop the search instead of resurrecting evicted entries
+	// from an older single-turn summary.
+	prefixed.name = None;
+	prefixed.content = concat!(
+		"## EARLIER USER REQUESTS (history — already superseded, NOT the active task)\n",
+		"1. first ask\n\n",
+		"<conversation_summary id=\"s3\">\nbody without findings\n</conversation_summary>"
+	)
+	.to_string();
+	assert!(latest_analysis_findings(&[summary_message(&["evicted"]), prefixed]).is_empty());
+}
+
+#[test]
 fn merge_latest_exact_dedupes_on_normalized_wording() {
 	let held = vec!["Rust  must  be   installed".to_string()];
 	let entries = vec![

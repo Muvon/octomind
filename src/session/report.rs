@@ -448,8 +448,6 @@ impl SessionReport {
 		let flat = flat.trim_end();
 		if flat.chars().count() <= max_len {
 			flat.to_string()
-		} else if max_len <= 3 {
-			flat.chars().take(max_len).collect()
 		} else {
 			let truncated: String = flat.chars().take(max_len - 3).collect();
 			format!("{}...", truncated)

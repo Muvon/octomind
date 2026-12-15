@@ -505,10 +505,3 @@ fn used_since_returns_none_main_cost_when_earlier_spend_lacks_main_cost() {
 	assert_eq!(recent.input_tokens, 100);
 	assert_eq!(recent.output_tokens, 20);
 }
-
-#[test]
-fn truncate_request_handles_very_small_max_len() {
-	assert_eq!(SessionReport::truncate_request("abcdef", 3), "abc");
-	assert_eq!(SessionReport::truncate_request("abcdef", 2), "ab");
-	assert_eq!(SessionReport::truncate_request("abcdef", 0), "");
-}

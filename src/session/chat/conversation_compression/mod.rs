@@ -764,6 +764,9 @@ async fn apply_fold_outcome(
 	let (summary, usage) = match outcome {
 		Ok(result) => result,
 		Err(error) => {
+			if !ctx.detached {
+				ai::record_decision_usage(session, ai::unparsed_usage(&error));
+			}
 			if crate::session::cancellation::is_cancelled(&error) {
 				crate::log_error!("Background fold cancelled before compression could be applied");
 			} else {
@@ -1477,7 +1480,8 @@ async fn check_and_compress_conversation_inner(
 		prepared.schema,
 		operation_rx,
 	)
-	.await?;
+	.await
+	.inspect_err(|error| ai::record_decision_usage(session, ai::unparsed_usage(error)))?;
 	finish_fold(session, config, ctx, summary, usage, force, force_done).await
 }
 

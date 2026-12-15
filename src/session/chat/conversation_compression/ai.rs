@@ -155,14 +155,38 @@ pub(super) async fn run_decision_call(
 			)
 		})
 	};
-	let summary = parsed.inspect_err(|_| {
-		// The provider billed this call, but the error path never hands `usage`
-		// to `record_decision_usage`: bank the cost so the session still pays it.
-		if let Some(cost) = usage.as_ref().and_then(|u| u.cost) {
-			crate::session::external_spend::record(cost);
-		}
+	let summary = parsed.map_err(|reason| {
+		anyhow::Error::new(UnparsedDecision {
+			usage: usage.clone(),
+			reason,
+		})
 	})?;
 	Ok((summary, usage))
+}
+
+/// A decision call the provider answered, and billed, with something that
+/// cannot be parsed. It carries the call's usage so every caller can still
+/// record what the call cost.
+#[derive(Debug)]
+struct UnparsedDecision {
+	usage: Option<crate::providers::TokenUsage>,
+	reason: anyhow::Error,
+}
+
+impl std::fmt::Display for UnparsedDecision {
+	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+		write!(f, "{:#}", self.reason)
+	}
+}
+
+impl std::error::Error for UnparsedDecision {}
+
+/// The usage of a decision call that failed only because its answer could not
+/// be parsed. `None` for a call that failed before the provider answered.
+pub(super) fn unparsed_usage(error: &anyhow::Error) -> Option<&crate::providers::TokenUsage> {
+	error
+		.downcast_ref::<UnparsedDecision>()
+		.and_then(|unparsed| unparsed.usage.as_ref())
 }
 
 /// The prompt/schema bundle a decision call needs — built in the foreground

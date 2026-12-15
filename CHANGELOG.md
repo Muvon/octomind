@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.79.6] - 2026-12-15
+
+Closed cancellation channels are no longer treated as cancellation.
+
+### 🐛 Bug Fixes & Stability
+
+- treat closed cancellation channels as non-cancellation `f07a3c92`
+
 ## [0.79.5] - 2026-12-15
 
 Activity rows no longer wrap in the TUI.

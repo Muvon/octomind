@@ -47,6 +47,8 @@ const SUMMARY_LABEL_WIDTH: usize = 24;
 /// Spenders listed when the spend list is open; the rest are summed.
 const SPEND_ROWS: usize = 8;
 const SPINNER_FRAMES: [char; 8] = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧'];
+/// Keys named on the activity row, the most needed first.
+const ACTIVITY_KEYS: [&str; 2] = ["Esc to interrupt", "Ctrl+S cost"];
 /// One spinner frame, as indicatif drew it before.
 pub(super) const SPINNER_FRAME: Duration = Duration::from_millis(100);
 
@@ -241,18 +243,27 @@ fn paint_row(cells: &[(String, Paint)]) -> String {
 
 fn activity_row(activity: &Activity, width: usize) -> String {
 	let frame = (activity.elapsed.as_millis() / SPINNER_FRAME.as_millis()) as usize % SPINNER_FRAMES.len();
-	let elapsed = if activity.elapsed.as_secs() > 0 {
-		format!(
-			"({} • Esc to interrupt • Ctrl+S cost)",
-			crate::session::chat::animation::format_elapsed_time(activity.elapsed)
-		)
-	} else {
-		"(Esc to interrupt • Ctrl+S cost)".to_string()
-	};
 	let lead = format!(" {} ", SPINNER_FRAMES[frame]);
-	let room = width.saturating_sub(text_width(&lead) + text_width(&elapsed) + 1);
-	let message = truncate(activity.message, room);
-	format!("{CYAN}{lead}{message} {DIM}{elapsed}{RESET}")
+	let mut details = Vec::new();
+	if activity.elapsed.as_secs() > 0 {
+		details.push(crate::session::chat::animation::format_elapsed_time(activity.elapsed));
+	}
+	details.extend(ACTIVITY_KEYS.map(str::to_string));
+
+	// A row that wraps is erased only in part, so every spinner frame would
+	// leave a line behind: in a narrow window the details give way, last first.
+	let room = width.saturating_sub(1 + text_width(&lead));
+	let mut tail = format!(" ({})", details.join(" • "));
+	while !tail.is_empty() && text_width(&tail) >= room {
+		details.pop();
+		tail = if details.is_empty() {
+			String::new()
+		} else {
+			format!(" ({})", details.join(" • "))
+		};
+	}
+	let message = truncate(activity.message, room - text_width(&tail));
+	format!("{CYAN}{lead}{message}{DIM}{tail}{RESET}")
 }
 
 /// One dim row naming every background job with its running time, or, with

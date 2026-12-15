@@ -677,6 +677,9 @@ impl Screen {
 		if self.drawn_rows == 0 {
 			return;
 		}
+		// Output can arrive before the resize event does, so the width is read
+		// here rather than taken from that event.
+		self.reflow(terminal_size().0);
 		if self.cursor_row > 0 {
 			let _ = queue!(out, cursor::MoveUp(self.cursor_row as u16));
 		}
@@ -813,10 +816,10 @@ impl Screen {
 		self.drawn_at = Instant::now();
 	}
 
-	/// The window changed to `width` columns and the terminal re-wrapped the
-	/// live area: find the cursor's row again so the next erase reaches the
-	/// area's top instead of leaving rows of it behind.
-	pub(super) fn reflow(&mut self, width: usize) {
+	/// The terminal re-wraps the live area when the window changes width: find
+	/// the cursor's row at `width` columns, so an erase reaches the area's top
+	/// instead of leaving rows of it behind.
+	fn reflow(&mut self, width: usize) {
 		if self.drawn_rows > 0 {
 			self.cursor_row = render::cursor_row_at(&self.drawn_widths, self.cursor_line, self.cursor_col, width);
 		}

@@ -622,6 +622,24 @@ fn reflow_finds_the_cursor_row_again_after_the_terminal_re_wrapped_it() {
 }
 
 #[test]
+fn an_erase_reaches_the_top_of_an_area_the_terminal_re_wrapped() {
+	let mut screen = screen();
+	// Drawn as two rows in a wider window; at the width now, the first line
+	// takes two rows and the cursor sits one row lower than it was drawn.
+	screen.drawn_rows = 2;
+	screen.drawn_widths = vec![terminal_size().0 * 2, 4];
+	screen.cursor_line = 1;
+	screen.cursor_col = 4;
+	screen.cursor_row = 1;
+
+	let mut erased = Vec::new();
+	screen.erase(&mut erased);
+	let mut expected = Vec::new();
+	queue!(expected, cursor::MoveUp(2)).expect("a buffer takes the sequence");
+	assert!(erased.starts_with(&expected), "{erased:?}");
+}
+
+#[test]
 fn a_printed_line_ends_the_held_output() {
 	let mut screen = screen();
 	screen.write(Stream::Stdout, "held");

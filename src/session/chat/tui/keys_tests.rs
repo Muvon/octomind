@@ -569,7 +569,7 @@ fn a_question_mark_after_whitespace_is_help_too() {
 }
 
 #[test]
-fn a_resize_reflows_the_area_and_other_events_change_nothing() {
+fn a_resize_and_a_focus_change_leave_the_text_alone() {
 	let (mut screen, _submissions) = screen();
 	type_text(&mut screen, "hello");
 	handle(&mut screen, Event::Resize(40, 20));

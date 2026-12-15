@@ -80,7 +80,6 @@ pub(super) fn handle(screen: &mut Screen, event: Event) -> Vec<Effect> {
 	let mut effects = Vec::new();
 	match event {
 		Event::Paste(text) => effects.push(Effect::Clipboard(Some(text))),
-		Event::Resize(columns, _) => screen.reflow(usize::from(columns)),
 		Event::Key(key) if key.kind != KeyEventKind::Release => {
 			if screen.question.is_some() {
 				question_key(screen, key);

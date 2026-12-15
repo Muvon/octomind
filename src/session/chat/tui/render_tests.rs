@@ -104,6 +104,36 @@ fn activity_and_queued_messages_sit_above_the_box() {
 }
 
 #[test]
+fn the_activity_row_never_wraps() {
+	for width in PROMPT_WIDTH + 1..=80 {
+		for secs in [0, 2, 3_725] {
+			let mut v = view("", 0, width);
+			v.activity = Some(Activity {
+				message: "Reading a file with a long name …",
+				elapsed: Duration::from_secs(secs),
+			});
+			let row = &frame(&v).lines[0];
+			assert!(output_width(row) < width, "{width} columns, {secs}s: {row:?}");
+		}
+	}
+}
+
+#[test]
+fn a_narrow_activity_row_drops_the_key_hints_before_the_timer() {
+	let row_at = |width| {
+		let mut v = view("", 0, width);
+		v.activity = Some(Activity {
+			message: "Working …",
+			elapsed: Duration::from_secs(2),
+		});
+		plain(&frame(&v)).remove(0)
+	};
+	assert_eq!(row_at(60), " ⠼ Working … (2s • Esc to interrupt • Ctrl+S cost)");
+	assert_eq!(row_at(39), " ⠼ Working … (2s • Esc to interrupt)");
+	assert_eq!(row_at(20), " ⠼ Working … (2s)");
+}
+
+#[test]
 fn many_queued_messages_are_counted() {
 	let mut v = view("", 0, 60);
 	v.queued = vec![

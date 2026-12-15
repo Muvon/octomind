@@ -319,7 +319,6 @@ if that file exists. The scripts:
 
 - Run in order, via `bash`, **on every resolution** of an agent tag (not just the first run) — they must be
   **idempotent**: exit `0` immediately if the tool is already installed, non-zero to abort.
-
 - Run **after** `{{INPUT}}`/`{{ENV}}` placeholder resolution and **before** MCP initialization.
 - Execution contract: stdin is null, stdout is suppressed (reserved for Octomind), stderr is captured and reported in
   the error message on failure; exit `0` = ok, non-zero = abort with an error.

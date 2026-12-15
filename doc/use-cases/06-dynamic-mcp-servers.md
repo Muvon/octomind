@@ -196,7 +196,6 @@ The config directory is `~/.local/share/octomind/config` on macOS/Linux and `%LO
 If `OCTOMIND_DATA_DIR` is set, it is `$OCTOMIND_DATA_DIR/config`. `persist` always writes there, even when
 `OCTOMIND_CONFIG_PATH` makes startup load a different directory. Use the normal data directory when testing persistence:
 
-
 ```bash
 OCTOMIND_DATA_DIR="$PWD/.octomind-data" octomind run assistant
 ```

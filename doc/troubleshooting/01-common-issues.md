@@ -260,6 +260,7 @@ its namespace has.
 ```bash
 octomind tap            # list active taps (no URL = list mode)
 ```
+
 The built-in default tap (`muvon/tap`) is always present as the last fallback,
 but resolving a tag still requires its manifest and dependencies to be available.
 For a repository you own, substitute its real owner and tap name:
@@ -439,6 +440,7 @@ Landlock requires kernel 5.13+:
 ```bash
 uname -r  # Check kernel version
 ```
+
 On older kernels the sandbox runs in best-effort mode and logs a warning instead
 of failing.
 

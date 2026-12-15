@@ -129,7 +129,7 @@ Apply that rule to a proposed cleanup of customer_label. Explain the constraint 
 /exit
 ```
 
-На macOS и Linux каталог данных Besydr по умолчанию — `~/__BESYDR_DIR__`. В этом упражнении уроки с областью действия
+На macOS и Linux каталог данных Besydr по умолчанию — `~/.local/share/besydr`. В этом упражнении уроки с областью действия
 лежат в `learning/octomind-learning-demo/memory_demo/`, глобальные уроки — в `learning/_/`. `BESYDR_DATA_DIR`
 переносит каталог данных Besydr. `OCTOMIND_DATA_DIR` и переопределение пути к конфигурации, использованное здесь,
 его не переносят.
@@ -141,7 +141,7 @@ python3 - <<'PY'
 import os
 from pathlib import Path
 
-root = Path(os.environ.get("BESYDR_DATA_DIR", str(Path.home() / "__BESYDR_DIR__")))
+root = Path(os.environ.get("BESYDR_DATA_DIR", str(Path.home() / ".local/share/besydr")))
 scoped = root / "learning" / Path.cwd().name / "memory_demo"
 global_rules = root / "learning" / "_"
 for directory in (scoped, global_rules):

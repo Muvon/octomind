@@ -145,13 +145,13 @@ For each `[[mcp.servers]]` block in the resolved capability's `<provider>.toml`:
 1. Compute a per-server tool filter from the capability's `allowed_tools` — namespace prefixes (`playwright:*`) are
   stripped to bare names (`*`); patterns scoped to other servers are dropped.
 2. Branch on whether the server is already in the role's **static** config:
-  - **Already static** (the agent manifest’s `capabilities = [...]` brought it in at boot): the server is already
-  running, so we don't re-register it. Instead we extend the role's effective per-server filter via
-  `runtime_overlay::set_capability_extras` and register this cap's named tools in the global tool map so dispatch can
-  route them. Because the server belongs to the role, eviction never tears it down — only this cap's overlay-added tools
-  are stripped.
-  - **Fully dynamic** (the cap brought the server in at runtime): register it with the dynamic registry and
-  `dynamic::enable_server` connects it, fetches its tool list, applies the filter, and registers the resulting tools.
+   - **Already static** (the agent manifest’s `capabilities = [...]` brought it in at boot): the server is already
+     running, so we don't re-register it. Instead we extend the role's effective per-server filter via
+     `runtime_overlay::set_capability_extras` and register this cap's named tools in the global tool map so dispatch can
+     route them. Because the server belongs to the role, eviction never tears it down — only this cap's overlay-added tools
+     are stripped.
+   - **Fully dynamic** (the cap brought the server in at runtime): register it with the dynamic registry and
+     `dynamic::enable_server` connects it, fetches its tool list, applies the filter, and registers the resulting tools.
 3. The capability is recorded in the active set with its `(server, tools)` records. Only direct mode records `last_used`.
 
 Capabilities with no `[[mcp.servers]]` block but a non-empty `[deps].require` list are toolchain capabilities (e.g.

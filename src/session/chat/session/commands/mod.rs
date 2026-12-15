@@ -85,6 +85,16 @@ pub struct PluginRows {
 	pub rows: Vec<crate::plugins::protocol::Row>,
 }
 
+/// What the session used in recent periods. A session can run for weeks, and
+/// its totals alone do not say what it uses now.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct SessionUsageWindows {
+	pub last_24h: crate::session::report::UsageTotals,
+	pub last_7d: crate::session::report::UsageTotals,
+	/// Since the local midnight that opened the current calendar month.
+	pub this_month: crate::session::report::UsageTotals,
+}
+
 // Strongly-typed command outputs
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "command_type", rename_all = "snake_case")]
@@ -107,6 +117,7 @@ pub enum CommandOutput {
 		tokens_reasoning: u64,
 		total_cost: f64,
 		main_cost: Option<f64>,
+		usage_windows: SessionUsageWindows,
 		cache_savings: f64,
 		tokens_per_second: f64,
 		timing: InfoTiming,

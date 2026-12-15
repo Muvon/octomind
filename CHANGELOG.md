@@ -1,5 +1,36 @@
 # Changelog
 
+## [0.79.3] - 2026-12-14
+
+Recent usage and spend windows appear in session info; failed turns notify plugins, per-call model pricing and ACP/OAuth/tap handling are fixed.
+
+### ✨ New Features & Enhancements
+
+- **session**: show recent usage in /info `8e2dab0d`
+- **session**: show recent spend windows in session info `27d7134b`
+
+### 🔧 Improvements & Optimizations
+
+- **tool-execution**: initialize an isolated tool map for monitor test `4dc2293a`
+
+### 🐛 Bug Fixes & Stability
+
+- **session**: notify plugins when a turn fails `6ca4c1c9`
+- **session**: price usage against each call's model `0c10f500`
+- fix ACP, OAuth, and tap run handling `b235ee6b`
+
+## [0.79.2] - 2026-12-13
+
+Non-yielding tool calls now skip detached-job waits.
+
+### 🔧 Improvements & Optimizations
+
+- **tool-execution**: test queued handoffs and nonblocking monitor stops `496e6571`
+
+### 🐛 Bug Fixes & Stability
+
+- **tool-execution**: skip detached-job waits for non-yielding calls `3d6336ca`
+
 ## [0.79.1] - 2026-12-13
 
 Spending limits are checked before each model request; workflow input and graph validation, schedule edits, and MCP authentication and callbacks are fixed.

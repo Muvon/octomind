@@ -71,10 +71,6 @@ pub struct OAuthConfig {
 	#[serde(skip_serializing_if = "Option::is_none")]
 	pub state: Option<String>,
 
-	/// Token refresh buffer in seconds before expiry.
-	#[serde(default = "default_refresh_buffer")]
-	pub refresh_buffer_seconds: u64,
-
 	/// Protected resource identifier (RFC 9728 §2.1). Sent as the `resource`
 	/// parameter in authorization and token requests so the authorization
 	/// server can issue audience-scoped tokens.
@@ -82,9 +78,8 @@ pub struct OAuthConfig {
 	pub resource: Option<String>,
 }
 
-fn default_refresh_buffer() -> u64 {
-	300
-}
+/// How long before its expiry a stored access token is renewed.
+const REFRESH_BUFFER_SECONDS: u64 = 300;
 
 impl OAuthConfig {
 	/// Creates a new OAuthConfig with all required fields.
@@ -104,7 +99,6 @@ impl OAuthConfig {
 			callback_url,
 			scopes,
 			state: None,
-			refresh_buffer_seconds: default_refresh_buffer(),
 			resource: None,
 		}
 	}
@@ -146,10 +140,6 @@ impl OAuthConfig {
 			if scope.trim().is_empty() {
 				return Err("OAuth scopes cannot contain empty strings".to_string());
 			}
-		}
-
-		if self.refresh_buffer_seconds < 60 {
-			return Err("OAuth refresh_buffer_seconds must be at least 60 seconds".to_string());
 		}
 
 		Ok(())
@@ -235,8 +225,17 @@ pub enum TokenMode {
 	ForceRefresh,
 }
 
+/// The stored access token, unless there is none or it is inside its refresh window.
+async fn stored_access_token(server_name: &str) -> Result<Option<String>, anyhow::Error> {
+	let metadata = get_valid_token(server_name, REFRESH_BUFFER_SECONDS)
+		.await
+		.map_err(|e| anyhow::anyhow!("Failed to check token: {}", e))?;
+	Ok(metadata.map(|metadata| metadata.access_token))
+}
+
 /// Gets an access token for the given OAuth configuration and server name.
-/// Uses a per-server lock to prevent concurrent OAuth flows.
+/// A stored token outside its refresh window is returned at once. A renewal or a
+/// sign-in runs once per server: whoever asks meanwhile waits for it and gets its token.
 ///
 /// # Arguments
 /// * `discover` - Cached RFC 9728 discovery for this server
@@ -247,10 +246,27 @@ pub async fn get_access_token<F: std::future::Future<Output = anyhow::Result<OAu
 	mode: TokenMode,
 	discover: impl Fn() -> F,
 ) -> Result<Option<String>, anyhow::Error> {
+	// Agent processes that start together all ask at once. A token that needs no
+	// renewal is only read, so none of them takes the lock or asks the network.
+	if mode != TokenMode::ForceRefresh {
+		if let Some(access_token) = stored_access_token(server_name).await? {
+			return Ok(Some(access_token));
+		}
+	}
+
 	// One OAuth flow or refresh per server at a time
 	let lock = server_lock(server_name).await;
 	let _guard = lock.lock().await;
 	let _file = token_store::lock_server(server_name).await?;
+
+	// Whoever held the lock may have renewed the token. Then nothing is left to do,
+	// discovery included: a caller that waited must not pay a network round trip
+	// of its own while the next one waits behind it.
+	if mode != TokenMode::ForceRefresh {
+		if let Some(access_token) = stored_access_token(server_name).await? {
+			return Ok(Some(access_token));
+		}
+	}
 
 	let config = match discover().await {
 		Ok(config) => config,
@@ -259,27 +275,6 @@ pub async fn get_access_token<F: std::future::Future<Output = anyhow::Result<OAu
 			return Ok(None);
 		}
 	};
-
-	// Check for valid token again after acquiring lock (another thread might have completed OAuth)
-	if mode != TokenMode::ForceRefresh {
-		crate::log_debug!(
-			"🔍 GET_ACCESS_TOKEN: Checking for existing valid token for server_name='{}'",
-			server_name
-		);
-		let valid_token = get_valid_token(server_name, config.refresh_buffer_seconds)
-			.await
-			.map_err(|e| anyhow::anyhow!("Failed to check token: {}", e))?;
-
-		if let Some(metadata) = valid_token {
-			crate::log_debug!(
-				"✅ GET_ACCESS_TOKEN: Found valid token, token_prefix='{}...'",
-				metadata.access_token.chars().take(10).collect::<String>()
-			);
-			return Ok(Some(metadata.access_token));
-		} else {
-			crate::log_debug!("⚠️  GET_ACCESS_TOKEN: No valid token found, trying refresh before OAuth flow");
-		}
-	}
 
 	// A stored refresh token renews the access token without the user; only a
 	// missing or rejected refresh token needs the browser sign-in.
@@ -382,8 +377,8 @@ async fn refresh_stored_token(config: &OAuthConfig, server_name: &str) -> Result
 }
 
 /// Checks if a server is authenticated.
-pub async fn is_authenticated(server_name: &str, refresh_buffer_seconds: u64) -> bool {
-	get_valid_token(server_name, refresh_buffer_seconds)
+pub async fn is_authenticated(server_name: &str) -> bool {
+	get_valid_token(server_name, REFRESH_BUFFER_SECONDS)
 		.await
 		.map(|m| m.is_some())
 		.unwrap_or(false)

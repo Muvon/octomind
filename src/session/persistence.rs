@@ -274,7 +274,7 @@ struct ParsedLogLines {
 
 /// Field value when it has the expected type, `None` otherwise: one odd field
 /// in a log entry must not fail the whole resume.
-fn lenient<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
+pub(super) fn lenient<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
 where
 	D: Deserializer<'de>,
 	T: DeserializeOwned,

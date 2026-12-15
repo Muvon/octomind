@@ -383,6 +383,7 @@ pub fn display_info(output: &CommandOutput) {
 		tokens_reasoning,
 		total_cost,
 		main_cost,
+		usage_windows,
 		tokens_per_second,
 		timing,
 		avg_tokens_per_compression,
@@ -451,6 +452,18 @@ pub fn display_info(output: &CommandOutput) {
 				&format!("{:.1} tok/s{}", tokens_per_second, model_time),
 				kw_sess,
 			);
+		}
+
+		// ── recent usage ───────────────────────────────────────────────
+		block_section("recent usage");
+		let usage_rows = [
+			("last 24h", &usage_windows.last_24h),
+			("last 7d", &usage_windows.last_7d),
+			("this month", &usage_windows.this_month),
+		];
+		let kw_usage = key_width(usage_rows.iter().map(|(period, _)| *period));
+		for (period, usage) in usage_rows {
+			block_row(period, &usage_window_row(usage), kw_usage);
 		}
 
 		// ── timing ─────────────────────────────────────────────────────
@@ -716,6 +729,30 @@ pub fn display_info(output: &CommandOutput) {
 		block_close_ok("/info", Some(session_name));
 		println!();
 	}
+}
+
+/// One period of `/info`'s recent usage, in the words of the session's cost
+/// and breakdown rows.
+fn usage_window_row(usage: &crate::session::report::UsageTotals) -> String {
+	use crate::session::chat::session::utils::format_number;
+
+	let dot = "·".bright_black();
+	let main = match usage.main_cost {
+		Some(cost) => format!("${cost:.5}").bright_yellow(),
+		None => "unknown".dimmed(),
+	};
+	format!(
+		"{} total {} {} main {} {} in {} {} out {} {} cache rd",
+		format!("${:.5}", usage.cost).bright_yellow(),
+		dot,
+		main,
+		dot,
+		format_number(usage.input_tokens).bright_blue(),
+		dot,
+		format_number(usage.output_tokens).bright_green(),
+		dot,
+		format_number(usage.cache_read_tokens).bright_magenta(),
+	)
 }
 
 fn info_timing_rows(timing: &super::InfoTiming) -> Vec<(&'static str, String)> {

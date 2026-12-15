@@ -335,6 +335,18 @@ impl TurnTimingStats {
 	}
 }
 
+/// Cost of the session's main calls by part, from the reference price of the
+/// model each call used. Calls to a model without a reference price add nothing.
+#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
+pub struct PricedUsage {
+	pub input: f64,
+	pub output: f64,
+	pub cache_write: f64,
+	pub cache_read: f64,
+	/// What the cache reads would have cost at the input price, minus what they cost.
+	pub cache_savings: f64,
+}
+
 #[derive(Serialize, Deserialize, Debug, Clone, Default)]
 pub struct SessionInfo {
 	pub name: String,
@@ -355,6 +367,10 @@ pub struct SessionInfo {
 	/// None means the historical main cost was not recorded or a call was unpriced.
 	#[serde(default)]
 	pub main_cost: Option<f64>,
+	/// The main calls' cost by part. Each call is priced for the model that
+	/// made it, so a model switch does not reprice the calls before it.
+	#[serde(default)]
+	pub priced_usage: PricedUsage,
 	/// Durable metadata and last reported usage; runtime handles are never restored.
 	#[serde(default)]
 	pub agent_runs: Vec<tap_runs::TapJobInfo>,

@@ -623,7 +623,27 @@ async fn handle_run(call: &McpToolCall, config: &Config) -> Result<McpToolResult
 
 	let workdir_path = std::path::PathBuf::from(&workdir);
 	let session_id = crate::session::context::current_session_id();
-	let resume = launch.is_none();
+	// A run whose agent never created its session (it failed at the handshake) has
+	// nothing to load: it starts again under the same id.
+	let resume = if launch.is_some() {
+		false
+	} else {
+		match run_has_session(&id) {
+			Ok(has_session) => has_session,
+			Err(error) => {
+				let error = format!("Cannot look up the session of run {id}: {error:#}");
+				if let Err(finish_error) = tap_runs::finish_run(&id, &status, TapJobStatus::Failed, Some(error.clone()))
+				{
+					crate::log_error!("Tap run {}: failed to publish terminal status: {}", id, finish_error);
+				}
+				return Ok(McpToolResult::error(
+					call.tool_name.clone(),
+					call.tool_id.clone(),
+					error,
+				));
+			}
+		}
+	};
 	let context_grant = (|| -> Result<Option<delegation::ActiveGrant>> {
 		let Some(parent) = &session_id else { return Ok(None) };
 		match launch {
@@ -839,6 +859,10 @@ fn format_job_info(j: &TapJobInfo) -> serde_json::Value {
 	info
 }
 
+/// Whether the agent of run `id` ever wrote its session.
+fn run_has_session(id: &str) -> Result<bool> {
+	Ok(crate::session::logger::get_session_log_file(id)?.try_exists()?)
+}
 #[cfg(test)]
 #[path = "tap_inline_tests.rs"]
 mod inline_tests;

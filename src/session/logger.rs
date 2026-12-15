@@ -165,6 +165,8 @@ pub fn log_stats_checkpoint(session_file: &std::path::Path, info: &crate::sessio
 	let entry = serde_json::json!({
 		"type": "STATS",
 		"timestamp": get_timestamp(),
+		// Which model the totals grew under, so use can later be split by model.
+		"model": info.model,
 		"total_cost": info.total_cost,
 		"main_cost": info.main_cost,
 		"agent_runs": info.agent_runs,

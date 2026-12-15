@@ -487,7 +487,6 @@ pub fn build_oauth_config_from_metadata(
 		callback_url: "http://localhost:34567/oauth/callback".to_string(),
 		scopes,
 		state: None,
-		refresh_buffer_seconds: 300,
 		resource: Some(resource_metadata.resource.clone()),
 	}
 }

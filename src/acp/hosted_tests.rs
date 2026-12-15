@@ -305,3 +305,58 @@ async fn a_panic_before_serving_frees_its_scope_before_start_returns() {
 	assert!(claim(&scope.to_string()), "the scope is immediately reusable");
 	release(&scope.to_string());
 }
+
+/// The role's MCP servers start with its first session, so one that takes its time
+/// does not hold back the answer to `initialize`. `sleep` stands in for such a
+/// server, which is why the test is Unix-only.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+#[serial]
+async fn initialize_is_answered_before_the_roles_servers_start() {
+	use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
+	const SERVER_STAYS_SILENT_SECONDS: u64 = 600;
+	const ANSWER_WITHIN: std::time::Duration = std::time::Duration::from_secs(10);
+	let _data = SharedDataDir::new();
+	let dir = tempfile::tempdir().expect("tempdir");
+	let scope = "hosted-tests-initialize-first";
+	let config = || {
+		let mut config = agent_config();
+		config.mcp.servers.push(crate::config::McpServerConfig::Stdin {
+			name: "stays-silent".to_string(),
+			command: "sleep".to_string(),
+			args: vec![SERVER_STAYS_SILENT_SECONDS.to_string()],
+			timeout_seconds: SERVER_STAYS_SILENT_SECONDS,
+			tools: vec![],
+			env: std::collections::HashMap::new(),
+			cwd: None,
+			auto_bind: Some(vec!["assistant".to_string()]),
+		});
+		Ok(config)
+	};
+	let (mut agent, mut writer, reader) = Agent::start(assistant_command(scope, dir.path()), config)
+		.await
+		.expect("the agent starts")
+		.expect("the agent is served in this process");
+
+	let initialize = serde_json::json!({
+		"jsonrpc": "2.0",
+		"id": 1,
+		"method": "initialize",
+		"params": {"protocolVersion": 1, "clientCapabilities": {}}
+	});
+	writer
+		.write_all(format!("{initialize}\n").as_bytes())
+		.await
+		.expect("send initialize");
+	let mut lines = tokio::io::BufReader::new(reader).lines();
+	let answer = tokio::time::timeout(ANSWER_WITHIN, lines.next_line())
+		.await
+		.expect("initialize is answered while the role's server has not started")
+		.expect("read the answer")
+		.expect("the agent answers");
+	let answer: serde_json::Value = serde_json::from_str(&answer).expect("a JSON-RPC response");
+	assert_eq!(answer["id"], 1);
+	assert!(answer.get("result").is_some(), "{answer}");
+
+	agent.stopped().await;
+}

@@ -480,7 +480,6 @@ fn test_build_oauth_config_defaults() {
 	assert_eq!(config.authorization_url, "https://auth.example.com/oauth/authorize");
 	assert_eq!(config.token_url, "https://auth.example.com/oauth/token");
 	assert_eq!(config.callback_url, "http://localhost:34567/oauth/callback");
-	assert_eq!(config.refresh_buffer_seconds, 300);
 	assert!(config.state.is_none());
 	assert_eq!(config.resource.as_deref(), Some("https://api.example.com"));
 }

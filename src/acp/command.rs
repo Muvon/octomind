@@ -110,7 +110,7 @@ pub async fn resolve_role(args: &AcpArgs, config: &Config) -> Result<(Config, St
 }
 
 /// What an agent serves when its role cannot start (a missing INPUT/ENV value, an
-/// unknown tag, a server that fails): the base configuration, the tag it was asked
+/// unknown tag): the base configuration, the tag it was asked
 /// for, and the reason. The agent answers every session request with that reason,
 /// because a client that only saw the connection close could not tell what failed.
 pub fn failed_start(args: &AcpArgs, config: &Config, error: &anyhow::Error) -> (Config, String, Option<String>) {

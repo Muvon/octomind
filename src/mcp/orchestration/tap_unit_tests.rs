@@ -319,6 +319,20 @@ fn generate_id_formats_role_slug_with_scoped_sequence() {
 	);
 }
 
+/// A run that failed before its agent wrote a session has nothing to resume.
+#[test]
+#[serial_test::serial]
+fn a_run_has_a_session_once_its_file_is_written() {
+	let _data = crate::directories::test_support::SharedDataDir::new();
+	let id = tap_runs::generate_id("developer").unwrap();
+	assert!(!run_has_session(&id).unwrap());
+
+	let file = crate::session::logger::get_session_log_file(&id).unwrap();
+	std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+	std::fs::write(&file, b"").unwrap();
+	assert!(run_has_session(&id).unwrap());
+}
+
 // ---------------------------------------------------------------------------
 // handle_run — fresh run and resume both reach a terminal state
 // ---------------------------------------------------------------------------

@@ -248,17 +248,16 @@ impl CostTracker {
 		println!();
 	}
 
-	/// Display detailed cost breakdown using real per-token pricing.
+	/// Display the cost line: the session total, then its parts.
 	///
-	/// Looks up the model's pricing tuple (input / output / cache_write / cache_read
-	/// per 1M tokens) from octolib's reference pricing table and computes each line
-	/// item from the actual tracked token counts. The "saved" figure is the genuine
-	/// difference between what cache reads would have cost at the full input rate
-	/// vs. what they actually cost at the cache-read rate -- not an estimate.
+	/// The parts are the sums kept per call in `priced_usage`, each call priced
+	/// for the model that made it. The "saved" figure is what cache reads would
+	/// have cost at the full input rate minus what they cost at the cache-read
+	/// rate.
 	///
-	/// If the model isn't in the pricing table (custom / local / unknown provider),
-	/// only the authoritative `total_cost` (set by the provider via `usage.cost`) is
-	/// shown -- no fabricated breakdown.
+	/// When no call had a reference price (custom / local / unknown provider),
+	/// only the authoritative `total_cost` (set by the provider via `usage.cost`)
+	/// is shown, with token counts -- no fabricated breakdown.
 	fn display_cost_breakdown(chat_session: &ChatSession) {
 		use crate::log_info;
 
@@ -273,18 +272,12 @@ impl CostTracker {
 			return;
 		}
 
-		// Strip provider prefix ("anthropic:claude-opus-4-7" -> "claude-opus-4-7").
-		// get_reference_pricing tolerates either form, but stripping makes the match
-		// path predictable across providers.
-		let model_for_lookup = info.model.split_once(':').map(|(_, m)| m).unwrap_or(&info.model);
-
-		let pricing = octolib::llm::reference_pricing::get_reference_pricing(model_for_lookup);
-
-		let Some(pricing) = pricing else {
+		let priced = &info.priced_usage;
+		if *priced == crate::session::PricedUsage::default() {
 			use colored::Colorize;
-			// Unknown model — no pricing table, so we can't split cost by
-			// component. But token counts are still a useful state snapshot,
-			// so we surface them: `· $X · N in · N out [· N cache]`.
+			// No priced call, so we can't split cost by component. But token
+			// counts are still a useful state snapshot, so we surface them:
+			// `· $X · N in · N out [· N cache]`.
 			let dot = "·".bright_black();
 			let in_total = non_cached_input + cache_read;
 			let in_label = crate::session::chat::format_number(in_total);
@@ -314,39 +307,27 @@ impl CostTracker {
 				);
 			}
 			return;
-		};
-
-		// Real per-component cost from the pricing table.
-		let per_million = |tokens: u64, rate: f64| (tokens as f64 / 1_000_000.0) * rate;
-		let input_cost = per_million(non_cached_input, pricing.input_price_per_1m);
-		let output_cost = per_million(output, pricing.output_price_per_1m);
-		let cache_write_cost = per_million(cache_write, pricing.cache_write_price_per_1m);
-		let cache_read_cost = per_million(cache_read, pricing.cache_read_price_per_1m);
-
-		// Genuine savings: what cache reads would have cost at the full input rate
-		// minus what they actually cost at the cache-read rate.
-		let cache_savings =
-			per_million(cache_read, pricing.input_price_per_1m - pricing.cache_read_price_per_1m).max(0.0);
+		}
 
 		// Compact breakdown: `· $0.48 total · input $0.05 · output $0.22 …`
 		// Each part separated by middle dots; no parens, no commas.
 		use colored::Colorize;
 		let dot = "·".bright_black();
 		let mut parts: Vec<String> = Vec::with_capacity(5);
-		if non_cached_input > 0 {
-			parts.push(format!("input ${:.5}", input_cost));
+		if priced.input > 0.0 {
+			parts.push(format!("input ${:.5}", priced.input));
 		}
-		if output > 0 {
-			parts.push(format!("output ${:.5}", output_cost));
+		if priced.output > 0.0 {
+			parts.push(format!("output ${:.5}", priced.output));
 		}
-		if cache_write > 0 {
-			parts.push(format!("cache write ${:.5}", cache_write_cost));
+		if priced.cache_write > 0.0 {
+			parts.push(format!("cache write ${:.5}", priced.cache_write));
 		}
-		if cache_read > 0 {
-			parts.push(format!("cache read ${:.5}", cache_read_cost));
+		if priced.cache_read > 0.0 {
+			parts.push(format!("cache read ${:.5}", priced.cache_read));
 		}
-		if cache_savings > 0.0 {
-			parts.push(format!("saved ${:.5}", cache_savings));
+		if priced.cache_savings > 0.0 {
+			parts.push(format!("saved ${:.5}", priced.cache_savings));
 		}
 
 		let joiner = format!(" {} ", dot);

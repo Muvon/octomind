@@ -199,6 +199,7 @@ Track token usage and spending:
 
 - Token counts (input, output, cached, reasoning)
 - Cumulative session cost; `/report` supplies the detailed usage breakdown
+- Cost and tokens the session used in the last 24 hours, the last 7 days and the current calendar month
 - Estimated cache savings
 - Per-tool, per-response, per-request (input), and per-compression token averages (each shown only when nonzero)
 - Cache marker stats (system / tool / content markers, non-cached tokens)

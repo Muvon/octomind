@@ -586,6 +586,135 @@ impl SessionReport {
 	}
 }
 
+/// What a session used: its running totals at one moment, or what it used over
+/// a period. The tokens are the main model's; `cost` also holds what
+/// subagents, plugins and compression spent.
+#[derive(Debug, Clone, Copy, Default, PartialEq, serde::Serialize)]
+pub struct UsageTotals {
+	/// US dollars.
+	pub cost: f64,
+	/// The main model's share of `cost`. `None` when the session has a request
+	/// whose cost was never recorded.
+	pub main_cost: Option<f64>,
+	pub input_tokens: u64,
+	pub output_tokens: u64,
+	pub cache_read_tokens: u64,
+	pub cache_write_tokens: u64,
+	pub reasoning_tokens: u64,
+}
+
+impl UsageTotals {
+	pub fn of(info: &crate::session::SessionInfo) -> Self {
+		Self {
+			cost: info.total_cost,
+			main_cost: info.main_cost,
+			input_tokens: info.input_tokens,
+			output_tokens: info.output_tokens,
+			cache_read_tokens: info.cache_read_tokens,
+			cache_write_tokens: info.cache_write_tokens,
+			reasoning_tokens: info.reasoning_tokens,
+		}
+	}
+
+	/// What was used after `earlier`. Saturating: a log without a SUMMARY is
+	/// restored from its last checkpoint, which can hold less than an earlier one.
+	fn since(&self, earlier: &Self) -> Self {
+		Self {
+			cost: self.cost - earlier.cost,
+			main_cost: self.main_cost.map(|main| main - earlier.main_cost.unwrap_or(0.0)),
+			input_tokens: self.input_tokens.saturating_sub(earlier.input_tokens),
+			output_tokens: self.output_tokens.saturating_sub(earlier.output_tokens),
+			cache_read_tokens: self.cache_read_tokens.saturating_sub(earlier.cache_read_tokens),
+			cache_write_tokens: self.cache_write_tokens.saturating_sub(earlier.cache_write_tokens),
+			reasoning_tokens: self.reasoning_tokens.saturating_sub(earlier.reasoning_tokens),
+		}
+	}
+}
+
+/// The running totals as a log row holds them. A `STATS` checkpoint has these
+/// keys itself and a `SUMMARY` has them inside `session_info`, under the same
+/// names. Only a checkpoint has `timestamp` among them.
+#[derive(serde::Deserialize)]
+struct LoggedTotals {
+	#[serde(default, deserialize_with = "crate::session::persistence::lenient")]
+	timestamp: Option<u64>,
+	#[serde(default)]
+	total_cost: Option<f64>,
+	#[serde(default)]
+	main_cost: Option<f64>,
+	#[serde(default, deserialize_with = "crate::session::persistence::lenient")]
+	input_tokens: Option<u64>,
+	#[serde(default, deserialize_with = "crate::session::persistence::lenient")]
+	output_tokens: Option<u64>,
+	#[serde(default, deserialize_with = "crate::session::persistence::lenient")]
+	cache_read_tokens: Option<u64>,
+	#[serde(default, deserialize_with = "crate::session::persistence::lenient")]
+	cache_write_tokens: Option<u64>,
+	#[serde(default, deserialize_with = "crate::session::persistence::lenient")]
+	reasoning_tokens: Option<u64>,
+}
+
+impl LoggedTotals {
+	/// Totals only grow, so each one is raised and never lowered: a request
+	/// served from the cache alone logs zero input tokens.
+	fn raise(&self, totals: &mut UsageTotals) {
+		totals.cost = totals.cost.max(self.total_cost.unwrap_or(0.0));
+		if let Some(main) = self.main_cost {
+			totals.main_cost = Some(totals.main_cost.map_or(main, |known| known.max(main)));
+		}
+		totals.input_tokens = totals.input_tokens.max(self.input_tokens.unwrap_or(0));
+		totals.output_tokens = totals.output_tokens.max(self.output_tokens.unwrap_or(0));
+		totals.cache_read_tokens = totals.cache_read_tokens.max(self.cache_read_tokens.unwrap_or(0));
+		totals.cache_write_tokens = totals.cache_write_tokens.max(self.cache_write_tokens.unwrap_or(0));
+		totals.reasoning_tokens = totals.reasoning_tokens.max(self.reasoning_tokens.unwrap_or(0));
+	}
+}
+
+#[derive(serde::Deserialize)]
+struct LoggedSummary {
+	#[serde(default, deserialize_with = "crate::session::persistence::lenient")]
+	timestamp: Option<u64>,
+	session_info: Option<LoggedTotals>,
+}
+
+/// What the session used since each moment of `since` (unix seconds), given
+/// `now`, its running totals at this moment.
+///
+/// The log holds the running totals at every request boundary
+/// (`log_stats_checkpoint`) and at every save, so the use since a moment is the
+/// totals now minus the totals of the snapshots written before it. A moment
+/// earlier than the first snapshot gets everything.
+pub fn used_since<const N: usize>(session_log: &Path, now: UsageTotals, since: [u64; N]) -> Result<[UsageTotals; N]> {
+	let malformed = || format!("usage snapshot malformed in {}", session_log.display());
+	let mut used_before = [UsageTotals::default(); N];
+	for line in crate::session::persistence::SessionLog::open(session_log)? {
+		let line = line?;
+		let (written_at, totals) = match crate::session::persistence::entry_kind(&line) {
+			Some("STATS") => {
+				let checkpoint: LoggedTotals = serde_json::from_str(&line).with_context(malformed)?;
+				(checkpoint.timestamp, checkpoint)
+			}
+			Some("SUMMARY") => {
+				let summary: LoggedSummary = serde_json::from_str(&line).with_context(malformed)?;
+				let Some(totals) = summary.session_info else {
+					continue;
+				};
+				(summary.timestamp, totals)
+			}
+			_ => continue,
+		};
+		let Some(written_at) = written_at else {
+			continue;
+		};
+		for (before, moment) in used_before.iter_mut().zip(since) {
+			if written_at < moment {
+				totals.raise(before);
+			}
+		}
+	}
+	Ok(used_before.map(|before| now.since(&before)))
+}
+
 #[cfg(test)]
 #[path = "report_tests.rs"]
 mod tests;

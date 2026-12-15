@@ -249,3 +249,20 @@ fn failed_stats_append_leaves_runs_unwritten_for_the_next_snapshot() {
 	assert_eq!(next_snapshot.agent_runs, info.agent_runs);
 	tap_runs::clear_for_session(&info.name);
 }
+
+#[test]
+#[serial_test::serial]
+fn stats_checkpoint_names_the_model_its_totals_grew_under() {
+	let _guard = SharedDataDir::new();
+	let info = crate::session::SessionInfo {
+		name: "s".to_string(),
+		model: "provider:model-a".to_string(),
+		total_cost: 0.5,
+		..Default::default()
+	};
+	log_stats_checkpoint(&get_session_log_file("s").unwrap(), &info).unwrap();
+	let lines = read_session_lines("s");
+	assert_eq!(lines[0]["type"], "STATS");
+	assert_eq!(lines[0]["model"], "provider:model-a");
+	assert_eq!(lines[0]["total_cost"], 0.5);
+}

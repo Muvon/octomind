@@ -164,7 +164,7 @@ fn add_project(projects: &mut Vec<ProjectTime>, entry: ProjectTime) {
 
 /// Unix seconds of the local midnight opening `date`. Where a DST jump skips
 /// midnight, the day opens at the first instant that exists.
-fn local_midnight(date: NaiveDate) -> u64 {
+pub(super) fn local_midnight(date: NaiveDate) -> u64 {
 	let midnight = date.and_time(NaiveTime::MIN);
 	let opening = midnight
 		.and_local_timezone(Local)

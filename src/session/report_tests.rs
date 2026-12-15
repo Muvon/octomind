@@ -373,3 +373,82 @@ fn project_of_reads_generated_names_and_keeps_custom_ones_whole() {
 	assert_eq!(project_of("tap-content-social-326a0b"), "tap-content-social-326a0b");
 	assert_eq!(project_of("release-notes"), "release-notes");
 }
+
+#[test]
+fn used_since_subtracts_the_totals_of_the_snapshots_before_each_moment() {
+	let dir = tempfile::tempdir().unwrap();
+	let log = dir.path().join("long.jsonl.zst");
+	let summary = crate::session::SessionInfo {
+		total_cost: 0.25,
+		main_cost: Some(0.25),
+		input_tokens: 10,
+		..Default::default()
+	};
+	let rows = [
+		serde_json::json!({"type": "SUMMARY", "timestamp": 100, "session_info": summary}),
+		serde_json::json!({
+			"type": "STATS", "timestamp": 1_000, "total_cost": 1.0, "main_cost": 0.5,
+			"input_tokens": 100, "output_tokens": 20,
+		}),
+		// A message row and a snapshot without a time say nothing about use.
+		serde_json::json!({"role": "user", "content": "hi", "timestamp": 1_200}),
+		serde_json::json!({"type": "STATS", "timestamp": "soon", "total_cost": 9.0, "input_tokens": 9_000}),
+		serde_json::json!({
+			"type": "STATS", "timestamp": 2_000, "total_cost": 3.0, "main_cost": 2.0,
+			"input_tokens": 300, "output_tokens": 50, "cache_read_tokens": 1_000,
+		}),
+	];
+	for row in rows {
+		crate::session::append_to_session_file(&log, &row.to_string()).unwrap();
+	}
+	let now = UsageTotals {
+		cost: 4.5,
+		main_cost: Some(3.0),
+		input_tokens: 400,
+		output_tokens: 70,
+		cache_read_tokens: 1_500,
+		cache_write_tokens: 5,
+		reasoning_tokens: 7,
+	};
+
+	let [whole, after_summary, after_first_stats, after_last_stats] =
+		used_since(&log, now, [50, 500, 1_500, 2_500]).unwrap();
+	// A moment before the first snapshot gets everything.
+	assert_eq!(whole, now);
+	assert_eq!(
+		after_summary,
+		UsageTotals {
+			cost: 4.25,
+			main_cost: Some(2.75),
+			input_tokens: 390,
+			..now
+		}
+	);
+	assert_eq!(
+		after_first_stats,
+		UsageTotals {
+			cost: 3.5,
+			main_cost: Some(2.5),
+			input_tokens: 300,
+			output_tokens: 50,
+			..now
+		}
+	);
+	assert_eq!(
+		after_last_stats,
+		UsageTotals {
+			cost: 1.5,
+			main_cost: Some(1.0),
+			input_tokens: 100,
+			output_tokens: 20,
+			cache_read_tokens: 500,
+			..now
+		}
+	);
+
+	// A session whose main-model cost is unknown has no main share in any period.
+	let unknown_main = UsageTotals { main_cost: None, ..now };
+	let [recent] = used_since(&log, unknown_main, [2_500]).unwrap();
+	assert_eq!(recent.main_cost, None);
+	assert_eq!(recent.cost, 1.5);
+}

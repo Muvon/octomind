@@ -15,9 +15,15 @@
 // Info command handler
 
 use super::super::core::ChatSession;
-use super::{CommandOutput, CommandResult, InfoTiming, PluginRows};
+use super::{CommandOutput, CommandResult, InfoTiming, PluginRows, SessionUsageWindows};
 use crate::config::Config;
+use crate::session::report::UsageTotals;
+use crate::session::Session;
 use anyhow::Result;
+use chrono::{Datelike, Local};
+
+const DAY_SECS: u64 = 24 * 60 * 60;
+const WEEK_SECS: u64 = 7 * DAY_SECS;
 
 pub async fn handle_info(session: &mut ChatSession, config: &Config) -> Result<CommandResult> {
 	// Pick up subagent/supervisor spend banked since the last API call so the
@@ -25,6 +31,7 @@ pub async fn handle_info(session: &mut ChatSession, config: &Config) -> Result<C
 	session.session.fold_external_spend();
 	super::agents::sync_history(&mut session.session.info);
 	let plugins = plugin_rows(session).await;
+	let usage_windows = usage_windows(&session.session)?;
 	let info = &session.session.info;
 
 	let tokens_used = info.total_tokens();
@@ -118,6 +125,7 @@ pub async fn handle_info(session: &mut ChatSession, config: &Config) -> Result<C
 		tokens_reasoning: info.reasoning_tokens,
 		total_cost: info.total_cost,
 		main_cost: info.main_cost,
+		usage_windows,
 		cache_savings,
 		tokens_per_second,
 		timing,
@@ -135,6 +143,40 @@ pub async fn handle_info(session: &mut ChatSession, config: &Config) -> Result<C
 		supervisor_accounting: crate::session::accounting::report::SupervisorReport::for_session(info),
 		plugins,
 	})))
+}
+
+/// What the session used in the last 24 hours, the last 7 days and the
+/// current calendar month, read from the usage snapshots in its log.
+fn usage_windows(session: &Session) -> Result<SessionUsageWindows> {
+	let totals = UsageTotals::of(&session.info);
+	let Some(session_log) = session.session_file.as_ref().filter(|file| file.exists()) else {
+		// The log is created by the first message: without one there are no
+		// earlier totals to subtract, and every period holds everything.
+		return Ok(SessionUsageWindows {
+			last_24h: totals,
+			last_7d: totals,
+			this_month: totals,
+		});
+	};
+	let now = crate::utils::time::now_secs();
+	let first_of_month = Local::now()
+		.date_naive()
+		.with_day(1)
+		.expect("every month has a first day");
+	let [last_24h, last_7d, this_month] = crate::session::report::used_since(
+		session_log,
+		totals,
+		[
+			now - DAY_SECS,
+			now - WEEK_SECS,
+			super::report::local_midnight(first_of_month),
+		],
+	)?;
+	Ok(SessionUsageWindows {
+		last_24h,
+		last_7d,
+		this_month,
+	})
 }
 
 /// What each plugin that is on for the session reports for `/info`.

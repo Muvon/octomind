@@ -522,6 +522,12 @@ pub async fn run_interactive_session_with_input(
 					// resilient — it logs and keeps listening so transient errors don't
 					// kill the long-running process.
 					if !daemon {
+						// No turn end reached the plugins: the session end tells them the turn is over.
+						crate::plugins::lifecycle::session_ended(
+							&mut chat_session,
+							crate::plugins::lifecycle::REASON_ERROR,
+						)
+						.await;
 						emit_cost_frame(&mut chat_session, &current_config);
 						record_session_telemetry(&chat_session, "piped", resumed, sandbox, mcp_servers, Some(&e));
 						return Err(e);
@@ -674,6 +680,11 @@ pub async fn run_interactive_session_with_input(
 						// daemons keep listening so a single bad turn doesn't kill
 						// the long-running process.
 						if !daemon {
+							crate::plugins::lifecycle::session_ended(
+								&mut chat_session,
+								crate::plugins::lifecycle::REASON_ERROR,
+							)
+							.await;
 							emit_cost_frame(&mut chat_session, &current_config);
 							record_session_telemetry(&chat_session, "piped", resumed, sandbox, mcp_servers, Some(&e));
 							return Err(e);

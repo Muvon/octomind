@@ -334,6 +334,7 @@ released. This is separate from the capability tool’s direct-mode LRU and does
 also load the plugin’s `mcp.json` servers.
 
 For installed `memory`/`codesearch` capabilities with these provider files, override the provider in config:
+
 ```toml
 [capabilities]
 memory = "octobrain"

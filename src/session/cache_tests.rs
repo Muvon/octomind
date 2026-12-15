@@ -382,6 +382,43 @@ fn update_token_tracking_accumulates_lifetime_and_current_counters() {
 }
 
 #[test]
+fn update_token_tracking_prices_each_call_for_the_model_that_made_it() {
+	let manager = CacheManager::new();
+	let mut session = test_session("anthropic:claude-opus-4-7");
+	manager.update_token_tracking(&mut session, 1_000_000, 100_000, 2_000_000, 0, 0);
+	session.info.model = "anthropic:claude-sonnet-4-6".to_string();
+	manager.update_token_tracking(&mut session, 1_000_000, 100_000, 2_000_000, 0, 0);
+
+	let opus = octolib::llm::reference_pricing::get_reference_pricing("claude-opus-4-7").unwrap();
+	let sonnet = octolib::llm::reference_pricing::get_reference_pricing("claude-sonnet-4-6").unwrap();
+	assert_ne!(opus.input_price_per_1m, sonnet.input_price_per_1m);
+	let priced = &session.info.priced_usage;
+	let close = |actual: f64, expected: f64| (actual - expected).abs() < 1e-9;
+	assert!(close(priced.input, opus.input_price_per_1m + sonnet.input_price_per_1m));
+	assert!(close(
+		priced.output,
+		(opus.output_price_per_1m + sonnet.output_price_per_1m) / 10.0
+	));
+	assert!(close(
+		priced.cache_read,
+		2.0 * (opus.cache_read_price_per_1m + sonnet.cache_read_price_per_1m)
+	));
+	assert!(close(
+		priced.cache_savings,
+		2.0 * (opus.input_price_per_1m - opus.cache_read_price_per_1m + sonnet.input_price_per_1m
+			- sonnet.cache_read_price_per_1m)
+	));
+}
+
+#[test]
+fn update_token_tracking_leaves_calls_of_unpriced_models_out() {
+	let manager = CacheManager::new();
+	let mut session = test_session("totally-unknown-model-xyz");
+	manager.update_token_tracking(&mut session, 100, 40, 500, 20, 5);
+	assert_eq!(session.info.priced_usage, crate::session::PricedUsage::default());
+}
+
+#[test]
 fn estimate_current_session_tokens_splits_cached_and_uncached() {
 	let manager = CacheManager::new();
 	let mut session = test_session("anthropic/claude-sonnet-4-6");

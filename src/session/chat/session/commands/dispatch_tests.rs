@@ -667,6 +667,46 @@ async fn info_throughput_counts_reasoning_tokens() {
 }
 
 #[tokio::test]
+async fn info_reports_what_a_long_session_used_recently() {
+	const DAY_SECS: u64 = 24 * 60 * 60;
+	let dir = tempfile::tempdir().unwrap();
+	let log = dir.path().join("long.jsonl.zst");
+	let now = crate::utils::time::now_secs();
+	for (days_ago, total_cost, main_cost, input_tokens) in [(10, 0.5, 0.25, 100), (2, 1.0, 0.75, 300)] {
+		let row = serde_json::json!({
+			"type": "STATS",
+			"timestamp": now - days_ago * DAY_SECS,
+			"total_cost": total_cost,
+			"main_cost": main_cost,
+			"input_tokens": input_tokens,
+		});
+		crate::session::append_to_session_file(&log, &row.to_string()).unwrap();
+	}
+	let mut session = ChatSession::for_tests(Vec::new());
+	session.session.session_file = Some(log);
+	session.session.info.total_cost = 1.5;
+	session.session.info.main_cost = Some(1.25);
+	session.session.info.input_tokens = 450;
+	let mut config = test_config();
+
+	let result = dispatch(&mut session, &mut config, "/info")
+		.await
+		.expect("info succeeds");
+	let CommandResult::HandledWithOutput(output) = result else {
+		panic!("expected rendered info output");
+	};
+	let usage = &output.to_json()["usage_windows"];
+	assert_eq!(usage["last_24h"]["cost"], 0.5);
+	assert_eq!(usage["last_24h"]["main_cost"], 0.5);
+	assert_eq!(usage["last_24h"]["input_tokens"], 150);
+	assert_eq!(usage["last_7d"]["cost"], 1.0);
+	assert_eq!(usage["last_7d"]["main_cost"], 1.0);
+	assert_eq!(usage["last_7d"]["input_tokens"], 350);
+	// The month opened somewhere before now: it holds at least the last day.
+	assert!(usage["this_month"]["cost"].as_f64().unwrap() >= 0.5, "{usage}");
+}
+
+#[tokio::test]
 #[serial_test::serial]
 async fn new_preserves_old_identity_while_extraction_completes_for_its_owner() {
 	let _data = crate::directories::test_support::SharedDataDir::new();

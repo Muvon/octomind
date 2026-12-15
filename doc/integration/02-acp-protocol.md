@@ -292,8 +292,10 @@ For a tap run, Octomind acts as the **ACP client**:
 6. Waits for outstanding async work when `octomind.pending_work` is true, then returns accumulated text (surfacing any
   `session/prompt` error instead of an empty string).
 
-Initialization and session creation each have a 30-second handshake timeout. Custom ACP binaries must reply to both
-requests before they can receive the task.
+`initialize` has a 30-second timeout: an agent answers it as soon as it knows its role. `session/new` has no fixed
+limit, because it starts the role's MCP servers and each of them has its own `timeout_seconds`; the wait ends when the
+agent answers, exits or the run is cancelled. Custom ACP binaries must reply to both requests before they can receive
+the task.
 
 The agent of a tap run, and of a `[[commands]]` entry whose `command` is `octomind acp <role>`, runs inside the
 session's own process: on a thread of its own, with the same ACP messages sent over an in-memory pipe instead of stdio.

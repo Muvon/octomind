@@ -254,6 +254,11 @@ Display comprehensive session statistics:
 
 - Token usage (input, output, cached, reasoning)
 - Total and main-model cost, recorded separately and preserved on resume
+- What this session used in the last 24 hours, the last 7 days and the current calendar month (local time): total and
+  main-model cost and the main model's tokens, read from the usage snapshots in the session log. The terminal shows
+  cost, input, output and cache-read tokens. Other clients get `usage_windows` with `last_24h`, `last_7d` and
+  `this_month`, each holding `cost` and `main_cost` in US dollars (`main_cost` is `null` when unknown) and
+  `input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_write_tokens`, `reasoning_tokens`
 - Saved tap-agent history and reported usage; historical runs without a live handle are shown as unattached
 - Cache savings (tokens and accounting estimate)
 - Compression statistics (if compression has occurred)

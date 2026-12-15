@@ -844,3 +844,33 @@ fn uses_own_name_is_an_error() {
 	let err = reach_error("mkt").expect("bad header");
 	assert_eq!(err, "`mkt` declares `# Uses: mkt`, which is its own name");
 }
+
+/// An ACP agent resolves its role before it answers `initialize` and installs afterwards, so
+/// resolving for it hands the dep scripts back instead of running them.
+#[tokio::test]
+#[serial]
+async fn resolve_role_and_deps_returns_the_dep_scripts_without_running_them() {
+	let guard = SharedDataDir::new();
+	install_default_tap_agent(
+		guard.path(),
+		"[[roles]]\nname = \"ignored\"\nsystem = \"You install.\"\nwelcome = \"Hi.\"\n\n[deps]\nrequire = [\"ztest/probe\"]\n",
+	);
+	let deps_dir = guard
+		.path()
+		.join("taps")
+		.join("muvon")
+		.join("octomind-tap")
+		.join("deps")
+		.join("ztest");
+	std::fs::write(deps_dir.join("probe.sh"), "touch \"$(dirname \"$0\")/ran\"\n").expect("write dep script");
+	let ran = deps_dir.join("ran");
+
+	let (_, role, deps) = resolve_role_and_deps(Some("zz"), &base_config(), None)
+		.await
+		.expect("tag resolves");
+	assert_eq!(role, "zz");
+	assert!(!ran.exists(), "resolving the role must not run its dep scripts");
+
+	deps.run(None).await.expect("the dep script runs");
+	assert!(ran.exists(), "the scripts handed back are the role's");
+}

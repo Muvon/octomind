@@ -384,8 +384,9 @@ fn serve_on_this_thread(
 	}
 }
 
-/// Resolve the role, then serve the driver until it closes the pipe. The role's MCP
-/// servers start with its first session, so `initialize` is answered at once. Returns
+/// Resolve the role, then serve the driver until it closes the pipe. The role's dependency
+/// scripts run and its MCP servers start with its first session, so `initialize` is answered
+/// at once. Returns
 /// `Some` when the agent declines before serving so the caller sends the outcome
 /// only after releasing `scope`.
 async fn host(
@@ -397,8 +398,8 @@ async fn host(
 	serving: &RefCell<Option<Rc<OctomindAgent>>>,
 ) -> Option<(oneshot::Sender<Result<Launch>>, Result<Launch>)> {
 	let AcpCommand { args, scope, workdir } = command;
-	let (config, role, startup_error) = match super::resolve_role(&args, &config).await {
-		Ok((resolved, role)) => {
+	let (config, role, deps, startup_error) = match super::resolve_role(&args, &config).await {
+		Ok((resolved, role, deps)) => {
 			// One connection per server name serves the whole process, so a role that
 			// starts one of its servers differently needs a process of its own.
 			let servers = resolved.get_merged_config_for_role(&role).mcp.servers;
@@ -416,17 +417,18 @@ async fn host(
 			// host's role and directory.
 			crate::session::context::set_session_role(&scope, &role);
 			crate::session::context::set_session_workdir(&scope, workdir);
-			(resolved, role, None)
+			(resolved, role, deps, None)
 		}
 		Err(error) => {
 			let _ = launched.send(Ok(Launch::Serving));
-			super::failed_start(&args, &config, &error)
+			let (base_config, tag, startup_error) = super::failed_start(&args, &config, &error);
+			(base_config, tag, Default::default(), startup_error)
 		}
 	};
 	let agent = Rc::new(OctomindAgent::new(
 		config,
 		role,
-		super::AcpRunOptions::from_args(&args, startup_error),
+		super::AcpRunOptions::from_args(&args, deps, startup_error),
 	));
 	*serving.borrow_mut() = Some(Rc::clone(&agent));
 	if let Err(error) = super::agent::serve(agent, outgoing, incoming).await {

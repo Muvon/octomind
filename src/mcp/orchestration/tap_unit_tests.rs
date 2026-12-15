@@ -939,7 +939,7 @@ async fn authored_role_is_private_but_its_run_resumes_the_selected_manifest() {
 		.roles
 		.push(toml::from_str("name='personal:review'\nsystem='wrong role'\nwelcome=''").unwrap());
 	shadow.build_role_map();
-	let (resolved, role) = crate::agent::resolver::resolve_manifest(pinned, &shadow, None)
+	let (resolved, role, _deps) = crate::agent::resolver::resolve_manifest(pinned, &shadow, None)
 		.await
 		.unwrap();
 	assert_eq!(role, tag);

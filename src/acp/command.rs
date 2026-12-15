@@ -18,6 +18,7 @@ use anyhow::Result;
 use clap::Args;
 
 use super::AcpRunOptions;
+use crate::agent::deps::RoleDeps;
 use crate::config::Config;
 
 #[derive(Args, Debug)]
@@ -78,14 +79,16 @@ fn parse_effort(level: &str) -> Result<crate::config::ReasoningEffortConfig, Str
 }
 
 impl AcpRunOptions {
-	/// The options `args` asks for. `startup_error` is why the role could not start, if it could not.
-	pub fn from_args(args: &AcpArgs, startup_error: Option<String>) -> Self {
+	/// The options `args` asks for. `deps` are the role's dependency scripts, still to run;
+	/// `startup_error` is why the role could not start, if it could not.
+	pub fn from_args(args: &AcpArgs, deps: RoleDeps, startup_error: Option<String>) -> Self {
 		Self {
 			name: args.name.clone(),
 			resume: args.resume.clone(),
 			resume_recent: args.resume_recent,
 			model: args.model.clone(),
 			reasoning_effort: args.effort,
+			deps,
 			startup_error,
 			mode: crate::session::context::SessionMode {
 				readonly: args.readonly,
@@ -96,17 +99,18 @@ impl AcpRunOptions {
 }
 
 /// Resolve the role `args` names: the manifest its parent pinned to a tap run, a tap
-/// agent, or a role of the configuration. MCP servers are not started here.
-pub async fn resolve_role(args: &AcpArgs, config: &Config) -> Result<(Config, String)> {
+/// agent, or a role of the configuration. Its dependency scripts are returned unrun and its MCP
+/// servers are not started: both wait for the agent's first session.
+pub async fn resolve_role(args: &AcpArgs, config: &Config) -> Result<(Config, String, RoleDeps)> {
 	if !args.bound_tap {
-		return crate::agent::resolver::resolve_config_and_role(args.tag.as_deref(), config, None).await;
+		return crate::agent::resolver::resolve_role_and_deps(args.tag.as_deref(), config, None).await;
 	}
 	let tag = args.tag.as_deref().expect("clap requires --tag with --bound-tap");
 	let id = args.name.as_deref().expect("clap requires --name with --bound-tap");
 	let manifest = crate::agent::manifest::Manifest::read_run(id, tag)?;
-	let (mut resolved, role) = crate::agent::resolver::resolve_manifest(manifest, config, None).await?;
+	let (mut resolved, role, deps) = crate::agent::resolver::resolve_manifest(manifest, config, None).await?;
 	resolved.bound_tap_run = true;
-	Ok((resolved, role))
+	Ok((resolved, role, deps))
 }
 
 /// What an agent serves when its role cannot start (a missing INPUT/ENV value, an

@@ -554,6 +554,7 @@ fn new_session_args_consume_one_shot_overrides_once() {
 		resume_recent: true,
 		model: Some("openai:gpt-5".to_string()),
 		reasoning_effort: Some(crate::config::ReasoningEffortConfig::High),
+		deps: Default::default(),
 		startup_error: None,
 		mode: Default::default(),
 	});
@@ -1078,6 +1079,84 @@ async fn a_role_that_failed_to_start_still_initializes_and_refuses_sessions_with
 			}
 		})
 		.await;
+}
+
+/// A dep script that adds a line to the file `runs` beside it each time it runs.
+const COUNTED_DEP_SCRIPT: &str = "echo run >> \"$(dirname \"$0\")/runs\"\n";
+
+/// An agent whose role requires the dep script `ztest/probe` of the tap in `tap_root`.
+fn agent_requiring_dep(tap_root: &std::path::Path, script: &str) -> Rc<OctomindAgent> {
+	let deps_dir = tap_root.join("deps").join("ztest");
+	std::fs::create_dir_all(&deps_dir).expect("create deps dir");
+	std::fs::write(deps_dir.join("probe.sh"), script).expect("write dep script");
+	agent_with(crate::acp::AcpRunOptions {
+		deps: crate::agent::deps::RoleDeps::grouped(vec![("ztest/probe".to_string(), tap_root.to_path_buf())]),
+		..Default::default()
+	})
+}
+
+/// How often the dep script of [`agent_requiring_dep`] has run.
+fn dep_runs(tap_root: &std::path::Path) -> usize {
+	std::fs::read_to_string(tap_root.join("deps").join("ztest").join("runs")).map_or(0, |runs| runs.lines().count())
+}
+
+/// An install can take minutes and a client waits 30 s for `initialize`, so the role's dep
+/// scripts run with the first session request, which may take that long.
+#[tokio::test(flavor = "current_thread")]
+async fn a_dependency_install_waits_for_the_first_session_and_its_failure_refuses_that_session() {
+	let tap = tempfile::tempdir().expect("tempdir");
+	let agent = agent_requiring_dep(
+		tap.path(),
+		&format!("{COUNTED_DEP_SCRIPT}echo no network >&2\nexit 1\n"),
+	);
+	let cwd = std::env::current_dir().expect("cwd");
+
+	let local = tokio::task::LocalSet::new();
+	local
+		.run_until(async {
+			agent
+				.initialize(InitializeRequest::new(ProtocolVersion::LATEST))
+				.await
+				.expect("initialize is answered");
+			assert_eq!(dep_runs(tap.path()), 0, "initialize must not wait for an install");
+
+			let refused = agent
+				.new_session(NewSessionRequest::new(cwd.clone()))
+				.await
+				.expect_err("a failed install refuses the session");
+			let detail = refused.data.as_ref().and_then(|d| d.as_str()).unwrap_or_default();
+			assert!(
+				detail.starts_with("Agent 'assistant' cannot start: Dependency 'ztest/probe' failed"),
+				"got: {detail}"
+			);
+			assert!(
+				detail.contains("no network"),
+				"the script's own words reach the client: {detail}"
+			);
+			assert_eq!(dep_runs(tap.path()), 1);
+
+			agent
+				.load_session(LoadSessionRequest::new("any".to_string(), cwd))
+				.await
+				.expect_err("the install still fails");
+			assert_eq!(
+				dep_runs(tap.path()),
+				2,
+				"a failed install is tried again by the next session request"
+			);
+		})
+		.await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_dependency_install_that_succeeded_is_not_run_again() {
+	let tap = tempfile::tempdir().expect("tempdir");
+	let agent = agent_requiring_dep(tap.path(), COUNTED_DEP_SCRIPT);
+
+	agent.install_deps().await.expect("the install succeeds");
+	agent.install_deps().await.expect("nothing is left to install");
+
+	assert_eq!(dep_runs(tap.path()), 1);
 }
 
 // ---- full session lifecycle against the scripted provider ----

@@ -24,8 +24,40 @@
 //! - exit 0 = ok, exit non-zero = abort with error
 
 use anyhow::{Context, Result};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
+
+/// The dep scripts a role requires, grouped by the tap that owns them, in the order they run.
+///
+/// Resolving a role yields them without running them: an install can take minutes, and an ACP
+/// agent has to answer `initialize` before it may spend that long.
+#[derive(Debug, Clone, Default)]
+pub struct RoleDeps(Vec<(PathBuf, Vec<String>)>);
+
+impl RoleDeps {
+	/// Group `entries` (an `org/tool` entry and the root of the tap that owns it) by tap: a
+	/// capability reached through the `octomind/` prefix keeps its dep scripts in the baseline
+	/// tap, not the agent's. Groups keep declaration order (the agent's own deps first) so
+	/// installs run deterministically.
+	pub(crate) fn grouped(entries: Vec<(String, PathBuf)>) -> Self {
+		let mut groups: Vec<(PathBuf, Vec<String>)> = Vec::new();
+		for (entry, root) in entries {
+			match groups.iter_mut().find(|(group_root, _)| *group_root == root) {
+				Some((_, group)) => group.push(entry),
+				None => groups.push((root, vec![entry])),
+			}
+		}
+		Self(groups)
+	}
+
+	/// Run every script, tap by tap; see [`run_dep_entries`].
+	pub async fn run(&self, status_cb: Option<&(dyn Fn(&str) + Send + Sync)>) -> Result<()> {
+		for (root, entries) in &self.0 {
+			run_dep_entries(entries, root, status_cb).await?;
+		}
+		Ok(())
+	}
+}
 
 /// Run a list of `org/tool` dep entries against `<tap_root>/deps/<org>/<tool>.sh`.
 ///

@@ -21,9 +21,10 @@ use tokio::sync::watch;
 
 /// A started ACP agent answers `initialize` as soon as it knows its role, so one
 /// that stays silent or sends something else is given up on after this long.
-/// `session/new` has no limit of its own: it starts the role's MCP servers, each
-/// within that server's `timeout_seconds`, and the wait for it ends when the agent
-/// answers, exits or the run is cancelled.
+/// `session/new` has no limit of its own: it runs the role's dependency scripts, which
+/// may install for minutes, and starts the role's MCP servers, each within that server's
+/// `timeout_seconds`. The wait for it ends when the agent answers, exits or the run is
+/// cancelled.
 const ACP_HANDSHAKE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 
 /// `clientInfo.name` the ACP `initialize` of a delegated child carries. The child cannot tell an

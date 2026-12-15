@@ -21,8 +21,9 @@
 //! fetch, INPUT/ENV/dep resolution, and config merge; a name without `:` that is
 //! neither is returned unchanged, and a tag with `:` that no tap has is an error.
 
+use crate::agent::deps::RoleDeps;
 use crate::agent::registry::{canonical_tag, namespace_of};
-use crate::agent::{deps, inputs, registry};
+use crate::agent::{inputs, registry};
 use crate::config::{loading::merge_agent_toml, Config};
 use anyhow::{Context, Result};
 
@@ -69,10 +70,23 @@ pub async fn resolve_config_and_role(
 	config: &Config,
 	status_cb: Option<&(dyn Fn(&str) + Send + Sync)>,
 ) -> Result<(Config, String)> {
+	let (resolved, role, deps) = resolve_role_and_deps(tag, config, status_cb).await?;
+	deps.run(status_cb).await?;
+	Ok((resolved, role))
+}
+
+/// [`resolve_config_and_role`] without running the role's dependency scripts: they are returned
+/// for the caller to run. An ACP agent answers `initialize` first and installs with its first
+/// session, because an install can outlast the time a client waits for that answer.
+pub async fn resolve_role_and_deps(
+	tag: Option<&str>,
+	config: &Config,
+	status_cb: Option<&(dyn Fn(&str) + Send + Sync)>,
+) -> Result<(Config, String, RoleDeps)> {
 	let tag = tag.unwrap_or(config.default.as_str());
 
 	if config.roles.iter().any(|r| r.name == tag) {
-		return Ok((config.clone(), tag.to_string()));
+		return Ok((config.clone(), tag.to_string(), RoleDeps::default()));
 	}
 	// Canonicalise once: the local-role check, the tap lookup and the `[taps]` keys all use the
 	// canonical tag, and no path is built from a tag that is not valid. A `@version` suffix asks
@@ -81,7 +95,7 @@ pub async fn resolve_config_and_role(
 	// is the agent that replaced it.
 	let (bare, version) = crate::agent::registry::parse_tag(tag)?;
 	if version.is_none() && config.roles.iter().any(|r| r.name == bare) {
-		return Ok((config.clone(), bare));
+		return Ok((config.clone(), bare, RoleDeps::default()));
 	}
 	let resolved = crate::agent::taps::resolve_current_tag(&bare)?;
 	let name = resolved.as_str();
@@ -91,7 +105,7 @@ pub async fn resolve_config_and_role(
 		if name.contains(':') {
 			anyhow::bail!("Agent '{name}' is not in any installed tap");
 		}
-		return Ok((config.clone(), tag.to_string()));
+		return Ok((config.clone(), tag.to_string(), RoleDeps::default()));
 	}
 
 	// Registry agent: fetch manifest, resolve inputs, merge config
@@ -110,15 +124,16 @@ pub async fn resolve_config_and_role(
 }
 
 /// Load the manifest selected by the parent, without repeating a name lookup in child config.
+/// The role's dependency scripts are returned, not run.
 pub async fn resolve_manifest(
 	manifest: super::manifest::Manifest,
 	config: &Config,
 	status_cb: Option<&(dyn Fn(&str) + Send + Sync)>,
-) -> Result<(Config, String)> {
+) -> Result<(Config, String, RoleDeps)> {
 	let name = manifest.tag.as_str();
-	let resolved_toml = if manifest.authored() {
+	let (resolved_toml, deps) = if manifest.authored() {
 		// Text authored by a model is literal; never expand credential placeholders in its prompt.
-		manifest.raw.clone()
+		(manifest.raw.clone(), RoleDeps::default())
 	} else {
 		let raw_toml = &manifest.raw;
 		let tap_root = &manifest.root;
@@ -128,23 +143,8 @@ pub async fn resolve_manifest(
 		// INPUT first (persistent credential store), then ENV (environment / .env
 		// fallback), under one escape scope so `{{{{ENV:KEY}}}}` stays literal.
 		let resolved_toml = inputs::resolve_manifest_placeholders(&resolved_toml).await?;
-		// Run dep scripts before MCP init — idempotent, exit 0 if already installed.
-		// Grouped by owning tap: a capability reached through the `octomind/`
-		// prefix keeps its dep scripts in the baseline tap, not the agent's.
-		// Groups keep declaration order (agent's own deps first) so installs
-		// run deterministically.
-		let mut deps_by_root: Vec<(std::path::PathBuf, Vec<String>)> = Vec::new();
-		for (entry, root) in dep_entries {
-			match deps_by_root.iter_mut().find(|(r, _)| *r == root) {
-				Some((_, entries)) => entries.push(entry),
-				None => deps_by_root.push((root, vec![entry])),
-			}
-		}
-		for (root, entries) in deps_by_root {
-			deps::run_dep_entries(&entries, &root, status_cb).await?;
-		}
 		// A bad `# Uses:` header fails the load, not the agent's first delegation.
-		resolved_toml
+		(resolved_toml, RoleDeps::grouped(dep_entries))
 	};
 	let mut agents = crate::agent::taps::list_agent_headers().context("Failed to list tap agents")?;
 	agents.retain(|a| a.tag != name);
@@ -186,7 +186,7 @@ pub async fn resolve_manifest(
 	}
 
 	merged.tap_manifest = Some(std::sync::Arc::new(manifest));
-	Ok((merged, role))
+	Ok((merged, role, deps))
 }
 
 /// Prepare the role entry of a tap manifest: inject the tag (e.g. `"tap"`)

@@ -224,6 +224,9 @@ pub struct OctomindAgent {
 	reasoning_effort: Option<crate::config::ReasoningEffortConfig>,
 	/// Read-only and copy flags of every session this process creates.
 	mode: crate::session::context::SessionMode,
+	/// The role's dependency scripts until they have run. They run with the first session, not
+	/// before `initialize` is answered: an install can take minutes.
+	pending_deps: tokio::sync::Mutex<Option<crate::agent::deps::RoleDeps>>,
 	/// Set when the role failed to start; every session request answers with it.
 	startup_error: Option<String>,
 	/// What the client advertised for elicitation in `initialize`; default until then.
@@ -247,6 +250,7 @@ impl OctomindAgent {
 			model: options.model,
 			reasoning_effort: options.reasoning_effort,
 			mode: options.mode,
+			pending_deps: tokio::sync::Mutex::new(Some(options.deps)),
 			startup_error: options.startup_error,
 			elicitation_support: Cell::new(ElicitationSupport::default()),
 		}
@@ -395,6 +399,22 @@ impl OctomindAgent {
 			Some(message) => Err(agent_client_protocol::Error::internal_error().data(message.clone())),
 			None => Ok(()),
 		}
+	}
+
+	/// Run the role's dependency scripts unless they already ran. A failed install refuses this
+	/// session request with the reason and is tried again by the next one: the scripts are
+	/// idempotent, and what failed may have been the network.
+	async fn install_deps(&self) -> agent_client_protocol::Result<()> {
+		let mut pending = self.pending_deps.lock().await;
+		let Some(deps) = pending.as_ref() else {
+			return Ok(());
+		};
+		deps.run(None).await.map_err(|error| {
+			agent_client_protocol::Error::internal_error()
+				.data(format!("Agent '{}' cannot start: {error:#}", self.role))
+		})?;
+		*pending = None;
+		Ok(())
 	}
 
 	/// Build session args for a new ACP session, consuming the one-shot CLI overrides.
@@ -1245,6 +1265,7 @@ impl OctomindAgent {
 
 	async fn new_session(&self, args: NewSessionRequest) -> agent_client_protocol::Result<NewSessionResponse> {
 		self.startup_failure()?;
+		self.install_deps().await?;
 		// Set per-session working directory via thread-local (safe: single-threaded LocalSet)
 		crate::mcp::set_session_working_directory(args.cwd.clone());
 		let session_cwd = args.cwd.clone();
@@ -2063,6 +2084,7 @@ impl OctomindAgent {
 
 	async fn load_session(&self, args: LoadSessionRequest) -> agent_client_protocol::Result<LoadSessionResponse> {
 		self.startup_failure()?;
+		self.install_deps().await?;
 		let session_id = args.session_id.to_string();
 		log_debug!("ACP: load_session requested: {}", session_id);
 

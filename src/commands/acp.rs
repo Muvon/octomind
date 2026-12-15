@@ -22,11 +22,20 @@ pub async fn execute(args: &AcpArgs, config: &octomind::Config) -> Result<(), an
 	// INPUT/ENV value, an unknown tag) is reported over ACP rather than by
 	// exiting: a parent agent would otherwise only see the pipe close.
 	//
-	// The role's MCP servers start with its first session, not here: the client's
-	// `initialize` is answered as soon as the role is known, however long they take.
-	let (resolved_config, role, startup_error) = match octomind::acp::resolve_role(args, config).await {
-		Ok((resolved_config, role)) => (resolved_config, role, None),
-		Err(error) => octomind::acp::failed_start(args, config, &error),
+	// The role's dependency scripts run and its MCP servers start with its first session, not
+	// here: the client's `initialize` is answered as soon as the role is known, however long
+	// they take.
+	let (resolved_config, role, deps, startup_error) = match octomind::acp::resolve_role(args, config).await {
+		Ok((resolved_config, role, deps)) => (resolved_config, role, deps, None),
+		Err(error) => {
+			let (base_config, tag, startup_error) = octomind::acp::failed_start(args, config, &error);
+			(base_config, tag, Default::default(), startup_error)
+		}
 	};
-	octomind::acp::run(resolved_config, role, AcpRunOptions::from_args(args, startup_error)).await
+	octomind::acp::run(
+		resolved_config,
+		role,
+		AcpRunOptions::from_args(args, deps, startup_error),
+	)
+	.await
 }

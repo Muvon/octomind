@@ -53,6 +53,9 @@ pub struct AcpRunOptions {
 	pub resume_recent: bool,
 	pub model: Option<String>,
 	pub reasoning_effort: Option<crate::config::ReasoningEffortConfig>,
+	/// The role's dependency scripts. The agent runs them with its first session, not before
+	/// it answers `initialize`: an install can take minutes.
+	pub deps: crate::agent::deps::RoleDeps,
 	/// Why the role could not start (tap resolution, a missing INPUT/ENV value,
 	/// MCP init). When set, the agent still answers `initialize` and fails every
 	/// session request with this text, so the client learns the cause instead

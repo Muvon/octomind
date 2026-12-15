@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.79.7] - 2026-12-15
+
+Role dependency installation is deferred until ACP sessions start.
+
+### 🔧 Improvements & Optimizations
+
+- **agent**: remove status callback from manifest resolver `1fe4d383`
+
+### 🐛 Bug Fixes & Stability
+
+- **acp**: defer role dependency installs until ACP sessions `9064a3dd`
+
 ## [0.79.6] - 2026-12-15
 
 Closed cancellation channels are no longer treated as cancellation.

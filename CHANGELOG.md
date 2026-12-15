@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.79.5] - 2026-12-15
+
+Activity rows no longer wrap in the TUI.
+
+### 🐛 Bug Fixes & Stability
+
+- **tui**: prevent activity rows from wrapping `46492599`
+
 ## [0.79.4] - 2026-12-15
 
 Resumed sessions show only visible messages, compression accounts for unparseable decision-call costs, and skill parsing handles whitespace, CRLF, and glob edge cases.

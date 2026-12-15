@@ -142,6 +142,32 @@ fn copied_assistant_text_hides_internal_notes_without_changing_history() {
 	assert_eq!(session.session.messages[0].content, content);
 }
 
+#[test]
+fn copied_assistant_text_skips_compression_summaries() {
+	let mut named_summary = message("assistant", "<unit id=\"s:1\" kind=\"outcome\">folded</unit>");
+	named_summary.name = Some(crate::session::chat::conversation_compression::COMPRESSION_MESSAGE_NAME.to_string());
+	let tagged_summary = message("assistant", "<conversation_summary>\nfacts\n</conversation_summary>");
+
+	let session = session_with(vec![
+		message("user", "fix the parser"),
+		named_summary.clone(),
+		tagged_summary.clone(),
+		message("assistant", "Done — parser fixed."),
+	]);
+	assert_eq!(
+		build_payload(&session, CopyScope::Assistant).as_deref(),
+		Some("**Assistant:**\n\nDone — parser fixed.")
+	);
+	assert_eq!(
+		build_payload(&session, CopyScope::All).as_deref(),
+		Some("**User:**\n\nfix the parser\n\n**Assistant:**\n\nDone — parser fixed.")
+	);
+
+	let summary_only = session_with(vec![named_summary, tagged_summary]);
+	assert_eq!(build_payload(&summary_only, CopyScope::Assistant), None);
+	assert_eq!(build_payload(&summary_only, CopyScope::All), None);
+}
+
 #[tokio::test]
 async fn unknown_scope_reports_the_valid_ones() {
 	let session = transcript();

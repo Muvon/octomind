@@ -278,7 +278,7 @@ fn read_agent_snapshot(id: &str) -> AgentSnapshot {
 /// else the assistant's text. Returns `None` for non-assistant / empty turns
 /// so earlier actions aren't overwritten.
 fn last_action_from_message(msg: &Message) -> Option<String> {
-	if msg.role != "assistant" {
+	if msg.role != "assistant" || crate::session::chat::conversation_compression::is_conversation_summary(msg) {
 		return None;
 	}
 	if let Some(calls) = &msg.tool_calls {

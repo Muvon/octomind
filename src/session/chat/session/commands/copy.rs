@@ -68,10 +68,15 @@ pub fn build_payload(session: &ChatSession, scope: CopyScope) -> Option<String> 
 	let mut blocks = Vec::new();
 	for message in &session.session.messages {
 		let (label, content) = match message.role.as_str() {
-			"assistant" if scope != CopyScope::User => (
-				"Assistant",
-				crate::session::output::visible_assistant_content(&message.content),
-			),
+			"assistant"
+				if scope != CopyScope::User
+					&& !crate::session::chat::conversation_compression::is_conversation_summary(message) =>
+			{
+				(
+					"Assistant",
+					crate::session::output::visible_assistant_content(&message.content),
+				)
+			}
 			"user" if scope != CopyScope::Assistant && crate::session::is_real_user_task_message(message) => {
 				("User", message.content.clone())
 			}

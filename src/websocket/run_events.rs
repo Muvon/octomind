@@ -246,7 +246,7 @@ pub(crate) fn disk_events(dir: &Path, run_id: &str) -> Result<Option<Vec<RunEven
 			"user" if crate::session::is_real_user_task_message(&message) => events.push(RunEvent::Prompt {
 				content: message.content,
 			}),
-			"assistant" => {
+			"assistant" if !crate::session::chat::conversation_compression::is_conversation_summary(&message) => {
 				if let Some(thinking) = crate::session::message_thinking_content(&message) {
 					events.push(RunEvent::Thinking {
 						content: thinking.to_string(),

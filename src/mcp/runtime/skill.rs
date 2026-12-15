@@ -508,14 +508,15 @@ pub(crate) fn message_tap_namespace(content: &str) -> Option<&str> {
 		.map(|(ns, _)| ns)
 }
 
-/// Split a SKILL.md into its YAML frontmatter block and body, requiring exact
-/// `---` fence lines and handling both LF and CRLF line endings.
+/// Split a SKILL.md into its YAML frontmatter block and body. A fence is a line
+/// that is `---` apart from trailing whitespace, so CRLF files and editors that
+/// leave spaces after the fence still open and close it.
 fn split_frontmatter(content: &str) -> Option<(&str, &str)> {
 	let trimmed = content.trim_start();
-	let after_fence = trimmed.strip_prefix("---")?;
-	let after_open = after_fence
-		.strip_prefix("\r\n")
-		.or_else(|| after_fence.strip_prefix('\n'))?;
+	let (open_fence, after_open) = trimmed.split_once('\n')?;
+	if open_fence.trim_end() != "---" {
+		return None;
+	}
 
 	let mut pos = 0;
 	while pos <= after_open.len() {
@@ -523,7 +524,7 @@ fn split_frontmatter(content: &str) -> Option<(&str, &str)> {
 			Some(rel) => pos + rel,
 			None => after_open.len(),
 		};
-		if after_open[pos..line_end].trim_end_matches('\r') == "---" {
+		if after_open[pos..line_end].trim_end() == "---" {
 			let fm = after_open[..pos].trim_end_matches(['\r', '\n']);
 			let body_start = if line_end < after_open.len() {
 				line_end + 1

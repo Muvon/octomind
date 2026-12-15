@@ -488,4 +488,9 @@ fn frontmatter_handles_crlf_empty_and_exact_delimiters() {
 	assert_eq!(meta.name, "x");
 	assert_eq!(meta.description, "d");
 	assert_eq!(strip_frontmatter(four_dashes), "body\n");
+
+	let trailing_spaces = "---  \nname: spaced\ndescription: d\n--- \t\nbody\n";
+	let meta = parse_skill_meta(trailing_spaces).expect("spaces after a fence must not hide the frontmatter");
+	assert_eq!(meta.name, "spaced");
+	assert_eq!(strip_frontmatter(trailing_spaces), "body\n");
 }

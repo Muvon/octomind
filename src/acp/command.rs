@@ -108,7 +108,7 @@ pub async fn resolve_role(args: &AcpArgs, config: &Config) -> Result<(Config, St
 	let tag = args.tag.as_deref().expect("clap requires --tag with --bound-tap");
 	let id = args.name.as_deref().expect("clap requires --name with --bound-tap");
 	let manifest = crate::agent::manifest::Manifest::read_run(id, tag)?;
-	let (mut resolved, role, deps) = crate::agent::resolver::resolve_manifest(manifest, config, None).await?;
+	let (mut resolved, role, deps) = crate::agent::resolver::resolve_manifest(manifest, config).await?;
 	resolved.bound_tap_run = true;
 	Ok((resolved, role, deps))
 }

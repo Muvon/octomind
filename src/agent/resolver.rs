@@ -120,7 +120,7 @@ pub async fn resolve_role_and_deps(
 		root: tap_root,
 		raw: raw_toml,
 	};
-	resolve_manifest(manifest, config, status_cb).await
+	resolve_manifest(manifest, config).await
 }
 
 /// Load the manifest selected by the parent, without repeating a name lookup in child config.
@@ -128,7 +128,6 @@ pub async fn resolve_role_and_deps(
 pub async fn resolve_manifest(
 	manifest: super::manifest::Manifest,
 	config: &Config,
-	status_cb: Option<&(dyn Fn(&str) + Send + Sync)>,
 ) -> Result<(Config, String, RoleDeps)> {
 	let name = manifest.tag.as_str();
 	let (resolved_toml, deps) = if manifest.authored() {

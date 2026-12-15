@@ -341,6 +341,50 @@ fn disk_replay_uses_real_session_writer_and_preserves_tool_pairing() {
 }
 
 #[test]
+fn disk_replay_skips_compression_summaries() {
+	let dir = tempfile::tempdir().unwrap();
+	let id = "tap-developer-cto-123456";
+	let path = dir.path().join(format!("{id}.jsonl.zst"));
+	let mut session = crate::session::Session::new(id.into(), "ollama:fake-model".into());
+	session.session_file = Some(path.clone());
+	session.save().unwrap();
+	let messages = [
+		crate::session::Message {
+			role: "user".into(),
+			content: "task".into(),
+			..Default::default()
+		},
+		crate::session::Message {
+			role: "assistant".into(),
+			content: "<unit id=\"s:1\" kind=\"outcome\">folded</unit>".into(),
+			name: Some(crate::session::chat::conversation_compression::COMPRESSION_MESSAGE_NAME.into()),
+			..Default::default()
+		},
+		crate::session::Message {
+			role: "assistant".into(),
+			content: "<conversation_summary>\nfolded facts\n</conversation_summary>".into(),
+			..Default::default()
+		},
+		crate::session::Message {
+			role: "assistant".into(),
+			content: "final answer".into(),
+			..Default::default()
+		},
+	];
+	for message in messages {
+		crate::session::append_to_session_file(&path, &serde_json::to_string(&message).unwrap()).unwrap();
+	}
+	let events = disk_events(dir.path(), id).unwrap().unwrap();
+	assert_eq!(
+		serde_json::to_value(events).unwrap(),
+		json!([
+			{"kind":"prompt", "content":"task"},
+			{"kind":"assistant", "content":"final answer"}
+		])
+	);
+}
+
+#[test]
 fn run_id_validation_matches_generator_and_rejects_paths_and_package_names() {
 	assert!(tap_runs::validate_run_id(&tap_runs::generate_id("developer:cto").unwrap()).is_ok());
 	for id in [

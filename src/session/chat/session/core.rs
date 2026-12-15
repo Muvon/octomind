@@ -679,9 +679,11 @@ impl ChatSession {
 						chat_session.session.messages.len()
 					);
 
-					// Get last assistant response if any
+					// Get last assistant response if any (skip synthetic compaction summaries)
 					for msg in chat_session.session.messages.iter().rev() {
-						if msg.role == "assistant" {
+						if msg.role == "assistant"
+							&& !crate::session::chat::conversation_compression::is_conversation_summary(msg)
+						{
 							chat_session.last_response =
 								crate::session::output::visible_assistant_content(&msg.content);
 							break;
@@ -696,7 +698,11 @@ impl ChatSession {
 						.unwrap_or(chat_session.session.messages.len());
 					chat_session.turn_answers = chat_session.session.messages[turn_start..]
 						.iter()
-						.filter(|m| m.role == "assistant" && m.tool_calls.is_none())
+						.filter(|m| {
+							m.role == "assistant"
+								&& m.tool_calls.is_none()
+								&& !crate::session::chat::conversation_compression::is_conversation_summary(m)
+						})
 						.map(|m| crate::session::output::visible_assistant_content(&m.content))
 						.filter(|content| !content.is_empty())
 						.collect();

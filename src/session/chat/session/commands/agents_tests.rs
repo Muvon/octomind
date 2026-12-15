@@ -42,6 +42,24 @@ fn last_action_hides_internal_notes_without_changing_history() {
 }
 
 #[test]
+fn last_action_skips_compression_summaries() {
+	let named_summary = Message {
+		role: "assistant".into(),
+		content: "<unit id=\"s:1\" kind=\"outcome\">folded</unit>".into(),
+		name: Some(crate::session::chat::conversation_compression::COMPRESSION_MESSAGE_NAME.into()),
+		..Default::default()
+	};
+	assert!(last_action_from_message(&named_summary).is_none());
+
+	let tagged_summary = Message {
+		role: "assistant".into(),
+		content: "<conversation_summary>\nfolded facts\n</conversation_summary>".into(),
+		..Default::default()
+	};
+	assert!(last_action_from_message(&tagged_summary).is_none());
+}
+
+#[test]
 fn test_agents_list_view() {
 	// Registry contents depend on what other tests in this process ran —
 	// only the output shape is stable: a list view with no detail card.
@@ -285,6 +303,14 @@ fn read_agent_snapshot_parses_summary_and_last_action() {
 			r#"{"role":"user","content":"hi","timestamp":3}"#.to_string(),
 			// Final assistant text wins.
 			r#"{"role":"assistant","content":"Final answer","timestamp":4}"#.to_string(),
+			// Compression summaries carry the assistant role but are not agent actions.
+			serde_json::json!({
+				"role": "assistant",
+				"name": crate::session::chat::conversation_compression::COMPRESSION_MESSAGE_NAME,
+				"content": "<conversation_summary>\nfolded facts\n</conversation_summary>",
+				"timestamp": 5,
+			})
+			.to_string(),
 		],
 	);
 

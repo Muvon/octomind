@@ -303,6 +303,81 @@ async fn initialize_resume_keeps_raw_notes_but_restores_visible_answers() {
 
 #[serial_test::serial]
 #[tokio::test]
+async fn initialize_resume_skips_compression_summaries_for_last_response_and_turn_answers() {
+	let _data = SharedDataDir::new();
+	let config = test_config();
+
+	// Plan/conversation summary appended after a real reply must not replace
+	// `last_response` or enter `turn_answers` on resume.
+	let mut with_reply = initialized_named_session("core-init-summary-after-reply").await;
+	let last_idx = with_reply.session.messages.len() - 1;
+	with_reply
+		.insert_compressed_knowledge(last_idx, "<unit id=\"s:1\" kind=\"outcome\">folded</unit>".to_string())
+		.unwrap();
+	with_reply.session.messages.push(message(
+		"assistant",
+		"<conversation_summary>\nolder facts\n</conversation_summary>",
+	));
+	crate::session::logger::log_compression_point(
+		&with_reply.session.info.name,
+		"conversation",
+		0,
+		0,
+		&with_reply.session.messages,
+	)
+	.unwrap();
+	with_reply.save().unwrap();
+
+	let params = SessionInitParams::new(&config, "assistant").with_name("core-init-summary-after-reply".to_string());
+	let resumed = ChatSession::initialize(params).await.expect("resume session");
+	assert!(resumed.was_resumed);
+	assert_eq!(resumed.last_response, "first answer");
+	assert_eq!(resumed.turn_answers, vec!["first answer"]);
+	assert!(resumed
+		.session
+		.messages
+		.iter()
+		.any(crate::session::chat::conversation_compression::is_conversation_summary));
+
+	// A session compacted down to only a summary + continuation has no live
+	// assistant reply left, so `last_response` and `turn_answers` stay empty.
+	let mut compacted = ChatSession::initialize(
+		SessionInitParams::new(&config, "assistant").with_name("core-init-summary-only".to_string()),
+	)
+	.await
+	.expect("create compacted session");
+	let mut summary = message(
+		"assistant",
+		"<conversation_summary>\ncompacted state\n</conversation_summary>",
+	);
+	summary.name = Some(crate::session::chat::conversation_compression::COMPRESSION_MESSAGE_NAME.to_string());
+	compacted.session.messages.push(summary);
+	compacted.session.messages.push(message(
+		"user",
+		"<continuation>\n<request>\nfinish task\n</request>\n<task>\ncontinue\n</task>\n</continuation>",
+	));
+	crate::session::logger::log_compression_point(
+		&compacted.session.info.name,
+		"conversation",
+		0,
+		0,
+		&compacted.session.messages,
+	)
+	.unwrap();
+	compacted.save().unwrap();
+
+	let resumed_compacted = ChatSession::initialize(
+		SessionInitParams::new(&config, "assistant").with_name("core-init-summary-only".to_string()),
+	)
+	.await
+	.expect("resume compacted session");
+	assert!(resumed_compacted.was_resumed);
+	assert!(resumed_compacted.last_response.is_empty());
+	assert!(resumed_compacted.turn_answers.is_empty());
+}
+
+#[serial_test::serial]
+#[tokio::test]
 async fn initialize_explicit_resume_of_corrupted_file_errors() {
 	let _data = SharedDataDir::new();
 	let sessions_dir = crate::session::persistence::get_sessions_dir().unwrap();

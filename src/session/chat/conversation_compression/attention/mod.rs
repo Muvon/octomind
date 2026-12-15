@@ -402,10 +402,7 @@ fn classify_packet(messages: &[Message]) -> (PacketKind, Provenance) {
 	if has_tool_calls(first) {
 		return (PacketKind::ToolInteraction, Provenance::AssistantReported);
 	}
-	if first.role == "assistant"
-		&& (first.name.as_deref() == Some(super::apply::COMPRESSION_MESSAGE_NAME)
-			|| first.content.contains(super::knowledge::SUMMARY_TAG_OPEN_PREFIX))
-	{
+	if super::is_conversation_summary(first) {
 		return (PacketKind::PriorSummary, Provenance::ValidatedSummary);
 	}
 	(PacketKind::AssistantCheckpoint, Provenance::AssistantReported)
@@ -1081,12 +1078,7 @@ fn render_packet_with_spans(messages: &[Message], packet: &EvidencePacket, max_t
 		let source = packet.message_start + offset + 1;
 		match message.role.as_str() {
 			"assistant" => {
-				let content = if message.name.as_deref() == Some(super::apply::COMPRESSION_MESSAGE_NAME)
-					|| message
-						.content
-						.trim_start()
-						.starts_with(super::knowledge::SUMMARY_TAG_OPEN_PREFIX)
-				{
+				let content = if super::is_conversation_summary(message) {
 					super::knowledge::strip_regrown_sections(&message.content)
 				} else {
 					message.content.trim().to_string()

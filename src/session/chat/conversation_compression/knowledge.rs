@@ -197,9 +197,7 @@ pub(super) fn latest_analysis_findings(messages: &[crate::session::Message]) -> 
 	messages
 		.iter()
 		.rev()
-		.find(|message| {
-			message.role == "assistant" && message.content.trim_start().starts_with(SUMMARY_TAG_OPEN_PREFIX)
-		})
+		.find(|message| super::is_conversation_summary(message))
 		.map(|message| analysis_findings_from_summary(&message.content))
 		.unwrap_or_default()
 }

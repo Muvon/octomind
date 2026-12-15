@@ -32,7 +32,7 @@
 // across modes — only the system content and the closing task instruction
 // differ.
 
-use super::knowledge::{strip_regrown_sections, SUMMARY_TAG_OPEN_PREFIX};
+use super::knowledge::strip_regrown_sections;
 use super::schema::{DEFER_REASON_RULE, SHOULD_COMPRESS_RULE, XML_OUTPUT_SPEC};
 use crate::session::chat::file_context;
 use crate::session::chat::session::ChatSession;
@@ -308,7 +308,7 @@ PACT live rendering and durable model-authored state admit only folded_units; le
 					// the structured `file_context` field. Re-embedding the old
 					// content would bloat the prompt and recursively grow each
 					// summary.
-					let assistant_text = if msg.content.trim_start().starts_with(SUMMARY_TAG_OPEN_PREFIX) {
+					let assistant_text = if super::is_conversation_summary(msg) {
 						strip_regrown_sections(&msg.content)
 					} else {
 						msg.content.trim().to_string()

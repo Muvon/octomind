@@ -195,7 +195,7 @@ rules:
 |-------|--------|-------------|
 | `file` | `file(pattern)` | File or glob exists in working directory. Example: `file(Cargo.toml)`, `file(*.go)` |
 | `content` | `content(word)` | Case-insensitive word-boundary match against user message. Example: `content(rust)` matches "rust" but not "thrust" |
-| `grep` | `grep(pattern)` or `grep(pattern, glob)` | Search file contents in working directory (respects .gitignore). Example: `grep(fn main)`, `grep(fn main, *.rs)` |
+| `grep` | `grep(pattern)` or `grep(pattern, glob)` | Search file contents in working directory (respects .gitignore). A glob with `/` matches the path from the working directory, a glob without one matches the file name. Example: `grep(fn main)`, `grep(fn main, *.rs)`, `grep(fn main, src/**/*.rs)` |
 | `env` | `env(VAR)` or `env(VAR=val)` | Environment variable is set and non-empty, or equals a specific value. Example: `env(CI)`, `env(CI=true)` |
 | `match` | `match(regex)` | Regex match against user message content. Example: `match(\brust\b)` |
 | `bin` | `bin(name)` | Executable is findable on PATH using the platform lookup rules. Example: `bin(cargo)`, `bin(node)` |

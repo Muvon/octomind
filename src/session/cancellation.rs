@@ -46,6 +46,19 @@ pub fn is_cancelled(err: &anyhow::Error) -> bool {
 	})
 }
 
+/// Resolves once the operation `rx` belongs to is cancelled, and only then.
+///
+/// A closed channel is not a cancellation: the next operation replaces the
+/// sender, and a tool call handed off to the background outlives the operation
+/// that started it. Nobody can cancel it through `rx` any more, so this stays
+/// pending. Looping over `changed()` instead would spin, because a closed
+/// channel answers at once, and starve whatever is polled beside it.
+pub async fn cancelled(rx: &mut watch::Receiver<bool>) {
+	if rx.wait_for(|cancelled| *cancelled).await.is_err() {
+		std::future::pending::<()>().await;
+	}
+}
+
 /// Manages cancellation state for a session with proper signal handling.
 ///
 /// Uses per-operation watch channels to avoid a race where `reset()` sends

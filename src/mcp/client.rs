@@ -1191,18 +1191,11 @@ pub async fn list_tools(server: &McpServerConfig) -> Result<ToolList> {
 		.map_err(|e| anyhow!("tools/list failed for server '{}': {}", server.name(), e))
 }
 
-/// Wait until the cancellation token fires. A dropped sender has the same
-/// terminal meaning as an explicit cancellation: no owner remains to resume
-/// the operation.
+/// Wait until the cancellation token fires. Without a token, or once its sender
+/// is gone, nothing can cancel the call and this never resolves.
 async fn wait_cancelled(token: &mut Option<tokio::sync::watch::Receiver<bool>>) {
 	match token {
-		Some(rx) => {
-			while !*rx.borrow() {
-				if rx.changed().await.is_err() {
-					break;
-				}
-			}
-		}
+		Some(rx) => crate::session::cancellation::cancelled(rx).await,
 		None => std::future::pending::<()>().await,
 	}
 }

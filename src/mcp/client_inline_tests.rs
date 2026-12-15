@@ -169,13 +169,12 @@ fn authorization_header_selects_static_auth_without_discovery() {
 }
 
 #[tokio::test]
-async fn dropped_cancellation_sender_is_terminal() {
+async fn dropped_cancellation_sender_is_no_cancellation() {
 	let (sender, receiver) = tokio::sync::watch::channel(false);
 	drop(sender);
 	let mut token = Some(receiver);
-	tokio::time::timeout(Duration::from_millis(100), wait_cancelled(&mut token))
-		.await
-		.expect("dropped sender must wake cancellation waiter");
+	let outcome = tokio::time::timeout(Duration::from_millis(50), wait_cancelled(&mut token)).await;
+	assert!(outcome.is_err(), "a call that outlives its turn must keep running");
 }
 
 #[serial_test::serial]

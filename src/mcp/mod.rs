@@ -931,28 +931,17 @@ async fn try_execute_tool_call(
 	let tool_execution_future = execute_tool_without_cancellation(call, config, cancellation_token.clone());
 
 	// Apply centralized cancellation wrapper
-	if let Some(token) = cancellation_token {
+	if let Some(mut token) = cancellation_token {
 		// Check for cancellation before proceeding
 		if *token.borrow() {
 			return Err(anyhow::anyhow!("Tool execution cancelled"));
 		}
 
-		// Create cancellation future
-		let mut cancel_receiver = token.clone();
-		let cancellation_future = async move {
-			loop {
-				if *cancel_receiver.borrow() {
-					break;
-				}
-				cancel_receiver.changed().await.ok();
-			}
-		};
-
 		// Race between tool execution and cancellation
 		tokio::select! {
 			biased;
 
-			_ = cancellation_future => {
+			_ = crate::session::cancellation::cancelled(&mut token) => {
 				Err(anyhow::anyhow!("Tool execution cancelled during execution"))
 			}
 			result = tool_execution_future => {

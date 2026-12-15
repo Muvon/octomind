@@ -42,6 +42,21 @@ fn test_session_cancellation_lifecycle() {
 	assert!(*old_rx.borrow());
 }
 
+#[tokio::test]
+async fn cancelled_resolves_on_a_cancel_and_not_when_the_next_operation_starts() {
+	const STILL: std::time::Duration = std::time::Duration::from_millis(50);
+	let mut cancellation = SessionCancellation::new();
+
+	let mut superseded = cancellation.new_operation();
+	let mut current = cancellation.new_operation();
+	assert!(tokio::time::timeout(STILL, cancelled(&mut superseded)).await.is_err());
+
+	// Cancelled and then replaced: the cancel still counts.
+	cancellation.shutdown();
+	cancellation.new_operation();
+	assert!(tokio::time::timeout(STILL, cancelled(&mut current)).await.is_ok());
+}
+
 #[test]
 fn handle_cancels_the_operation_current_when_it_fires() {
 	let mut cancellation = SessionCancellation::new();

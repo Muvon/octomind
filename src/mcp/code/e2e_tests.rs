@@ -214,6 +214,47 @@ async fn assert_nothing_arrives_later() {
 	assert!(crate::session::inbox::drain_inbox_batch().is_empty());
 }
 
+/// A slow script is handed off and outlives its turn. The next turn replaces
+/// the cancel channel; the script and the tool calls it still makes go on.
+#[serial]
+#[tokio::test]
+async fn a_script_finishes_after_the_next_turn_started() {
+	const LIMIT: std::time::Duration = std::time::Duration::from_secs(30);
+	let stub = Stub::new();
+	let config = stub.config();
+	start(&config).await;
+
+	let session = format!("code-e2e-{}", uuid::Uuid::new_v4());
+	let outcome = crate::session::context::with_session_id(session.clone(), async {
+		crate::session::context::init_session_services("assistant", Default::default());
+		let mut cancellation = crate::session::cancellation::SessionCancellation::new();
+		let turn = cancellation.new_operation();
+		let call = code_call("await sleep(500); print(await e2e_stub.greet({name: \"late\"}));");
+		let next_turn = async {
+			tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+			cancellation.new_operation()
+		};
+		tokio::time::timeout(LIMIT, async {
+			tokio::join!(execute_tool_call(&call, &config, Some(turn)), next_turn).0
+		})
+		.await
+	})
+	.await;
+	crate::session::context::cleanup_session(&session);
+	stop();
+
+	let (result, _elapsed) = outcome
+		.expect("the script hung once its turn's cancel channel closed")
+		.expect("the code tool reports script failures as results");
+	assert!(!result.is_error(), "{}", result.extract_content());
+	assert!(
+		result.extract_content().contains("hello late"),
+		"{}",
+		result.extract_content()
+	);
+	assert_eq!(stub.calls(), vec!["greet"]);
+}
+
 fn names(functions: &[crate::mcp::McpFunction]) -> Vec<&str> {
 	functions.iter().map(|function| function.name.as_str()).collect()
 }

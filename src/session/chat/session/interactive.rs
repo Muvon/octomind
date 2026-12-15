@@ -43,6 +43,38 @@ use std::sync::Arc;
 /// Reason sent with `session.end` when the user switches to another session.
 const SESSION_END_SWITCH: &str = "switch";
 
+/// How many messages a resumed session shows from the end of its conversation.
+const RESUME_CONTEXT_MESSAGES: usize = 3;
+
+/// The last messages the user saw, oldest first, as (role, text). Runtime notes,
+/// tool results, replies without text and compaction summaries were never shown
+/// live, so they neither appear nor use up a place. A request that survives only
+/// in a compaction wrapper is shown without the wrapper.
+fn last_visible_messages(messages: &[crate::session::Message]) -> Vec<(&str, &str)> {
+	let mut visible: Vec<_> = messages
+		.iter()
+		.rev()
+		.filter_map(|message| {
+			let text = match message.role.as_str() {
+				"assistant" => {
+					let shown = !crate::session::chat::conversation_compression::is_conversation_summary(message)
+						&& !crate::session::output::visible_assistant_content(&message.content)
+							.trim()
+							.is_empty();
+					shown.then_some(message.content.as_str())
+				}
+				"user" if crate::session::is_real_user_task_message(message) => Some(message.content.as_str()),
+				"user" => crate::session::continuation_task(&message.content),
+				_ => None,
+			}?;
+			Some((message.role.as_str(), text))
+		})
+		.take(RESUME_CONTEXT_MESSAGES)
+		.collect();
+	visible.reverse();
+	visible
+}
+
 /// Ctrl+C rollback decision for an interrupted API call: `Some(idx)` means
 /// truncate the message list back to `idx` (first call, no tools executed —
 /// remove the user message for a clean retry); `None` means preserve
@@ -249,23 +281,18 @@ pub async fn run_interactive_session(args: &super::params::GenericSessionArgs, c
 			drop(sp);
 		}
 
-		// Print the last few messages for context with colors if terminal supports them (for resumed sessions)
-		// Only show context for truly resumed sessions, not new sessions
+		// A resumed session opens with the end of its conversation, for context.
 		if chat_session.was_resumed {
-			let last_messages = chat_session.session.messages.iter().rev().take(3).collect::<Vec<_>>();
-
-			for msg in last_messages.iter().rev() {
-				if msg.role == "assistant" {
+			for (role_name, text) in last_visible_messages(&chat_session.session.messages) {
+				if role_name == "assistant" {
 					crate::session::chat::assistant_output::print_assistant_response(
-						&msg.content,
+						text,
 						&config_for_role,
 						&role,
 						&None,
 					);
-				} else if msg.role == "tool" {
-					log_debug!(msg.content);
-				} else if msg.role == "user" {
-					println!("> {}", msg.content.bright_blue());
+				} else {
+					println!("> {}", text.bright_blue());
 				}
 			}
 		} else {

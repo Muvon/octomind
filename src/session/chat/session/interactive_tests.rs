@@ -26,6 +26,53 @@ fn msgs(roles: &[&str]) -> Vec<Message> {
 	roles.iter().map(|r| msg(r)).collect()
 }
 
+fn text(role: &str, content: &str) -> Message {
+	Message {
+		content: content.to_string(),
+		..msg(role)
+	}
+}
+
+#[test]
+fn resume_shows_the_conversation_and_skips_runtime_messages() {
+	let messages = [
+		text("system", "prompt"),
+		text("user", "older question"),
+		text("assistant", "older answer"),
+		text("user", "run the benchmark"),
+		text("assistant", "Checking the protocol."),
+		// A reply that only calls tools has no text.
+		text("assistant", ""),
+		text("tool", "tool output"),
+		text("user", "<system-note>\n<runtime-plan>\n</runtime-plan>\n</system-note>"),
+	];
+	assert_eq!(
+		last_visible_messages(&messages),
+		[
+			("assistant", "older answer"),
+			("user", "run the benchmark"),
+			("assistant", "Checking the protocol."),
+		]
+	);
+}
+
+#[test]
+fn resume_after_compaction_shows_the_request_without_its_wrapper() {
+	let messages = [
+		text("system", "prompt"),
+		text("assistant", "<conversation_summary>\nfacts\n</conversation_summary>"),
+		text(
+			"user",
+			"<continuation>\n<request>\nrun the benchmark\n</request>\n<task>\nresume\n</task>\n</continuation>",
+		),
+		text("assistant", "Still running."),
+	];
+	assert_eq!(
+		last_visible_messages(&messages),
+		[("user", "run the benchmark"), ("assistant", "Still running.")]
+	);
+}
+
 #[test]
 fn test_first_call_truncates_to_user_message() {
 	// User message added, API call interrupted before any tool ran →

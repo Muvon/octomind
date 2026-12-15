@@ -1370,7 +1370,7 @@ async fn idle_compaction_skips_a_fold_that_costs_more_than_it_saves() {
 
 #[serial_test::serial]
 #[tokio::test]
-async fn test_unparseable_summary_still_counts_the_call_cost() {
+async fn an_unparseable_inline_summary_still_counts_the_call_cost() {
 	let _guard = ENV_LOCK.lock().await;
 	let url = spawn_stub(vec![final_response("not xml at all")]).await;
 	std::env::set_var("OLLAMA_API_URL", &url);
@@ -1378,18 +1378,54 @@ async fn test_unparseable_summary_still_counts_the_call_cost() {
 	let mut config = fake_provider_config();
 	config.compression.model.model = Some("ollama:fake-model".to_string());
 
-	crate::session::external_spend::isolated(async {
-		let mut session = compressible_session();
-		let (_tx, rx) = tokio::sync::watch::channel(false);
-		let result = check_and_compress_conversation(&mut session, &config, rx, CompressionTrigger::Done).await;
-		assert!(result.is_err(), "unparseable summary must error");
+	let mut session = compressible_session();
+	let before = session.session.info.total_cost;
+	let (_tx, rx) = tokio::sync::watch::channel(false);
+	let result = check_and_compress_conversation(&mut session, &config, rx, CompressionTrigger::Done).await;
+	assert!(result.is_err(), "unparseable summary must error");
 
-		// The provider billed the call even though its answer was unusable.
-		session.session.fold_external_spend();
-		let total = session.session.info.total_cost;
-		assert!((total - 0.001).abs() < 1e-9, "decision call cost missing: {total}");
-	})
-	.await;
+	// The provider billed the call even though its answer was unusable.
+	let paid = session.session.info.total_cost - before;
+	assert!((paid - 0.001).abs() < 1e-9, "decision call cost missing: {paid}");
+	let stats = &session.session.info.compression_stats;
+	assert!(
+		(stats.cost - 0.001).abs() < 1e-9,
+		"compression cost missing: {}",
+		stats.cost
+	);
+
+	std::env::remove_var("OLLAMA_API_URL");
+}
+
+#[serial_test::serial]
+#[tokio::test]
+async fn an_unparseable_background_summary_still_counts_the_call_cost() {
+	let _guard = ENV_LOCK.lock().await;
+	let url = spawn_stub(vec![final_response("not xml at all")]).await;
+	std::env::set_var("OLLAMA_API_URL", &url);
+	let mut config = fake_provider_config();
+	config.compression.model.model = Some("ollama:fake-model".to_string());
+
+	let mut session = regime_session(&mut config).await;
+	session.session.info.api_calls_at_turn_start = session.session.info.total_api_calls;
+	let before = session.session.info.total_cost;
+
+	let (_tx, rx) = tokio::sync::watch::channel(false);
+	let compressed = check_and_compress_conversation(&mut session, &config, rx, CompressionTrigger::Automatic)
+		.await
+		.expect("compression pipeline");
+	assert!(!compressed, "the trigger call must only spawn, not block");
+	let job = session.fold_job.take().expect("a background fold must be parked");
+	while !job.handle.is_finished() {
+		tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+	}
+	let applied = super::collect_fold_job(&mut session, &config, job, false, false)
+		.await
+		.expect("a failed background fold must not end the session");
+	assert!(!applied, "an unparseable summary must not be applied");
+
+	let paid = session.session.info.total_cost - before;
+	assert!((paid - 0.001).abs() < 1e-9, "decision call cost missing: {paid}");
 
 	std::env::remove_var("OLLAMA_API_URL");
 }

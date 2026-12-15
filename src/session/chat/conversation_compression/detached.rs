@@ -227,15 +227,19 @@ pub async fn run_detached_fold(fold: &Path, session_file: &Path, config: &Config
 	let (_cancel, cancel_rx) = tokio::sync::watch::channel(false);
 	let (summary, usage) =
 		crate::session::accounting::run_background(request.session_name, Some(session_file.to_path_buf()), async {
-			let (summary, usage) = super::ai::run_decision_call(
+			let call = super::ai::run_decision_call(
 				config,
 				request.prepared.system_content,
 				request.prepared.user_content,
 				request.prepared.schema,
 				cancel_rx,
 			)
-			.await?;
-			if let Some(usage) = &usage {
+			.await;
+			let paid = match &call {
+				Ok((_, usage)) => usage.as_ref(),
+				Err(error) => super::ai::unparsed_usage(error),
+			};
+			if let Some(usage) = paid {
 				crate::session::accounting::record_call(
 					crate::session::accounting::CallKind::Compression,
 					usage.input_tokens,
@@ -246,7 +250,7 @@ pub async fn run_detached_fold(fold: &Path, session_file: &Path, config: &Config
 				);
 				crate::session::accounting::checkpoint()?;
 			}
-			Ok((summary, usage))
+			call
 		})
 		.await?;
 	octolib::utils::config_file::atomic_write(

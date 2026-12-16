@@ -62,7 +62,10 @@ impl ContextParts {
 			.messages
 			.iter()
 			.rev()
-			.find(|message| message.role == "assistant")
+			.find(|message| {
+				message.role == "assistant"
+					&& !crate::session::chat::conversation_compression::is_conversation_summary(message)
+			})
 			.and_then(|message| status(&message.content));
 		Self {
 			project: super::project::project_name(&workdir),

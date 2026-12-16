@@ -552,7 +552,11 @@ pub fn waiting_on_background_jobs(messages: &[crate::session::Message], jobs_pen
 		&& messages
 			.iter()
 			.rev()
-			.find(|message| message.role == "assistant" || crate::session::is_real_user_task_message(message))
+			.find(|message| {
+				(message.role == "assistant"
+					&& !crate::session::chat::conversation_compression::is_conversation_summary(message))
+					|| crate::session::is_real_user_task_message(message)
+			})
 			.is_some_and(|message| {
 				message.role == "assistant"
 					&& message

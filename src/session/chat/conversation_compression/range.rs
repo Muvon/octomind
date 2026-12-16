@@ -43,13 +43,35 @@
 use crate::session::chat::session::ChatSession;
 use anyhow::Result;
 
+fn starts_with_summary_tag(s: &str) -> bool {
+	s.strip_prefix(super::knowledge::SUMMARY_TAG_OPEN_PREFIX)
+		.is_some_and(|rest| {
+			rest.starts_with('>') || rest.starts_with('/') || rest.starts_with(|c: char| c.is_ascii_whitespace())
+		})
+}
+
+fn is_unnamed_conversation_summary_body(content: &str) -> bool {
+	let trimmed = content.trim_start();
+	if starts_with_summary_tag(trimmed) {
+		return true;
+	}
+	// Multi-turn summaries prepend `EARLIER_REQUESTS_HEADER` followed by a
+	// blank line and `<conversation_summary ...>`. Requiring that structural
+	// prefix prevents ordinary assistant messages that quote
+	// `<conversation_summary` in prose or code from matching.
+	trimmed
+		.strip_prefix(super::apply::EARLIER_REQUESTS_HEADER)
+		.is_some_and(|rest| rest.split("\n\n").skip(1).any(starts_with_summary_tag))
+}
+
 /// True when a message is a synthetic compression summary — an assistant-role
-/// message this module inserted (by name) or whose body carries the summary
-/// tag. It is compacted state, never a live assistant turn.
+/// message this module inserted (by name) or whose body structurally carries
+/// the summary wrapper (optionally preceded by `EARLIER_REQUESTS_HEADER`). It
+/// is compacted state, never a live assistant turn.
 pub(crate) fn is_conversation_summary(m: &crate::session::Message) -> bool {
 	m.role == "assistant"
 		&& (m.name.as_deref() == Some(super::apply::COMPRESSION_MESSAGE_NAME)
-			|| m.content.contains(super::knowledge::SUMMARY_TAG_OPEN_PREFIX))
+			|| is_unnamed_conversation_summary_body(&m.content))
 }
 
 /// True when a message can state or restate "what the user wants": a real user
@@ -215,4 +237,68 @@ pub(super) fn calculate_range_tokens(session: &ChatSession, start_idx: usize, en
 	// Same units as `get_full_context_tokens`, so the compressible share is
 	// never larger than the context it is part of.
 	Ok(session.calibrated(total_tokens as usize) as u64)
+}
+
+#[cfg(test)]
+mod tests {
+	use super::is_conversation_summary;
+	use crate::session::Message;
+
+	fn assistant(content: &str) -> Message {
+		Message {
+			role: "assistant".to_string(),
+			content: content.to_string(),
+			..Default::default()
+		}
+	}
+
+	#[test]
+	fn is_conversation_summary_matches_structural_forms_and_rejects_quoted_markers() {
+		// Named summaries always match regardless of body text.
+		let mut named = assistant("custom summary body");
+		named.name = Some(super::super::apply::COMPRESSION_MESSAGE_NAME.to_string());
+		assert!(is_conversation_summary(&named));
+
+		// Unnamed direct summaries (leading whitespace, attributes, bare, self-closing).
+		assert!(is_conversation_summary(&assistant(
+			"<conversation_summary id=\"c1\">\nbody\n</conversation_summary>"
+		)));
+		assert!(is_conversation_summary(&assistant(
+			"  \n<conversation_summary>\nfacts\n</conversation_summary>"
+		)));
+		assert!(is_conversation_summary(&assistant("<conversation_summary/>")));
+
+		// Unnamed multi-turn summary prefixed with EARLIER_REQUESTS_HEADER.
+		let prefixed = assistant(&format!(
+			"{}1. first ask\n2. second ask\n\n<conversation_summary id=\"c2\">\nbody\n</conversation_summary>",
+			super::super::apply::EARLIER_REQUESTS_HEADER
+		));
+		assert!(is_conversation_summary(&prefixed));
+
+		// Ordinary assistant replies quoting the tag in prose, fenced code, or
+		// blockquotes must not be classified as summaries.
+		assert!(!is_conversation_summary(&assistant(
+			"Summaries are wrapped in `<conversation_summary id=\"c1\">`."
+		)));
+		assert!(!is_conversation_summary(&assistant(
+			"Example:\n```xml\n<conversation_summary id=\"c1\">\n</conversation_summary>\n```"
+		)));
+		assert!(!is_conversation_summary(&assistant(
+			"> <conversation_summary id=\"c1\">\n> quoted\n> </conversation_summary>"
+		)));
+		// Tag-name prefix without XML tag boundary and heading without summary body.
+		assert!(!is_conversation_summary(&assistant("<conversation_summary_extra>nope")));
+		assert!(!is_conversation_summary(&assistant(&format!(
+			"{}1. just a list, no summary body",
+			super::super::apply::EARLIER_REQUESTS_HEADER
+		))));
+
+		// Non-assistant roles never match even with a direct tag.
+		let user = Message {
+			role: "user".to_string(),
+			content: "<conversation_summary id=\"c1\">body</conversation_summary>".to_string(),
+			..Default::default()
+		};
+		assert!(!is_conversation_summary(&user));
+	}
 }

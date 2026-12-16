@@ -993,6 +993,24 @@ fn prior_summary_packet_with_earlier_requests_prefix_strips_regrown_sections_wit
 }
 
 #[test]
+fn assistant_quoting_summary_tag_stays_checkpoint_and_keeps_quoted_blocks() {
+	let reply = message(
+		"assistant",
+		concat!(
+			"Compression emits `<conversation_summary id=\"c1\">` with:\n",
+			"<file_context>\nQUOTED DOC EXAMPLE\n</file_context>\n",
+			"<recall_index>\nb:doc L1-2 — example\n</recall_index>"
+		),
+	);
+	let messages = vec![reply];
+	let packets = build_packets("session", &messages, "openrouter:test");
+	assert_eq!(packets[0].kind, PacketKind::AssistantCheckpoint);
+	let rendered = render_packet(&messages, &packets[0], usize::MAX);
+	assert!(rendered.contains("QUOTED DOC EXAMPLE"));
+	assert!(rendered.contains("<recall_index>"));
+}
+
+#[test]
 fn pact_packet_includes_assistant_thinking() {
 	let mut assistant = message("assistant", "Selected the narrow fix.");
 	assistant.thinking = Some(serde_json::json!({

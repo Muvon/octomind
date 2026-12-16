@@ -62,6 +62,11 @@ const MAX_RECALL_CONTEXT_TOKENS: usize = 8_000;
 /// earlier-requests and plan sections).
 pub(crate) const COMPRESSION_MESSAGE_NAME: &str = "plan_compression";
 
+/// Heading prepended to multi-turn compression summaries when earlier user
+/// requests are carried forward ahead of `<conversation_summary ...>`.
+pub(super) const EARLIER_REQUESTS_HEADER: &str =
+	"## EARLIER USER REQUESTS (history — already superseded, NOT the active task)\n";
+
 /// True if `content` is a synthetic continuation wrapper inserted by a
 /// prior compression cycle (not a real user ask). Mirrors the
 /// skill-message detection pattern used elsewhere in the session.
@@ -566,10 +571,7 @@ pub(super) async fn apply_compression(
 			.map(|(i, msg)| format!("{}. {}", i + 1, msg))
 			.collect::<Vec<_>>()
 			.join("\n");
-		format!(
-			"## EARLIER USER REQUESTS (history — already superseded, NOT the active task)\n{}\n\n{}",
-			user_tasks, base_entry
-		)
+		format!("{EARLIER_REQUESTS_HEADER}{user_tasks}\n\n{base_entry}")
 	};
 
 	// Append the current active plan (if any) to the summary so the model doesn't have

@@ -82,7 +82,7 @@ const UNTYPED_VALUE: &str = "implicitly has an 'any' type";
 const DESCRIPTION: &str = "Call the listed tools directly in a script; they are already enabled. Every call of this tool is a round trip that sends the whole conversation again, so one script does everything you can already write: calls that do not depend on each other go together into one `await Promise.all([...])`, calls that do go one after another, and a change goes with the command that checks it. Write a second script only where you have to read a result before you can write the next call. Only what the script prints or returns comes back to you, so filter and summarize large results inside the script instead of returning them whole.\n\
 \n\
 - Language: TypeScript (plain JavaScript is valid TypeScript). Top-level `await` and `return` work.\n\
-- A tool is an async function that takes one object of arguments. Call it by the name written in the list and `await` it. It resolves to the tool's text output (use `JSON.parse` when that text is JSON), or to a value of the type the list shows after `->`. A tool that fails throws an `Error` carrying the tool's message.\n\
+- A tool is an async function that takes one object of arguments. Call it by the name written in the list and `await` it. It resolves to the tool's text output (use `JSON.parse` when that text is JSON), or to a value of the type the list shows after `->`. A tool that fails throws an `Error` carrying the tool's message. A call that its server keeps running as a background job resolves to a notice naming the job, not to its output: the output reaches you later as a message of its own.\n\
 - The value of the last expression, or of `return`, is the result. `print(...)` adds lines to it.\n\
 - `help(name)` prints a tool's full description and arguments when given a name from the list, and every tool of a server with a summary when given only the part before the dot. Read it before the first use of a tool whose arguments the list does not make obvious.\n\
 - Before it runs, the script is type-checked in strict mode against the tool signatures. An unknown tool, a wrong or missing argument, a missing `await`, or a text result used as a list rejects the whole script, and no tool is called. Strict mode also wants a type on every parameter of a function you write: `(path: string) => ...`.\n\
@@ -387,6 +387,9 @@ struct Session {
 	images: Mutex<Vec<ContentBlock>>,
 	/// Hint blocks returned by the tools, each passed on once with the script's result.
 	hints: Mutex<Vec<ContentBlock>>,
+	/// The background jobs the script's calls left running. The model learns of each
+	/// from the script's result, since the script may never print the notice.
+	jobs: Mutex<Vec<String>>,
 }
 
 impl Session {
@@ -451,6 +454,7 @@ impl Session {
 		}
 		self.ran.lock().push(label.clone());
 		crate::log_debug!("code: script calls {} ({})", call.tool_name, call.tool_id);
+		let launched_at = std::time::SystemTime::now();
 		let execution = crate::mcp::execute_tool_call(&call, &self.config, self.cancellation.clone());
 		match as_script_call(execution).await {
 			Ok((mut result, _)) => {
@@ -477,6 +481,23 @@ impl Session {
 				);
 				let text = result.extract_content();
 				record(&text, result.is_error(), false);
+				// A server keeps a call running as an MCP task or behind a resource link it
+				// signals the end of; either way the session now follows it as a job.
+				let task = crate::session::background_jobs::async_call_for_session(
+					&self.session_id,
+					&call.tool_id,
+					launched_at,
+				)
+				.map(|job| job.key);
+				let links = crate::session::background_jobs::resource_links_in(&result.result)
+					.into_iter()
+					.map(|(uri, _)| uri)
+					.filter(|uri| crate::session::background_jobs::is_watched_for_session(&self.session_id, uri));
+				for key in task.into_iter().chain(links) {
+					self.jobs.lock().push(format!(
+						"{label} is still running as background job `{key}`; its output reaches you later as a message of its own."
+					));
+				}
 				if result.is_error() {
 					// The script stops here unless it catches this, so the
 					// message must say which of its calls failed.
@@ -614,6 +635,7 @@ pub async fn execute(
 		round_snapshot: crate::plugins::payload::round_snapshot(),
 		images: Mutex::new(Vec::new()),
 		hints: Mutex::new(Vec::new()),
+		jobs: Mutex::new(Vec::new()),
 	});
 	let Run { output, error } = engine::run(checked, Arc::new(catalog), Arc::new(SessionHost(session.clone()))).await;
 
@@ -640,6 +662,10 @@ pub async fn execute(
 		None => output,
 	};
 	let mut content = vec![ContentBlock::text(text)];
+	let jobs = std::mem::take(&mut *session.jobs.lock());
+	if !jobs.is_empty() {
+		content.push(ContentBlock::text(jobs.join("\n")));
+	}
 	content.append(&mut session.hints.lock());
 	content.append(&mut session.images.lock());
 	let mut made = std::mem::take(&mut *session.made.lock());

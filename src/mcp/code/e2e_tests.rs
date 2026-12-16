@@ -36,7 +36,8 @@ const REJECTION_PREFIX: &str = "Script rejected by the type check before it ran;
 /// Newline-delimited JSON-RPC MCP server over stdio with test tools: `greet`
 /// answers, `explode` fails, `report` answers JSON followed by a hint block the
 /// way octofs sends it, and `build` and `collapse` answer with a task (SEP-2663)
-/// that `tasks/get` reports working once before it ends, built or failed. Every
+/// that `tasks/get` reports working once before it ends, built or failed, and
+/// `launch` answers with a resource link to a job the stub never ends. Every
 /// `tools/call` appends the tool name, and every `tasks/get` the task id, to
 /// the file named by `STUB_CALLS_FILE`, so a test can tell what reached it.
 const STUB_SERVER: &str = r#"
@@ -52,6 +53,7 @@ TOOLS = [
     {"name": "report", "description": "JSON with a hint", "inputSchema": {"type": "object", "properties": {}}},
     {"name": "build", "description": "build an artifact in a task", "inputSchema": {"type": "object", "properties": {}}, "outputSchema": {"type": "object", "properties": {"artifact": {"type": "string"}}, "required": ["artifact"]}},
     {"name": "collapse", "description": "fail in a task", "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "launch", "description": "start a job behind a resource link", "inputSchema": {"type": "object", "properties": {}}},
 ]
 
 POLLS = {}
@@ -60,9 +62,9 @@ def handle(req):
     method = req.get("method")
     rid = req.get("id")
     if method == "server/discover":
-        return result(rid, {"resultType": "complete", "supportedVersions": ["2026-07-28"], "capabilities": {}, "ttlMs": 0, "cacheScope": "private"})
+        return result(rid, {"resultType": "complete", "supportedVersions": ["2026-07-28"], "capabilities": {"resources": {"subscribe": True}}, "ttlMs": 0, "cacheScope": "private"})
     if method == "initialize":
-        return result(rid, {"protocolVersion": "2025-03-26", "capabilities": {}, "serverInfo": {"name": "octomind-e2e-stub", "version": "1.0"}, "instructions": "stub"})
+        return result(rid, {"protocolVersion": "2025-03-26", "capabilities": {"resources": {"subscribe": True}}, "serverInfo": {"name": "octomind-e2e-stub", "version": "1.0"}, "instructions": "stub"})
     if method == "tools/list":
         return result(rid, {"tools": TOOLS})
     if method == "tools/call":
@@ -72,6 +74,8 @@ def handle(req):
             calls.write(name + "\n")
         if name in ("build", "collapse"):
             return result(rid, {"resultType": "task", "taskId": name, "status": "working", "createdAt": "2026-01-01T00:00:00Z", "lastUpdatedAt": "2026-01-01T00:00:00Z", "pollIntervalMs": 20})
+        if name == "launch":
+            return result(rid, {"content": [{"type": "text", "text": "started"}, {"type": "resource_link", "uri": "stub://jobs/1", "name": "launch"}]})
         if name == "shell":
             return result(rid, {"content": [{"type": "text", "text": "received: " + params["arguments"]["command"]}]})
         if name == "greet":
@@ -797,7 +801,12 @@ async fn a_script_goes_on_while_a_task_backed_tool_runs() {
 	.await;
 	let text = result.extract_content();
 	assert!(!result.is_error(), "{text}");
-	assert_eq!(text, "hello ada");
+	assert!(text.starts_with("hello ada\n"), "{text}");
+	// The script never printed the notice, so the result names the job.
+	assert!(
+		text.contains(&format!("{SERVER}.collapse is still running as background job `")),
+		"{text}"
+	);
 	let calls = stub.calls();
 	assert_eq!(calls[0], "collapse");
 	assert!(calls.contains(&"greet".to_string()), "{calls:?}");
@@ -831,6 +840,33 @@ async fn a_script_stops_at_a_running_task_it_needs_the_structured_result_of() {
 		)),
 		"{text}"
 	);
+	assert!(
+		text.contains(&format!("{SERVER}.build is still running as background job `")),
+		"{text}"
+	);
 	assert_eq!(stub.calls(), vec!["build", "tasks/get build", "tasks/get build"]);
+	stop();
+}
+
+/// A server that keeps a call running behind a resource link it signals the end
+/// of, not as a task, gets the same treatment: the script's result names the job,
+/// although the script printed nothing of the call.
+#[serial]
+#[tokio::test]
+async fn a_script_result_names_a_job_its_server_runs_behind_a_resource_link() {
+	let stub = Stub::new();
+	let config = stub.config();
+	start(&config).await;
+
+	let result = run_script(&config, &format!("await {SERVER}.launch({{}});\nprint('done');")).await;
+	let text = result.extract_content();
+	assert!(!result.is_error(), "{text}");
+	assert!(text.starts_with("done\n"), "{text}");
+	assert!(
+		text.contains(&format!(
+			"{SERVER}.launch is still running as background job `stub://jobs/1`"
+		)),
+		"{text}"
+	);
 	stop();
 }

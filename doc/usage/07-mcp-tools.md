@@ -704,7 +704,8 @@ It does, as the job's delivery: once, as text.
 
 The hand-off covers a `code` call as one unit; octomind never hands off the calls the script makes inside. A server
 task returned to such a call runs as a job of the session, as for a direct call: the call resolves to the text that names
-the job, the script goes on, and the task's outcome reaches the model when it ends. A tool that declares an output schema
+the job, the script goes on, and the task's outcome reaches the model when it ends. The `code` result names each job
+its calls left running, whether or not the script printed the notice. A tool that declares an output schema
 has no structured result then, so its call throws.
 
 ## External Filesystem Tools

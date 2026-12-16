@@ -493,7 +493,8 @@ impl Session {
 					.into_iter()
 					.map(|(uri, _)| uri)
 					.filter(|uri| crate::session::background_jobs::is_watched_for_session(&self.session_id, uri));
-				for key in task.into_iter().chain(links) {
+				let jobs: Vec<String> = task.into_iter().chain(links).collect();
+				for key in &jobs {
 					self.jobs.lock().push(format!(
 						"{label} is still running as background job `{key}`; its output reaches you later as a message of its own."
 					));
@@ -508,9 +509,19 @@ impl Session {
 				if crate::mcp::tool_shape::tool_output_schema(&server, &call.tool_name).is_none() {
 					return Ok(Value::String(text));
 				}
-				result.result.structured_content.clone().ok_or_else(|| {
-					format!("{label} failed: it declares an output schema but returned no structured content: {text}")
-				})
+				result
+					.result
+					.structured_content
+					.clone()
+					.ok_or_else(|| match jobs.first() {
+						// Still running: there is no value yet, and nothing failed.
+						Some(key) => {
+							format!("{label} is still running as background job `{key}`; it has no value yet.")
+						}
+						None => {
+							format!("{label} failed: it declares an output schema but returned no structured content: {text}")
+						}
+					})
 			}
 			Err(error) => {
 				let text = error.to_string();

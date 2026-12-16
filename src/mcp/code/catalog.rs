@@ -500,8 +500,12 @@ impl Catalog {
 			text.push_str("\n\nArguments:\n");
 			text.push_str(&arguments);
 		}
-		if tool.output.is_some() {
+		if let Some(output) = &tool.output {
 			text.push_str(&format!("\n\nResolves to: {}", tool.result_type()));
+			if schema::describes_fields(output) {
+				text.push_str("\n\nFields:\n");
+				text.push_str(&schema::describe_arguments(output));
+			}
 		}
 		text
 	}

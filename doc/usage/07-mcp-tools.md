@@ -603,8 +603,9 @@ it has no second parameter for text.
   `` `...` ``, with a backtick and `${` escaped inside it, like any TypeScript literal.
 - `await server.tool({...})` resolves to the tool's text output. A tool that declares an MCP `outputSchema` resolves to
   its structured result instead, typed from that schema; the list shows the type after `->`. A failed tool throws an
-  `Error`, and so does a tool that declares an output schema but returns no structured result, such as one its server
-  runs as a task (see [Long-Running Tool Calls](#long-running-tool-calls)).
+  `Error`, and so does a tool that declares an output schema but returns no structured result. A call of such a tool
+  that its server still runs in the background throws an error naming the job, since it has no value yet (see
+  [Long-Running Tool Calls](#long-running-tool-calls)). `help` lists the fields of a result whose schema describes them.
 - The value of the last expression, or of `return`, is the result. `print(...)` adds lines to it. Text is shown as it
   is, and any other value as JSON, with one exception: a list of texts where at least one spans lines (the files a
   `Promise.all` read) is shown text by text, each under a line that names its place, such as `── 2 of 5 ──`.

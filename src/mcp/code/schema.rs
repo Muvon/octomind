@@ -254,6 +254,23 @@ pub fn describe_arguments(schema: &Value) -> String {
 	lines.join("\n")
 }
 
+/// Whether any property of the schema, at any depth, carries a description: only
+/// then does a list of its fields say more than its type.
+pub fn describes_fields(schema: &Value) -> bool {
+	described(schema, schema, FULL_DEPTH)
+}
+
+fn described(root: &Value, node: &Value, depth: usize) -> bool {
+	let node = resolve(root, node);
+	properties(node).is_some_and(|properties| {
+		properties.values().any(|schema| {
+			let resolved = resolve(root, schema);
+			[schema, resolved].iter().any(|node| node.get("description").is_some())
+				|| (depth > 0 && described(root, resolved.get("items").unwrap_or(resolved), depth - 1))
+		})
+	})
+}
+
 fn argument_lines(root: &Value, node: &Value, indent: usize, depth: usize, lines: &mut Vec<String>) {
 	let node = resolve(root, node);
 	let Some(properties) = properties(node) else {

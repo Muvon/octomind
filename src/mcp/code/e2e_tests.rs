@@ -835,13 +835,7 @@ async fn a_script_stops_at_a_running_task_it_needs_the_structured_result_of() {
 	let text = result.extract_content();
 	assert!(result.is_error(), "{text}");
 	assert!(
-		text.starts_with(&format!(
-			"Error: {SERVER}.build failed: it declares an output schema but returned no structured content: Still running as background task `"
-		)),
-		"{text}"
-	);
-	assert!(
-		text.contains(&format!("{SERVER}.build is still running as background job `")),
+		text.starts_with(&format!("Error: {SERVER}.build is still running as background job `")),
 		"{text}"
 	);
 	assert_eq!(stub.calls(), vec!["build", "tasks/get build", "tasks/get build"]);

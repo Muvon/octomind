@@ -81,6 +81,27 @@ fn a_declared_output_schema_types_the_result() {
 	assert!(!catalog.help("s.catalog_test_text").contains("Resolves to"));
 }
 
+/// Field descriptions of a declared result reach the model through `help`, the
+/// only place it reads them; a schema without any adds no list that would repeat
+/// its type.
+#[test]
+fn help_explains_the_fields_of_a_described_result() {
+	crate::mcp::tool_shape::register_tool_output_schema(
+		"s",
+		"catalog-test-hits",
+		Some(json!({
+			"type": "object",
+			"properties": {"more": {"type": "integer", "description": "Results past the listed ones."}},
+			"required": ["more"]
+		})),
+	);
+	let mut catalog = Catalog::default();
+	catalog.add("s", "catalog-test-hits", "", json!({"type": "object"}));
+	assert!(catalog
+		.help("s.catalog_test_hits")
+		.ends_with("Resolves to: {more: number}\n\nFields:\n  more: number - Results past the listed ones."));
+}
+
 #[test]
 fn same_named_tools_keep_their_own_output_schemas() {
 	let input = json!({"type": "object"});

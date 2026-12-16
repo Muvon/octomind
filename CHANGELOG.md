@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.80.0] - 2026-12-16
+
+MCP script calls run as background jobs reported in code results; compression summaries are skipped in layer last-response input and visible assistant views.
+
+### ✨ New Features & Enhancements
+
+- **mcp**: report background jobs in code results `a43ec608`
+- **mcp**: run script tool calls as background jobs `6a23f748`
+
+### 🔧 Improvements & Optimizations
+
+- **compression**: move range tests to range_tests.rs `d5b8915c`
+
+### 🐛 Bug Fixes & Stability
+
+- **mcp**: declare elicitation for capable in-flight calls `cb09f948`
+- **compression**: require structural summary placement to avoid quoted-marker false positives `045d3cb9`
+- **compression**: detect prefixed multi-turn summaries via is_conversation_summary `3607909e`
+- **session**: skip compression summaries in layer last-response input\n\nLayers with input_mode "last" read the newest assistant message as the\nprevious response. Right after a fold that message is the compression\nsummary, so the layer received folded state instead of a reply. Skip\nsummaries with is_conversation_summary, as /reply and /copy do. `3e7038fa`
+- **session**: skip compression summaries in visible assistant views `f3ae1374`
+- **mcp-code**: report pending structured results as running jobs `e9f082e1`
+- **mcp**: keep structured metadata out of text results `cb8636cd`
+
+### 🔄 Other Changes
+
+4 maintenance, dependency, and tooling updates not listed individually.
+
 ## [0.79.7] - 2026-12-15
 
 Role dependency installation is deferred until ACP sessions start.

@@ -1925,9 +1925,9 @@ pub async fn call_tool(
 		params = params.with_arguments(arguments);
 	}
 
-	// A script awaits the value of the call it makes, so its task never runs as
-	// a background job: only a session's own call detaches one.
-	let job_scope = crate::session::context::current_session_id().filter(|_| !crate::mcp::code::is_script_call());
+	// A script's call detaches too: a tool that answers with a task promises only
+	// that, and a script waiting for it would hold every call queued behind it.
+	let job_scope = crate::session::context::current_session_id();
 	let mut state_only_rounds = 0usize;
 	for _ in 0..DEFAULT_MRTR_MAX_ROUNDS {
 		match call_tool_round(&service, server, params.clone(), &call.tool_id, &mut cancellation_token).await? {
@@ -1962,9 +1962,7 @@ pub async fn call_tool(
 			CallToolResponse::Task(task) => {
 				// In a session the task runs in the background like a detached shell
 				// job, so a long one never holds the turn. Outside one there is no
-				// inbox to deliver it to later, so the call waits for it. So does a
-				// script: it awaits the value of the call it makes, and a notice of a
-				// task running elsewhere is no value to go on with.
+				// inbox to deliver it to later, so the call waits for it.
 				if let Some(session_id) = job_scope {
 					let key = next_job_key().await?;
 					return Ok(background_task(

@@ -603,7 +603,8 @@ it has no second parameter for text.
   `` `...` ``, with a backtick and `${` escaped inside it, like any TypeScript literal.
 - `await server.tool({...})` resolves to the tool's text output. A tool that declares an MCP `outputSchema` resolves to
   its structured result instead, typed from that schema; the list shows the type after `->`. A failed tool throws an
-  `Error`, and so does a tool that declares an output schema but returns no structured result.
+  `Error`, and so does a tool that declares an output schema but returns no structured result, such as one its server
+  runs as a task (see [Long-Running Tool Calls](#long-running-tool-calls)).
 - The value of the last expression, or of `return`, is the result. `print(...)` adds lines to it. Text is shown as it
   is, and any other value as JSON, with one exception: a list of texts where at least one spans lines (the files a
   `Promise.all` read) is shown text by text, each under a line that names its place, such as `── 2 of 5 ──`.
@@ -701,9 +702,10 @@ endpoint — Anthropic's own API does, through its Models API — is answered th
 **Any other model** gets an ordinary result that names the job and says the output will arrive as the next message.
 It does, as the job's delivery: once, as text.
 
-The hand-off covers a `code` call as one unit; the calls the script makes inside are never handed off: the script
-awaits each call's real result, and a server task returned to it is driven to completion there, since a notice of
-work running elsewhere is no value to go on with.
+The hand-off covers a `code` call as one unit; octomind never hands off the calls the script makes inside. A server
+task returned to such a call runs as a job of the session, as for a direct call: the call resolves to the text that names
+the job, the script goes on, and the task's outcome reaches the model when it ends. A tool that declares an output schema
+has no structured result then, so its call throws.
 
 ## External Filesystem Tools
 

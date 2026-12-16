@@ -63,12 +63,13 @@ server = ["dep:tokio-tungstenite"]
 
 [dependencies]
 octolib = { version = "0.60.1", default-features = false, features = ["llm", "websockets", "embeddings", "huggingface", "onnx", "terminal"] }
-rmcp = { version = "3.13.0", default-features = false, features = [
+rmcp = { version = "3.15.0", default-features = false, features = [
 	"client",                                  # MCP client service (2026-07-28 + legacy lifecycle)
 	"transport-child-process",                 # stdio servers via tokio child process
 	"transport-streamable-http-client-reqwest", # Streamable HTTP client transport
 	"reqwest",                                 # rustls backend for the transport's reqwest
 	"elicitation",                             # elicitation/create handler support (SEP-2322)
+	"skill-digest",                            # sha256_digest + SkillResource::verify for remote skills
 ] }
 
 tokio = { version = "1.54.2", features = ["rt-multi-thread", "macros", "time", "process", "fs", "sync", "signal", "io-std", "net"] }

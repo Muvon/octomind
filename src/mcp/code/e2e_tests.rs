@@ -202,16 +202,19 @@ async fn run_script_then<F: std::future::Future>(
 	result
 }
 
-/// Nothing is left running for the session once the call returned, and nothing
-/// arrives in its inbox later: the task a script awaited is awaited, not
-/// backgrounded. The stub answers a poll within 20ms, so a poller left running
-/// would deliver within a few.
-async fn assert_nothing_arrives_later() {
-	let session = crate::session::context::current_session_id().expect("a script runs in a session");
-	assert!(!crate::session::background_jobs::has_pending_for_session(&session));
-	assert!(crate::session::background_jobs::pending_resources_for_session(&session).is_empty());
-	tokio::time::sleep(std::time::Duration::from_millis(200)).await;
-	assert!(crate::session::inbox::drain_inbox_batch().is_empty());
+/// The session's next inbox batch: what a background task delivers once it ends.
+async fn next_inbox_batch() -> Vec<crate::session::inbox::InboxMessage> {
+	tokio::time::timeout(std::time::Duration::from_secs(CORE_TIMEOUT_SECONDS), async {
+		loop {
+			let batch = crate::session::inbox::drain_inbox_batch();
+			if !batch.is_empty() {
+				return batch;
+			}
+			tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+		}
+	})
+	.await
+	.expect("the task's outcome must reach the inbox")
 }
 
 /// A slow script is handed off and outlives its turn. The next turn replaces
@@ -775,72 +778,59 @@ async fn a_guardrail_denial_makes_the_script_call_fail_and_the_tool_does_not_run
 	stop();
 }
 
-/// A tool that answers with a task resolves, in a script, to the task's result
-/// once the task ends: the script reads a field of the structured content and
-/// hands it to a second tool, which runs once with it. The task is polled to
-/// its end, never asked for again with `tools/call`, and none of it reaches
-/// the inbox afterwards.
+/// A tool that answers with a task hands the script the running notice, as a
+/// direct call gets it, and the script goes on: the next tool runs at once and
+/// the task's outcome, here a failure, reaches the inbox when the task ends.
 #[serial]
 #[tokio::test]
-async fn a_script_awaits_a_task_backed_tool_and_reads_its_structured_result() {
+async fn a_script_goes_on_while_a_task_backed_tool_runs() {
+	let stub = Stub::new();
+	let config = stub.config();
+	start(&config).await;
+
+	let script = format!("await {SERVER}.collapse({{}});\nawait {SERVER}.greet({{ name: 'ada' }});");
+	let result = run_script_then(&config, &script, || async {
+		let batch = next_inbox_batch().await;
+		assert_eq!(batch.len(), 1);
+		assert!(batch[0].content.contains("the build collapsed"), "{}", batch[0].content);
+	})
+	.await;
+	let text = result.extract_content();
+	assert!(!result.is_error(), "{text}");
+	assert_eq!(text, "hello ada");
+	let calls = stub.calls();
+	assert_eq!(calls[0], "collapse");
+	assert!(calls.contains(&"greet".to_string()), "{calls:?}");
+	assert_eq!(calls.iter().filter(|call| *call == "tasks/get collapse").count(), 2);
+	stop();
+}
+
+/// A tool that declares an output schema has no structured result while its
+/// task runs, so the script stops there and says the task is still running;
+/// the tool after it does not run, and the task's result reaches the inbox.
+#[serial]
+#[tokio::test]
+async fn a_script_stops_at_a_running_task_it_needs_the_structured_result_of() {
 	let stub = Stub::new();
 	let config = stub.config();
 	start(&config).await;
 
 	let script =
 		format!("const build = await {SERVER}.build({{}});\nawait {SERVER}.greet({{ name: build.artifact }});");
-	let result = run_script_then(&config, &script, assert_nothing_arrives_later).await;
-	let text = result.extract_content();
-	assert!(!result.is_error(), "{text}");
-	assert_eq!(text, "hello dist/app");
-	assert_eq!(
-		stub.calls(),
-		vec!["build", "tasks/get build", "tasks/get build", "greet"]
-	);
-	let made: Vec<(&str, bool)> = result
-		.script_calls
-		.iter()
-		.map(|made| (made.tool.as_str(), made.error))
-		.collect();
-	assert_eq!(made, vec![("build", false), ("greet", false)]);
-	stop();
-}
-
-/// A task that fails rejects the promise the script awaits: the script stops
-/// with the server's error, the tool after it does not run, and the failure is
-/// not delivered to the inbox as well.
-#[serial]
-#[tokio::test]
-async fn a_failed_task_rejects_the_promise_and_the_next_tool_does_not_run() {
-	let stub = Stub::new();
-	let config = stub.config();
-	start(&config).await;
-
-	let script = format!("await {SERVER}.collapse({{}});\nawait {SERVER}.greet({{ name: 'ada' }});");
-	let result = run_script_then(&config, &script, assert_nothing_arrives_later).await;
+	let result = run_script_then(&config, &script, || async {
+		let batch = next_inbox_batch().await;
+		assert_eq!(batch.len(), 1);
+		assert!(batch[0].content.contains("built dist/app"), "{}", batch[0].content);
+	})
+	.await;
 	let text = result.extract_content();
 	assert!(result.is_error(), "{text}");
 	assert!(
 		text.starts_with(&format!(
-			"Error: {SERVER}.collapse failed: Error executing tool: MCP task 'collapse' failed: "
+			"Error: {SERVER}.build failed: it declares an output schema but returned no structured content: Still running as background task `"
 		)),
 		"{text}"
 	);
-	assert!(text.contains("the build collapsed"), "{text}");
-	assert!(
-		text.contains(&format!("Tool calls made before the script stopped: {SERVER}.collapse")),
-		"{text}"
-	);
-	assert_eq!(
-		stub.calls(),
-		vec!["collapse", "tasks/get collapse", "tasks/get collapse"],
-		"the task is polled to its end and the next tool does not run"
-	);
-	let made: Vec<(&str, bool)> = result
-		.script_calls
-		.iter()
-		.map(|made| (made.tool.as_str(), made.error))
-		.collect();
-	assert_eq!(made, vec![("collapse", true)]);
+	assert_eq!(stub.calls(), vec!["build", "tasks/get build", "tasks/get build"]);
 	stop();
 }

@@ -1791,137 +1791,22 @@ fn ended_with(result: CallToolResult) -> TaskPayload {
 	}
 }
 
-/// Nothing is running for the session any more, and nothing reaches its inbox
-/// later: a poller left running polls every 50ms and would deliver within a few.
-async fn assert_nothing_runs_or_arrives() {
-	let session_id = crate::session::context::current_session_id().expect("in a session");
-	assert!(!crate::session::background_jobs::has_pending_for_session(&session_id));
-	assert!(crate::session::background_jobs::pending_resources_for_session(&session_id).is_empty());
-	tokio::time::sleep(Duration::from_millis(200)).await;
-	assert!(crate::session::inbox::drain_inbox_batch().is_empty());
-}
-
-/// A script awaits the value of the call it makes: a task its server hands
-/// back is polled to its end and resolves the call with the typed result,
-/// structured content included. No background job starts, `tools/call` is
-/// sent once and nothing reaches the inbox afterwards.
+/// A script's call gets the notice a direct call gets: a tool that answers with
+/// a task promises only a task for a long call, and a script that waited for it
+/// would hold its `code` call, and every call queued behind it, until the task
+/// ended. The result reaches the inbox once.
 #[serial]
 #[tokio::test]
-async fn a_script_call_resolves_a_task_to_its_result() {
+async fn a_script_call_runs_a_task_in_the_background() {
 	let peer = TaskPeer::start(
 		"task-script",
 		"task-script",
-		ended_with(CallToolResult::structured(
-			serde_json::json!({ "artifact": "dist/app" }),
-		)),
+		ended_with(CallToolResult::success(vec![ContentBlock::text("built")])),
 	);
 	let (calls, polls) = (StdArc::clone(&peer.calls), StdArc::clone(&peer.polls));
 	let server = peer.server.clone();
 
 	let session_id = format!("cov-task-script-{}", uuid::Uuid::new_v4());
-	crate::session::context::with_session_id(session_id, async {
-		crate::session::inbox::init_inbox_for_session();
-		let result = tokio::time::timeout(
-			WAIT,
-			crate::mcp::code::as_script_call(call_tool(&server, &tool_call("script-1"), None)),
-		)
-		.await
-		.expect("the script's call must not hang")
-		.expect("the task's result must resolve the call");
-
-		assert_eq!(result.is_error, Some(false));
-		assert_eq!(
-			result.structured_content,
-			Some(serde_json::json!({ "artifact": "dist/app" }))
-		);
-		assert_eq!(text_of(&result), "{\"artifact\":\"dist/app\"}");
-		assert_eq!(calls.load(Ordering::SeqCst), 1, "tools/call is sent once");
-		assert_eq!(polls.load(Ordering::SeqCst), 2, "the task is polled to its end");
-		assert_nothing_runs_or_arrives().await;
-	})
-	.await;
-
-	peer.end();
-}
-
-/// A task that ends in an error result resolves the script's call to that
-/// error result, flagged as the server flagged it; a task the server failed
-/// fails the call with the server's error.
-#[serial]
-#[tokio::test]
-async fn a_script_call_resolves_a_task_to_its_error() {
-	let flagged = TaskPeer::start(
-		"task-script-error",
-		"task-error",
-		ended_with(CallToolResult::error(vec![ContentBlock::text(
-			"Command failed with exit code 3",
-		)])),
-	);
-	let server = flagged.server.clone();
-	let session_id = format!("cov-task-script-error-{}", uuid::Uuid::new_v4());
-	crate::session::context::with_session_id(session_id, async {
-		crate::session::inbox::init_inbox_for_session();
-		let result = tokio::time::timeout(
-			WAIT,
-			crate::mcp::code::as_script_call(call_tool(&server, &tool_call("error-1"), None)),
-		)
-		.await
-		.expect("the task in error must not hang")
-		.expect("a result in error is still the task's result");
-		assert_eq!(result.is_error, Some(true));
-		assert_eq!(text_of(&result), "Command failed with exit code 3");
-		assert_nothing_runs_or_arrives().await;
-	})
-	.await;
-	flagged.end();
-
-	let failed = TaskPeer::start(
-		"task-script-failed",
-		"task-failed",
-		TaskPayload::Failed {
-			error: serde_json::json!({ "code": -32603, "message": "boom" })
-				.as_object()
-				.expect("object")
-				.clone(),
-		},
-	);
-	let server = failed.server.clone();
-	let session_id = format!("cov-task-script-failed-{}", uuid::Uuid::new_v4());
-	crate::session::context::with_session_id(session_id, async {
-		crate::session::inbox::init_inbox_for_session();
-		let error = tokio::time::timeout(
-			WAIT,
-			crate::mcp::code::as_script_call(call_tool(&server, &tool_call("failed-1"), None)),
-		)
-		.await
-		.expect("the failed task must not hang")
-		.expect_err("a task the server failed fails the call");
-		let error = format!("{error:#}");
-		assert!(
-			error.contains("MCP task 'task-failed' failed") && error.contains("boom"),
-			"unexpected error: {error}"
-		);
-		assert_nothing_runs_or_arrives().await;
-	})
-	.await;
-	failed.end();
-}
-
-/// Only a script awaits the task of its call. The same task called directly,
-/// in the same session, still runs in the background: the call returns a
-/// notice at once and the result reaches the inbox exactly once.
-#[serial]
-#[tokio::test]
-async fn a_direct_call_still_runs_a_task_in_the_background() {
-	let peer = TaskPeer::start(
-		"task-direct",
-		"task-direct",
-		ended_with(CallToolResult::success(vec![ContentBlock::text("built")])),
-	);
-	let calls = StdArc::clone(&peer.calls);
-	let server = peer.server.clone();
-
-	let session_id = format!("cov-task-direct-{}", uuid::Uuid::new_v4());
 	crate::session::context::with_session_id(session_id.clone(), async {
 		crate::session::inbox::init_inbox_for_session();
 		let script = tokio::time::timeout(
@@ -1929,17 +1814,11 @@ async fn a_direct_call_still_runs_a_task_in_the_background() {
 			crate::mcp::code::as_script_call(call_tool(&server, &tool_call("script-1"), None)),
 		)
 		.await
-		.expect("the script's call must not hang")
-		.expect("the script's task must resolve");
-		assert_eq!(text_of(&script), "built");
-		assert!(crate::session::inbox::drain_inbox_batch().is_empty());
-
-		let direct = tokio::time::timeout(WAIT, call_tool(&server, &tool_call("direct-1"), None))
-			.await
-			.expect("a direct call must not wait for the task")
-			.expect("the direct call must hand back a notice");
-		let key = launched_job(&direct);
+		.expect("a script's call must not wait for the task")
+		.expect("the script's call must hand back a notice");
+		let key = launched_job(&script);
 		assert!(crate::session::background_jobs::has_pending_for_session(&session_id));
+
 		let batch = next_inbox_batch().await;
 		assert_eq!(batch.len(), 1);
 		assert!(
@@ -1950,8 +1829,8 @@ async fn a_direct_call_still_runs_a_task_in_the_background() {
 			batch[0].content
 		);
 		assert!(!crate::session::background_jobs::has_pending_for_session(&session_id));
-
-		assert_eq!(calls.load(Ordering::SeqCst), 2, "one tools/call per call");
+		assert_eq!(calls.load(Ordering::SeqCst), 1, "tools/call is sent once");
+		assert_eq!(polls.load(Ordering::SeqCst), 2, "the task is polled to its end");
 		tokio::time::sleep(Duration::from_millis(200)).await;
 		assert!(
 			crate::session::inbox::drain_inbox_batch().is_empty(),

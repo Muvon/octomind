@@ -488,7 +488,7 @@ impl Session {
 					return Ok(Value::String(text));
 				}
 				result.result.structured_content.clone().ok_or_else(|| {
-					format!("{label} failed: it declares an output schema but returned no structured content")
+					format!("{label} failed: it declares an output schema but returned no structured content: {text}")
 				})
 			}
 			Err(error) => {

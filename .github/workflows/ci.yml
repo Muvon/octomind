@@ -131,7 +131,7 @@ jobs:
       run: choco install unzip --yes --no-progress
 
     - name: Install ripgrep and ast-grep
-      uses: taiki-e/install-action@b4a0145386adfac90a0e85917a881f5755a52721 # v2
+      uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2
       with:
         tool: ripgrep,ast-grep
 
@@ -226,7 +226,7 @@ jobs:
         repo-token: ${{ secrets.GITHUB_TOKEN }}
 
     - name: Install ripgrep, ast-grep and cargo-llvm-cov
-      uses: taiki-e/install-action@b4a0145386adfac90a0e85917a881f5755a52721 # v2
+      uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2
       with:
         tool: ripgrep,ast-grep,cargo-llvm-cov
 

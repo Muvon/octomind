@@ -598,6 +598,33 @@ async fn the_status_comes_from_the_latest_assistant_message() {
 }
 
 #[tokio::test]
+async fn the_status_skips_compression_summaries() {
+	let mut named_summary = message("assistant", "<unit id=\"s:1\" kind=\"outcome\">folded</unit>");
+	named_summary.name = Some(crate::session::chat::conversation_compression::COMPRESSION_MESSAGE_NAME.to_string());
+	let tagged_summary = message(
+		"assistant",
+		"<conversation_summary>\nfolded facts\n</conversation_summary>",
+	);
+	let chat_session = ChatSession::for_tests(vec![
+		message("user", "fix it"),
+		message("assistant", STATUS_LINE),
+		named_summary,
+		tagged_summary,
+	]);
+
+	let parts = ContextParts::of(&chat_session);
+	assert_eq!(
+		parts.status.as_ref().map(|status| status.state.as_str()),
+		Some("progressing")
+	);
+
+	let mut quoted_summary = message("assistant", STATUS_LINE);
+	quoted_summary.name = Some(crate::session::chat::conversation_compression::COMPRESSION_MESSAGE_NAME.to_string());
+	let summary_only = ChatSession::for_tests(vec![message("user", "fix it"), quoted_summary]);
+	assert_eq!(ContextParts::of(&summary_only).status, None);
+}
+
+#[tokio::test]
 async fn the_event_context_borrows_from_the_parts() {
 	let chat_session = ChatSession::for_tests(vec![message("assistant", STATUS_LINE)]);
 	let parts = ContextParts::of(&chat_session);

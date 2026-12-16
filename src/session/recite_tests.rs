@@ -484,6 +484,68 @@ fn no_recital_while_the_model_waits_on_background_jobs() {
 }
 
 #[test]
+fn compression_summaries_do_not_count_as_waiting_on_background_jobs() {
+	let waiting_reply = crate::session::Message {
+		role: "assistant".to_string(),
+		content: "Verification is still running; no completion claim yet.".to_string(),
+		..Default::default()
+	};
+	let working_reply = crate::session::Message {
+		role: "assistant".to_string(),
+		tool_calls: Some(serde_json::json!([{"id": "call_1", "function": {"name": "view"}}])),
+		..Default::default()
+	};
+	let named_summary = crate::session::Message {
+		role: "assistant".to_string(),
+		name: Some(crate::session::chat::conversation_compression::COMPRESSION_MESSAGE_NAME.to_string()),
+		content: "<unit id=\"s:1\" kind=\"outcome\">folded</unit>".to_string(),
+		..Default::default()
+	};
+	let tagged_summary = crate::session::Message {
+		role: "assistant".to_string(),
+		content: "<conversation_summary>\nfolded facts\n</conversation_summary>".to_string(),
+		..Default::default()
+	};
+
+	assert!(
+		!waiting_on_background_jobs(
+			&[
+				user("Fix it."),
+				working_reply,
+				named_summary.clone(),
+				tagged_summary.clone()
+			],
+			true
+		),
+		"a compression summary after an active tool-calling step is not a waiting reply"
+	);
+	assert!(
+		!waiting_on_background_jobs(
+			&[
+				user("Fix it."),
+				waiting_reply.clone(),
+				user("Stop testing; inspect the source only."),
+				named_summary.clone(),
+			],
+			true
+		),
+		"a compression summary after a new user instruction must not suppress recitation"
+	);
+	assert!(
+		!waiting_on_background_jobs(&[user("Fix it."), tagged_summary], true),
+		"a compression summary after the user task is not a waiting reply"
+	);
+	assert!(
+		!waiting_on_background_jobs(std::slice::from_ref(&named_summary), true),
+		"a compression summary alone is not a waiting reply"
+	);
+	assert!(
+		waiting_on_background_jobs(&[user("Fix it."), waiting_reply, named_summary], true),
+		"a real waiting reply before a compression summary still counts as waiting"
+	);
+}
+
+#[test]
 fn a_note_from_pins_needs_something_to_recite() {
 	assert!(recite_note_with_pins(&Anchor::default(), None, None, &[]).is_none());
 	assert!(recite_note_with_pins(&Anchor::default(), None, None, &[pin("")]).is_none());

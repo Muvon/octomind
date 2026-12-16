@@ -87,7 +87,7 @@ fn names_of(fns: &[McpFunction]) -> Vec<String> {
 // ------------------------------------------------------------------
 
 #[test]
-fn success_with_metadata_exposes_structured_content() {
+fn success_with_metadata_keeps_structured_content_out_of_the_text() {
 	let result = McpToolResult::success_with_metadata(
 		"tool".to_string(),
 		"id-1".to_string(),
@@ -95,10 +95,23 @@ fn success_with_metadata_exposes_structured_content() {
 		json!({"count": 2}),
 	);
 	assert!(!result.is_error());
-	let content = result.extract_content();
-	assert!(content.starts_with("body"), "{content}");
-	assert!(content.contains("[Metadata:"), "{content}");
-	assert!(content.contains("\"count\": 2"), "{content}");
+	// The model reads the text alone; scripts read the structured form.
+	assert_eq!(result.extract_content(), "body");
+	assert_eq!(result.result.structured_content, Some(json!({"count": 2})));
+}
+
+#[test]
+fn extract_content_falls_back_to_structured_content_without_text() {
+	let mut call_result = rmcp::model::CallToolResult::success(Vec::new());
+	call_result.structured_content = Some(json!({"count": 2}));
+	let result = McpToolResult {
+		tool_name: "tool".to_string(),
+		tool_id: "id-1".to_string(),
+		result: call_result,
+		script_calls: Vec::new(),
+		async_call: None,
+	};
+	assert_eq!(result.extract_content(), r#"{"count":2}"#);
 }
 
 #[test]

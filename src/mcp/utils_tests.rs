@@ -46,10 +46,7 @@ fn test_extract_content_variants() {
 		"body".to_string(),
 		serde_json::json!({"k": "v"}),
 	);
-	let content = with_meta.extract_content();
-	assert!(content.starts_with("body"));
-	assert!(content.contains("[Metadata:"));
-	assert!(content.contains("\"k\": \"v\""));
+	assert_eq!(with_meta.extract_content(), "body");
 }
 
 #[test]

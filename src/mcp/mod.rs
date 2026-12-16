@@ -200,18 +200,15 @@ impl McpToolResult {
 			.collect::<Vec<_>>()
 			.join("\n");
 
-		// Include structured_content (metadata) if present
-		if let Some(metadata) = &self.result.structured_content {
-			if !metadata.is_null() {
-				return format!(
-					"{}\n\n[Metadata: {}]",
-					main_content,
-					serde_json::to_string_pretty(&self.without_image_payloads(metadata)).unwrap_or_default()
-				);
+		// MCP: `content` is the result as the model reads it, and `structuredContent` the
+		// same result for programs (a script reads it in code mode). Only a result that
+		// carries no text leaves its structured form as the text.
+		match &self.result.structured_content {
+			Some(structured) if main_content.is_empty() && !structured.is_null() => {
+				serde_json::to_string(&self.without_image_payloads(structured)).unwrap_or_default()
 			}
+			_ => main_content,
 		}
-
-		main_content
 	}
 
 	/// Servers often mirror their content in structured_content, base64 images included.

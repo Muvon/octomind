@@ -218,13 +218,17 @@ pub trait Layer {
 		match self.config().input_mode {
 			InputMode::Last => {
 				// In Last mode, we get the last assistant response from the session
-				// This is useful for commands that want to analyze or work with the last AI response
+				// This is useful for commands that want to analyze or work with the last AI response.
+				// A compression summary carries the assistant role but is folded state, not a reply.
 				if input.trim().is_empty() {
 					// If no explicit input provided, get the last assistant message
 					session
 						.messages
 						.iter()
-						.rfind(|m| m.role == "assistant")
+						.rfind(|m| {
+							m.role == "assistant"
+								&& !crate::session::chat::conversation_compression::is_conversation_summary(m)
+						})
 						.map(|m| m.content.clone())
 						.unwrap_or_else(|| {
 							// Fallback: if no assistant messages, get last user message
@@ -240,7 +244,10 @@ pub trait Layer {
 					let last_assistant = session
 						.messages
 						.iter()
-						.rfind(|m| m.role == "assistant")
+						.rfind(|m| {
+							m.role == "assistant"
+								&& !crate::session::chat::conversation_compression::is_conversation_summary(m)
+						})
 						.map(|m| format!("Previous response:\n{}\n\nCurrent input:\n{}", m.content, input))
 						.unwrap_or_else(|| input.to_string());
 					last_assistant

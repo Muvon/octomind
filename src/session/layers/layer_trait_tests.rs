@@ -217,6 +217,33 @@ fn last_mode_without_input_returns_the_last_assistant_message() {
 }
 
 #[test]
+fn last_mode_skips_compression_summaries() {
+	let mut named_summary = message("assistant", "<unit id=\"s:1\" kind=\"outcome\">folded</unit>");
+	named_summary.name = Some(crate::session::chat::conversation_compression::COMPRESSION_MESSAGE_NAME.to_string());
+	let tagged_summary = message(
+		"assistant",
+		"<conversation_summary>\nfolded facts\n</conversation_summary>",
+	);
+	let session = session_with(vec![
+		message("user", "ask"),
+		message("assistant", "real answer"),
+		named_summary.clone(),
+		tagged_summary.clone(),
+	]);
+	let layer = layer_with(InputMode::Last);
+
+	assert_eq!(layer.prepare_input("", &session), "real answer");
+	assert_eq!(
+		layer.prepare_input("next", &session),
+		"Previous response:\nreal answer\n\nCurrent input:\nnext"
+	);
+
+	let summary_only = session_with(vec![message("user", "ask"), named_summary, tagged_summary]);
+	assert_eq!(layer.prepare_input("", &summary_only), "ask");
+	assert_eq!(layer.prepare_input("next", &summary_only), "next");
+}
+
+#[test]
 fn last_mode_without_input_falls_back_to_the_last_real_user_message() {
 	let session = session_with(vec![
 		message("user", "the real ask"),

@@ -289,12 +289,13 @@ async fn custom_notification_keeps_its_method_and_params() {
 	assert_eq!(payload.params.get("hello").and_then(|h| h.as_str()), Some("world"));
 }
 
+/// MCP 2025-11-25: a question in a mode the client did not declare is answered
+/// with -32602. With no tool call in flight, nothing declared elicitation.
 #[serial_test::serial]
 #[tokio::test]
-async fn elicitation_requests_are_surfaced_and_declined() {
+async fn elicitation_outside_any_tool_call_is_rejected_as_undeclared() {
 	let name = unique_server("elicit");
 	let mut peer = serve_in_memory(&name);
-	let mut tap = NotificationTap::install();
 
 	let params = ElicitRequestParams::UrlElicitationParams {
 		meta: None,
@@ -309,28 +310,7 @@ async fn elicitation_requests_are_surfaced_and_declined() {
 		))
 		.expect("fake server channel must stay open");
 
-	let payload = tap.next(&name, "elicitation/requested").await;
-	assert_eq!(
-		payload.params.get("message").and_then(|m| m.as_str()),
-		Some("Sign in at this URL")
-	);
-
-	let response = tokio::time::timeout(WAIT, peer.outgoing.recv())
-		.await
-		.expect("client must answer the elicitation request")
-		.expect("fake server channel must stay open");
-	match response {
-		JsonRpcMessage::Response(resp) => {
-			assert_eq!(resp.id, RequestId::Number(77));
-			match resp.result {
-				ClientResult::ElicitResult(result) => {
-					assert_eq!(result.action, ElicitationAction::Decline);
-				}
-				other => panic!("expected ElicitResult, got {other:?}"),
-			}
-		}
-		other => panic!("expected a response, got {other:?}"),
-	}
+	assert_undeclared_mode_error(next_elicit_error(&mut peer).await, 77);
 }
 
 fn push_elicitation(peer: &InMemoryPeer, request_id: i64, message: &str) {
@@ -363,6 +343,22 @@ async fn next_elicit_result(peer: &mut InMemoryPeer) -> ElicitResult {
 		},
 		other => panic!("expected a response, got {other:?}"),
 	}
+}
+
+async fn next_elicit_error(peer: &mut InMemoryPeer) -> rmcp::model::JsonRpcError {
+	let response = tokio::time::timeout(WAIT, peer.outgoing.recv())
+		.await
+		.expect("client must answer the elicitation request")
+		.expect("fake server channel must stay open");
+	match response {
+		JsonRpcMessage::Error(error) => error,
+		other => panic!("expected an error, got {other:?}"),
+	}
+}
+
+fn assert_undeclared_mode_error(error: rmcp::model::JsonRpcError, request_id: i64) {
+	assert_eq!(error.id, Some(RequestId::Number(request_id)));
+	assert_eq!(error.error.code.0, rmcp::model::ErrorCode::INVALID_PARAMS.0);
 }
 
 /// A call registered from `session` the way `call_tool_round` registers it.
@@ -444,22 +440,20 @@ async fn pushed_elicitation_with_calls_from_two_sessions_is_declined() {
 	}
 }
 
-/// A call made where nobody can answer (a subagent, detached work) never
+/// A call made where nobody can answer (a subagent, detached work) declares no
+/// elicitation, so a question during it is rejected as undeclared and never
 /// reaches its session's answerer.
 #[serial_test::serial]
 #[tokio::test]
-async fn pushed_elicitation_for_a_non_interactive_call_is_declined() {
+async fn pushed_elicitation_for_a_non_interactive_call_is_rejected_as_undeclared() {
 	let name = unique_server("elicit-subagent");
 	let mut peer = serve_in_memory(&name);
-	// Captures the decline's observer notification, so it is not left buffered.
-	let mut tap = NotificationTap::install();
 	let session = "client-elicit-subagent";
 	crate::mcp::elicitation::set_answerer(session, Some(crate::mcp::elicitation::Answerer::Client));
 	let call = crate::agent::inputs::with_non_interactive(in_flight_call(&name, session, 3, "call-sub")).await;
 
 	push_elicitation(&peer, 80, "Allowed?");
-	assert_eq!(next_elicit_result(&mut peer).await.action, ElicitationAction::Decline);
-	tap.next(&name, "elicitation/requested").await;
+	assert_undeclared_mode_error(next_elicit_error(&mut peer).await, 80);
 
 	drop(call);
 	forget_session(session);

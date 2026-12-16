@@ -73,6 +73,8 @@ struct InFlightCall {
 	/// Whether a person may be asked on the call's behalf: false for subagents
 	/// and detached work.
 	interactive: bool,
+	/// Whether the call's request declared elicitation, so its server may ask.
+	offers_elicitation: bool,
 	/// Woken on every progress notification for the call.
 	activity: Arc<tokio::sync::Notify>,
 	/// Questions open on the call's behalf; its timers hold while above zero.
@@ -97,6 +99,7 @@ impl InFlightCallBinding {
 			tool_id: tool_id.to_string(),
 			session_id: crate::session::context::current_session_id(),
 			interactive: !crate::agent::inputs::in_non_interactive_scope(),
+			offers_elicitation: session_can_answer(),
 			activity: Arc::new(tokio::sync::Notify::new()),
 			awaiting_user: Arc::new(tokio::sync::watch::Sender::new(0)),
 			ended: tokio_util::sync::CancellationToken::new(),
@@ -211,14 +214,24 @@ impl OctoClientHandler {
 
 impl ClientHandler for OctoClientHandler {
 	fn get_info(&self) -> ClientConfig {
-		build_client_info(
+		let mut info = build_client_info(
 			if self.legacy {
 				ProtocolVersion::V_2025_11_25
 			} else {
 				ProtocolVersion::V_2026_07_28
 			},
 			self.shell,
-		)
+		);
+		// rmcp checks a question a server sends against the elicitation modes
+		// declared here and answers an undeclared one with -32602, as MCP
+		// 2025-11-25 requires. A question pushed during a tool call arrives on the
+		// connection's receive task, where no session is set: what the client
+		// declared there is what this server's calls in flight declared.
+		if !self.legacy && crate::session::context::current_session_id().is_none() {
+			info.capabilities.elicitation =
+				in_flight_calls_offer_elicitation(&self.server_name).then(elicitation_capability);
+		}
+		info
 	}
 
 	async fn on_progress(
@@ -586,21 +599,39 @@ fn build_client_info(protocol_version: ProtocolVersion, shell: bool) -> ClientCo
 	// Offered only where someone may answer. Per-request capabilities speak for
 	// the calling session; a legacy handshake speaks for the shared connection.
 	let answerable = if protocol_version >= ProtocolVersion::V_2026_07_28 {
-		!crate::agent::inputs::in_non_interactive_scope()
-			&& crate::session::context::current_session_id()
-				.is_some_and(|session_id| crate::mcp::elicitation::answerer(&session_id).is_some())
+		session_can_answer()
 	} else {
 		crate::mcp::elicitation::accepts_elicitations()
 	};
 	if answerable {
-		capabilities.elicitation = Some(
-			ElicitationCapability::new()
-				.with_form(FormElicitationCapability::default())
-				.with_url(UrlElicitationCapability::default()),
-		);
+		capabilities.elicitation = Some(elicitation_capability());
 	}
 	ClientConfig::new(capabilities, Implementation::new("octomind", env!("CARGO_PKG_VERSION")))
 		.with_protocol_version(protocol_version)
+}
+
+/// The elicitation modes octomind answers: forms and URLs.
+fn elicitation_capability() -> ElicitationCapability {
+	ElicitationCapability::new()
+		.with_form(FormElicitationCapability::default())
+		.with_url(UrlElicitationCapability::default())
+}
+
+/// Whether the calling session has someone to answer a server's question, the
+/// condition for declaring elicitation on a 2026-07-28 request.
+fn session_can_answer() -> bool {
+	!crate::agent::inputs::in_non_interactive_scope()
+		&& crate::session::context::current_session_id()
+			.is_some_and(|session_id| crate::mcp::elicitation::answerer(&session_id).is_some())
+}
+
+/// Whether a tool call in flight on `server` declared elicitation on its request.
+fn in_flight_calls_offer_elicitation(server: &str) -> bool {
+	IN_FLIGHT_CALLS
+		.read()
+		.unwrap()
+		.values()
+		.any(|call| call.server == server && call.offers_elicitation)
 }
 
 fn lifecycle() -> ClientLifecycleMode {

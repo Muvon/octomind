@@ -150,7 +150,7 @@ fn extract_content_replaces_mirrored_image_payloads_in_metadata() {
 	let content = result.extract_content();
 	assert!(!content.contains(&data), "base64 payload must not reach the text");
 	assert!(content.contains(super::IMAGE_PAYLOAD_MARKER), "{content}");
-	assert!(content.contains("\"width\": 600"), "{content}");
+	assert!(content.contains("\"width\":600"), "{content}");
 	assert_eq!(result.extract_images().len(), 1);
 }
 

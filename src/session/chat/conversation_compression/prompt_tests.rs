@@ -270,6 +270,26 @@ fn prior_summary_with_earlier_requests_prefix_strips_regrown_sections() {
 }
 
 #[test]
+fn assistant_quoting_summary_tag_is_not_stripped_in_compression_prompt() {
+	let session = ChatSession::for_tests(Vec::new());
+	let reply = role_message(
+		"assistant",
+		concat!(
+			"The compressor wraps output in `<conversation_summary id=\"c1\">`:\n",
+			"```xml\n",
+			"<conversation_summary id=\"c1\">\n",
+			"<file_context>\nQUOTED DOC EXAMPLE\n</file_context>\n",
+			"<recall_index>\nb:doc L1-2 — example\n</recall_index>\n",
+			"</conversation_summary>\n",
+			"```"
+		),
+	);
+	let (_, user) = build_compression_prompt_json(&session, &[reply], None, false, 2.0);
+	assert!(user.contains("QUOTED DOC EXAMPLE"));
+	assert!(user.contains("<recall_index>"));
+}
+
+#[test]
 fn old_tool_call_is_reduced_by_ratio_while_recent_stays_exact() {
 	let call = serde_json::json!({
 		"id": "call-1",

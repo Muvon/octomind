@@ -154,6 +154,33 @@ fn latest_analysis_findings_handles_earlier_user_requests_prefix() {
 }
 
 #[test]
+fn latest_analysis_findings_ignores_assistant_quoting_summary_tag() {
+	let prose_quote = Message {
+		role: "assistant".to_string(),
+		content: "Summaries use `<conversation_summary id=\"example\">` blocks.".to_string(),
+		..Default::default()
+	};
+	let fenced_quote = Message {
+		role: "assistant".to_string(),
+		content: concat!(
+			"Example rendered output:\n```xml\n",
+			"<conversation_summary id=\"c1\">\n<progress>demo</progress>\n</conversation_summary>\n```"
+		)
+		.to_string(),
+		..Default::default()
+	};
+	let blockquote = Message {
+		role: "assistant".to_string(),
+		content: "> <conversation_summary id=\"c1\">\n> quoted\n> </conversation_summary>".to_string(),
+		..Default::default()
+	};
+	assert_eq!(
+		latest_analysis_findings(&[summary_message(&["keep me"]), prose_quote, fenced_quote, blockquote,]),
+		vec!["keep me".to_string()]
+	);
+}
+
+#[test]
 fn merge_latest_exact_dedupes_on_normalized_wording() {
 	let held = vec!["Rust  must  be   installed".to_string()];
 	let entries = vec![

@@ -76,9 +76,8 @@ jobs:
       uses: actions/checkout@v7
 
     - name: Install Rust
-      uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+      uses: muvon/ci-workflow/actions/rust-toolchain@master
       with:
-        toolchain: 1.99.1
         components: clippy
 
     - name: Setup protoc
@@ -105,7 +104,8 @@ jobs:
         # nightly run weekly and on a manual run: the five legs took 53% of this
         # repository's CI minutes in November 2026.
         os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest"]' || '["ubuntu-latest", "windows-latest", "macos-latest"]') }}
-        rust: [1.99.1]
+        # '' installs the Rust version set in muvon/ci-workflow/actions/rust-toolchain.
+        rust: ['']
         # The JSON has no space after a colon: ": " inside an unquoted YAML value starts a mapping.
         include: ${{ fromJSON(contains(fromJSON('["schedule", "workflow_dispatch"]'), github.event_name) && '[{"os":"ubuntu-latest","rust":"beta"},{"os":"ubuntu-latest","rust":"nightly"}]' || '[]') }}
     continue-on-error: ${{ matrix.rust == 'nightly' }}
@@ -115,7 +115,7 @@ jobs:
       uses: actions/checkout@v7
 
     - name: Install Rust
-      uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+      uses: muvon/ci-workflow/actions/rust-toolchain@master
       with:
         toolchain: ${{ matrix.rust }}
 
@@ -215,9 +215,8 @@ jobs:
       uses: actions/checkout@v7
 
     - name: Install Rust
-      uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+      uses: muvon/ci-workflow/actions/rust-toolchain@master
       with:
-        toolchain: 1.99.1
         components: llvm-tools-preview
 
     - name: Setup protoc

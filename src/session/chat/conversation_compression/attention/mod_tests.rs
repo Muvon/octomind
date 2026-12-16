@@ -971,14 +971,17 @@ fn prior_summary_packet_strips_regenerated_file_context() {
 fn prior_summary_packet_with_earlier_requests_prefix_strips_regrown_sections_without_name() {
 	let prior = message(
 		"assistant",
-		concat!(
-			"## EARLIER USER REQUESTS (history — already superseded, NOT the active task)\n",
-			"1. first ask\n\n",
-			"<conversation_summary id=\"old\">\n",
-			"<folded_state><unit refs=\"b:required\">keep this</unit></folded_state>\n",
-			"<file_context>\nSECRET STALE FILE BYTES\n</file_context>\n",
-			"<recall_index>\nb:unreferenced L1-2 — stale entry\n</recall_index>\n",
-			"</conversation_summary>"
+		&format!(
+			"{}{}",
+			super::super::apply::EARLIER_REQUESTS_HEADER,
+			concat!(
+				"1. first ask\n\n",
+				"<conversation_summary id=\"old\">\n",
+				"<folded_state><unit refs=\"b:required\">keep this</unit></folded_state>\n",
+				"<file_context>\nSECRET STALE FILE BYTES\n</file_context>\n",
+				"<recall_index>\nb:unreferenced L1-2 — stale entry\n</recall_index>\n",
+				"</conversation_summary>"
+			)
 		),
 	);
 	let messages = vec![prior];

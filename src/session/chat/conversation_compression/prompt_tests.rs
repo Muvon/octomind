@@ -253,13 +253,16 @@ fn prior_summary_with_earlier_requests_prefix_strips_regrown_sections() {
 	let session = ChatSession::for_tests(Vec::new());
 	let mut prior = role_message(
 		"assistant",
-		concat!(
-			"## EARLIER USER REQUESTS (history — already superseded, NOT the active task)\n",
-			"1. first ask\n\n",
-			"<conversation_summary id=\"c2\">\n<progress>real narrative</progress>\n",
-			"<file_context>\nSTALE FILE BYTES\n</file_context>\n",
-			"<recall_index>\nb:gone L1-2 — stale\n</recall_index>\n",
-			"</conversation_summary>"
+		&format!(
+			"{}{}",
+			super::super::apply::EARLIER_REQUESTS_HEADER,
+			concat!(
+				"1. first ask\n\n",
+				"<conversation_summary id=\"c2\">\n<progress>real narrative</progress>\n",
+				"<file_context>\nSTALE FILE BYTES\n</file_context>\n",
+				"<recall_index>\nb:gone L1-2 — stale\n</recall_index>\n",
+				"</conversation_summary>"
+			)
 		),
 	);
 	prior.name = Some(super::super::apply::COMPRESSION_MESSAGE_NAME.to_string());

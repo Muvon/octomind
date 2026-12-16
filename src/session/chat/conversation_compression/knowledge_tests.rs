@@ -125,14 +125,16 @@ fn latest_analysis_findings_handles_earlier_user_requests_prefix() {
 	let mut prefixed = Message {
 		role: "assistant".to_string(),
 		name: Some(super::super::apply::COMPRESSION_MESSAGE_NAME.to_string()),
-		content: concat!(
-			"## EARLIER USER REQUESTS (history — already superseded, NOT the active task)\n",
-			"1. first ask\n\n",
-			"<conversation_summary id=\"s2\">\nbody\n",
-			"<analysis_findings>\n<finding>multi-turn finding</finding>\n</analysis_findings>\n",
-			"</conversation_summary>"
-		)
-		.to_string(),
+		content: format!(
+			"{}{}",
+			super::super::apply::EARLIER_REQUESTS_HEADER,
+			concat!(
+				"1. first ask\n\n",
+				"<conversation_summary id=\"s2\">\nbody\n",
+				"<analysis_findings>\n<finding>multi-turn finding</finding>\n</analysis_findings>\n",
+				"</conversation_summary>"
+			)
+		),
 		..Default::default()
 	};
 	assert_eq!(
@@ -144,12 +146,14 @@ fn latest_analysis_findings_handles_earlier_user_requests_prefix() {
 	// `name`), it must stop the search instead of resurrecting evicted entries
 	// from an older single-turn summary.
 	prefixed.name = None;
-	prefixed.content = concat!(
-		"## EARLIER USER REQUESTS (history — already superseded, NOT the active task)\n",
-		"1. first ask\n\n",
-		"<conversation_summary id=\"s3\">\nbody without findings\n</conversation_summary>"
-	)
-	.to_string();
+	prefixed.content = format!(
+		"{}{}",
+		super::super::apply::EARLIER_REQUESTS_HEADER,
+		concat!(
+			"1. first ask\n\n",
+			"<conversation_summary id=\"s3\">\nbody without findings\n</conversation_summary>"
+		)
+	);
 	assert!(latest_analysis_findings(&[summary_message(&["evicted"]), prefixed]).is_empty());
 }
 

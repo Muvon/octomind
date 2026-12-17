@@ -21,6 +21,8 @@
 //! the functions below, so builds without the `tui` feature need no `cfg` at
 //! their call sites.
 
+use std::io::{self, Write};
+
 use crate::session::image::ImageAttachment;
 use crate::session::video::VideoAttachment;
 
@@ -56,7 +58,10 @@ pub fn print_err(text: &str) {
 		return;
 	}
 	if !live_area_write(Stream::Stderr, text) {
-		with_spinner_suspended(|| std::eprint!("{}", text));
+		with_spinner_suspended(|| {
+			// A lost diagnostic must not abort the process when stderr is unavailable.
+			let _ = io::stderr().lock().write_all(text.as_bytes());
+		});
 	}
 }
 

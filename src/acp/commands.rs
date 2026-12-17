@@ -131,20 +131,24 @@ pub async fn execute_command(
 		format!("{} {}", request.command, request.args.join(" "))
 	};
 
-	// Clone config before the await point to avoid holding RefCell borrow across await
-	let mut config_clone = config.borrow().clone();
+	let mut config_clone =
+		super::agent::request_config(&config.borrow(), chat_session.acp_config.as_deref(), &chat_session.role);
+	let previous_log_level = config_clone.runtime_log_level.clone();
+	let effective = config_clone.get_merged_config_for_role(&chat_session.role);
 
 	// Execute the command
-	let result = crate::session::context::with_session_id(
-		chat_session.session.info.name.clone(),
-		process_command(&mut chat_session, &full_command, &mut config_clone, role, operation_rx),
-	)
+	let result = crate::session::context::with_session_id(chat_session.session.info.name.clone(), async {
+		chat_session.adopt_reload(&effective);
+		process_command(&mut chat_session, &full_command, &mut config_clone, role, operation_rx).await
+	})
 	.await;
 
-	// Persist any config mutation the command made (e.g. /role, /model) back to
-	// the shared config — dropping config_clone would silently discard it. Safe:
-	// single-threaded ACP, no RefCell borrow held across the await above.
-	*config.borrow_mut() = config_clone;
+	if config_clone.runtime_log_level != previous_log_level {
+		config
+			.borrow_mut()
+			.set_log_level_override(config_clone.log_level.clone());
+	}
+	chat_session.acp_config = Some(Box::new(config_clone));
 
 	super::agent::notify_usage(conn, &request.session_id, &mut chat_session);
 

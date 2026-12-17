@@ -45,4 +45,6 @@ pub use main_loop::run_interactive_session_with_input;
 pub use params::GenericSessionArgs;
 pub use prompt_setup::setup_system_prompt_and_cache;
 pub use setup::setup_and_initialize_session;
+#[cfg(unix)]
+pub(crate) use setup::validate_provider_credentials;
 pub use utils::{format_number, get_initial_messages};

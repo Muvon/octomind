@@ -268,6 +268,7 @@ pub async fn run_interactive_session_with_input(
 
 		// Skip initial message processing when daemon starts with no input.
 		if !input.is_empty() {
+			chat_session.refresh_config(&mut current_config);
 			// Check if this is a command (same logic as interactive session)
 			if input.starts_with('/') {
 				// Handle special /done command separately
@@ -547,6 +548,7 @@ pub async fn run_interactive_session_with_input(
 		// a whole reconcile window before the model could stop it.
 		let mut checked_jobs: std::collections::HashSet<String> = std::collections::HashSet::new();
 		'inbox_wait: while daemon || chat_session.spending_stop.is_none() {
+			chat_session.refresh_config(&mut current_config);
 			// Flush any due schedule entries into the inbox first.
 			crate::mcp::orchestration::flush_due_to_inbox(&current_config);
 			// Idle-mode entries fire here too — non-interactive is "idle" between turns
@@ -561,6 +563,7 @@ pub async fn run_interactive_session_with_input(
 				if batch.is_empty() {
 					break;
 				}
+				chat_session.refresh_config(&mut current_config);
 				for inbox_msg in &batch {
 					log_debug!("Non-interactive: processing inbox message from {:?}", inbox_msg.source);
 

@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 ///
 /// Each hook binds an HTTP server on the configured address. Incoming POST
 /// requests are piped through the script: body → stdin, stdout → session inbox.
-#[derive(Debug, Serialize, Deserialize, Clone)]
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
 pub struct HookConfig {
 	/// Unique hook identifier (referenced by `--hook` CLI flag)
 	pub name: String,

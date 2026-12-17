@@ -1258,11 +1258,11 @@ fn acp_fake_config() -> Config {
 }
 
 fn acp_agent() -> Rc<OctomindAgent> {
-	Rc::new(OctomindAgent::new(
-		acp_fake_config(),
-		"assistant".to_string(),
-		Default::default(),
-	))
+	acp_agent_with_config(acp_fake_config())
+}
+
+fn acp_agent_with_config(config: Config) -> Rc<OctomindAgent> {
+	Rc::new(OctomindAgent::new(config, "assistant".to_string(), Default::default()))
 }
 
 fn msg(role: &str, content: &str) -> crate::session::Message {
@@ -1363,7 +1363,15 @@ fn injected_servers_are_added_to_the_role_entry_server_refs() {
 #[serial_test::serial]
 async fn new_session_creates_and_registers_a_session_with_cancellation() {
 	let _data = SharedDataDir::new();
-	let agent = acp_agent();
+	let mut config = acp_fake_config();
+	config.skills.auto_validation = false;
+	#[cfg(unix)]
+	let (reload, mut candidate) = {
+		let candidate = config.clone();
+		let reload = crate::config::reload::tests::reload_channel(&mut config);
+		(reload, candidate)
+	};
+	let agent = acp_agent_with_config(config);
 	let cwd = std::env::current_dir().expect("cwd");
 
 	let local = tokio::task::LocalSet::new();
@@ -1382,6 +1390,20 @@ async fn new_session_creates_and_registers_a_session_with_cancellation() {
 				agent.cancellations.borrow().contains_key(&session_id),
 				"a cancellation handle is registered"
 			);
+			let config = context::get_session_config(&session_id).expect("config registered before the first turn");
+			assert!(!config.skills.auto_validation);
+			assert_eq!(config.runtime_output_mode.as_deref(), Some("websocket"));
+			#[cfg(unix)]
+			{
+				candidate.skills.auto_validation = true;
+				reload.send_replace((1, std::sync::Arc::new(candidate)));
+				let sessions = agent.sessions.borrow();
+				let session = &sessions[&session_id].0;
+				let refreshed = request_config(&agent.config.borrow(), session.acp_config.as_deref(), &session.role);
+				assert_eq!(refreshed.reload_generation(), Some(1));
+				assert!(refreshed.skills.auto_validation);
+				assert_eq!(refreshed.runtime_output_mode, config.runtime_output_mode);
+			}
 			session_id
 		})
 		.await;
@@ -1515,8 +1537,9 @@ async fn prompt_reports_request_spending_stop_in_response_meta() {
 		serde_json::json!({}),
 	)])
 	.await;
-	let agent = acp_agent();
-	agent.config.borrow_mut().max_request_spending_threshold = 0.0001;
+	let mut config = acp_fake_config();
+	config.max_request_spending_threshold = 0.0001;
+	let agent = acp_agent_with_config(config);
 	let mut session = ChatSession::for_tests(Vec::new());
 	session.model = "ollama:fake-model".to_string();
 	session.session.info.model = "ollama:fake-model".to_string();
@@ -1548,8 +1571,9 @@ async fn prompt_reports_request_spending_stop_in_response_meta() {
 async fn prompt_stops_before_api_call_when_session_spending_threshold_is_exceeded() {
 	let _data = SharedDataDir::new();
 	let _env = StubEnv::new(Vec::new()).await;
-	let agent = acp_agent();
-	agent.config.borrow_mut().max_session_spending_threshold = 0.5;
+	let mut config = acp_fake_config();
+	config.max_session_spending_threshold = 0.5;
+	let agent = acp_agent_with_config(config);
 	let mut session = ChatSession::for_tests(Vec::new());
 	session.model = "ollama:fake-model".to_string();
 	session.session.info.model = "ollama:fake-model".to_string();
@@ -1816,6 +1840,10 @@ async fn load_session_resumes_a_saved_session() {
 				agent.sessions.borrow().contains_key(&session_id),
 				"the loaded session is registered"
 			);
+			let sessions = agent.sessions.borrow();
+			let session = &sessions[&session_id].0;
+			let effective = request_config(&agent.config.borrow(), session.acp_config.as_deref(), &session.role);
+			assert_eq!(effective.runtime_output_mode.as_deref(), Some("websocket"));
 			context::cleanup_session(&session_id);
 		})
 		.await;
@@ -2689,9 +2717,10 @@ async fn the_end_of_the_connection_sends_session_end_once_per_session_and_keeps_
 async fn prompt_registers_no_keepalive_without_a_provider_policy() {
 	let _data = SharedDataDir::new();
 	let _env = StubEnv::new(vec![final_response("NO-KEEPALIVE")]).await;
-	let agent = acp_agent();
+	let mut config = acp_fake_config();
 	// Keepalive is on, so only the provider gate (ollama has no policy) can refuse.
-	agent.config.borrow_mut().cache_keepalive_enabled = true;
+	config.cache_keepalive_enabled = true;
+	let agent = acp_agent_with_config(config);
 	let cwd = std::env::current_dir().expect("cwd");
 
 	let local = tokio::task::LocalSet::new();

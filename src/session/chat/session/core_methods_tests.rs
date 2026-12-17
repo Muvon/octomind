@@ -26,6 +26,100 @@ fn test_config() -> Config {
 	config
 }
 
+#[cfg(unix)]
+#[tokio::test]
+#[serial_test::serial]
+async fn schema_session_keeps_its_profile_until_a_compatible_reload() {
+	use crate::session::chat::test_support::{EnvGuard, ENV_LOCK};
+
+	let _lock = ENV_LOCK.lock().await;
+	let _env = EnvGuard::new(&["ANTHROPIC_API_KEY", "ANTHROPIC_OAUTH_ACCESS_TOKEN"]);
+	std::env::remove_var("ANTHROPIC_OAUTH_ACCESS_TOKEN");
+	std::env::set_var("ANTHROPIC_API_KEY", "test-key");
+
+	let mut startup = test_config();
+	startup.model_profile.model = "openai:gpt-4.1".into();
+	let sender = crate::config::reload::tests::reload_channel(&mut startup);
+	let previous = startup.get_model_profile_for_role("assistant");
+	let mut session = ChatSession::new(ChatSessionParams {
+		name: "schema-reload".into(),
+		profile: previous.clone(),
+		role: "assistant".into(),
+	});
+	session.reload_profile = Some((0, Default::default()));
+	session.schema = Some(serde_json::json!({"type": "object"}));
+
+	let mut candidate = startup.clone();
+	candidate.reload = None;
+	candidate.model_profile.model = "minimax:MiniMax-M3".into();
+	candidate.model_profile.max_tokens += 1;
+	sender.send_replace((1, std::sync::Arc::new(candidate.clone())));
+	let rejected = startup.reloaded("assistant").expect("incompatible snapshot");
+	session.adopt_reload(&rejected);
+	assert_eq!(session.get_effective_model(), previous.model.as_str());
+	assert_eq!(session.model_profile(&rejected), previous);
+
+	candidate.model_profile.model = "anthropic:claude-sonnet-4-6".into();
+	let expected = candidate.get_model_profile_for_role("assistant");
+	sender.send_replace((2, std::sync::Arc::new(candidate)));
+	let recovered = rejected.reloaded("assistant").expect("compatible snapshot");
+	session.adopt_reload(&recovered);
+	assert_eq!(session.get_effective_model(), expected.model.as_str());
+	assert_eq!(session.model_profile(&recovered), expected);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+#[serial_test::serial]
+async fn reload_retains_profile_without_replacement_credentials_and_recovers() {
+	use crate::session::chat::test_support::{EnvGuard, ENV_LOCK};
+
+	let _lock = ENV_LOCK.lock().await;
+	let _env = EnvGuard::new(&["DEEPSEEK_API_KEY"]);
+	std::env::remove_var("DEEPSEEK_API_KEY");
+
+	let mut startup = test_config();
+	startup.model_profile.model = "ollama:before".into();
+	let mut candidate = startup.clone();
+	let sender = crate::config::reload::tests::reload_channel(&mut startup);
+	let previous = startup.get_model_profile_for_role("assistant");
+	let id = "credential-reload".to_string();
+	let mut session = ChatSession::new(ChatSessionParams {
+		name: id.clone(),
+		profile: previous.clone(),
+		role: "assistant".into(),
+	});
+	session.reload_profile = Some((0, Default::default()));
+
+	candidate.model_profile.model = "deepseek:deepseek-v4-flash".into();
+	candidate.model_profile.max_tokens += 1;
+	candidate.skills.auto_validation = !startup.skills.auto_validation;
+	sender.send_replace((1, std::sync::Arc::new(candidate.clone())));
+	let rejected = startup.reloaded("assistant").expect("credentialless snapshot");
+	crate::session::context::with_session_id_sync(id.clone(), || session.adopt_reload(&rejected));
+	assert_eq!(session.get_effective_model(), previous.model);
+	assert_eq!(session.model_profile(&rejected), previous);
+	let registered = crate::session::context::get_session_config(&id).expect("other settings adopted");
+	assert_eq!(registered.skills.auto_validation, candidate.skills.auto_validation);
+
+	std::env::set_var("DEEPSEEK_API_KEY", "test-key");
+	let expected = candidate.get_model_profile_for_role("assistant");
+	sender.send_replace((2, std::sync::Arc::new(candidate.clone())));
+	let recovered = rejected.reloaded("assistant").expect("usable snapshot");
+	crate::session::context::with_session_id_sync(id.clone(), || session.adopt_reload(&recovered));
+	assert_eq!(session.get_effective_model(), expected.model);
+	assert_eq!(session.model_profile(&recovered), expected);
+
+	std::env::remove_var("DEEPSEEK_API_KEY");
+	candidate.model_profile.max_tokens += 1;
+	let expected = candidate.get_model_profile_for_role("assistant");
+	sender.send_replace((3, std::sync::Arc::new(candidate)));
+	let same_model = recovered.reloaded("assistant").expect("same-model snapshot");
+	crate::session::context::with_session_id_sync(id.clone(), || session.adopt_reload(&same_model));
+	assert_eq!(session.model_profile(&same_model), expected);
+	crate::session::context::cleanup_session(&id);
+}
+
 fn message(role: &str, content: &str) -> crate::session::Message {
 	crate::session::Message {
 		role: role.to_string(),

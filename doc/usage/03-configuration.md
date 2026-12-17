@@ -214,6 +214,50 @@ reasoning_effort = "high"
 octomind config --validate
 ```
 
+## Reload a running process (Unix)
+
+After saving the configuration files, send SIGHUP to the Octomind process:
+
+```bash
+kill -HUP <pid>
+```
+
+Interactive and daemon `octomind run`, `octomind acp`, and `octomind server`
+read the original config directory in the usual merge order, with the original
+`-c` overrides. Reload does not create or migrate files or reread `.env`.
+Use the process's stderr (or service logs) to confirm success or rejection. A
+rejection leaves the last accepted config active; correct the files and signal
+again. Changed default and configured role models, new or changed `[taps]`
+model overrides, and new or changed explicit compression models (`[compression.model]`
+`name`) must pass the same local credential check as a new session. Removing a tap
+or explicit compression model override requires a restart because it can expose a
+fallback that depends on a pinned manifest.
+Unchanged selections are not rechecked at publication, and no provider is
+contacted. With split config files, finish writing all of them before signaling.
+
+Existing sessions and WebSocket connections stay open. New sessions and the
+next request or inbox turn use accepted changes such as model defaults,
+request limits and configured commands. In-flight turns keep their config.
+Existing transcripts keep their initial system and welcome messages. Explicit
+session model choices (including `--model` and `/model`) and models restored
+from disk are preserved, as are WebSocket `/loglevel` overrides (including across
+role switches) and WebSocket and ACP structured output modes. If a new profile
+cannot enforce an existing session's JSON schema or its replacement model fails
+provider credential validation, that session keeps its previous model and request
+settings while adopting other reloadable settings. A later compatible reload can
+update the profile. WebSocket clients using `commands_v1` receive an updated command menu
+on their next session bind, not when the signal arrives.
+
+Restart to change role membership or the default role, MCP server entries
+(including URLs, commands, tools and timeouts), role/global tool permissions,
+code mode, capability mappings or auto-grants, or attention/governance switches
+that affect tools. The sandbox, plugin definitions, telemetry, built-in tap
+source, WebSocket listener address, allowed origins and connection token are
+startup settings. Changes to webhook definitions (`[[hooks]]`) or
+`max_session_tokens_threshold` also require a restart; a reload containing
+either change is rejected in full. Reload does not restart existing MCP
+connections or rebuild their tool maps. Windows does not support this signal.
+
 ## Tap and Capability Overrides
 
 `[capabilities]` selects a provider file inside a tap. When a capability has no override, its provider name is

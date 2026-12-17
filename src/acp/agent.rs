@@ -189,7 +189,7 @@ async fn map_prompt_content(blocks: &[ContentBlock], cwd: &Path, max_tokens: usi
 /// Single-threaded (runs inside a `tokio::task::LocalSet`), so `Rc<RefCell<...>>` is safe.
 pub struct OctomindAgent {
 	/// Mutable: client-injected MCP servers are merged in on first new_session/load_session.
-	config: RefCell<Config>,
+	config: Rc<RefCell<Config>>,
 	role: String,
 	/// Active sessions keyed by ACP session_id, paired with their working directory.
 	sessions: Rc<RefCell<HashMap<String, (ChatSession, PathBuf)>>>,
@@ -236,7 +236,7 @@ pub struct OctomindAgent {
 impl OctomindAgent {
 	pub fn new(config: Config, role: String, options: crate::acp::AcpRunOptions) -> Self {
 		Self {
-			config: RefCell::new(config),
+			config: Rc::new(RefCell::new(config)),
 			role,
 			sessions: Rc::new(RefCell::new(HashMap::new())),
 			session_locks: Rc::new(RefCell::new(HashMap::new())),
@@ -455,6 +455,16 @@ async fn in_scope<T>(scope: Option<&String>, work: impl std::future::Future<Outp
 		Some(scope) => crate::session::context::with_session_id(scope.clone(), work).await,
 		None => work.await,
 	}
+}
+
+// Keep the session's MCP overlay, but honor the agent-wide /loglevel command.
+pub(super) fn request_config(shared: &Config, session: Option<&Config>, role: &str) -> Config {
+	let base = session.unwrap_or(shared);
+	let mut config = base.reloaded(role).unwrap_or_else(|| base.clone());
+	if let Some(level) = &shared.runtime_log_level {
+		config.set_log_level_override(level.clone());
+	}
+	config
 }
 
 /// Convert ACP MCP server list into McpServerConfig entries and inject them into a config snapshot.
@@ -919,8 +929,7 @@ impl OctomindAgent {
 		let sessions = Rc::clone(&self.sessions);
 		let session_locks = Rc::clone(&self.session_locks);
 		let cancellations = Rc::clone(&self.cancellations);
-		let config = RefCell::new(self.config.borrow().clone());
-		let role = self.role.clone();
+		let config = Rc::clone(&self.config);
 		let conn = Rc::clone(&self.conn);
 		let support = self.elicitation_support.get();
 		let idle_notify = Rc::clone(&self.idle_notify);
@@ -935,7 +944,14 @@ impl OctomindAgent {
 					let Some(schedule_role) = crate::session::context::get_session_role(&session_id) else {
 						return true;
 					};
-					let schedule_config = config.borrow().get_merged_config_for_role(&schedule_role);
+					let schedule_config = {
+						let sessions = sessions.borrow();
+						let cached = sessions
+							.get(&session_id)
+							.and_then(|(session, _)| session.acp_config.as_deref());
+						request_config(&config.borrow(), cached, &schedule_role)
+							.get_merged_config_for_role(&schedule_role)
+					};
 					crate::mcp::orchestration::flush_due_to_inbox(&schedule_config);
 					// Unlike messages, idle tool calls start immediately, so do not launch during a parent turn.
 					let lock = session_locks
@@ -993,7 +1009,11 @@ impl OctomindAgent {
 
 						// Restore working directory for tool calls.
 						crate::mcp::set_session_working_directory(session_cwd.clone());
-						let config_for_role = config.borrow().get_merged_config_for_role(&role);
+						let refreshed =
+							request_config(&config.borrow(), chat_session.acp_config.as_deref(), &chat_session.role);
+						let config_for_role = refreshed.get_merged_config_for_role(&chat_session.role);
+						chat_session.adopt_reload(&config_for_role);
+						chat_session.acp_config = Some(Box::new(refreshed));
 						let keepalive = keepalives.borrow_mut().remove(&session_id);
 						if let Some(handle) = keepalive {
 							handle.finish(&mut chat_session, true).await;
@@ -1084,6 +1104,7 @@ impl OctomindAgent {
 							}
 						});
 
+						let role = chat_session.role.clone();
 						let result = crate::session::accounting::background(execute_api_call_and_process_response(
 							&mut chat_session,
 							&config_for_role,
@@ -1284,11 +1305,12 @@ impl OctomindAgent {
 
 		// Build a per-session config snapshot with injected servers merged in.
 		// self.config is never mutated — injected servers are scoped to this session only.
-		if self.config.borrow().authored_grants.is_some() && !args.mcp_servers.is_empty() {
+		let base = request_config(&self.config.borrow(), None, &self.role);
+		if base.authored_grants.is_some() && !args.mcp_servers.is_empty() {
 			return Err(agent_client_protocol::Error::invalid_params()
 				.data("Authored roles cannot accept injected MCP servers"));
 		}
-		let config_snapshot = build_config_with_injected_servers(&self.config.borrow(), &self.role, &args.mcp_servers);
+		let mut config_snapshot = build_config_with_injected_servers(&base, &self.role, &args.mcp_servers);
 
 		// Start any newly injected servers and register their tools in the tool map.
 		// initialize_mcp_for_role is idempotent: already-running servers and already-registered
@@ -1330,6 +1352,7 @@ impl OctomindAgent {
 		};
 		crate::session::context::with_session_id(session_id.clone(), async {
 			crate::session::context::init_session_services(&role_for_pool, mode);
+			crate::config::set_thread_config(&config_for_role);
 			// The tools were mapped for the agent's role, under the scope when hosted. A
 			// session that came out with another role or another id maps them again.
 			if role_for_pool != self.role || scope.as_ref().is_some_and(|scope| *scope != session_id) {
@@ -1366,6 +1389,10 @@ impl OctomindAgent {
 		}
 		crate::mcp::elicitation::set_answerer(&session_id, self.elicitation_support.get().answerer());
 
+		config_snapshot
+			.runtime_output_mode
+			.clone_from(&config_for_role.runtime_output_mode);
+		chat_session.acp_config = Some(Box::new(config_snapshot));
 		self.sessions
 			.borrow_mut()
 			.insert(session_id.clone(), (chat_session, session_cwd));
@@ -1430,15 +1457,21 @@ impl OctomindAgent {
 			let _guard = lock.lock().await;
 			// Read the cwd only after taking the lock: an inbox turn temporarily
 			// removes this session from the map while it runs.
-			let cwd = self
-				.sessions
-				.borrow()
-				.get(&session_id)
-				.map(|(_, cwd)| cwd.clone())
-				.ok_or_else(|| {
+			let (cwd, request_config) = {
+				let sessions = self.sessions.borrow();
+				let (chat_session, cwd) = sessions.get(&session_id).ok_or_else(|| {
 					agent_client_protocol::Error::invalid_params().data(format!("session not found: {session_id}"))
 				})?;
-			let max_tokens = self.config.borrow().mcp_response_tokens_threshold;
+				(
+					cwd.clone(),
+					request_config(
+						&self.config.borrow(),
+						chat_session.acp_config.as_deref(),
+						&chat_session.role,
+					),
+				)
+			};
+			let max_tokens = request_config.mcp_response_tokens_threshold;
 			let PromptInput {
 				text: mut input,
 				images,
@@ -1473,7 +1506,9 @@ impl OctomindAgent {
 					.entry(session_id.clone())
 					.or_default()
 					.new_operation();
-				let config_for_role = self.config.borrow().get_merged_config_for_role(&chat_session.role);
+				let config_for_role = request_config.get_merged_config_for_role(&chat_session.role);
+				chat_session.adopt_reload(&config_for_role);
+				chat_session.acp_config = Some(Box::new(request_config.clone()));
 				let status_text = match crate::session::chat::session::commands::handle_done(
 					&mut chat_session,
 					&config_for_role,
@@ -1554,7 +1589,9 @@ impl OctomindAgent {
 					.or_default()
 					.new_operation();
 
-				let mut config = self.config.borrow().clone();
+				let mut config = request_config;
+				let previous_log_level = config.runtime_log_level.clone();
+				chat_session.adopt_reload(&config.get_merged_config_for_role(&chat_session.role));
 
 				// /done is now intercepted above; this branch handles all other slash commands.
 				let result = crate::session::chat::session::commands::process_command(
@@ -1565,8 +1602,12 @@ impl OctomindAgent {
 					operation_rx,
 				)
 				.await;
-				// Write back any config mutations (e.g. model/role changes)
-				*self.config.borrow_mut() = config;
+				if config.runtime_log_level != previous_log_level {
+					self.config
+						.borrow_mut()
+						.set_log_level_override(config.log_level.clone());
+				}
+				chat_session.acp_config = Some(Box::new(config));
 
 				self.sessions
 					.borrow_mut()
@@ -1629,6 +1670,10 @@ impl OctomindAgent {
 			// Restore this session's working directory for tool calls
 			crate::mcp::set_session_working_directory(session_cwd.clone());
 
+			let config_for_role = request_config.get_merged_config_for_role(&chat_session.role);
+			chat_session.adopt_reload(&config_for_role);
+			chat_session.acp_config = Some(Box::new(request_config));
+
 			// A hosted-gateway call without a key would fail on a bare 401; `auth_required`
 			// lets the client offer LOGIN_AUTH_METHOD and keep the prompt. Gated here rather
 			// than at session creation so slash commands still run signed out and clients that
@@ -1642,8 +1687,6 @@ impl OctomindAgent {
 					"{model} needs an Octomind sign-in, or configure your own provider keys"
 				)));
 			}
-
-			let config_for_role = self.config.borrow().get_merged_config_for_role(&chat_session.role);
 
 			// The wait for this prompt is over; fold the keepalive's ping costs in before
 			// the next AI turn starts.
@@ -2094,11 +2137,12 @@ impl OctomindAgent {
 
 		// Build a per-session config snapshot with injected servers merged in.
 		// self.config is never mutated — injected servers are scoped to this session only.
-		if self.config.borrow().authored_grants.is_some() && !args.mcp_servers.is_empty() {
+		let base = request_config(&self.config.borrow(), None, &self.role);
+		if base.authored_grants.is_some() && !args.mcp_servers.is_empty() {
 			return Err(agent_client_protocol::Error::invalid_params()
 				.data("Authored roles cannot accept injected MCP servers"));
 		}
-		let config_snapshot = build_config_with_injected_servers(&self.config.borrow(), &self.role, &args.mcp_servers);
+		let mut config_snapshot = build_config_with_injected_servers(&base, &self.role, &args.mcp_servers);
 		// The client names the session it wants, so a hosted agent sets it up under that id.
 		let scope = super::hosted::scope().map(|_| session_id.clone());
 		in_scope(
@@ -2129,6 +2173,7 @@ impl OctomindAgent {
 		};
 		crate::session::context::with_session_id(actual_session_id.clone(), async {
 			crate::session::context::init_session_services(&role_for_pool, mode);
+			crate::config::set_thread_config(&config_for_role);
 			// As in `new_session`: another role or another id than set up for maps the tools again.
 			if role_for_pool != self.role || scope.as_ref().is_some_and(|scope| *scope != actual_session_id) {
 				crate::mcp::initialize_mcp_for_role(&role_for_pool, &config_for_role).await?;
@@ -2160,6 +2205,10 @@ impl OctomindAgent {
 		}
 		crate::mcp::elicitation::set_answerer(&actual_session_id, self.elicitation_support.get().answerer());
 
+		config_snapshot
+			.runtime_output_mode
+			.clone_from(&config_for_role.runtime_output_mode);
+		chat_session.acp_config = Some(Box::new(config_snapshot));
 		self.sessions
 			.borrow_mut()
 			.insert(session_id.clone(), (chat_session, session_cwd));

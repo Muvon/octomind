@@ -199,6 +199,8 @@ pub const MAX_PLUGIN_CONTINUATIONS: u8 = 5;
 
 // Chat session manager for interactive coding sessions
 pub struct ChatSession {
+	pub(crate) acp_config: Option<Box<Config>>,
+	pub(super) reload_profile: Option<(u64, crate::config::ModelProfileOverride)>,
 	pub session: Session,
 	pub last_response: String,
 	/// Monotonic start of the active genuine user turn. Abandoned/cancelled
@@ -431,6 +433,8 @@ impl ChatSession {
 			turn_mutated_paths: Default::default(),
 			repeat_guard: Default::default(),
 			plugin_verified: None,
+			acp_config: None,
+			reload_profile: None,
 		}
 	}
 
@@ -487,7 +491,7 @@ impl ChatSession {
 
 		let session_file = sessions_dir.join(format!("{}.jsonl.zst", session_name));
 
-		let runtime_profile = crate::config::ModelProfileOverride {
+		let mut runtime_profile = crate::config::ModelProfileOverride {
 			model: params.model.clone(),
 			reasoning_effort: params.reasoning_effort,
 			max_tokens: params.max_tokens,
@@ -515,7 +519,7 @@ impl ChatSession {
 		};
 
 		let mut restored = None;
-		let chat_session = if should_resume {
+		let mut chat_session = if should_resume {
 			use colored::*;
 
 			// Try to load session
@@ -644,6 +648,8 @@ impl ChatSession {
 						turn_mutated_paths: Default::default(),
 						repeat_guard: Default::default(),
 						plugin_verified: None,
+						acp_config: None,
+						reload_profile: None,
 					};
 					// Restore critical knowledge entries from session log
 					if !runtime_state.critical_knowledge.is_empty() {
@@ -660,6 +666,7 @@ impl ChatSession {
 						.filter(|_| params.reasoning_effort.is_none())
 					{
 						chat_session.reasoning_effort = Some(effort);
+						runtime_profile.reasoning_effort = Some(effort);
 					}
 
 					// CRITICAL FIX: Recalculate token tracking from actual messages
@@ -775,6 +782,12 @@ impl ChatSession {
 
 			chat_session
 		};
+		if let Some(generation) = params.config.reload_generation() {
+			if chat_session.was_resumed && !params.role_explicit {
+				runtime_profile.model = Some(chat_session.model.clone());
+			}
+			chat_session.reload_profile = Some((generation, runtime_profile));
+		}
 		let name = &chat_session.session.info.name;
 		crate::session::context::get_schedule_storage(name)
 			.lock()
@@ -832,6 +845,40 @@ impl ChatSession {
 		self.stream_timeout_seconds = profile.stream_timeout_seconds;
 		self.request_transport = profile.request_transport;
 		self.reasoning_effort = Some(profile.reasoning_effort);
+	}
+
+	pub(crate) fn adopt_reload(&mut self, config: &Config) {
+		let Some(generation) = config.reload_generation() else {
+			return;
+		};
+		let Some((previous_generation, overrides)) = &mut self.reload_profile else {
+			return;
+		};
+		if *previous_generation == generation {
+			return;
+		}
+		let profile = overrides.resolve(&config.get_model_profile_for_role(&self.role));
+		*previous_generation = generation;
+		if self.schema.is_some() && crate::session::ensure_structured_output_support(&profile.model).is_err() {
+			eprintln!(
+				"SIGHUP: reload model cannot enforce this session's JSON schema; retaining its previous model profile"
+			);
+		} else if profile.model != self.model && super::setup::validate_provider_credentials(&profile.model).is_err() {
+			eprintln!(
+				"SIGHUP: reload model failed provider credential validation; retaining this session's previous model profile"
+			);
+		} else {
+			self.apply_model_profile(&profile);
+		}
+		self.last_sent_messages.clear();
+		crate::config::set_thread_config(config);
+	}
+
+	pub(super) fn refresh_config(&mut self, config: &mut Config) {
+		if let Some(next) = config.reloaded(&self.role) {
+			self.adopt_reload(&next);
+			*config = next;
+		}
 	}
 
 	/// Attach image from file path
@@ -1302,6 +1349,9 @@ impl ChatSession {
 		let prompt = build_system_prompt(&workdir, config, &new_role).await;
 		self.system_prompt_built = true;
 		self.session.messages[0].content = prompt;
+		if let Some(generation) = config.reload_generation() {
+			self.reload_profile = Some((generation, Default::default()));
+		}
 		println!("{}", "✓ System prompt updated with new role's tools".bright_green());
 		Ok(())
 	}
@@ -1550,6 +1600,8 @@ impl ChatSession {
 			turn_mutated_paths: Default::default(),
 			repeat_guard: Default::default(),
 			plugin_verified: None,
+			acp_config: None,
+			reload_profile: None,
 		}
 	}
 }

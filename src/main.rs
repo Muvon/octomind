@@ -193,7 +193,10 @@ async fn main() -> Result<(), anyhow::Error> {
 	}
 
 	// Load configuration
-	let config = Config::load_with_overrides(&config_overrides)?;
+	let mut config = Config::load_with_overrides(&config_overrides)?;
+	if matches!(command_name(&command), "run" | "acp" | "server") {
+		octomind::config::reload::listen(&mut config, config_overrides)?;
+	}
 
 	// Arm telemetry before the command runs, so a crash still leaves a `start`
 	// row behind. No-op when opted out; never touches the network here.

@@ -173,17 +173,22 @@ pub async fn resolve_manifest(
 
 	// Apply tap model override if configured: the exact tag first, then an alias of it (a key
 	// written under the name the agent had before a rename), then its namespace
-	let aliases = crate::agent::taps::alias_tags_of(name)?;
-	if let Some(tap_model) = config
-		.taps
-		.get(name)
-		.or_else(|| aliases.iter().find_map(|alias| config.taps.get(alias)))
-		.or_else(|| config.taps.get(namespace_of(name)))
-	{
-		merged.model_profile.model = tap_model.clone();
+	let mut model_keys = vec![name.to_owned()];
+	model_keys.extend(crate::agent::taps::alias_tags_of(name)?);
+	model_keys.push(namespace_of(name).to_owned());
+	if let Some(tap_model) = model_keys.iter().find_map(|key| config.taps.get(key)) {
+		merged.model_profile.model.clone_from(tap_model);
 		crate::log_debug!("Applied tap model override: {} -> {}", name, tap_model);
 	}
-
+	if config.reload.is_some() {
+		merged
+			.reload_manifests
+			.push(std::sync::Arc::new(crate::config::reload::ManifestOverlay {
+				role: name.to_owned(),
+				toml: tagged_toml,
+				model_keys,
+			}));
+	}
 	merged.tap_manifest = Some(std::sync::Arc::new(manifest));
 	Ok((merged, role, deps))
 }

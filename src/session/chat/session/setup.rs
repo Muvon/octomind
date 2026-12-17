@@ -282,8 +282,8 @@ pub async fn setup_and_initialize_session(
 }
 
 /// Check that the provider for the given model string has its credentials set.
-/// Fails fast before the session starts — avoids the confusing "first message fails" UX.
-fn validate_provider_credentials(model: &str) -> Result<()> {
+/// Fails fast before a session starts or adopts a replacement model.
+pub(crate) fn validate_provider_credentials(model: &str) -> Result<()> {
 	let (provider, _) =
 		ProviderFactory::parse_model(model).map_err(|e| anyhow::anyhow!("Invalid model '{}': {}", model, e))?;
 	if provider.eq_ignore_ascii_case("cli") {

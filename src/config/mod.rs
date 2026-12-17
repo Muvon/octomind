@@ -50,6 +50,8 @@ pub mod validation;
 
 pub mod registry;
 
+pub mod reload;
+
 pub mod runtime_overlay;
 
 // Role-merge chain (get_role_config / get_merged_config_for_role /
@@ -493,6 +495,12 @@ pub struct Config {
 
 	#[serde(skip)]
 	config_path: Option<PathBuf>,
+	#[serde(skip)]
+	pub(crate) reload: Option<reload::Reload>,
+	#[serde(skip)]
+	pub(crate) runtime_log_level: Option<LogLevel>,
+	#[serde(skip)]
+	pub(crate) reload_manifests: Vec<std::sync::Arc<reload::ManifestOverlay>>,
 }
 
 impl Config {

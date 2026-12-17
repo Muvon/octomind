@@ -609,6 +609,21 @@ fn merge_agent_toml_preserves_runtime_output_mode() {
 }
 
 #[test]
+fn merge_agent_toml_preserves_runtime_log_level_over_a_conflicting_manifest() {
+	use crate::config::LogLevel;
+
+	let mut base: Config = toml::from_str(&template_toml()).expect("parse default config template");
+	let manifest = "log_level = \"none\"\n";
+	let merged = merge_agent_toml(&base, manifest).expect("merge agent manifest");
+	assert_eq!(merged.get_log_level(), LogLevel::None);
+
+	base.set_log_level_override(LogLevel::Debug);
+	let merged = merge_agent_toml(&base, manifest).expect("merge agent manifest with runtime override");
+	assert_eq!(merged.get_log_level(), LogLevel::Debug);
+	assert_eq!(merged.runtime_log_level, Some(LogLevel::Debug));
+}
+
+#[test]
 fn merge_agent_toml_accepts_flat_request_transport_override() {
 	let tmp = tempfile::tempdir().expect("tempdir");
 	let base_path = tmp.path().join("config.toml");

@@ -515,6 +515,8 @@ pub async fn run_interactive_session(args: &super::params::GenericSessionArgs, c
 					// Set state to reading input
 					*processing_state.lock().unwrap() = ProcessingState::ReadingInput;
 
+					chat_session.refresh_config(&mut current_config);
+
 					// Flush any due schedule entries into the inbox so all injection sources
 					// are unified — the loop only needs to drain the inbox from here on.
 					crate::mcp::orchestration::flush_due_to_inbox(&current_config);
@@ -628,6 +630,8 @@ pub async fn run_interactive_session(args: &super::params::GenericSessionArgs, c
 					// Input arrived: stop the keepalive that bridged the wait and fold its
 					// ping costs into the session before this turn adds anything.
 					drain_keepalive_into_session(&mut keepalive, &mut chat_session, true).await;
+
+					chat_session.refresh_config(&mut current_config);
 
 					// Handle the input result with proper error recovery
 					let mut input = match input_result {
@@ -942,10 +946,15 @@ pub async fn run_interactive_session(args: &super::params::GenericSessionArgs, c
 										crate::config::set_thread_config(&current_config);
 										crate::config::set_thread_role(&role);
 										crate::session::context::set_session_workdir(&new_session_name, workdir);
-										let session_params = SessionInitParams::new(&current_config, &role)
+										let mut session_params = SessionInitParams::new(&current_config, &role)
 											.with_name(new_session_name)
-											.with_readonly(args.readonly)
-											.with_max_retries(current_config.max_retries);
+											.with_readonly(args.readonly);
+										if let Some(model) = &args.model {
+											session_params = session_params.with_model(model.clone());
+										}
+										if let Some(retries) = args.max_retries {
+											session_params = session_params.with_max_retries(retries);
+										}
 										let mut new_session = ChatSession::initialize(session_params).await?;
 										new_session.session.info.interactive = true;
 										crate::mcp::elicitation::set_answerer(

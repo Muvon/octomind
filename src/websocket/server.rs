@@ -28,6 +28,7 @@ use crate::session::chat::session::{
 	setup_system_prompt_and_cache, ChatSession, GenericSessionArgs,
 };
 use crate::session::chat::{Reach, BUILTIN_COMMANDS, RUN_COMMAND};
+use crate::session::context::SessionId;
 use crate::session::output::OutputMode;
 use crate::{log_debug, log_error, log_info};
 use anyhow::Result;
@@ -1362,6 +1363,7 @@ fn ensure_session_monitor(server: &ServerState, session_id: &str) {
 						}
 					};
 					let config_for_role = session_config(&server.config, &server.role_configs, &chat_session).await;
+					chat_session.adopt_reload(&config_for_role);
 					server.finish_keepalive(&mut chat_session, true).await;
 					let mut cancellation = crate::session::cancellation::SessionCancellation::new();
 					let op_rx = cancellation.new_operation();
@@ -1683,7 +1685,7 @@ async fn bind_session(
 							}
 						}
 					}
-					_ => (Arc::clone(&ctx.server.config), ctx.server.role.clone()),
+					_ => (server_config(&ctx.server), ctx.server.role.clone()),
 				};
 				let args = GenericSessionArgs {
 					name: Some(session_id.clone()),
@@ -1726,6 +1728,7 @@ async fn bind_session(
 				copy: false,
 			},
 		);
+		crate::config::set_thread_config(&config_for_role);
 		crate::session::tap_runs::enable_run_events(Some(ws_sender.clone()))?;
 		crate::mcp::runtime::skill_auto::load_env_skills(&mut chat_session, &config_for_role).await;
 		crate::mcp::runtime::capability::load_env_capabilities(&config_for_role, None).await;
@@ -1893,9 +1896,23 @@ async fn session_config(base: &Config, role_configs: &RoleConfigs, session: &Cha
 }
 
 /// [`session_config`] for a session known by id and role, when it is out of reach.
-async fn role_config(base: &Config, role_configs: &RoleConfigs, session_id: &str, role: &str) -> Config {
+async fn role_config(base: &Config, role_configs: &RoleConfigs, session_id: &SessionId, role: &str) -> Config {
 	let pinned = role_configs.lock().await.get(session_id).cloned();
-	pinned.as_deref().unwrap_or(base).get_merged_config_for_role(role)
+	let config = pinned.as_deref().unwrap_or(base);
+	let refreshed = config.reloaded(role);
+	let mut effective = refreshed.as_ref().unwrap_or(config).get_merged_config_for_role(role);
+	// Only the registered session has the resolved transport mode from setup.
+	if let Some(registered) = crate::session::context::get_session_config(session_id) {
+		effective.runtime_output_mode = registered.runtime_output_mode;
+	}
+	effective
+}
+
+fn server_config(server: &ServerState) -> Arc<Config> {
+	server
+		.config
+		.reloaded(&server.role)
+		.map_or_else(|| Arc::clone(&server.config), Arc::new)
 }
 
 /// Role and config a session loaded from disk runs under.
@@ -1907,7 +1924,7 @@ async fn role_config(base: &Config, role_configs: &RoleConfigs, session_id: &str
 /// tool map are built in the session's scope before the session loads.
 async fn resume_role_config(session_id: &str, server: &ServerState) -> Result<(Arc<Config>, String)> {
 	let Some(role) = crate::session::resume_role(session_id).filter(|role| *role != server.role) else {
-		return Ok((Arc::clone(&server.config), server.role.clone()));
+		return Ok((server_config(server), server.role.clone()));
 	};
 	pin_role_config(session_id, &role, server)
 		.await
@@ -1923,15 +1940,16 @@ async fn resume_role_config(session_id: &str, server: &ServerState) -> Result<(A
 /// it (an alias its tap keeps as a symlink, or a retired community tag), which a session saved
 /// before a rename records.
 async fn pin_role_config(session_id: &str, role: &str, server: &ServerState) -> Result<(Arc<Config>, String)> {
-	let role = if server.config.has_role(role) {
+	let base = server_config(server);
+	let role = if base.has_role(role) {
 		role.to_string()
 	} else {
 		crate::agent::taps::resolve_current_tag(role)?
 	};
 	if role == server.role {
-		return Ok((Arc::clone(&server.config), role));
+		return Ok((base, role));
 	}
-	let (config, role) = crate::agent::resolver::resolve_config_and_role(Some(&role), &server.config, None).await?;
+	let (config, role) = crate::agent::resolver::resolve_config_and_role(Some(&role), &base, None).await?;
 	crate::session::context::with_session_id(
 		session_id.to_string(),
 		crate::mcp::initialize_mcp_for_role(&role, &config),
@@ -1980,6 +1998,7 @@ async fn lookup_session(session_id: &str, server: &ServerState) -> std::result::
 						copy: false,
 					},
 				);
+				crate::config::set_thread_config(&config_for_role);
 				crate::session::tap_runs::enable_run_events(None).map_err(|error| error.to_string())?;
 				crate::plugins::lifecycle::connect(
 					session_id,
@@ -2059,6 +2078,7 @@ async fn handle_command_message(msg: CommandMessage, ws_sender: &WsSender, serve
 	let session_id = session_id.to_string();
 	let stream = turn_stream(server, &session_id, ws_sender);
 	let config_for_role = session_config(&server.config, &server.role_configs, &chat_session).await;
+	chat_session.adopt_reload(&config_for_role);
 	// A command is the client acting: the wait got its answer.
 	server.finish_keepalive(&mut chat_session, true).await;
 	let mut cancellation = SessionCancellation::new();
@@ -2139,7 +2159,13 @@ async fn handle_command_message(msg: CommandMessage, ws_sender: &WsSender, serve
 	// dropped every server that role lacks.
 	let previous_role = chat_session.role.clone();
 	let mut command_config = if command_name == "role" {
-		(*server.config).clone()
+		let mut base = (*server_config(server)).clone();
+		base.runtime_output_mode
+			.clone_from(&config_for_role.runtime_output_mode);
+		if let Some(level) = &config_for_role.runtime_log_level {
+			base.set_log_level_override(level.clone());
+		}
+		base
 	} else {
 		config_for_role.clone()
 	};
@@ -2170,6 +2196,16 @@ async fn handle_command_message(msg: CommandMessage, ws_sender: &WsSender, serve
 			.lock()
 			.await
 			.insert(session_id.clone(), Arc::new(command_config));
+	} else if let Some(level) = command_config
+		.runtime_log_level
+		.filter(|level| Some(level) != config_for_role.runtime_log_level.as_ref())
+	{
+		// Pin only the override, not the role-filtered MCP view used by the command.
+		let mut configs = server.role_configs.lock().await;
+		let config = configs
+			.entry(session_id.clone())
+			.or_insert_with(|| Arc::clone(&server.config));
+		Arc::make_mut(config).set_log_level_override(level);
 	}
 
 	// Every non-terminal result leaves the session waiting for the client's
@@ -2402,6 +2438,7 @@ async fn handle_user_message(msg: UserMessage, ws_sender: &WsSender, server: &Se
 	let operation_rx = cancellation.operation_receiver();
 	let _turn = TurnGuard::register(server, &session_id, &cancellation);
 	let config_for_role = session_config(&server.config, &server.role_configs, &chat_session).await;
+	chat_session.adopt_reload(&config_for_role);
 	server.finish_keepalive(&mut chat_session, true).await;
 
 	// Process any inbox messages that arrived before this user message

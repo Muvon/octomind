@@ -1154,6 +1154,70 @@ async fn bind_ack_lists_session_commands_only_for_a_client_that_asks() {
 	crate::session::context::cleanup_session(&"commands-2".to_string());
 }
 
+#[cfg(unix)]
+#[tokio::test]
+#[serial_test::serial]
+async fn websocket_reload_keeps_output_mode_and_loglevel_override() {
+	use crate::config::LogLevel;
+	use crate::session::context::{cleanup_session, get_session_config};
+
+	let _data = SharedDataDir::new();
+	let mut config = two_role_config();
+	config.log_level = LogLevel::None;
+	let mut candidate = config.clone();
+	let reload = crate::config::reload::tests::reload_channel(&mut config);
+	let server = LoopbackServer::start(Arc::new(config)).await;
+
+	let existing = "reload-loglevel-existing".to_string();
+	let mut ws = bind_from_another_connection(server.addr, &existing).await;
+	read_bind_answer(&mut ws, &existing).await;
+	let command = |args: &[&str]| serde_json::json!({"type": "command", "session_id": existing, "command": "loglevel", "args": args});
+	send_json(&mut ws, command(&["debug"])).await;
+	read_until(&mut ws, |frame| frame["type"] == "status" && frame["data"].is_object()).await;
+
+	candidate.log_level = LogLevel::Info;
+	candidate.skills.auto_validation = false;
+	reload.send_replace((1, Arc::new(candidate)));
+	send_json(&mut ws, command(&[])).await;
+	read_until(&mut ws, |frame| frame["type"] == "status" && frame["data"].is_object()).await;
+	let adopted = get_session_config(&existing).expect("existing config");
+	assert_eq!(adopted.reload_generation(), Some(1));
+	assert_eq!(adopted.get_log_level(), LogLevel::Debug);
+	assert_eq!(adopted.runtime_output_mode.as_deref(), Some("websocket"));
+
+	send_json(
+		&mut ws,
+		serde_json::json!({"type": "command", "session_id": existing, "command": "role", "args": ["outbound"]}),
+	)
+	.await;
+	read_until(&mut ws, |frame| {
+		frame["type"] == "status" && frame["data"].to_string().contains("outbound")
+	})
+	.await;
+	send_json(&mut ws, command(&[])).await;
+	read_until(&mut ws, |frame| frame["type"] == "status" && frame["data"].is_object()).await;
+	let switched = get_session_config(&existing).expect("switched config");
+	assert_eq!(switched.get_log_level(), LogLevel::Debug);
+	assert_eq!(switched.runtime_output_mode.as_deref(), Some("websocket"));
+	assert!(switched.mcp.servers.iter().any(|server| server.name() == "runtime"));
+	assert!(!switched
+		.mcp
+		.servers
+		.iter()
+		.any(|server| server.name() == "orchestration"));
+
+	let fresh = "reload-config-fresh".to_string();
+	let mut fresh_ws = bind_from_another_connection(server.addr, &fresh).await;
+	read_bind_answer(&mut fresh_ws, &fresh).await;
+	let registered = get_session_config(&fresh).expect("config registered before the first turn");
+	assert_eq!(registered.reload_generation(), Some(1));
+	assert_eq!(registered.get_log_level(), LogLevel::Info);
+	assert!(!registered.skills.auto_validation);
+
+	cleanup_session(&existing);
+	cleanup_session(&fresh);
+}
+
 // ---- per-session role tool binding ----
 
 /// Server role `assistant` owns core+orchestration; `outbound` swaps

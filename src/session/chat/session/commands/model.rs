@@ -53,6 +53,9 @@ pub fn handle_model(session: &mut ChatSession, params: &[&str]) -> Result<Comman
 	// The selection belongs to this session, not the shared configuration.
 	session.model = new_model.clone();
 	session.session.info.model = new_model.clone();
+	if let Some((_, overrides)) = &mut session.reload_profile {
+		overrides.model = Some(new_model.clone());
+	}
 
 	let save_result = if session.session.session_file.is_some() {
 		crate::session::logger::log_session_command(&session.session.info.name, &format!("/model {}", new_model))

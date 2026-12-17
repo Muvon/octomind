@@ -14,7 +14,7 @@
 
 use anyhow::{Context, Result};
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use super::Config;
 
@@ -259,6 +259,12 @@ fn apply_config_overrides(merged: &mut toml::Value, overrides: &[String]) -> Res
 	Ok(())
 }
 
+fn config_directory(path: &Path) -> &Path {
+	path.parent()
+		.filter(|parent| !parent.as_os_str().is_empty())
+		.unwrap_or(Path::new("."))
+}
+
 impl Config {
 	pub fn ensure_octomind_dir() -> Result<std::path::PathBuf> {
 		// Use the system-wide directory
@@ -314,23 +320,15 @@ impl Config {
 			crate::directories::get_config_file_path()?
 		};
 
-		// Get the config directory (config file's parent). A relative single-
-		// component path like "myconfig.toml" has a parent of Some("") — treat
-		// that empty path as "." so we look in the current dir instead of
-		// deciding the directory "doesn't exist" and overwriting the file with
-		// the default template.
-		let parent = config_path.parent();
-		let config_dir = match parent {
-			Some(p) if !p.as_os_str().is_empty() => p,
-			_ => Path::new("."),
-		};
+		let config_path = std::path::absolute(config_path)?;
+		let config_dir = config_directory(&config_path);
 
 		if !config_path.try_exists()? && (!config_dir.try_exists()? || config_files(config_dir)?.is_empty()) {
 			let template = super::plugins::new_config_text();
 			if !overrides.is_empty() {
 				let mut value = toml::from_str(&template).context("Failed to parse default configuration template")?;
 				apply_config_overrides(&mut value, overrides)?;
-				return Self::deserialize_loaded_config(value, config_path);
+				return Self::deserialize_loaded_config(value, config_path).map(Self::finish_startup);
 			}
 
 			fs::create_dir_all(config_dir)?;
@@ -350,13 +348,22 @@ impl Config {
 				.context("Failed to check/upgrade config version")?;
 		}
 
-		// Load and merge all TOML files from the config directory
-		let mut merged_value = load_and_merge_toml_from_directory(config_dir)?;
+		Self::read_config_directory(config_path, overrides).map(Self::finish_startup)
+	}
+
+	fn finish_startup(config: Self) -> Self {
+		// Tap lookups without a config use this process-wide startup registry.
+		crate::agent::taps::set_built_in_tap(&config.registry);
+		config
+	}
+
+	pub(super) fn read_config_directory(config_path: PathBuf, overrides: &[String]) -> Result<Self> {
+		let mut merged_value = load_and_merge_toml_from_directory(config_directory(&config_path))?;
 		apply_config_overrides(&mut merged_value, overrides)?;
 		Self::deserialize_loaded_config(merged_value, config_path)
 	}
 
-	fn deserialize_loaded_config(merged_value: toml::Value, config_path: std::path::PathBuf) -> Result<Self> {
+	fn deserialize_loaded_config(merged_value: toml::Value, config_path: PathBuf) -> Result<Self> {
 		let (mut config, ignored_keys) = crate::config::validation::deserialize_with_ignored_keys(merged_value)
 			.context("Failed to parse merged TOML configuration. All required fields must be present.")?;
 		config.ignored_keys = ignored_keys;
@@ -369,9 +376,6 @@ impl Config {
 
 		// STRICT validation - fail if configuration is invalid
 		config.validate()?;
-
-		// The tap lookups take no config, so the built-in tap is handed over where the config is read.
-		crate::agent::taps::set_built_in_tap(&config.registry);
 
 		Ok(config)
 	}
@@ -651,6 +655,11 @@ pub fn merge_agent_toml(base: &Config, agent_toml: &str) -> Result<Config> {
 	// otherwise a /role tap switch resets the session to "plain" output.
 	merged.runtime_output_mode = base.runtime_output_mode.clone();
 	merged.global_allowed_tools = base.global_allowed_tools.clone();
+	merged.reload.clone_from(&base.reload);
+	if let Some(level) = &base.runtime_log_level {
+		merged.set_log_level_override(level.clone());
+	}
+	merged.reload_manifests.clone_from(&base.reload_manifests);
 	Ok(merged)
 }
 

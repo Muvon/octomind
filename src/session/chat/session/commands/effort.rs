@@ -69,6 +69,9 @@ pub fn handle_effort(session: &mut ChatSession, config: &Config, params: &[&str]
 	}
 
 	session.reasoning_effort = Some(parsed);
+	if let Some((_, overrides)) = &mut session.reload_profile {
+		overrides.reasoning_effort = Some(parsed);
+	}
 
 	let (saved, save_error) = match session.save() {
 		Ok(_) => (Some(true), None),

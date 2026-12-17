@@ -179,6 +179,7 @@ impl AcpClient {
 			.stdin(Stdio::piped())
 			.stdout(Stdio::piped())
 			.stderr(Stdio::piped())
+			.kill_on_drop(true)
 			.spawn()
 			.expect("spawn octomind acp");
 		let stdin = child.stdin.take().expect("stdin");
@@ -508,6 +509,46 @@ async fn test_acp_initialize_new_session_prompt() {
 			panic!("acp agent did not exit after stdin EOF");
 		}
 	}
+}
+
+// Unix-only: the ACP process must report reloads on stderr and keep serving JSON-RPC.
+#[cfg(unix)]
+#[tokio::test]
+async fn sighup_reloads_the_model_for_an_existing_acp_session() {
+	use serde_json::json;
+	let (stub_url, captured) = spawn_openai_stub(None).await;
+	let home = tempfile::tempdir().expect("temp home");
+	write_sandbox_config(home.path());
+	let mut client = AcpClient::spawn(home.path(), &stub_url).await;
+	client
+		.request("initialize", json!({"protocolVersion": 1, "clientCapabilities": {}}))
+		.await;
+	let (session, _) = client
+		.request("session/new", json!({"cwd": home.path(), "mcpServers": []}))
+		.await;
+	let prompt = |text| json!({"sessionId": session["sessionId"], "prompt": [{"type": "text", "text": text}]});
+	client.request("session/prompt", prompt("before reload")).await;
+
+	let fragment = home.path().join(".local/share/octomind/config/model.toml");
+	std::fs::write(fragment, "[model]\nname = \"ollama:fake-reloaded\"\n").expect("write model fragment");
+	assert!(tokio::process::Command::new("kill")
+		.args(["-HUP", &client.child.id().expect("ACP PID").to_string()])
+		.status()
+		.await
+		.expect("signal ACP process")
+		.success());
+	tokio::time::timeout(Duration::from_secs(10), async {
+		while !client.stderr_dump().contains("SIGHUP: configuration reloaded") {
+			tokio::time::sleep(Duration::from_millis(20)).await;
+		}
+	})
+	.await
+	.unwrap_or_else(|_| panic!("ACP failed to report reload: {}", client.stderr_dump()));
+	client.request("session/prompt", prompt("after reload")).await;
+
+	let requests = captured.lock().expect("captured requests");
+	assert_eq!(requests.first().expect("first request")["model"], "fake-model");
+	assert_eq!(requests.last().expect("last request")["model"], "fake-reloaded");
 }
 
 /// A prompt that triggers a tool round: the ToolCall / ToolCallUpdate

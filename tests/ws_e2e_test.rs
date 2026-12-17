@@ -20,8 +20,8 @@
 //! In-process (not a spawned binary) so the server has no shutdown problem:
 //! the accept loop runs forever by design, and killing a child would lose
 //! its coverage profile. HOME is redirected to a tempdir before any session
-//! I/O happens; this file holds exactly one test, so the process-wide env
-//! mutation races with nothing.
+//! I/O happens; only the in-process test mutates env, so its process-wide
+//! mutation races with nothing. The Unix reload test starts its own child with a separate environment.
 
 // The server's connection future is laid out in this crate: it needs the
 // library's own limit (src/lib.rs).
@@ -36,16 +36,19 @@ use std::time::Duration;
 
 use futures::{SinkExt, StreamExt};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio_tungstenite::tungstenite::Message as WsMessage;
+use tokio_tungstenite::tungstenite::{client::IntoClientRequest, Message as WsMessage};
 
 const MARKER: &str = "WS-E2E-MARKER";
 
-async fn spawn_openai_stub() -> String {
+type StubRequest = (serde_json::Value, tokio::sync::oneshot::Sender<()>);
+
+async fn spawn_openai_stub(requests: Option<tokio::sync::mpsc::Sender<StubRequest>>) -> String {
 	let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("bind stub");
 	let addr = listener.local_addr().expect("addr");
 
 	tokio::spawn(async move {
 		while let Ok((mut sock, _)) = listener.accept().await {
+			let requests = requests.clone();
 			tokio::spawn(async move {
 				let mut buf = Vec::new();
 				let mut tmp = [0u8; 8192];
@@ -68,9 +71,17 @@ async fn spawn_openai_stub() -> String {
 				while buf.len() < header_end + content_length {
 					let n = sock.read(&mut tmp).await.unwrap_or(0);
 					if n == 0 {
-						break;
+						return;
 					}
 					buf.extend_from_slice(&tmp[..n]);
+				}
+				if let Some(requests) = requests {
+					let body = serde_json::from_slice(&buf[header_end..header_end + content_length])
+						.expect("parse provider request");
+					let (release, held) = tokio::sync::oneshot::channel();
+					if requests.send((body, release)).await.is_err() || held.await.is_err() {
+						return;
+					}
 				}
 				let body = serde_json::json!({
 					"choices": [{
@@ -143,7 +154,7 @@ where
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn test_ws_session_message_roundtrip() {
-	let stub_url = spawn_openai_stub().await;
+	let stub_url = spawn_openai_stub(None).await;
 	let home = tempfile::tempdir().expect("temp home");
 	// Redirect all session/data I/O into the sandbox before the server does
 	// any of it. Sole test in this binary — no other thread reads env.
@@ -346,7 +357,6 @@ async fn test_ws_session_message_roundtrip() {
 
 	// Browser-origin handshakes are refused when no --allow-origin is set:
 	// a connection carrying an Origin header must fail at the handshake.
-	use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 	let mut request = url.clone().into_client_request().expect("request");
 	request
 		.headers_mut()
@@ -357,4 +367,235 @@ async fn test_ws_session_message_roundtrip() {
 	);
 
 	let _ = socket.close(None).await;
+}
+
+// SIGHUP is Unix-only. Exercise the binary so signaling the child never
+// changes the test harness's process-wide signal handlers.
+#[cfg(unix)]
+#[tokio::test]
+async fn sighup_reloads_connected_and_new_websocket_sessions() {
+	use std::process::Stdio;
+	use tokio::io::{AsyncBufReadExt, BufReader};
+
+	async fn line_matching<R: tokio::io::AsyncRead + Unpin>(
+		lines: &mut tokio::io::Lines<BufReader<R>>,
+		prefix: &str,
+	) -> String {
+		tokio::time::timeout(Duration::from_secs(30), async {
+			loop {
+				let line = lines
+					.next_line()
+					.await
+					.expect("read child output")
+					.expect("child is still running");
+				if line.contains(prefix) {
+					return line;
+				}
+			}
+		})
+		.await
+		.expect("child reported status")
+	}
+
+	async fn send(
+		ws: &mut (impl SinkExt<WsMessage, Error = tokio_tungstenite::tungstenite::Error> + Unpin),
+		value: serde_json::Value,
+	) {
+		ws.send(WsMessage::text(value.to_string()))
+			.await
+			.expect("send WebSocket frame");
+	}
+
+	async fn current_model<S>(ws: &mut S, session: &str) -> String
+	where
+		S: SinkExt<WsMessage, Error = tokio_tungstenite::tungstenite::Error>
+			+ StreamExt<Item = Result<WsMessage, tokio_tungstenite::tungstenite::Error>>
+			+ Unpin,
+	{
+		send(
+			ws,
+			serde_json::json!({"type":"command", "session_id":session, "command":"model"}),
+		)
+		.await;
+		read_until(ws, "model command result", 10, |line| line.contains("new_model")).await
+	}
+
+	async fn assert_model<S>(ws: &mut S, session: &str, expected: &str)
+	where
+		S: SinkExt<WsMessage, Error = tokio_tungstenite::tungstenite::Error>
+			+ StreamExt<Item = Result<WsMessage, tokio_tungstenite::tungstenite::Error>>
+			+ Unpin,
+	{
+		let result = current_model(ws, session).await;
+		assert!(result.contains(expected), "{result}");
+	}
+
+	async fn expect_request(
+		requests: &mut tokio::sync::mpsc::Receiver<StubRequest>,
+		model: &str,
+	) -> tokio::sync::oneshot::Sender<()> {
+		let (request, release) = tokio::time::timeout(Duration::from_secs(15), requests.recv())
+			.await
+			.expect("provider received a request")
+			.expect("provider stub is still running");
+		assert_eq!(request["model"], model);
+		assert_eq!(request["max_tokens"], 8192);
+		release
+	}
+
+	let (requests, mut incoming) = tokio::sync::mpsc::channel(1);
+	let stub_url = spawn_openai_stub(Some(requests)).await;
+	let home = tempfile::tempdir().expect("temp home");
+	let config_dir = home.path().join("config");
+	std::fs::create_dir(&config_dir).expect("config directory");
+	let path = config_dir.join("config.toml");
+	let mut config = sandbox_config();
+	config.plugins.clear();
+	let mut pinned = config.role_map["assistant"].clone();
+	pinned.name = "pinned".into();
+	config.roles.push(pinned);
+	const MISSING_KEY_MODEL: &str = "deepseek:deepseek-v4-flash";
+	let mut unused = config.roles.last().unwrap().clone();
+	unused.name = "unused".into();
+	unused.config.model.model = Some(MISSING_KEY_MODEL.into());
+	config.roles.push(unused);
+	let write_base = |config: &octomind::Config| {
+		std::fs::write(&path, toml::to_string(config).expect("serialize config")).expect("write config");
+	};
+	write_base(&config);
+	let fragment = config_dir.join("model.toml");
+	let write_model = |model: &str| {
+		std::fs::write(&fragment, format!("[model]\nname = \"{model}\"\nmax_tokens = 2048\n"))
+			.expect("write model fragment");
+	};
+	write_model("ollama:reload-before");
+	let mut child = tokio::process::Command::new(env!("CARGO_BIN_EXE_octomind"))
+		.args(["-c", "model.max_tokens=8192", "server", "assistant", "--port", "0"])
+		.env("OCTOMIND_CONFIG_PATH", "config/config.toml")
+		.env("OLLAMA_API_URL", stub_url)
+		.env("OCTOMIND_DATA_DIR", home.path().join("data"))
+		.env("HOME", home.path())
+		.env("DO_NOT_TRACK", "1")
+		.env_remove("OCTOMIND_SERVER_TOKEN")
+		.env_remove("DEEPSEEK_API_KEY")
+		.current_dir(home.path())
+		.stdin(Stdio::null())
+		.stdout(Stdio::piped())
+		.stderr(Stdio::piped())
+		.kill_on_drop(true)
+		.spawn()
+		.expect("spawn server");
+	let mut stdout = BufReader::new(child.stdout.take().unwrap()).lines();
+	let mut stderr = BufReader::new(child.stderr.take().unwrap()).lines();
+	let address = line_matching(&mut stdout, "WebSocket server started on ").await;
+	let url = address.split_whitespace().last().unwrap();
+	let (mut ws, _) = tokio_tungstenite::connect_async(url).await.expect("connect");
+	let bind = |session| serde_json::json!({"type":"session", "session_id":session, "role":"pinned"});
+	send(&mut ws, bind("hup-existing")).await;
+	read_until(&mut ws, "bound session", 10, |frame| {
+		frame.contains("hup-existing") && frame.contains("status")
+	})
+	.await;
+	assert_model(&mut ws, "hup-existing", "ollama:reload-before").await;
+
+	let pid = child.id().expect("server PID").to_string();
+	let signal = || async {
+		assert!(tokio::process::Command::new("kill")
+			.args(["-HUP", &pid])
+			.status()
+			.await
+			.unwrap()
+			.success());
+	};
+	let message = |content| serde_json::json!({"type":"message", "session_id":"hup-existing", "content":content});
+	send(&mut ws, message("start the held request")).await;
+	let release = expect_request(&mut incoming, "reload-before").await;
+	write_model("ollama:reload-after");
+	signal().await;
+	line_matching(&mut stderr, "SIGHUP: configuration reloaded").await;
+	release.send(()).expect("release the in-flight provider response");
+	read_until(&mut ws, "in-flight reply after reload", 30, |frame| {
+		frame.contains(MARKER)
+	})
+	.await;
+	assert_model(&mut ws, "hup-existing", "ollama:reload-after").await;
+	send(&mut ws, message("use the reloaded model")).await;
+	expect_request(&mut incoming, "reload-after")
+		.await
+		.send(())
+		.expect("release the next provider response");
+	read_until(&mut ws, "next reply after reload", 30, |frame| frame.contains(MARKER)).await;
+
+	std::fs::write(&fragment, "invalid = [\"do-not-log-this-value\"").unwrap();
+	signal().await;
+	let diagnostic = line_matching(&mut stderr, "SIGHUP: configuration reload rejected").await;
+	assert!(!diagnostic.contains("do-not-log-this-value"), "{diagnostic}");
+	assert_model(&mut ws, "hup-existing", "ollama:reload-after").await;
+
+	write_model(MISSING_KEY_MODEL);
+	signal().await;
+	let diagnostic = line_matching(&mut stderr, "SIGHUP: configuration reload").await;
+	assert_eq!(
+		diagnostic,
+		"SIGHUP: configuration reload rejected; changed model selection failed local provider credential validation"
+	);
+
+	let (mut fresh, _) = tokio_tungstenite::connect_async(url).await.expect("new connection");
+	send(&mut fresh, bind("hup-rejected")).await;
+	read_until(&mut fresh, "new session after rejection", 10, |frame| {
+		frame.contains("hup-rejected") && frame.contains("status")
+	})
+	.await;
+	assert_model(&mut fresh, "hup-rejected", "ollama:reload-after").await;
+
+	write_model("ollama:reload-recovered");
+	config.mcp.code_mode = !config.mcp.code_mode;
+	write_base(&config);
+	signal().await;
+	line_matching(&mut stderr, "restart required").await;
+	assert_model(&mut ws, "hup-existing", "ollama:reload-after").await;
+
+	config.mcp.code_mode = !config.mcp.code_mode;
+	config.roles.last_mut().unwrap().config.model.model = Some("ollama:role-recovered".into());
+	write_base(&config);
+	signal().await;
+	line_matching(&mut stderr, "SIGHUP: configuration reloaded").await;
+	assert_model(&mut ws, "hup-existing", "ollama:reload-recovered").await;
+
+	send(&mut ws, bind("hup-new")).await;
+	read_until(&mut ws, "new session on existing connection", 10, |frame| {
+		frame.contains("hup-new") && frame.contains("status")
+	})
+	.await;
+	assert_model(&mut ws, "hup-new", "ollama:reload-recovered").await;
+	assert_model(&mut fresh, "hup-rejected", "ollama:reload-recovered").await;
+
+	// The unused role's original selection was allowed to stay unchanged,
+	// but reverting to it after an accepted change must now be rejected.
+	config.roles.last_mut().unwrap().config.model.model = Some(MISSING_KEY_MODEL.into());
+	write_base(&config);
+	signal().await;
+	let diagnostic = line_matching(&mut stderr, "SIGHUP: configuration reload").await;
+	assert!(
+		diagnostic.contains("failed local provider credential validation"),
+		"{diagnostic}"
+	);
+
+	config.roles.last_mut().unwrap().config.model.model = Some("ollama:role-recovered".into());
+	write_base(&config);
+	// Publishing precedes the diagnostic. A second HUP proves a write to the
+	// broken stderr pipe did not kill the listener, even in a debug build.
+	drop(stderr);
+	for model in ["broken-stderr-first", "broken-stderr-second"] {
+		write_model(&format!("ollama:{model}"));
+		signal().await;
+		tokio::time::timeout(Duration::from_secs(10), async {
+			while !current_model(&mut ws, "hup-existing").await.contains(model) {
+				tokio::time::sleep(Duration::from_millis(50)).await;
+			}
+		})
+		.await
+		.unwrap_or_else(|_| panic!("model {model} did not reload with a broken stderr pipe"));
+	}
+	child.kill().await.expect("stop test server");
 }

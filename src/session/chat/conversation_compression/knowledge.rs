@@ -295,25 +295,29 @@ pub(super) async fn fold_analysis_findings(
 		return Vec::new();
 	}
 
-	let mut embedding_inputs: Vec<String> = findings.iter().map(|s| embedding_input(s)).collect();
-	let focus_index = if focus.trim().is_empty() {
-		None
+	let selected = if analysis_findings_tokens(&findings) <= budget {
+		findings
 	} else {
-		embedding_inputs.push(embedding_input(focus));
-		Some(embedding_inputs.len() - 1)
-	};
+		let mut embedding_inputs: Vec<String> = findings.iter().map(|s| embedding_input(s)).collect();
+		let focus_index = if focus.trim().is_empty() {
+			None
+		} else {
+			embedding_inputs.push(embedding_input(focus));
+			Some(embedding_inputs.len() - 1)
+		};
 
-	let selected = match crate::embeddings::embed_many(&embedding_inputs).await {
-		Ok(vectors) if vectors.len() == embedding_inputs.len() => select_findings_with_vectors(
-			&findings,
-			&vectors[..findings.len()],
-			focus_index.map(|i| vectors[i].as_slice()),
-			budget,
-		),
-		Ok(_) => select_newest_with_budget(&findings, budget),
-		Err(e) => {
-			log_debug!("Findings ranking fell back to recency: {}", e);
-			select_newest_with_budget(&findings, budget)
+		match crate::embeddings::embed_many(&embedding_inputs).await {
+			Ok(vectors) if vectors.len() == embedding_inputs.len() => select_findings_with_vectors(
+				&findings,
+				&vectors[..findings.len()],
+				focus_index.map(|i| vectors[i].as_slice()),
+				budget,
+			),
+			Ok(_) => select_newest_with_budget(&findings, budget),
+			Err(e) => {
+				log_debug!("Findings ranking fell back to recency: {}", e);
+				select_newest_with_budget(&findings, budget)
+			}
 		}
 	};
 

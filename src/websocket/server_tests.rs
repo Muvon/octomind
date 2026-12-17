@@ -752,12 +752,12 @@ fn msg(role: &str, content: &str) -> crate::session::Message {
 	crate::session::Session::build_message(role, content)
 }
 
-/// A session with enough turns for `/done` compression to find a range.
+/// Keep three conversational messages for `/done`, but only one assistant
+/// evidence candidate so the WebSocket tests do not need embedding ranking.
 fn compressible_session() -> ChatSession {
 	let mut session = ChatSession::for_tests(vec![
 		msg("system", "You are a helpful assistant."),
 		msg("user", "build the frobnicator widget"),
-		msg("assistant", "starting on the widget now"),
 		msg("user", "make sure it compiles"),
 		msg("assistant", "phase one is done and compiling"),
 	]);

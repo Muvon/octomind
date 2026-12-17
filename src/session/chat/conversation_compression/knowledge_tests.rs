@@ -208,6 +208,29 @@ fn analysis_findings_tokens_is_zero_when_empty_and_grows_with_entries() {
 }
 
 #[test]
+fn fold_analysis_findings_keeps_an_exact_fit_without_waiting() {
+	use futures::FutureExt;
+
+	let mut config = crate::session::chat::test_support::fake_provider_config();
+	let mut session = ChatSession::for_tests(Vec::new());
+	session.analysis_findings = vec!["old wording".to_string()];
+	let entries = [
+		"  OLD   wording  ".to_string(),
+		" ".to_string(),
+		"new finding".to_string(),
+	];
+	let expected = vec!["OLD   wording".to_string(), "new finding".to_string()];
+	config.compression.analysis_findings_max_tokens = analysis_findings_tokens(&expected);
+
+	// Fitting findings must not need an async runtime or yield to embedding work.
+	let retained = fold_analysis_findings(&mut session, &config, &entries, "active task")
+		.now_or_never()
+		.expect("fitting findings should be retained on the first poll");
+	assert_eq!(retained, expected);
+	assert_eq!(session.analysis_findings, expected);
+}
+
+#[test]
 fn select_newest_with_budget_keeps_the_newest_entries_that_fit() {
 	let findings = vec![
 		"old short".to_string(),

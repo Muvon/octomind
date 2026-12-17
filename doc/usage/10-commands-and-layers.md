@@ -1,6 +1,6 @@
 # Custom Commands, Agents, and Prompt Templates
 
-Add custom commands, ACP sub-agents, and prompt templates to Octomind: define them in a TOML file in your config directory, then start a new session.
+Add custom commands, ACP sub-agents, and prompt templates to Octomind: define them in a TOML file in your config directory.
 
 ## Get Started
 
@@ -11,7 +11,9 @@ The shipped `reduce` command compresses conversation history through the local `
 /run reduce
 ```
 
-Add custom definitions to a TOML file in your config directory, then start a new session to load them:
+On Unix, you can [reload configuration](03-configuration.md#reload-a-running-process-unix) to load commands targeting
+existing roles. If the change adds a `[[roles]]` entry, such as `analysis` below, the entire reload is rejected; restart
+Octomind instead. A fresh launch looks like this:
 
 ```bash
 octomind run assistant
@@ -165,8 +167,9 @@ prompt = """Please help create comprehensive tests:
 
 ## Common Questions
 
-**Why is my command missing from `/run`?** Put it in `[[commands]]` and reload by starting a new session. `/run` lists
-the loaded command names.
+**Why is my command missing from `/run`?** Put it in `[[commands]]`. If its target role already exists, reload the
+configuration on Unix or restart Octomind. If you also added a `[[roles]]` entry, the entire reload is rejected;
+restart instead. Then invoke `/run` again to list the loaded commands.
 
 **Why does a command fail to start?** Confirm its executable is installed and its role resolves. Defining a command does not define a role.
 

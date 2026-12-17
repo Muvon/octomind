@@ -48,6 +48,11 @@ octomind server --host 127.0.0.1 --port 8080 --sandbox
 | `OCTOMIND_SERVER_TOKEN` | Shared secret every handshake must present as `Authorization: Bearer <token>`; unset = no authentication. Environment only, so it never shows in `ps` |
 | `OCTOMIND_MEDIA_ROOT` | Where `message` attachments are read from (default `/home/octo/.octomind/media`) |
 
+On Unix, confirm the running process is Octomind 0.80.2 or later; older versions may terminate on SIGHUP.
+Then send `kill -HUP <pid>` to the server process after saving the config. Connections stay open and in-flight turns
+keep their config; new sessions and subsequent turns use accepted changes. The listener address, allowed origins, and
+connection token still require a restart. See [configuration reload](../usage/03-configuration.md#reload-a-running-process-unix).
+
 ## Authentication
 
 An embedder that spawns the server for itself (a desktop app, an editor) should set `OCTOMIND_SERVER_TOKEN` to a

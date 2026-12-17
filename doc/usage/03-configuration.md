@@ -216,6 +216,9 @@ octomind config --validate
 
 ## Reload a running process (Unix)
 
+Before sending SIGHUP, confirm that the running process is Octomind 0.80.2 or later. Older versions can terminate
+on SIGHUP. If you cannot confirm the running version, do not send the signal.
+
 After saving the configuration files, send SIGHUP to the Octomind process:
 
 ```bash
@@ -235,9 +238,10 @@ fallback that depends on a pinned manifest.
 Unchanged selections are not rechecked at publication, and no provider is
 contacted. With split config files, finish writing all of them before signaling.
 
-Existing sessions and WebSocket connections stay open. New sessions and the
-next request or inbox turn use accepted changes such as model defaults,
-request limits and configured commands. In-flight turns keep their config.
+The same process keeps running, and existing sessions and WebSocket connections
+stay open. New sessions and the next request or inbox turn use accepted changes
+such as model defaults, request limits and configured commands. In-flight turns
+keep their config.
 Existing transcripts keep their initial system and welcome messages. Explicit
 session model choices (including `--model` and `/model`) and models restored
 from disk are preserved, as are WebSocket `/loglevel` overrides (including across
@@ -253,9 +257,9 @@ Restart to change role membership or the default role, MCP server entries
 code mode, capability mappings or auto-grants, or attention/governance switches
 that affect tools. The sandbox, plugin definitions, telemetry, built-in tap
 source, WebSocket listener address, allowed origins and connection token are
-startup settings. Changes to webhook definitions (`[[hooks]]`) or
-`max_session_tokens_threshold` also require a restart; a reload containing
-either change is rejected in full. Reload does not restart existing MCP
+startup settings. Changes to `skills.auto_activation`, webhook definitions
+(`[[hooks]]`), or `max_session_tokens_threshold` also require a restart; a reload
+containing any of these changes is rejected in full. Reload does not restart existing MCP
 connections or rebuild their tool maps. Windows does not support this signal.
 
 ## Tap and Capability Overrides

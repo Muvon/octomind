@@ -81,6 +81,15 @@ terminal(command="octomind send --name oauth 'Now add error handling for token e
 process(action="kill", session_id="<id>")
 ```
 
+Before sending SIGHUP on Unix, confirm that the running process is Octomind 0.80.2 or later. Older versions can
+terminate on SIGHUP. If you cannot confirm the running version, do not send the signal.
+
+After saving configuration changes, send `kill -HUP <pid>` to the running `octomind run`, `octomind acp`,
+or `octomind server` process. Use its OS PID, not the Hermes session ID. In-flight work continues; new sessions and
+the next turn use accepted changes. Check stderr or service logs: a rejected reload keeps the last accepted config.
+See [configuration reload](https://github.com/muvon/octomind/blob/master/doc/usage/03-configuration.md#reload-a-running-process-unix)
+for restart-only settings. Windows does not support this signal.
+
 ## Resuming Sessions
 
 Sessions persist on disk. `--name <name>` resumes an existing session of that name; `--resume-recent` picks the most

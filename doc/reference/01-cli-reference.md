@@ -50,6 +50,14 @@ The global config file lives at `~/.local/share/octomind/config/config.toml` on 
 relocate the data tree with `OCTOMIND_DATA_DIR`. See [Environment Variables](04-environment-variables.md) for load/save
 path differences.
 
+### Configuration reload (Unix)
+
+On Unix, confirm the running process is Octomind 0.80.2 or later; older versions may terminate on SIGHUP.
+After saving the config, use `kill -HUP <pid>` on a running `octomind run`, `octomind acp`, or `octomind server`.
+The same process continues and in-flight turns keep their config. Accepted changes apply to new sessions and the next
+turn; rejected changes leave the last accepted config active. Windows does not support this signal. See
+[configuration reload](../usage/03-configuration.md#reload-a-running-process-unix) for settings that require a restart.
+
 ### TAG resolution
 
 `run`, `server`, and `acp` take an optional `TAG`:

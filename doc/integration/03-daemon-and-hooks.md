@@ -59,6 +59,11 @@ run persistent sessions. But they reach you differently:
 All entry points share the same internal inbox abstraction, but only `octomind run` binds the external `octomind send`
 and `--hook` webhook listeners described below.
 
+On Unix, confirm the running process is Octomind 0.80.2 or later; older versions may terminate on SIGHUP.
+After saving the config, send `kill -HUP <pid>` to the daemon process. The daemon and any in-flight turn
+keep running; the next inbox turn uses accepted changes. A rejected reload keeps the last accepted config, and
+changes to webhook definitions (`[[hooks]]`) require a restart. See [configuration reload](../usage/03-configuration.md#reload-a-running-process-unix).
+
 ### Sending Messages
 
 Inject a message into a running session by name. Pass it as an argument or pipe it via stdin:

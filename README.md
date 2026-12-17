@@ -318,6 +318,10 @@ Override any value for a single run with `-c`:
 octomind run -c max_identical_rounds=0
 ```
 
+On Unix, confirm the running process is Octomind 0.80.2 or later; older versions may terminate on SIGHUP.
+Then send `kill -HUP <pid>` to a running `octomind run`, `octomind acp`, or `octomind server` to
+[reload configuration without restarting](doc/usage/03-configuration.md#reload-a-running-process-unix).
+
 Full reference: [Configuration reference](doc/reference/03-config-reference.md) · [Environment variables](doc/reference/04-environment-variables.md).
 
 ### Session commands

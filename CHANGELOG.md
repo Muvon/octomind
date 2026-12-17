@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.80.2] - 2026-12-17
+
+Configuration can now be reloaded by sending the process SIGHUP.
+
+### ✨ New Features & Enhancements
+
+- **config**: reload configuration on SIGHUP `5777e4f4`
+
 ## [0.80.1] - 2026-12-17
 
 Tap delegation instructions are tighter, and knowledge findings within budget skip embedding ranking.

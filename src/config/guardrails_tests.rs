@@ -325,6 +325,30 @@ fn load_from_workdir_degrades_to_default_on_a_bad_file() {
 	assert!(g.guards.is_empty(), "a broken file never blocks startup");
 }
 
+#[test]
+fn try_load_from_workdir_reports_a_bad_file_and_accepts_a_missing_one() {
+	let tmp = tempfile::tempdir().expect("tempdir");
+	assert!(Guardrails::try_load_from_workdir(tmp.path()).is_ok(), "no file is fine");
+	std::fs::create_dir_all(tmp.path().join(".agents")).expect("agents dir");
+	std::fs::write(
+		tmp.path().join(".agents").join("guardrails.toml"),
+		"[[guard]]\nmatch = \"shell(command=^rm\\\\s+[)\"\nmessage = \"rm blocked.\"\n",
+	)
+	.expect("write broken guardrails");
+	let err = Guardrails::try_load_from_workdir(tmp.path()).expect_err("a bad regex must be an error");
+	assert!(err.to_string().contains("failed to parse"), "got: {err}");
+	assert!(crate::session::guardrails::require_valid_file(tmp.path()).is_err());
+}
+
+#[test]
+fn try_load_from_workdir_reports_an_unreadable_file() {
+	let tmp = tempfile::tempdir().expect("tempdir");
+	std::fs::create_dir_all(tmp.path().join(".agents")).expect("agents dir");
+	std::fs::write(tmp.path().join(".agents").join("guardrails.toml"), [0xff, 0xfe, 0xfd]).expect("write non-utf8");
+	let err = Guardrails::try_load_from_workdir(tmp.path()).expect_err("an unreadable file must be an error");
+	assert!(err.to_string().contains("failed to read"), "got: {err}");
+}
+
 // ---------------------------------------------------------------------------
 // snapshot_scripts: rules run what was on disk when they were installed.
 // ---------------------------------------------------------------------------

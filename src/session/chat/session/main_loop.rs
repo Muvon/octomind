@@ -220,6 +220,8 @@ pub async fn run_interactive_session_with_input(
 	crate::proctitle::set_terminal_title(&title);
 
 	crate::session::context::with_session_id(session_id, async move {
+		// Nobody can answer here: a broken guardrails file must not leave the run unguarded.
+		crate::session::guardrails::require_valid_file(&crate::mcp::get_thread_working_directory())?;
 		// MCP init — progress display handled internally when stderr is a terminal
 		crate::mcp::initialize_mcp_for_role(&role, &config_for_role).await?;
 		let _runtime_guards = init_session_runtime(args, config, &chat_session, &role).await?;

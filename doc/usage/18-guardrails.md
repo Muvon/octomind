@@ -61,7 +61,9 @@ feedback does not undo the tool result; they push a message to the inbox that th
 ## File location
 
 `<workdir>/.agents/guardrails.toml` — loaded fresh at session start. Parse errors are printed to stderr and treated as
-no authored rules; a broken file never crashes the session.
+no authored rules; a broken file never crashes an interactive session. A run nobody can answer (piped input or
+`--format`, with or without `--daemon`) fails to start instead, with the parse error and a non-zero exit, so it never
+runs without the rules it was meant to enforce.
 
 Rules and runtime history are session-scoped. Edits are not hot-reloaded. Start a new session to reload rules and reset
 history.
@@ -645,8 +647,9 @@ across projects, guardrails are project-local policy.
 
 ## Common questions
 
-**Why did the rule not load?** A parse error disables the authored file as a whole. Check TOML syntax, regex escaping,
-signed `when` entries, and unique pipe/validator names. Start a new session and inspect debug output:
+**Why did the rule not load?** In an interactive session a parse error disables the authored file as a whole
+(non-interactive runs refuse to start instead). Check TOML syntax, regex escaping, signed `when` entries, and unique
+pipe/validator names. Start a new session and inspect debug output:
 
 ```bash
 octomind config --log-level debug

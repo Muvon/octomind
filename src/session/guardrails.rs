@@ -93,6 +93,13 @@ pub fn init_for_session() {
 	sync_plugin_rules(&sid);
 }
 
+/// Fail closed for a run nobody can answer: a `.agents/guardrails.toml` that exists but does
+/// not parse would otherwise start the run with none of its pipes and guards (and exit 0).
+/// Interactive sessions keep the lenient load in `init_for_session`.
+pub fn require_valid_file(workdir: &std::path::Path) -> anyhow::Result<()> {
+	Guardrails::try_load_from_workdir(workdir).map(|_| ())
+}
+
 /// Append generated rules after the already-loaded project authority. Invalid
 /// generated artifacts are rejected before this boundary, so they cannot make
 /// a valid project guardrail set disappear.

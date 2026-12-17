@@ -55,10 +55,10 @@ pub fn get_tap_function() -> McpFunction {
 
 When to use:
 - The current task fits an agent better than your generalist context (legal review, docker debugging, financial analysis, …).
-- You want to delegate a side task while continuing other work — the agent's reply lands in your next turn on its own; do not poll, re-check or relaunch it, not even once (`list` is not a way to wait for it).
+- You want to delegate a side task while continuing other work — the agent's reply lands in your next turn on its own. While it runs, do not poll or relaunch it.
 - You want to keep a focused dialog with one agent across multiple turns — keep the returned `id` and pass it back as `session` on subsequent `run` calls.
 
-Important: Every `run` call WITHOUT a `session` id starts a completely fresh agent with zero memory of prior work. If you are continuing, following up, or building on a previous tap call, you MUST pass `session=<id>` from that prior call. Omitting it is ALWAYS wrong when there is prior context to preserve.
+A `run` without `session` starts fresh. To continue a run, pass its returned ID in `session`, not `role`.
 
 Matching:
 - `run` without `role` reads only `prompt` to match an agent, so the prompt must name the kind of work and the deliverable. The result names the role that took the task.
@@ -90,7 +90,7 @@ Actions:
 				},
 				"prompt": {
 					"type": "string",
-					"description": "Prompt for run or send, or capability-need phrase for capability. This text is the delegation brief and the only input used to match an agent. Installed roles run in the same workspace can search authorized ancestor context for omitted details. Make it self-contained: the goal, the concrete facts/names/locations/constraints you already established, what to produce, and what done looks like. Never reference things the agent cannot see ('as discussed', 'the item we found')."
+					"description": "For run or send, give a direct assignment: action, desired result, essential facts and checks. Keep every constraint, especially prohibitions. Skip user attribution, repetition and recaps. Quote only required input. Give a self-contained task on fresh runs and after failed starts. When resuming with history, give only new work and its constraints. Automatic matching uses only this text. Installed roles in the same workspace can search authorized ancestor context. For capability, describe the missing tool or skill."
 				},
 				"role": {
 					"type": "string",

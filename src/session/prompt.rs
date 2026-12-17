@@ -46,8 +46,16 @@ pub async fn create_system_prompt(project_dir: &Path, config: &crate::config::Co
 			prompt.push_str("Missing a tool that fits your role → capability(action=\"discover\"|\"enable\", …) to activate it (no handoff). ");
 		}
 		prompt.push_str(
-			"For a handoff, use tap(action=\"run\", prompt=\"…\"). If the user or your instructions name a role, pass it in `role`; omit it for automatic matching. \
-		If a named handoff fails, report Tap's error instead of switching to the CLI or another role. Do not relaunch a failed call unchanged.\n\
+			"For a handoff, use tap(action=\"run\", prompt=\"…\"). \
+			If the user or your instructions name a role, pass it in `role`; omit it for automatic matching. \
+			Never substitute another role or the CLI for a named role.\n\
+			Assign the desired result directly. For example, ‘fix search ignoring accents’ becomes ‘Make search respect accents.’ \
+			Keep essential facts (including symptoms for diagnosis), exact checks and every restriction. Skip the backstory.\n\
+			Resume with `session`, not `role`. Set `readonly=true` on new read-only runs. \
+			If a required session is writable but enforced read-only access is required, report the conflict without calling Tap.\n\
+			While a run is active, wait for its reply without polling or relaunching. \
+			After failure, correct bad input or retry a transient error when safe. \
+			If retrying could duplicate side effects, stop and report the uncertainty.\n\
 		</delegation>",
 		);
 	}

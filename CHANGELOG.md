@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.80.1] - 2026-12-17
+
+Tap delegation instructions are tighter, and knowledge findings within budget skip embedding ranking.
+
+### 🔧 Improvements & Optimizations
+
+- **knowledge**: skip embedding ranking for findings within budget `37380f3f`
+- **viuer**: upgrade viuer to 0.12.0 `02a499f6`
+- **workflows**: use shared Rust toolchain action `e8e68f0b`
+
+### 🐛 Bug Fixes & Stability
+
+- **delegation**: tighten tap delegation instructions `053372c4`
+
+### 🔄 Other Changes
+
+1 maintenance, dependency, and tooling update not listed individually.
+
 ## [0.80.0] - 2026-12-16
 
 MCP script calls run as background jobs reported in code results; compression summaries are skipped in layer last-response input and visible assistant views.

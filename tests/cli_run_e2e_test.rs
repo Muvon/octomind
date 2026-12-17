@@ -857,6 +857,44 @@ async fn test_run_jsonl_format() {
 	);
 }
 
+/// A guardrails file that does not parse must stop a non-interactive run
+/// instead of letting it start without its rules.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn test_run_refuses_unparseable_guardrails() {
+	let stub_url = spawn_openai_stub().await;
+	let home = tempfile::tempdir().expect("temp home");
+	write_sandbox_config(home.path());
+	std::fs::create_dir_all(home.path().join(".agents")).expect("agents dir");
+	std::fs::write(
+		home.path().join(".agents").join("guardrails.toml"),
+		"[[guard]]\nmatch = \"shell(command=^rm\\\\s+[)\"\nmessage = \"rm blocked.\"\n",
+	)
+	.expect("write broken guardrails");
+
+	let mut child = octomind_cmd(home.path(), &stub_url)
+		.args(["run", "--format", "jsonl"])
+		.stdin(Stdio::piped())
+		.stdout(Stdio::piped())
+		.stderr(Stdio::piped())
+		.spawn()
+		.expect("spawn octomind run");
+	child
+		.stdin
+		.take()
+		.expect("stdin")
+		.write_all(b"hello\n")
+		.expect("write prompt");
+	let output = child.wait_with_output().expect("octomind exits");
+	let stdout = String::from_utf8_lossy(&output.stdout);
+	let stderr = String::from_utf8_lossy(&output.stderr);
+	assert!(
+		!output.status.success(),
+		"run must fail on a broken guardrails file.\nstdout:\n{stdout}\nstderr:\n{stderr}"
+	);
+	assert!(stderr.contains("failed to parse"), "stderr:\n{stderr}");
+	assert!(!stdout.contains(MARKER), "run must not answer.\nstdout:\n{stdout}");
+}
+
 #[cfg(unix)]
 #[tokio::test]
 async fn sighup_reload_rejection_reaches_cli_stderr_with_or_without_tracing() {

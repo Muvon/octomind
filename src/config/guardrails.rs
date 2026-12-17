@@ -482,31 +482,36 @@ impl Guardrails {
 		self.pipes.iter().any(|pipe| pipe.evolution.is_none())
 	}
 
+	/// Read `.agents/guardrails.toml` from the given workdir.
+	/// Missing file = empty guardrails; a file that exists but cannot be read or parsed is an error.
+	pub fn try_load_from_workdir(workdir: &Path) -> Result<Self> {
+		let path = workdir.join(FILE_PATH);
+		let text = match std::fs::read_to_string(&path) {
+			Ok(text) => text,
+			Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Self::default()),
+			Err(e) => return Err(anyhow!("guardrails: failed to read {}: {}", path.display(), e)),
+		};
+		let g = Self::parse(&text).map_err(|e| anyhow!("guardrails: failed to parse {}: {}", path.display(), e))?;
+		crate::log_debug!(
+			"Loaded guardrails: {} pipe(s), {} guard(s), {} hook(s), {} validator(s) from {}",
+			g.pipes.len(),
+			g.guards.len(),
+			g.hooks.len(),
+			g.validators.len(),
+			path.display()
+		);
+		Ok(g)
+	}
+
 	/// Load `.agents/guardrails.toml` from the given workdir.
 	/// Missing file = empty guardrails (silent). Parse errors are logged
-	/// and treated as empty so a broken file never crashes the session.
+	/// and treated as empty so a broken file never crashes an interactive session;
+	/// runs nobody watches refuse to start instead (see `session::guardrails::require_valid_file`).
 	pub fn load_from_workdir(workdir: &Path) -> Self {
-		let path = workdir.join(FILE_PATH);
-		let Ok(text) = std::fs::read_to_string(&path) else {
-			return Self::default();
-		};
-		match Self::parse(&text) {
-			Ok(g) => {
-				crate::log_debug!(
-					"Loaded guardrails: {} pipe(s), {} guard(s), {} hook(s), {} validator(s) from {}",
-					g.pipes.len(),
-					g.guards.len(),
-					g.hooks.len(),
-					g.validators.len(),
-					path.display()
-				);
-				g
-			}
-			Err(e) => {
-				eprintln!("guardrails: failed to parse {}: {}", path.display(), e);
-				Self::default()
-			}
-		}
+		Self::try_load_from_workdir(workdir).unwrap_or_else(|e| {
+			eprintln!("{e}");
+			Self::default()
+		})
 	}
 
 	pub fn parse(toml_str: &str) -> Result<Self> {

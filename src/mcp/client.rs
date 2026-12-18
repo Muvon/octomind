@@ -1466,6 +1466,12 @@ async fn wait_stop(stop: &mut Option<tokio::sync::watch::Receiver<bool>>) -> Sto
 	}
 }
 
+/// True for a poller that ended because its registry entry was dropped — not a
+/// cancellation, and the task was left alone.
+fn is_released(error: &anyhow::Error) -> bool {
+	matches!(error.downcast_ref::<Stop>(), Some(Stop::Released))
+}
+
 /// End the poller for a stop signal: an explicit stop cancels the task on the
 /// server once; a released entry ends the polling without touching the task.
 async fn end_for_stop(stop: Stop, service: &McpService, server: &McpServerConfig, task_id: &str) -> anyhow::Error {
@@ -1733,7 +1739,7 @@ fn deliver_task_outcome(
 		}
 		// The entry is gone — completed elsewhere, replaced — so there is
 		// nobody to deliver to and nothing to cancel.
-		Err(error) if error.downcast_ref::<Stop>() == Some(&Stop::Released) => return true,
+		Err(error) if is_released(&error) => return true,
 		Err(error) if error.downcast_ref::<Stop>() == Some(&Stop::Requested) => {
 			return background_jobs::deliver_cancel_attempt_for_session(session_id, key, registration);
 		}

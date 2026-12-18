@@ -457,7 +457,7 @@ for line in sys.stdin:
     elif method == "tools/call":
         reply["result"] = json.loads(sys.argv[1])
     elif method == "tasks/cancel":
-        with open(sys.argv[2], "a") as log:
+        with open(sys.argv[2], "a", newline="\n") as log:
             log.write("cancel\n")
         if sys.argv[3] == "unanswered":
             continue

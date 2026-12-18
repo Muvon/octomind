@@ -60,6 +60,8 @@ The optional Besydr plugin checks completion before a turn may end, plans, conde
 listed in a new config and downloaded on first use; set `enabled = false` on its `[[plugins]]` entry (or remove the entry)
 to run a plain agent loop. Its settings live in Besydr's own config file; see https://besydr.com/docs.
 
+The global `[jobs]` table warns about delegated runs and background jobs after `timeout_seconds = 900` (0 disables protection). Use `tap extend` with the job id as `session` to reset the timeout. If nobody extends within `hold_seconds = 300`, Octomind cancels jobs it can stop and releases resource-only watches without stopping the server's job.
+
 Inside a session, delegation uses the orchestration `tap` tool, not config-defined agents. Run an installed tap role, or use `create` with a variant slug, description, system prompt and optional exact tool names/model. Run the returned tag. `persist` saves it to the personal tap without approval and overwrites an earlier save; `unpersist` deletes it.
 
 ## Iterative Work (Daemon + send)

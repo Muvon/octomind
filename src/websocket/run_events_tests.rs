@@ -464,11 +464,13 @@ async fn disk_replay_without_log_preserves_known_terminal_status_and_error() {
 			.unwrap()
 			.unwrap();
 		for terminal in [TapJobStatus::Failed, TapJobStatus::Cancelled, TapJobStatus::Done] {
-			if terminal != TapJobStatus::Failed {
-				tap_runs::resume_run(&request.run_id).unwrap();
-			}
+			let turn_status = if terminal == TapJobStatus::Failed {
+				status.clone()
+			} else {
+				tap_runs::resume_run(&request.run_id).unwrap().status
+			};
 			let error = (terminal == TapJobStatus::Failed).then(|| "child failed before saving".to_string());
-			tap_runs::finish_run(&request.run_id, &status, terminal, error.clone()).unwrap();
+			tap_runs::finish_run(&request.run_id, &turn_status, terminal, error.clone()).unwrap();
 			for summary in [false, true] {
 				let request = RunLogMessage {
 					summary,

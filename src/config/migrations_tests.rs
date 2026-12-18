@@ -663,6 +663,16 @@ fn v38_adds_the_async_tool_keys_from_the_template_and_keeps_an_explicit_value() 
 		let migrated = parse(&migrate_once(&format!("version = 37\n{mcp}\n")));
 		assert_eq!(migrated["mcp"]["async_yield_seconds"].as_integer(), yield_seconds);
 		assert_eq!(migrated["mcp"]["async_max_wait_seconds"].as_integer(), Some(600));
-		assert_eq!(migrated["version"].as_integer(), Some(38));
+		assert_eq!(migrated["version"].as_integer(), Some(CURRENT_CONFIG_VERSION.into()));
+	}
+}
+
+#[test]
+fn config_v39_adds_job_timeout_defaults_to_v38() {
+	for (jobs, timeout) in [("", 900), ("[jobs]\ntimeout_seconds = 0\n", 0)] {
+		let migrated = parse(&migrate_once(&format!("version = 38\n{jobs}")));
+		assert_eq!(migrated["version"].as_integer(), Some(39));
+		assert_eq!(migrated["jobs"]["timeout_seconds"].as_integer(), Some(timeout));
+		assert_eq!(migrated["jobs"]["hold_seconds"].as_integer(), Some(300));
 	}
 }

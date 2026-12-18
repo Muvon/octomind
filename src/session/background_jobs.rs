@@ -38,16 +38,14 @@
 //! same way under a unique runtime job handle: there is no resource to read, the client
 //! polls the task itself (`mcp::client::background_task`) and delivers its result.
 //!
-//! Nothing here expires by age: a job is tracked for as long as it can be
-//! observed, however long it runs and whether or not it prints. Its tracking
-//! ends without its outcome only when its server answers that it no longer knows
+//! The session's job timeout may cancel a task or release a resource watch.
+//! Tracking also ends without an outcome when its server answers that it no longer knows
 //! the job — it restarted or dropped it, so nothing can observe it again — or when
 //! a continuous outage, every probe of it failing, lasts `OUTAGE_BUDGET` from the
 //! first failed probe: one terminal result says the outcome is unknown
-//! (`tracking_lost_for_session`). A successful probe clears the outage; no
-//! outcome of this module ever cancels a job — only an explicit stop or session
-//! teardown does.
+//! (`tracking_lost_for_session`). A successful probe clears the outage.
 
+use super::job_timeout::{self, Kind, Target};
 use crate::config::McpServerConfig;
 use rmcp::model::{CallToolResult, ContentBlock};
 use std::collections::HashMap;
@@ -61,6 +59,7 @@ struct WatchedResource {
 	label: String,
 	call_id: Option<String>,
 	delivering: bool,
+	timed_out: bool,
 	/// Identity of this registration: what a delivery's claim names when it
 	/// delivers, so a result for a registration replaced under the same key is refused.
 	registration: u64,
@@ -288,6 +287,13 @@ fn register(
 		registration: REGISTRATIONS.fetch_add(1, Ordering::Relaxed),
 	};
 	let mut guard = WATCHED.write().unwrap();
+	let target = if stop.is_some() {
+		Target::BackgroundTask
+	} else {
+		Target::ResourceWatch
+	};
+	job_timeout::forget(session_id, key, Kind::BackgroundJob);
+	job_timeout::track(session_id, key, target);
 	guard
 		.get_or_insert_with(HashMap::new)
 		.entry(session_id.to_string())
@@ -299,6 +305,7 @@ fn register(
 				label: label.to_string(),
 				call_id: crate::mcp::plugin_call_id(),
 				delivering: false,
+				timed_out: false,
 				registration: claim.registration,
 				server,
 				started_at: SystemTime::now(),
@@ -335,16 +342,57 @@ pub(crate) fn set_status_for_claim(session_id: &str, key: &str, claim: Claim, st
 /// the session has no pending task under that key.
 pub fn stop_task_for_session(session_id: &str, key: &str) -> bool {
 	let guard = WATCHED.read().unwrap();
-	let Some(stop) = guard
+	let Some(resource) = guard
 		.as_ref()
 		.and_then(|registry| registry.get(session_id))
 		.and_then(|jobs| jobs.get(key))
-		.and_then(|resource| resource.stop.as_ref())
 	else {
 		return false;
 	};
-	stop.send_replace(true);
+	if !request_stop(resource) {
+		return false;
+	}
+	job_timeout::forget(session_id, key, Kind::BackgroundJob);
 	true
+}
+
+fn request_stop(resource: &WatchedResource) -> bool {
+	resource.stop.as_ref().is_some_and(|stop| {
+		stop.send_replace(true);
+		true
+	})
+}
+
+pub(crate) fn expire_job(session_id: &str, key: &str, now: std::time::Instant) {
+	{
+		let mut guard = WATCHED.write().unwrap();
+		let Some(resource) = guard
+			.as_mut()
+			.and_then(|registry| registry.get_mut(session_id))
+			.and_then(|jobs| jobs.get_mut(key))
+		else {
+			return;
+		};
+		if resource.task {
+			if job_timeout::take_expired(session_id, key, Kind::BackgroundJob, now) {
+				// Keep the registration until its poller handles the stop, so a
+				// concurrent failed poll does not mistake it for a dropped watch.
+				resource.timed_out = true;
+				request_stop(resource);
+			}
+			return;
+		}
+	}
+
+	let resource_tag = format!("<background_job resource=\"{key}\"{DELIVERY_ERROR_ATTR}>");
+	finalize_for_session(
+		session_id,
+		key,
+		|resource| !resource.task && job_timeout::take_expired(session_id, key, Kind::BackgroundJob, now),
+		job_timeout::RELEASED,
+		Some(&resource_tag),
+		None,
+	);
 }
 
 pub fn is_watched_for_session(session_id: &str, uri: &str) -> bool {
@@ -529,9 +577,16 @@ fn finalize_for_session(
 	let Some(jobs) = guard.as_mut().and_then(|registry| registry.get_mut(session_id)) else {
 		return false;
 	};
-	if !jobs.get(uri).is_some_and(admit) {
+	let Some(resource) = jobs.get(uri).filter(|resource| admit(resource)) else {
 		return false;
-	}
+	};
+	let timeout_tag;
+	let (body, open_tag, content) = if resource.timed_out {
+		timeout_tag = format!("<background_job task=\"{uri}\"{DELIVERY_ERROR_ATTR}>");
+		(job_timeout::STOPPED, Some(timeout_tag.as_str()), None)
+	} else {
+		(body, open_tag, content)
+	};
 	if let Some(open_tag) = open_tag {
 		crate::session::inbox::push_inbox_message_for_session(
 			session_id,
@@ -542,6 +597,7 @@ fn finalize_for_session(
 		);
 	}
 	let watched = jobs.remove(uri).expect("admitted under the same lock");
+	job_timeout::forget(session_id, uri, Kind::BackgroundJob);
 	// A typed call's result is kept whole for the transcript to send as the
 	// call's late result. Whether it failed is the result's own flag, never
 	// read off its text; a job that ended without one (stopped, tracking lost)
@@ -880,8 +936,9 @@ pub fn clear_for_session(session_id: &str) {
 	// only end the polling — which is all that completion, replacement or
 	// tracking lost may do.
 	if let Some(jobs) = &removed {
-		for stop in jobs.values().filter_map(|resource| resource.stop.as_ref()) {
-			stop.send_replace(true);
+		for (id, resource) in jobs {
+			request_stop(resource);
+			job_timeout::forget(session_id, id, Kind::BackgroundJob);
 		}
 	}
 	let removed = removed.is_some();

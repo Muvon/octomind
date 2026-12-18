@@ -397,6 +397,30 @@ async fn sighup_reloads_connected_and_new_websocket_sessions() {
 		.expect("child reported status")
 	}
 
+	async fn reload_diagnostic(log: &std::path::Path, cursor: &mut usize, expected: &str) -> String {
+		tokio::time::timeout(Duration::from_secs(30), async {
+			loop {
+				let text = std::fs::read_to_string(log).expect("read WebSocket log");
+				// Consume only complete new lines so repeated HUPs cannot match earlier diagnostics.
+				for line in text[*cursor..].split_inclusive('\n') {
+					if !line.ends_with('\n') {
+						break;
+					}
+					*cursor += line.len();
+					if let Some(start) = line.find("SIGHUP: configuration reload") {
+						let diagnostic = line[start..].trim_end_matches('\n');
+						if diagnostic.contains(expected) {
+							return diagnostic.to_owned();
+						}
+					}
+				}
+				tokio::time::sleep(Duration::from_millis(20)).await;
+			}
+		})
+		.await
+		.unwrap_or_else(|_| panic!("WebSocket log missing {expected}: {:?}", std::fs::read_to_string(log)))
+	}
+
 	async fn send(
 		ws: &mut (impl SinkExt<WsMessage, Error = tokio_tungstenite::tungstenite::Error> + Unpin),
 		value: serde_json::Value,
@@ -469,15 +493,19 @@ async fn sighup_reloads_connected_and_new_websocket_sessions() {
 			.expect("write model fragment");
 	};
 	write_model("ollama:reload-before");
+	let data = home.path().join("data");
+	let log = data.join("logs/websocket-debug.log");
+	let mut cursor = 0;
 	let mut child = tokio::process::Command::new(env!("CARGO_BIN_EXE_octomind"))
 		.args(["-c", "model.max_tokens=8192", "server", "assistant", "--port", "0"])
 		.env("OCTOMIND_CONFIG_PATH", "config/config.toml")
 		.env("OLLAMA_API_URL", stub_url)
-		.env("OCTOMIND_DATA_DIR", home.path().join("data"))
+		.env("OCTOMIND_DATA_DIR", &data)
 		.env("HOME", home.path())
 		.env("DO_NOT_TRACK", "1")
 		.env_remove("OCTOMIND_SERVER_TOKEN")
 		.env_remove("DEEPSEEK_API_KEY")
+		.env_remove("RUST_LOG")
 		.current_dir(home.path())
 		.stdin(Stdio::null())
 		.stdout(Stdio::piped())
@@ -486,7 +514,7 @@ async fn sighup_reloads_connected_and_new_websocket_sessions() {
 		.spawn()
 		.expect("spawn server");
 	let mut stdout = BufReader::new(child.stdout.take().unwrap()).lines();
-	let mut stderr = BufReader::new(child.stderr.take().unwrap()).lines();
+	let stderr = child.stderr.take().unwrap();
 	let address = line_matching(&mut stdout, "WebSocket server started on ").await;
 	let url = address.split_whitespace().last().unwrap();
 	let (mut ws, _) = tokio_tungstenite::connect_async(url).await.expect("connect");
@@ -512,7 +540,7 @@ async fn sighup_reloads_connected_and_new_websocket_sessions() {
 	let release = expect_request(&mut incoming, "reload-before").await;
 	write_model("ollama:reload-after");
 	signal().await;
-	line_matching(&mut stderr, "SIGHUP: configuration reloaded").await;
+	reload_diagnostic(&log, &mut cursor, "SIGHUP: configuration reloaded").await;
 	release.send(()).expect("release the in-flight provider response");
 	read_until(&mut ws, "in-flight reply after reload", 30, |frame| {
 		frame.contains(MARKER)
@@ -528,13 +556,13 @@ async fn sighup_reloads_connected_and_new_websocket_sessions() {
 
 	std::fs::write(&fragment, "invalid = [\"do-not-log-this-value\"").unwrap();
 	signal().await;
-	let diagnostic = line_matching(&mut stderr, "SIGHUP: configuration reload rejected").await;
+	let diagnostic = reload_diagnostic(&log, &mut cursor, "SIGHUP: configuration reload rejected").await;
 	assert!(!diagnostic.contains("do-not-log-this-value"), "{diagnostic}");
 	assert_model(&mut ws, "hup-existing", "ollama:reload-after").await;
 
 	write_model(MISSING_KEY_MODEL);
 	signal().await;
-	let diagnostic = line_matching(&mut stderr, "SIGHUP: configuration reload").await;
+	let diagnostic = reload_diagnostic(&log, &mut cursor, "SIGHUP: configuration reload").await;
 	assert_eq!(
 		diagnostic,
 		"SIGHUP: configuration reload rejected; changed model selection failed local provider credential validation"
@@ -552,14 +580,14 @@ async fn sighup_reloads_connected_and_new_websocket_sessions() {
 	config.mcp.code_mode = !config.mcp.code_mode;
 	write_base(&config);
 	signal().await;
-	line_matching(&mut stderr, "restart required").await;
+	reload_diagnostic(&log, &mut cursor, "restart required").await;
 	assert_model(&mut ws, "hup-existing", "ollama:reload-after").await;
 
 	config.mcp.code_mode = !config.mcp.code_mode;
 	config.roles.last_mut().unwrap().config.model.model = Some("ollama:role-recovered".into());
 	write_base(&config);
 	signal().await;
-	line_matching(&mut stderr, "SIGHUP: configuration reloaded").await;
+	reload_diagnostic(&log, &mut cursor, "SIGHUP: configuration reloaded").await;
 	assert_model(&mut ws, "hup-existing", "ollama:reload-recovered").await;
 
 	send(&mut ws, bind("hup-new")).await;
@@ -575,7 +603,7 @@ async fn sighup_reloads_connected_and_new_websocket_sessions() {
 	config.roles.last_mut().unwrap().config.model.model = Some(MISSING_KEY_MODEL.into());
 	write_base(&config);
 	signal().await;
-	let diagnostic = line_matching(&mut stderr, "SIGHUP: configuration reload").await;
+	let diagnostic = reload_diagnostic(&log, &mut cursor, "SIGHUP: configuration reload").await;
 	assert!(
 		diagnostic.contains("failed local provider credential validation"),
 		"{diagnostic}"
@@ -583,8 +611,7 @@ async fn sighup_reloads_connected_and_new_websocket_sessions() {
 
 	config.roles.last_mut().unwrap().config.model.model = Some("ollama:role-recovered".into());
 	write_base(&config);
-	// Publishing precedes the diagnostic. A second HUP proves a write to the
-	// broken stderr pipe did not kill the listener, even in a debug build.
+	// Two more HUPs verify that the listener keeps reloading after stderr closes.
 	drop(stderr);
 	for model in ["broken-stderr-first", "broken-stderr-second"] {
 		write_model(&format!("ollama:{model}"));

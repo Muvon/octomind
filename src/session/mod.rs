@@ -42,6 +42,7 @@ pub mod guardrails; // Project-local deny rules evaluated before each tool call
 pub mod hooks; // Post-result hooks → inbox injection
 pub mod inbox; // Unified message injection queue for all session sources
 pub mod inject_listener; // Unix Domain Socket listener for external message injection
+pub(crate) mod job_timeout;
 pub mod notice; // Out-of-band notices shown beside the transcript
 pub mod pipe; // Pre-model pipe execution from guardrails
 pub mod recite; // Goal and plan recitation at the context tail

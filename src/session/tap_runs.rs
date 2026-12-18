@@ -23,6 +23,8 @@
 //!   when the parent session ends. Disk-side state, if any, survives — this
 //!   only kills in-memory tasks.
 
+use super::inbox::{push_inbox_message_for_session, InboxMessage, InboxSource};
+use super::job_timeout::{self, Kind, Target};
 use anyhow::{Context, Result};
 use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Mutex, RwLock};
@@ -363,7 +365,13 @@ pub fn clear_for_session(session_id: &SessionId) {
 				reg.prompts.remove(session_id);
 				reg.websocket.remove(session_id);
 				reg.interrupted.remove(session_id);
-				reg.jobs.remove(session_id)
+				let jobs = reg.jobs.remove(session_id);
+				if let Some(jobs) = &jobs {
+					for job in jobs {
+						job_timeout::forget(session_id, &job.id, Kind::TapRun);
+					}
+				}
+				jobs
 			}
 			None => None,
 		}
@@ -384,6 +392,7 @@ pub fn register_job(job: TapJob) {
 	};
 	let _ = with_registry(|r| {
 		r.prompts.entry(session_id.clone()).or_default();
+		job_timeout::track(&session_id, &job.id, Target::TapRun(&job.role));
 		r.jobs.entry(session_id).or_default().push(job);
 	});
 }
@@ -581,21 +590,40 @@ fn with_live(id: &str, f: impl FnOnce(&mut TapLiveState)) {
 /// before we could signal it).
 pub fn cancel_job(id: &str) -> Option<TapJobStatus> {
 	let session_id = crate::session::context::current_session_id()?;
-	let guard = REGISTRY.read().ok()?;
-	let reg = guard.as_ref()?;
-	let jobs = reg.jobs.get(&session_id)?;
-	let job = jobs.iter().find(|j| j.id == id)?;
+	cancel_job_inner(&session_id, id, None)
+}
+
+pub(crate) fn expire_job(id: &str, now: std::time::Instant) {
+	if let Some(session_id) = crate::session::context::current_session_id() {
+		cancel_job_inner(&session_id, id, Some(now));
+	}
+}
+
+fn cancel_job_inner(session_id: &SessionId, id: &str, expiry: Option<std::time::Instant>) -> Option<TapJobStatus> {
+	let mut guard = REGISTRY.write().ok()?;
+	let reg = guard.as_mut()?;
+	let jobs = reg.jobs.get_mut(session_id)?;
+	let job = jobs.iter_mut().find(|j| j.id == id)?;
 	let current = *job.status.read().ok()?;
 	if current == TapJobStatus::Running {
+		if let Some(now) = expiry {
+			if !job_timeout::take_expired(session_id, id, Kind::TapRun, now) {
+				return Some(current);
+			}
+			job.error = Some(job_timeout::STOPPED.to_string());
+			hand_back(session_id, job, format!("Run {id}: {}", job_timeout::STOPPED));
+		} else {
+			job_timeout::forget(session_id, id, Kind::TapRun);
+		}
 		let _ = job.cancel_tx.send(true);
 		// The WebSocket buffer belongs to this child until it exits; allowing a
 		// resume earlier would mix two children into the same run sequence.
 		let streaming = reg
 			.websocket
-			.get(&session_id)
+			.get(session_id)
 			.and_then(Option::as_ref)
 			.is_some_and(|events| events.is_running(id));
-		if !streaming {
+		if !streaming && job.error.as_deref() != Some(job_timeout::STOPPED) {
 			if let Ok(mut s) = job.status.write() {
 				*s = TapJobStatus::Cancelled;
 			}
@@ -626,16 +654,16 @@ pub(crate) fn resume_run(id: &str) -> Result<TapRunClaim> {
 		.get_mut(&session_id)
 		.and_then(|jobs| jobs.iter_mut().find(|job| job.id == id))
 		.ok_or_else(missing)?;
-	let mut status = job.status.write().map_err(|_| anyhow::anyhow!("tap status poisoned"))?;
 	anyhow::ensure!(
-		*status != TapJobStatus::Running,
+		*job.status.read().map_err(|_| anyhow::anyhow!("tap status poisoned"))? != TapJobStatus::Running,
 		"run {id} is already running; use send to queue a prompt or stop to cancel it."
 	);
 	if let Some(events) = reg.websocket.get_mut(&session_id).and_then(Option::as_mut) {
 		events.begin(&session_id, id, &job.role)?;
 	}
-	*status = TapJobStatus::Running;
+	job.status = Arc::new(RwLock::new(TapJobStatus::Running));
 	job.error = None;
+	job_timeout::track(&session_id, id, Target::TapRun(&job.role));
 	let (cancel_tx, cancel_rx) = watch::channel(false);
 	job.cancel_tx = cancel_tx;
 	Ok(TapRunClaim {
@@ -647,6 +675,19 @@ pub(crate) fn resume_run(id: &str) -> Result<TapRunClaim> {
 	})
 }
 
+fn hand_back(session_id: &SessionId, job: &TapJob, content: String) {
+	push_inbox_message_for_session(
+		session_id,
+		InboxMessage {
+			source: InboxSource::TapRun {
+				id: job.id.clone(),
+				role: job.role.clone(),
+			},
+			content,
+		},
+	);
+}
+
 /// Publish the terminal state before a resume can start a new event buffer.
 pub(crate) fn finish_run(
 	id: &str,
@@ -654,8 +695,20 @@ pub(crate) fn finish_run(
 	terminal: TapJobStatus,
 	error: Option<String>,
 ) -> Result<()> {
+	finish_run_with_handback(id, status, terminal, error, None)
+}
+
+pub(crate) fn finish_run_with_handback(
+	id: &str,
+	turn_status: &RwLock<TapJobStatus>,
+	terminal: TapJobStatus,
+	mut error: Option<String>,
+	content: Option<String>,
+) -> Result<()> {
 	let mut guard = REGISTRY.write().map_err(|_| anyhow::anyhow!("tap registry poisoned"))?;
-	let mut status = status.write().map_err(|_| anyhow::anyhow!("tap status poisoned"))?;
+	let mut status = turn_status
+		.write()
+		.map_err(|_| anyhow::anyhow!("tap status poisoned"))?;
 	if *status == TapJobStatus::Running {
 		*status = terminal;
 	}
@@ -666,9 +719,26 @@ pub(crate) fn finish_run(
 				.get_mut(&parent)
 				.and_then(|jobs| jobs.iter_mut().find(|job| job.id == id))
 			{
-				job.error = error.clone();
+				if !std::ptr::eq(Arc::as_ptr(&job.status), turn_status) {
+					return Ok(());
+				}
+				if job.error.as_deref() == Some(job_timeout::STOPPED) {
+					*status = TapJobStatus::Cancelled;
+					error.clone_from(&job.error);
+				} else {
+					if let Some(content) = content {
+						hand_back(&parent, job, content);
+					}
+					job.error.clone_from(&error);
+				}
+				job_timeout::forget(&parent, id, Kind::TapRun);
 			}
-			if let Some(events) = reg.websocket.get_mut(&parent).and_then(Option::as_mut) {
+			if let Some(events) = reg
+				.websocket
+				.get_mut(&parent)
+				.and_then(Option::as_mut)
+				.filter(|events| events.is_running(id))
+			{
 				events.emit(
 					&parent,
 					id,

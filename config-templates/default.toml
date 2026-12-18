@@ -7,7 +7,7 @@
 #   • Validate config: octomind config --validate
 
 # Configuration version (DO NOT MODIFY - used for automatic upgrades)
-version = 38
+version = 39
 
 # ═══════════════════════════════════════════════════════════════════════════════
 # SYSTEM-WIDE SETTINGS
@@ -390,6 +390,12 @@ welcome = ""
 [roles.mcp]
 server_refs = []
 allowed_tools = []
+
+[jobs]
+# Running time before warning about a delegated run or background job (0 disables protection).
+timeout_seconds = 900
+# Time after the warning to extend before cancellation or release of a resource-only watch.
+hold_seconds = 300
 
 # ═══════════════════════════════════════════════════════════════════════════════
 # MCP (MODEL CONTEXT PROTOCOL) SERVERS

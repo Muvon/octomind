@@ -255,6 +255,11 @@ fn plan() -> MigrationPlan {
 				to: 38,
 				apply: add_v38_async_tool_calls,
 			},
+			VersionMigration {
+				from: 38,
+				to: 39,
+				apply: |document, template| merge_missing(document.as_table_mut(), template.as_table(), "jobs"),
+			},
 		],
 	)
 	.with_missing_version(0)

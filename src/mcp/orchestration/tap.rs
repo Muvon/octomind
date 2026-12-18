@@ -29,7 +29,7 @@
 //!
 //! Tap runs are tracked in `crate::session::tap_runs`.
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use serde_json::json;
 use std::sync::{Arc, RwLock};
 use std::time::SystemTime;
@@ -77,6 +77,7 @@ Actions:
 - `run`        — match an agent to `prompt` and launch it in the background, or resume one. Required: `prompt`. Optional: `role` (start that agent without matching), `model` (override the child model), `effort` (override the child's reasoning effort), `readonly` (true: the run may only use tools that cannot change state, and cannot delegate; default false), `session` (resume that run with its original role, workdir and readonly; `readonly: true` is refused for a run started writable), `workdir` (defaults to current cwd).
 - `list`       — show every run in this session: id, role, status (running|done|failed|cancelled), start time, workdir.
 - `stop`       — cancel a running agent. Required: `session` (the id).
+- `extend`     — give a running agent or background job another configured timeout interval. Required: `session` (the job id). After the timeout, a warning gives the job a hold period to be extended before it is stopped (or released if it can only be watched).
 - `send`       — queue a user message for a running agent's next available turn. Required: `session` (the run id) and `prompt`. Keeps the current task running; does not start or resume a run. For a finished run, use `run` with `session` instead. Workflows do not accept prompts.
 - `capability` — activate a missing TOOL or skill for yourself: `prompt` is the tool need ("query a Postgres database"). It never finds or starts an agent. Required: `prompt`.
 - `workflow`   — run an installed tap workflow (a multi-step, self-verifying job) in the background. Required: `name` + `input`. Without `name`: list installed workflows with descriptions. With `name` but no `input`: nothing runs; returns the workflow definition (its steps and where `{{input}}` lands) so you can compose the input, then call again with `input`. ONLY when the user explicitly asks to run a workflow by name or clearly refers to one — never pick a workflow on your own to solve the current task; use `run` or your own tools for that. A workflow does not contribute to the current turn: it runs detached and its result arrives in a LATER turn like a `run`, so do not wait for it or assume it has finished."#.to_string(),
@@ -85,7 +86,7 @@ Actions:
 			"properties": {
 				"action": {
 					"type": "string",
-					"enum": ["run", "list", "stop", "send", "capability", "workflow", "create", "persist", "unpersist"],
+					"enum": ["run", "list", "stop", "extend", "send", "capability", "workflow", "create", "persist", "unpersist"],
 					"description": "Action to perform"
 				},
 				"prompt": {
@@ -98,7 +99,7 @@ Actions:
 				},
 				"session": {
 					"type": "string",
-					"description": "Run id (e.g. 'tap-developer-red-door'). Required for stop or send. For run, supply this to resume an existing run instead of starting fresh."
+					"description": "Run id (e.g. 'tap-developer-red-door'). Required for stop, extend or send. For extend, a background job id also works. For run, supply this to resume an existing run instead of starting fresh."
 				},
 				"readonly": {
 					"type": "boolean",
@@ -164,13 +165,14 @@ pub async fn execute_tap_command(call: &McpToolCall, config: &Config) -> Result<
 		"run" => handle_run(call, config).await,
 		"create" | "persist" | "unpersist" => super::tap_author::execute(call, config).await,
 		"stop" => handle_stop(call).await,
+		"extend" => handle_extend(call),
 		"send" => handle_send(call),
 		"capability" => handle_capability(call, config).await,
 		"workflow" => handle_workflow(call).await,
 		other => Ok(McpToolResult::error(
 			call.tool_name.clone(),
 			call.tool_id.clone(),
-			format!("Unknown action '{other}'. Use run, list, stop, send, capability, workflow, create, persist, or unpersist."),
+			format!("Unknown action '{other}'. Use run, list, stop, extend, send, capability, workflow, create, persist, or unpersist."),
 		)),
 	}
 }
@@ -272,7 +274,6 @@ async fn handle_workflow(call: &McpToolCall) -> Result<McpToolResult> {
 
 	let id_owned = id.clone();
 	let name_owned = name.clone();
-	let role_owned = role.clone();
 	let status_bg = Arc::clone(&status);
 	let session_id = crate::session::context::current_session_id();
 	tokio::spawn(async move {
@@ -293,17 +294,13 @@ async fn handle_workflow(call: &McpToolCall) -> Result<McpToolResult> {
 				_ = cancelled => None,
 			};
 			let (terminal, content) = workflow_handback(&name_owned, &id_owned, outcome);
-			crate::session::inbox::push_inbox_message(crate::session::inbox::InboxMessage {
-				source: crate::session::inbox::InboxSource::TapRun {
-					id: id_owned,
-					role: role_owned,
-				},
-				content,
-			});
-			if let Ok(mut s) = status_bg.write() {
-				if *s == TapJobStatus::Running {
-					*s = terminal;
-				}
+			if let Err(error) = tap_runs::finish_run_with_handback(&id_owned, &status_bg, terminal, None, Some(content))
+			{
+				crate::log_error!(
+					"Tap workflow {}: failed to publish terminal status: {}",
+					id_owned,
+					error
+				);
 			}
 		};
 		if let Some(sid) = session_id {
@@ -352,6 +349,25 @@ fn workflow_handback(
 		),
 		None => (TapJobStatus::Cancelled, format!("[Workflow '{name}' ({id}) cancelled]")),
 	}
+}
+
+fn handle_extend(call: &McpToolCall) -> Result<McpToolResult> {
+	let outcome = (|| {
+		let id = call
+			.parameters
+			.get("session")
+			.and_then(|v| v.as_str())
+			.map(str::trim)
+			.filter(|id| !id.is_empty())
+			.context("missing required parameter 'session' (job id)")?;
+		let session_id = crate::session::context::current_session_id().context("extend requires an active session")?;
+		crate::session::job_timeout::extend(&session_id, id)?;
+		Ok::<_, anyhow::Error>(format!("Extended job {id}."))
+	})();
+	Ok(match outcome {
+		Ok(message) => McpToolResult::success(call.tool_name.clone(), call.tool_id.clone(), message),
+		Err(error) => McpToolResult::error(call.tool_name.clone(), call.tool_id.clone(), error.to_string()),
+	})
 }
 
 async fn handle_stop(call: &McpToolCall) -> Result<McpToolResult> {
@@ -790,16 +806,9 @@ async fn handle_run(call: &McpToolCall, config: &Config) -> Result<McpToolResult
 					format!("[Tap-run '{id_owned}' ({role_owned}) failed]\n\n{e:#}"),
 				),
 			};
-			crate::session::inbox::push_inbox_message(crate::session::inbox::InboxMessage {
-				source: crate::session::inbox::InboxSource::TapRun {
-					id: id_owned.clone(),
-					role: role_owned,
-				},
-				content,
-			});
-			// Queue the handback before clearing Running. Graceful session shutdown
-			// can therefore never observe neither the job nor its result.
-			if let Err(error) = tap_runs::finish_run(&id_owned, &status_bg, terminal, error) {
+			if let Err(error) =
+				tap_runs::finish_run_with_handback(&id_owned, &status_bg, terminal, error, Some(content))
+			{
 				crate::log_error!("Tap run {}: failed to publish terminal status: {}", id_owned, error);
 			}
 		};

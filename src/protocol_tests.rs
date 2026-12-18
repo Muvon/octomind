@@ -50,6 +50,7 @@ fn test_session_roundtrip() {
 		role: None,
 		resume: None,
 		capabilities: Vec::new(),
+		oauth_redirect_uri: None,
 	});
 	let json = serde_json::to_string(&msg).unwrap();
 	assert!(json.contains("\"type\":\"session\""));
@@ -321,6 +322,7 @@ fn test_session_ack_advertises_message_attachments() {
 			"run_events_v1",
 			"stream_resume_v1",
 			"elicitation_v1",
+			"oauth_v1",
 			"commands_v1",
 			"observe_v1"
 		])
@@ -345,6 +347,41 @@ fn session_bind_parses_elicitation_capability() {
 
 	let round_trip = serde_json::to_value(&msg).unwrap();
 	assert_eq!(round_trip["capabilities"], serde_json::json!(["elicitation_v1"]));
+}
+
+#[test]
+fn oauth_transport_is_explicitly_negotiated() {
+	for (raw, valid) in [
+		(r#"{"type":"session"}"#, true),
+		(r#"{"type":"session","capabilities":["oauth_v1"]}"#, false),
+		(
+			r#"{"type":"session","oauth_redirect_uri":"https://octomind.run/oauth/callback"}"#,
+			false,
+		),
+		(
+			r#"{"type":"session","capabilities":["oauth_v1"],"oauth_redirect_uri":"https://octomind.run/oauth/callback"}"#,
+			true,
+		),
+		(
+			r#"{"type":"oauth_response","session_id":"s","id":"id","state":"s","code":"code"}"#,
+			true,
+		),
+		(
+			r#"{"type":"oauth_response","session_id":"s","id":"id","state":"s","error":"access_denied"}"#,
+			true,
+		),
+		(
+			r#"{"type":"oauth_response","session_id":"s","id":"id","state":"s","code":"code","error":"access_denied"}"#,
+			false,
+		),
+		(
+			r#"{"type":"oauth_response","session_id":"s","id":"id","state":"s"}"#,
+			false,
+		),
+	] {
+		let message: ClientMessage = serde_json::from_str(raw).unwrap();
+		assert_eq!(message.validate().is_ok(), valid, "{raw}");
+	}
 }
 
 #[test]

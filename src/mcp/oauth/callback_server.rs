@@ -15,7 +15,7 @@
 // OAuth 2.1 Callback Server
 
 use super::OAuthConfig;
-use crate::mcp::oauth::flow::{exchange_code_for_token, token_expires_at, NON_EXPIRING_TOKEN_SECS};
+use crate::mcp::oauth::flow::{token_expires_at, NON_EXPIRING_TOKEN_SECS};
 use crate::mcp::oauth::token_store::{save_token, TokenMetadata};
 use anyhow::{anyhow, Result};
 use rmcp::model::{ElicitRequestParams, ElicitationAction};
@@ -386,7 +386,26 @@ async fn process_callback(query: &str, state: &CallbackServerState) -> OAuthCall
 		}
 	};
 
-	match exchange_code_for_token(&state.config, &code, &state.code_verifier, &state.redirect_uri).await {
+	finish_sign_in(
+		&state.config,
+		&state.server_name,
+		&code,
+		&state.code_verifier,
+		&state.redirect_uri,
+		false,
+	)
+	.await
+}
+
+pub(super) async fn finish_sign_in(
+	config: &OAuthConfig,
+	server_name: &str,
+	code: &str,
+	code_verifier: &str,
+	redirect_uri: &str,
+	private: bool,
+) -> OAuthCallbackResult {
+	match super::flow::exchange_code(config, code, code_verifier, redirect_uri, private).await {
 		Ok(token_response) => {
 			// Clone all values before consuming the struct
 			let refresh_token = token_response.refresh_token.clone();
@@ -397,15 +416,15 @@ async fn process_callback(query: &str, state: &CallbackServerState) -> OAuthCall
 			let expires_at = token_expires_at(expires_in);
 
 			let metadata = TokenMetadata {
-				server_name: state.server_name.clone(),
+				server_name: server_name.to_string(),
 				access_token: access_token.clone(),
 				refresh_token: refresh_token.clone(),
 				expires_at,
 				scopes: scopes.clone(),
 			};
 			// Save under the server name — the key get_valid_token looks up.
-			if let Err(e) = save_token(&state.server_name, &metadata).await {
-				crate::log_error!("Failed to persist OAuth token for '{}': {}", state.server_name, e);
+			if let Err(e) = save_token(server_name, &metadata).await {
+				crate::log_error!("Failed to persist OAuth token for '{}': {}", server_name, e);
 				return OAuthCallbackResult::Error {
 					error: "token_storage_failed".into(),
 					description: Some(

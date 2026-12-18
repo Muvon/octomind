@@ -32,11 +32,67 @@ fn bind_ack() -> AckPayload {
 		role: None,
 		resume: None,
 		capabilities: Vec::new(),
+		oauth_redirect_uri: None,
 	})
 }
 
 fn greeting() -> ServerMessage {
 	ServerMessage::status("Session resumed: s1".to_string(), Some("s1".to_string()))
+}
+
+#[test]
+fn oauth_rebind_delivery_is_not_stream_replay_or_observed() {
+	let streams = Streams::default();
+	let session = "oauth-private-stream";
+	let stream = streams.open(session);
+	let callback = browser::redirect_uri("https://octomind.run/oauth/callback").unwrap();
+	let (owner, mut owner_rx) = WsSender::channel();
+	stream.configure_oauth(&owner, Some(callback.clone())).unwrap();
+	stream.attach(&owner, bind_ack(), None, &greeting(), false).unwrap();
+	texts(&mut owner_rx);
+	let (observer, mut observer_rx) = WsSender::channel();
+	streams.observe(&observer, &[]).unwrap();
+	texts(&mut observer_rx);
+
+	let mut url = url::Url::parse("https://example.org/authorize").unwrap();
+	url.query_pairs_mut()
+		.append_pair("redirect_uri", callback.as_str())
+		.append_pair("state", "state");
+	let lease = browser::for_session(session)
+		.unwrap()
+		.begin(
+			browser::Request {
+				session_id: session.into(),
+				id: "request".into(),
+				server: "fixture".into(),
+				url: url.into(),
+				via: None,
+			},
+			Box::new(|_| {}),
+		)
+		.unwrap();
+	assert_eq!(json(&texts(&mut owner_rx)[0])["type"], "oauth_request");
+	streams.detach(&owner);
+	lease.finish(browser::Status::Connected);
+
+	let (rebound, mut rebound_rx) = WsSender::channel();
+	stream.configure_oauth(&rebound, Some(callback)).unwrap();
+	stream
+		.attach(&rebound, bind_ack(), at(&stream, 0).as_ref(), &greeting(), false)
+		.unwrap();
+	let frames: Vec<_> = texts(&mut rebound_rx).iter().map(|text| json(text)).collect();
+	assert_eq!(frames.len(), 3, "{frames:?}");
+	assert_eq!(frames[0]["resumed"], true);
+	assert_eq!(frames[0]["stream_seq"], 0);
+	assert_eq!(
+		frames[2],
+		serde_json::json!({
+			"type": "oauth_result", "session_id": session, "id": "request", "status": "connected",
+		})
+	);
+	assert!(texts(&mut observer_rx).is_empty());
+	streams.close(session);
+	browser::clear_session(session);
 }
 
 #[test]

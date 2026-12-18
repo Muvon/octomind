@@ -35,8 +35,10 @@ use std::collections::HashMap;
 use std::sync::RwLock;
 use std::time::Duration;
 
-use super::cimd::resolve_client_id;
+use super::cimd::{resolve_client_id_with_cimd, HOSTED_REDIRECT_URI};
 use super::OAuthConfig;
+
+pub(super) const CLI_REDIRECT_URI: &str = "http://localhost:34567/oauth/callback";
 
 // Cache for discovered OAuth configurations to avoid repeated discovery
 // Key: server_name, Value: discovered OAuthConfig
@@ -484,7 +486,7 @@ pub fn build_oauth_config_from_metadata(
 		client_secret: String::new(),
 		authorization_url: auth_metadata.authorization_endpoint.clone(),
 		token_url: auth_metadata.token_endpoint.clone(),
-		callback_url: "http://localhost:34567/oauth/callback".to_string(),
+		callback_url: CLI_REDIRECT_URI.to_string(),
 		scopes,
 		state: None,
 		resource: Some(resource_metadata.resource.clone()),
@@ -513,13 +515,24 @@ pub fn build_oauth_config_from_metadata(
 /// * `Ok(OAuthConfig)` - Discovered OAuth configuration (from cache or fresh discovery)
 /// * `Err` - If discovery fails at any step
 pub async fn discover_oauth_from_mcp_server(server_url: &str, server_name: &str) -> Result<OAuthConfig> {
-	// Discovery is cached per process, but another process can replace a rejected DCR registration.
-	if let Some(config) = cached_discovery(server_name) {
+	discover_with_redirect(server_url, server_name, CLI_REDIRECT_URI, false).await
+}
+
+pub(super) async fn discover_with_redirect(
+	server_url: &str,
+	server_name: &str,
+	redirect_uri: &str,
+	browser_redirect: bool,
+) -> Result<OAuthConfig> {
+	// Another process can replace a DCR registration. Never reuse an identity
+	// registered for a different callback, even when the tool server is the same.
+	if let Some(config) = cached_discovery(server_name).filter(|config| config.callback_url == redirect_uri) {
 		if config.client_id == super::cimd::CLIENT_METADATA_URL
 			|| super::token_store::load_registration(server_name)
 				.await?
 				.is_some_and(|r| {
-					r.client_id == config.client_id
+					r.redirect_uri == redirect_uri
+						&& r.client_id == config.client_id
 						&& r.client_secret.as_deref().unwrap_or_default() == config.client_secret
 				}) {
 			return Ok(config);
@@ -616,12 +629,19 @@ pub async fn discover_oauth_from_mcp_server(server_url: &str, server_name: &str)
 
 	// Step 5: Build OAuthConfig from discovered metadata (client_id is placeholder)
 	let challenge_scopes = challenge.map(|c| c.scopes).unwrap_or_default();
-	let oauth_config = build_oauth_config_from_metadata(&auth_metadata, &resource_metadata, &challenge_scopes);
+	let mut oauth_config = build_oauth_config_from_metadata(&auth_metadata, &resource_metadata, &challenge_scopes);
+	oauth_config.callback_url = redirect_uri.to_string();
 
 	// Step 6: Resolve client_id via CIMD or DCR
-	let oauth_config = resolve_client_id(oauth_config, &auth_metadata, server_name)
-		.await
-		.context("Failed to resolve OAuth client_id via CIMD/DCR")?;
+	let oauth_config = resolve_client_id_with_cimd(
+		oauth_config,
+		&auth_metadata,
+		server_name,
+		matches!(redirect_uri, CLI_REDIRECT_URI | HOSTED_REDIRECT_URI),
+		browser_redirect,
+	)
+	.await
+	.context("Failed to resolve OAuth client_id via CIMD/DCR")?;
 
 	crate::log_debug!(
 		"MCP Authorization discovery completed successfully for '{}' (client_id: {})",

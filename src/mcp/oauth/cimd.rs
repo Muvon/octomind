@@ -28,10 +28,10 @@ use super::OAuthConfig;
 
 /// Octomind's published client metadata document, served by octomind.run. Its URL is the
 /// client_id under CIMD, so it must never change: authorization servers key consent and
-/// tokens to it. The document lists the loopback callback (`http://localhost:34567/oauth/callback`)
-/// as its redirect URI, the public-client auth method `none`, and the
-/// `authorization_code` + `refresh_token` grants.
+/// tokens to it. The document must list both the CLI and hosted callbacks,
+/// the public-client auth method `none`, and the `authorization_code` + `refresh_token` grants.
 pub const CLIENT_METADATA_URL: &str = "https://octomind.run/oauth/client-metadata.json";
+pub(super) const HOSTED_REDIRECT_URI: &str = "https://octomind.run/oauth/callback";
 
 /// Client metadata sent in a DCR registration request (RFC 7591 section 2)
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -70,6 +70,9 @@ pub struct DcrRegistrationResponse {
 	/// Client secret expires at timestamp (0 = never)
 	#[serde(default)]
 	pub client_secret_expires_at: Option<u64>,
+
+	/// The registered redirect URIs, if reported by the server.
+	redirect_uris: Option<Vec<String>>,
 }
 
 /// Build the DCR client metadata for this Octomind instance
@@ -98,6 +101,7 @@ async fn register_via_dcr(
 	registration_endpoint: &str,
 	callback_url: &str,
 	scopes: &[String],
+	browser_redirect: bool,
 ) -> Result<DcrRegistrationResponse> {
 	crate::log_debug!("Registering client via DCR at: {}", registration_endpoint);
 
@@ -126,6 +130,14 @@ async fn register_via_dcr(
 		.json()
 		.await
 		.context("Failed to parse DCR registration response")?;
+	anyhow::ensure!(
+		!browser_redirect
+			|| dcr_response
+				.redirect_uris
+				.as_ref()
+				.is_none_or(|uris| uris.iter().any(|uri| uri == callback_url)),
+		"DCR response redirect_uris does not include the requested callback URI"
+	);
 
 	crate::log_debug!("DCR registration successful: client_id={}", dcr_response.client_id);
 
@@ -154,8 +166,19 @@ pub async fn resolve_client_id(
 	auth_metadata: &AuthServerMetadata,
 	server_name: &str,
 ) -> Result<OAuthConfig> {
+	resolve_client_id_with_cimd(oauth_config, auth_metadata, server_name, true, false).await
+}
+
+pub(super) async fn resolve_client_id_with_cimd(
+	oauth_config: OAuthConfig,
+	auth_metadata: &AuthServerMetadata,
+	server_name: &str,
+	redirect_in_document: bool,
+	browser_redirect: bool,
+) -> Result<OAuthConfig> {
 	// Strategy 1: CIMD — the published metadata document URL is the client_id
-	if auth_metadata.client_id_metadata_document_supported.unwrap_or(false) {
+	let supports_cimd = auth_metadata.client_id_metadata_document_supported.unwrap_or(false);
+	if supports_cimd && redirect_in_document {
 		crate::log_debug!("Auth server supports CIMD, using client_id: {}", CLIENT_METADATA_URL);
 		return Ok(OAuthConfig {
 			client_id: CLIENT_METADATA_URL.to_string(),
@@ -181,7 +204,14 @@ pub async fn resolve_client_id(
 			});
 		}
 
-		match register_via_dcr(registration_endpoint, &oauth_config.callback_url, &oauth_config.scopes).await {
+		match register_via_dcr(
+			registration_endpoint,
+			&oauth_config.callback_url,
+			&oauth_config.scopes,
+			browser_redirect,
+		)
+		.await
+		{
 			Ok(dcr_response) => {
 				let registration = ClientRegistration {
 					client_id: dcr_response.client_id.clone(),
@@ -207,6 +237,13 @@ pub async fn resolve_client_id(
 				));
 			}
 		}
+	}
+
+	if supports_cimd {
+		return Err(anyhow!(
+			"Octomind's client metadata document does not list this callback and auth server '{}' provides no registration_endpoint for DCR",
+			auth_metadata.issuer
+		));
 	}
 
 	// Neither CIMD nor DCR available — cannot proceed

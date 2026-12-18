@@ -175,6 +175,31 @@ pub async fn exchange_code_for_token(
 	code_verifier: &str,
 	redirect_uri: &str,
 ) -> Result<OAuthTokenResponse, String> {
+	exchange_code(config, code, code_verifier, redirect_uri, false).await
+}
+
+pub(super) async fn exchange_code(
+	config: &OAuthConfig,
+	code: &str,
+	code_verifier: &str,
+	redirect_uri: &str,
+	private: bool,
+) -> Result<OAuthTokenResponse, String> {
+	let result = exchange_code_inner(config, code, code_verifier, redirect_uri, private).await;
+	if private {
+		result.map_err(|_| "authorization server did not issue a token".to_string())
+	} else {
+		result
+	}
+}
+
+async fn exchange_code_inner(
+	config: &OAuthConfig,
+	code: &str,
+	code_verifier: &str,
+	redirect_uri: &str,
+	private: bool,
+) -> Result<OAuthTokenResponse, String> {
 	let client = reqwest::Client::new();
 
 	// RFC 6749 §4.1.3: the token request body is form-encoded; strict servers reject JSON.
@@ -217,11 +242,13 @@ pub async fn exchange_code_for_token(
 	let status = response.status();
 	let text = response.text().await.map_err(|e| format!("Read error: {}", e))?;
 
-	crate::log_debug!(
-		"Token exchange response - status: {}, body: {}",
-		status,
-		redact_token_response_body(&text)
-	);
+	if !private {
+		crate::log_debug!(
+			"Token exchange response - status: {}, body: {}",
+			status,
+			redact_token_response_body(&text)
+		);
+	}
 
 	if !status.is_success() {
 		// Try to parse OAuth error
@@ -240,7 +267,9 @@ pub async fn exchange_code_for_token(
 		Err(e) => {
 			// GitHub might return URL-encoded response instead of JSON
 			// Try parsing as form data
-			crate::log_debug!("Failed to parse as JSON: {}, trying URL-encoded format", e);
+			if !private {
+				crate::log_debug!("Failed to parse as JSON: {}, trying URL-encoded format", e);
+			}
 
 			let params: std::collections::HashMap<String, String> =
 				serde_urlencoded::from_str(&text).map_err(|parse_err| {

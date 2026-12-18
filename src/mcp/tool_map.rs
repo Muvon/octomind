@@ -65,7 +65,7 @@ fn target_tool_map(process_map: &SharedToolMap, config_hash: u64) -> SharedToolM
 	}
 	// A hosted agent's session never shares the process map, whatever its config:
 	// tools it registers later would stay in its host's map after it ends.
-	if !crate::acp::hosted::is_hosted() {
+	if !crate::acp::hosted::is_hosted() && crate::mcp::oauth::browser::current().is_none() {
 		let process = process_map.read().unwrap();
 		if !process.initialized || process.config_hash == config_hash {
 			return Arc::clone(process_map);

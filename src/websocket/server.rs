@@ -16,6 +16,7 @@
 
 use super::stream::{SessionStream, StreamSink, Streams};
 use crate::config::Config;
+use crate::mcp::oauth::browser;
 use crate::protocol::{
 	AckPayload, Attachment, AttachmentKind, CancelMessage, ClientMessage, CloseMessage, CommandInfo, CommandMessage,
 	ElicitationResponseMessage, ServerMessage, SessionMessage, StatusPayload, UserMessage, COMMANDS_CAPABILITY,
@@ -745,6 +746,10 @@ async fn serve_connection(
 						handle_run_log(request.clone(), ws_sender).await?;
 						continue;
 					}
+					ClientMessage::OAuthResponse(response) => {
+						handle_oauth_response(&ctx.server, ws_sender, response.clone()).await?;
+						continue;
+					}
 					ClientMessage::ElicitationResponse(response) => {
 						handle_elicitation_response(response.clone(), ws_sender).await?;
 						continue;
@@ -814,6 +819,23 @@ async fn serve_connection(
 	Ok(())
 }
 
+fn oauth_response_frame(text: &str) -> Option<serde_json::Value> {
+	serde_json::from_str::<serde_json::Value>(text)
+		.ok()
+		.filter(|value| value["type"] == "oauth_response")
+}
+
+fn oauth_gone(id: Option<&str>) -> ServerMessage {
+	let request_id = id.filter(|id| {
+		!id.is_empty() && id.len() <= 128 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
+	});
+	ServerMessage::Error(crate::protocol::ErrorPayload {
+		message: "No matching pending OAuth request".into(),
+		request_id: request_id.map(ToOwned::to_owned),
+		code: Some("oauth_gone".into()),
+	})
+}
+
 /// Parse, validate and acknowledge one client text frame. Invalid frames are
 /// answered with an error here and yield `None`. A `session` bind is
 /// acknowledged by its handler instead, once it knows the session's stream, and
@@ -822,12 +844,18 @@ async fn accept_client_frame(text: &str, ws_sender: &WsSender, peer_addr: Socket
 	// Parse client message
 	let client_msg = match serde_json::from_str::<ClientMessage>(text) {
 		Ok(msg) => {
-			log_debug!("Parsed message: {:?}", msg);
+			if !matches!(msg, ClientMessage::OAuthResponse(_)) {
+				log_debug!("Parsed message: {:?}", msg);
+			}
 			msg
 		}
 		Err(e) => {
-			log_error!("Invalid JSON from {}: {}", peer_addr, e);
-			let error = ServerMessage::error(format!("Invalid JSON: {}", e));
+			let error = if let Some(frame) = oauth_response_frame(text) {
+				oauth_gone(frame["id"].as_str())
+			} else {
+				log_error!("Invalid JSON from {}: {}", peer_addr, e);
+				ServerMessage::error(format!("Invalid JSON: {}", e))
+			};
 			send_message(ws_sender, &error).await?;
 			return Ok(None);
 		}
@@ -835,16 +863,25 @@ async fn accept_client_frame(text: &str, ws_sender: &WsSender, peer_addr: Socket
 
 	// Validate message
 	if let Err(e) = client_msg.validate() {
-		log_error!("Message validation failed from {}: {}", peer_addr, e);
-		let error = match client_msg {
-			ClientMessage::RunLog(request) => ServerMessage::RunLog(crate::protocol::RunLogPayload::error(request, e)),
-			other => ServerMessage::error_for_request(e, other.request_id().map(ToOwned::to_owned)),
+		let error = if let ClientMessage::OAuthResponse(response) = client_msg {
+			oauth_gone(Some(&response.id))
+		} else {
+			log_error!("Message validation failed from {}: {}", peer_addr, e);
+			match client_msg {
+				ClientMessage::RunLog(request) => {
+					ServerMessage::RunLog(crate::protocol::RunLogPayload::error(request, e))
+				}
+				other => ServerMessage::error_for_request(e, other.request_id().map(ToOwned::to_owned)),
+			}
 		};
 		send_message(ws_sender, &error).await?;
 		return Ok(None);
 	}
 
-	if !matches!(client_msg, ClientMessage::Session(_) | ClientMessage::Observe(_)) {
+	if !matches!(
+		client_msg,
+		ClientMessage::Session(_) | ClientMessage::Observe(_) | ClientMessage::OAuthResponse(_)
+	) {
 		send_message(ws_sender, &ServerMessage::ack(&client_msg)).await?;
 	}
 	Ok(Some(client_msg))
@@ -852,7 +889,7 @@ async fn accept_client_frame(text: &str, ws_sender: &WsSender, peer_addr: Socket
 
 /// Drive one client frame to completion while still reading the socket.
 ///
-/// `cancel`, `run_log` and `elicitation_response` must remain usable during a running turn. Pings are
+/// Cancel, run-log, elicitation, and OAuth replies must remain usable during a running turn. Pings are
 /// answered so a keepalive never times out behind a long turn. Every other frame is deferred
 /// and processed afterwards in arrival order, exactly as if it had been read then.
 ///
@@ -882,10 +919,11 @@ async fn read_while_processing(
 			_ = ws_sender.closed.cancelled(), if !*stream_ended => abandon(stream_ended),
 			frame = ws_receiver.next(ws_sender), if !*stream_ended => match frame {
 				Some(Ok(Message::Text(text))) => {
-					let immediate = matches!(
-						serde_json::from_str::<ClientMessage>(&text),
-						Ok(ClientMessage::Cancel(_) | ClientMessage::RunLog(_) | ClientMessage::ElicitationResponse(_))
-					);
+					let immediate = match serde_json::from_str::<ClientMessage>(&text) {
+						Ok(ClientMessage::Cancel(_) | ClientMessage::RunLog(_) | ClientMessage::ElicitationResponse(_) | ClientMessage::OAuthResponse(_)) => true,
+						Ok(_) => false,
+						Err(_) => oauth_response_frame(&text).is_some(),
+					};
 					if !immediate {
 						if deferred.len() >= MAX_DEFERRED_FRAMES || text.len() > MAX_DEFERRED_BYTES - deferred_bytes {
 							let request_id = serde_json::from_str::<ClientMessage>(&text)
@@ -905,6 +943,7 @@ async fn read_while_processing(
 								match message {
 									ClientMessage::Cancel(cancel) => cancel_turn(&ctx.server, &cancel),
 									ClientMessage::RunLog(request) => handle_run_log(request, ws_sender).await?,
+									ClientMessage::OAuthResponse(response) => handle_oauth_response(&ctx.server, ws_sender, response).await?,
 									ClientMessage::ElicitationResponse(response) => handle_elicitation_response(response, ws_sender).await?,
 									_ => unreachable!("immediate control frame"),
 								}
@@ -953,6 +992,14 @@ async fn handle_run_log(request: crate::protocol::RunLogMessage, sender: &WsSend
 
 /// Hand the user's answer to the MCP call waiting on it. An id nobody waits on
 /// (answered already, or its tool call ended) is the client's error to hear about.
+async fn handle_oauth_response(server: &ServerState, ws_sender: &WsSender, response: browser::Response) -> Result<()> {
+	let request_id = response.id.clone();
+	if !server.streams.resolve_oauth(ws_sender, response) {
+		send_message(ws_sender, &oauth_gone(Some(&request_id))).await?;
+	}
+	Ok(())
+}
+
 async fn handle_elicitation_response(response: ElicitationResponseMessage, sender: &WsSender) -> Result<()> {
 	if !crate::mcp::elicitation::resolve(&response.session_id, &response.id, response.result) {
 		send_message(
@@ -1057,6 +1104,7 @@ async fn process_client_message(
 		}
 		ClientMessage::RunLog(msg) => handle_run_log(msg, ws_sender).await,
 		// Normally applied by the connection loop at once; this arm covers a frame deferred behind a turn.
+		ClientMessage::OAuthResponse(msg) => handle_oauth_response(&ctx.server, ws_sender, msg).await,
 		ClientMessage::ElicitationResponse(msg) => handle_elicitation_response(msg, ws_sender).await,
 		ClientMessage::Close(msg) => handle_close_message(msg, ws_sender, &ctx.server, active_session_ids).await,
 		// Applied by the connection loop the moment it is read, never queued here.
@@ -1573,7 +1621,20 @@ async fn handle_session_message(
 			}
 		},
 	};
-	let Some(guard) = lock_for_bind(&session_id, &ctx.server).await else {
+	let guard = lock_for_bind(&session_id, &ctx.server).await;
+	if let (Some(requested), Some(transport)) = (
+		msg.oauth_redirect_uri.as_deref().and_then(browser::redirect_uri),
+		browser::for_session(&session_id),
+	) {
+		if requested != transport.redirect_uri {
+			let error = ServerMessage::error_for_request(
+				"oauth_redirect_uri cannot change for a loaded session".into(),
+				ack.request_id.clone(),
+			);
+			return refuse_bind(ws_sender, ack, &error).await;
+		}
+	}
+	let Some(guard) = guard else {
 		return attach_to_running_turn(&msg, session_id, ack, ws_sender, ctx, active_session_ids).await;
 	};
 	let mut reservation = match ctx.server.reserve_session(&session_id) {
@@ -1657,12 +1718,13 @@ async fn bind_session(
 				.unwrap_or(false)
 			{
 				log_debug!("Resuming session from disk: {}", session_id);
-				let (config, role) = match resume_role_config(session_id, &ctx.server).await {
-					Ok(restored) => restored,
-					Err(e) => {
-						return refuse_bind(ws_sender, ack, &ServerMessage::error(e.to_string())).await;
-					}
-				};
+				let (config, role) =
+					match resume_role_config(session_id, &ctx.server, msg.oauth_redirect_uri.is_none()).await {
+						Ok(restored) => restored,
+						Err(e) => {
+							return refuse_bind(ws_sender, ack, &ServerMessage::error(e.to_string())).await;
+						}
+					};
 				let args = GenericSessionArgs {
 					resume: Some(session_id.clone()),
 					role,
@@ -1674,7 +1736,7 @@ async fn bind_session(
 				log_debug!("Creating named session: {}", session_id);
 				let (config, role) = match msg.role.as_deref() {
 					Some(role) if role != ctx.server.role => {
-						match pin_role_config(session_id, role, &ctx.server).await {
+						match pin_role_config(session_id, role, &ctx.server, msg.oauth_redirect_uri.is_none()).await {
 							Ok(resolved) => resolved,
 							Err(e) => {
 								let error = ServerMessage::error_for_request(
@@ -1712,6 +1774,16 @@ async fn bind_session(
 	let session_id = chat_session.session.info.name.clone();
 	// Wrap in session context so all session-scoped registries route correctly
 	let role_for_pool = session_role.clone();
+	let existing_oauth = browser::for_session(&session_id).is_some();
+	let oauth_setup = msg.oauth_redirect_uri.is_some() || existing_oauth;
+	let oauth_startup = msg.oauth_redirect_uri.is_some() && !existing_oauth;
+	let status_msg = if is_new {
+		format!("Session created: {}", session_id)
+	} else {
+		format!("Session resumed: {}", session_id)
+	};
+	let greeting = ServerMessage::status(status_msg.clone(), Some(session_id.clone()));
+	let mut ack = Some(ack);
 	let setup = crate::session::context::with_session_id(session_id.clone(), async {
 		// Anchor the directory FIRST: guardrails (init_session_services), skills,
 		// AGENTS.md (setup_system_prompt_and_cache) and the MCP session context
@@ -1730,50 +1802,78 @@ async fn bind_session(
 		);
 		crate::config::set_thread_config(&config_for_role);
 		crate::session::tap_runs::enable_run_events(Some(ws_sender.clone()))?;
-		crate::mcp::runtime::skill_auto::load_env_skills(&mut chat_session, &config_for_role).await;
-		crate::mcp::runtime::capability::load_env_capabilities(&config_for_role, None).await;
-
-		// Plugins connect once per load, before the system prompt: its status-line
-		// instruction lists the fields they registered. A session still in memory
-		// is connected already.
-		if !from_memory {
-			crate::plugins::lifecycle::connect(
+		if oauth_setup {
+			bind_stream(
+				msg,
 				&session_id,
-				&session_role,
-				&crate::mcp::get_thread_working_directory(),
+				ack.take().expect("startup bind has not been sent"),
+				&greeting,
 				&config_for_role,
-			)
-			.await;
+				ws_sender,
+				ctx,
+			)?;
+			active_session_ids.insert(session_id.clone());
 		}
-		setup_system_prompt_and_cache(&mut chat_session, &config_for_role, &session_role, false).await?;
-		if !from_memory {
-			let source = if is_new { "startup" } else { "resume" };
-			if let Err(error) =
-				crate::plugins::lifecycle::session_started(&mut chat_session, &config_for_role, source).await
-			{
-				log_error!("Plugin session start failed for {}: {:#}", session_id, error);
+		let initialize = async {
+			if oauth_startup {
+				crate::mcp::initialize_mcp_for_role(&session_role, &config_for_role).await?;
 			}
-		}
+			crate::mcp::runtime::skill_auto::load_env_skills(&mut chat_session, &config_for_role).await;
+			crate::mcp::runtime::capability::load_env_capabilities(&config_for_role, None).await;
 
-		let status_msg = if is_new {
-			format!("Session created: {}", session_id)
-		} else {
-			format!("Session resumed: {}", session_id)
+			// Plugins connect once per load, before the system prompt: its status-line
+			// instruction lists the fields they registered. A session still in memory
+			// is connected already.
+			if !from_memory {
+				crate::plugins::lifecycle::connect(
+					&session_id,
+					&session_role,
+					&crate::mcp::get_thread_working_directory(),
+					&config_for_role,
+				)
+				.await;
+			}
+			setup_system_prompt_and_cache(&mut chat_session, &config_for_role, &session_role, false).await?;
+			if !from_memory {
+				let source = if is_new { "startup" } else { "resume" };
+				if let Err(error) =
+					crate::plugins::lifecycle::session_started(&mut chat_session, &config_for_role, source).await
+				{
+					log_error!("Plugin session start failed for {}: {:#}", session_id, error);
+				}
+			}
+
+			Ok::<(), anyhow::Error>(())
 		};
+		if oauth_setup {
+			let cancellation = SessionCancellation::new();
+			let mut cancel_rx = cancellation.operation_receiver();
+			let _setup = TurnGuard::register(&ctx.server, &session_id, &cancellation);
+			tokio::select! {
+				biased;
+				_ = crate::session::cancellation::cancelled(&mut cancel_rx) => {
+					return Err(crate::session::cancellation::Cancelled.into());
+				}
+				result = initialize => result?,
+			}
+		} else {
+			initialize.await?;
+		}
 
 		log_info!("{}", status_msg);
-
 		chat_session.save()?;
-		Ok::<String, anyhow::Error>(status_msg)
+		Ok::<(), anyhow::Error>(())
 	})
 	.await;
-	let greeting = match setup {
-		Ok(status_msg) => ServerMessage::status(status_msg, Some(session_id.clone())),
+	match setup {
+		Ok(()) => {}
 		Err(e) => {
 			if !is_new {
 				ctx.server.sessions.lock().await.insert(session_id, chat_session);
 			}
-			send_message(ws_sender, &ServerMessage::Ack(ack)).await?;
+			if let Some(ack) = ack {
+				send_message(ws_sender, &ServerMessage::Ack(ack)).await?;
+			}
 			return Err(e);
 		}
 	};
@@ -1782,7 +1882,9 @@ async fn bind_session(
 		.lock()
 		.await
 		.insert(session_id.clone(), chat_session);
-	bind_stream(msg, &session_id, ack, &greeting, &config_for_role, ws_sender, ctx)?;
+	if let Some(ack) = ack {
+		bind_stream(msg, &session_id, ack, &greeting, &config_for_role, ws_sender, ctx)?;
+	}
 
 	// Every bind of a loaded session passes here; the registry keeps it to one
 	// monitor, however many connections bind it.
@@ -1808,45 +1910,116 @@ async fn attach_to_running_turn(
 	log_debug!("Binding to session {} while a turn runs", session_id);
 	// The turn ended and a close unloaded the session in between: refused like any
 	// failed bind, so the client binds again rather than waiting on an ack.
-	let Some(role) = crate::session::context::get_session_role(&session_id) else {
-		let error = ServerMessage::error(format!("Session {} unloaded", session_id));
+	let (Some(stream), Some(role)) = (
+		ctx.server.streams.get(&session_id),
+		crate::session::context::get_session_role(&session_id),
+	) else {
+		let error =
+			ServerMessage::error_for_request(format!("Session {} unloaded", session_id), ack.request_id.clone());
 		return refuse_bind(ws_sender, ack, &error).await;
 	};
 	let config_for_role = role_config(&ctx.server.config, &ctx.server.role_configs, &session_id, &role).await;
-	let wired = crate::session::context::with_session_id(session_id.clone(), async {
-		crate::session::tap_runs::enable_run_events(Some(ws_sender.clone()))
-	})
-	.await;
-	if let Err(e) = wired {
-		let error = ServerMessage::error(format!("Session {} unloaded: {}", session_id, e));
+	// Refuse a stale generation or a conflicting first opt-in before subscribing.
+	let configured = ctx
+		.server
+		.streams
+		.with_live_generation(&session_id, &stream, |stream| {
+			stream.configure_oauth(
+				ws_sender,
+				msg.oauth_redirect_uri.as_deref().and_then(browser::redirect_uri),
+			)
+		})
+		.unwrap_or_else(|| Err(anyhow::anyhow!("Session {} unloaded", session_id)));
+	if let Err(error) = configured {
+		let error = ServerMessage::error_for_request(error.to_string(), ack.request_id.clone());
 		return refuse_bind(ws_sender, ack, &error).await;
 	}
-	let greeting = ServerMessage::status(format!("Session resumed: {}", session_id), Some(session_id.clone()));
-	bind_stream(msg, &session_id, ack, &greeting, &config_for_role, ws_sender, ctx)?;
-	active_session_ids.insert(session_id);
+	if finish_running_bind(
+		msg,
+		&session_id,
+		ack,
+		ws_sender,
+		&ctx.server.streams,
+		&stream,
+		&config_for_role,
+	)
+	.await?
+	{
+		active_session_ids.insert(session_id);
+	}
 	Ok(())
+}
+
+async fn finish_running_bind(
+	msg: &SessionMessage,
+	session_id: &str,
+	ack: AckPayload,
+	ws_sender: &WsSender,
+	streams: &Streams,
+	stream: &Arc<SessionStream>,
+	config_for_role: &Config,
+) -> Result<bool> {
+	// Close can win after configuration. Check again, then wire tap events
+	// and enqueue the bind reply before letting close remove this generation.
+	let attached = streams.with_live_generation(session_id, stream, |stream| -> Result<_> {
+		crate::session::context::with_session_id_sync(session_id.to_string(), || {
+			crate::session::tap_runs::enable_run_events(Some(ws_sender.clone()))
+		})?;
+		let greeting = ServerMessage::status(format!("Session resumed: {}", session_id), Some(session_id.to_string()));
+		Ok(attach_stream(
+			msg,
+			session_id,
+			ack.clone(),
+			&greeting,
+			config_for_role,
+			ws_sender,
+			stream,
+		))
+	});
+	let error = match attached {
+		None => ServerMessage::error_for_request(format!("Session {} unloaded", session_id), ack.request_id.clone()),
+		Some(Err(e)) => ServerMessage::error(format!("Session {} unloaded: {}", session_id, e)),
+		Some(Ok(sent)) => return sent.map(|()| true),
+	};
+	refuse_bind(ws_sender, ack, &error).await?;
+	Ok(false)
+}
+
+fn bind_stream(
+	msg: &SessionMessage,
+	session_id: &str,
+	ack: AckPayload,
+	greeting: &ServerMessage,
+	config_for_role: &Config,
+	ws_sender: &WsSender,
+	ctx: &ConnCtx,
+) -> Result<()> {
+	let stream = ctx.server.streams.open(session_id);
+	stream.configure_oauth(
+		ws_sender,
+		msg.oauth_redirect_uri.as_deref().and_then(browser::redirect_uri),
+	)?;
+	attach_stream(msg, session_id, ack, greeting, config_for_role, ws_sender, &stream)
 }
 
 /// Ack, resumed frames and greeting reach this connection before any live frame
 /// of the session does — including those of a turn already running. Whether it
 /// answers MCP elicitations follows output ownership (see `SessionStream::attach`).
-fn bind_stream(
+fn attach_stream(
 	msg: &SessionMessage,
 	session_id: &str,
 	mut ack: AckPayload,
 	greeting: &ServerMessage,
 	config_for_role: &Config,
 	ws_sender: &WsSender,
-	ctx: &ConnCtx,
+	stream: &SessionStream,
 ) -> Result<()> {
 	let answers_elicitation = msg.capabilities.iter().any(|c| c == ELICITATION_CAPABILITY);
 	if msg.capabilities.iter().any(|c| c == COMMANDS_CAPABILITY) {
 		ack.commands = Some(session_commands(config_for_role, session_id));
 	}
-	ctx.server
-		.streams
-		.open(session_id)
-		.attach(ws_sender, ack, msg.resume.as_ref(), greeting, answers_elicitation)
+	ack.session_id = Some(session_id.to_string());
+	stream.attach(ws_sender, ack, msg.resume.as_ref(), greeting, answers_elicitation)
 }
 
 /// What a `commands_v1` client's `/` menu lists, in `/help` order: the built-ins
@@ -1922,11 +2095,15 @@ fn server_config(server: &ServerState) -> Arc<Config> {
 /// machine wakes — often a connector or routine that sends no `/role` — as
 /// another agent with another agent's tools. The restored role's servers and
 /// tool map are built in the session's scope before the session loads.
-async fn resume_role_config(session_id: &str, server: &ServerState) -> Result<(Arc<Config>, String)> {
+async fn resume_role_config(
+	session_id: &str,
+	server: &ServerState,
+	initialize_mcp: bool,
+) -> Result<(Arc<Config>, String)> {
 	let Some(role) = crate::session::resume_role(session_id).filter(|role| *role != server.role) else {
 		return Ok((server_config(server), server.role.clone()));
 	};
-	pin_role_config(session_id, &role, server)
+	pin_role_config(session_id, &role, server, initialize_mcp)
 		.await
 		.map_err(|e| anyhow::anyhow!("Failed to restore role '{}' of session {}: {}", role, session_id, e))
 }
@@ -1939,7 +2116,12 @@ async fn resume_role_config(session_id: &str, server: &ServerState) -> Result<(A
 /// The server role itself is not pinned: its config is already loaded. Neither is an old name of
 /// it (an alias its tap keeps as a symlink, or a retired community tag), which a session saved
 /// before a rename records.
-async fn pin_role_config(session_id: &str, role: &str, server: &ServerState) -> Result<(Arc<Config>, String)> {
+async fn pin_role_config(
+	session_id: &str,
+	role: &str,
+	server: &ServerState,
+	initialize_mcp: bool,
+) -> Result<(Arc<Config>, String)> {
 	let base = server_config(server);
 	let role = if base.has_role(role) {
 		role.to_string()
@@ -1950,11 +2132,13 @@ async fn pin_role_config(session_id: &str, role: &str, server: &ServerState) -> 
 		return Ok((base, role));
 	}
 	let (config, role) = crate::agent::resolver::resolve_config_and_role(Some(&role), &base, None).await?;
-	crate::session::context::with_session_id(
-		session_id.to_string(),
-		crate::mcp::initialize_mcp_for_role(&role, &config),
-	)
-	.await?;
+	if initialize_mcp {
+		crate::session::context::with_session_id(
+			session_id.to_string(),
+			crate::mcp::initialize_mcp_for_role(&role, &config),
+		)
+		.await?;
+	}
 	let config = Arc::new(config);
 	server
 		.role_configs
@@ -1984,7 +2168,7 @@ async fn lookup_session(session_id: &str, server: &ServerState) -> std::result::
 
 	log_debug!("Loading session from disk: {}", session_id);
 	let loaded = async {
-		let (config, role) = resume_role_config(session_id, server)
+		let (config, role) = resume_role_config(session_id, server, true)
 			.await
 			.map_err(|e| e.to_string())?;
 		let mut args = GenericSessionArgs::resume(session_id.to_string(), role);

@@ -153,12 +153,8 @@ pub async fn get_server_functions_cached(server: &McpServerConfig) -> Result<Vec
 			.url()
 			.filter(|_| crate::mcp::oauth::discovery::cached_discovery(server_id).is_some())
 		{
-			use crate::mcp::oauth::{discover_oauth_from_mcp_server, get_access_token, TokenMode};
-			match get_access_token(server_id, TokenMode::RefreshOnly, || {
-				discover_oauth_from_mcp_server(url, server_id)
-			})
-			.await
-			{
+			use crate::mcp::oauth::{http_access_token, TokenMode};
+			match http_access_token(url, server_id, TokenMode::RefreshOnly).await {
 				Ok(None) => {
 					// No valid or refreshable token - don't trigger OAuth, return empty
 					crate::log_debug!(

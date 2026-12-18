@@ -209,6 +209,7 @@ pub struct OctomindAgent {
 	/// `ConnectionTo<Client>` is `Clone` and channel-backed, so notifications can be
 	/// emitted from any task on the LocalSet (streaming forwarders, inbox monitor).
 	conn: Rc<RefCell<Option<ConnectionTo<Client>>>>,
+	oauth: std::sync::Arc<super::oauth::Peer>,
 	/// Wakes graceful EOF shutdown after an inbox-driven turn changes whether
 	/// the served sessions still own asynchronous work.
 	idle_notify: Rc<tokio::sync::Notify>,
@@ -243,6 +244,7 @@ impl OctomindAgent {
 			cancellations: Rc::new(RefCell::new(HashMap::new())),
 			keepalives: Rc::new(RefCell::new(HashMap::new())),
 			conn: Rc::new(RefCell::new(None)),
+			oauth: Default::default(),
 			idle_notify: Rc::new(tokio::sync::Notify::new()),
 			pending_name: RefCell::new(options.name),
 			pending_resume: RefCell::new(options.resume),
@@ -1295,6 +1297,16 @@ impl OctomindAgent {
 			.meta
 			.as_ref()
 			.and_then(crate::plugins::lifecycle::parentage_from_meta);
+		let oauth = args
+			.meta
+			.as_ref()
+			.and_then(|meta| meta.get(super::oauth::REDIRECT_META))
+			.map(|value| {
+				let uri = value.as_str().and_then(crate::mcp::oauth::browser::redirect_uri);
+				uri.zip(self.conn.borrow().as_ref().cloned())
+					.ok_or_else(agent_client_protocol::Error::invalid_params)
+			})
+			.transpose()?;
 		let delegation_grant = args
 			.meta
 			.as_ref()
@@ -1316,12 +1328,14 @@ impl OctomindAgent {
 		// initialize_mcp_for_role is idempotent: already-running servers and already-registered
 		// tools are skipped via config-hash and is_server_already_running_with_config checks.
 		let scope = super::hosted::scope();
-		in_scope(
-			scope.as_ref(),
-			crate::mcp::initialize_mcp_for_role(&self.role, &config_snapshot),
-		)
-		.await
-		.map_err(|e| agent_client_protocol::Error::internal_error().data(e.to_string()))?;
+		if oauth.is_none() {
+			in_scope(
+				scope.as_ref(),
+				crate::mcp::initialize_mcp_for_role(&self.role, &config_snapshot),
+			)
+			.await
+			.map_err(|e| agent_client_protocol::Error::internal_error().data(e.to_string()))?;
+		}
 
 		let session_args = self.build_new_session_args();
 		let (mut chat_session, config_for_role, session_role, _, _) = in_scope(
@@ -1352,16 +1366,23 @@ impl OctomindAgent {
 		};
 		crate::session::context::with_session_id(session_id.clone(), async {
 			crate::session::context::init_session_services(&role_for_pool, mode);
+			let oauth_enabled = oauth.is_some();
+			if let Some((uri, conn)) = oauth {
+				self.oauth.install(&session_id, uri, conn);
+			}
 			crate::config::set_thread_config(&config_for_role);
 			// The tools were mapped for the agent's role, under the scope when hosted. A
 			// session that came out with another role or another id maps them again.
-			if role_for_pool != self.role || scope.as_ref().is_some_and(|scope| *scope != session_id) {
+			if oauth_enabled || role_for_pool != self.role || scope.as_ref().is_some_and(|scope| *scope != session_id) {
 				crate::mcp::initialize_mcp_for_role(&role_for_pool, &config_for_role).await?;
 			}
 			Ok::<_, anyhow::Error>(())
 		})
 		.await
-		.map_err(|e| agent_client_protocol::Error::internal_error().data(e.to_string()))?;
+		.map_err(|e| {
+			crate::mcp::oauth::browser::clear_session(&session_id);
+			agent_client_protocol::Error::internal_error().data(e.to_string())
+		})?;
 		// Plugins connect before the system prompt is built: its status-line
 		// instruction lists the fields they registered, read in the session's scope.
 		crate::plugins::lifecycle::connect(
@@ -1377,6 +1398,7 @@ impl OctomindAgent {
 		)
 		.await
 		.map_err(|e| {
+			crate::mcp::oauth::browser::clear_session(&session_id);
 			crate::session::delegation_context::clear_for_session(&session_id);
 			agent_client_protocol::Error::internal_error().data(e.to_string())
 		})?;
@@ -2470,9 +2492,15 @@ where
 		.on_receive_request(
 			{
 				let cmd_tx = cmd_tx.clone();
+				let oauth = agent.oauth.clone();
 				let in_flight = in_flight.clone();
 				async move |req: ClientRequest, responder: Responder<serde_json::Value>, cx: ConnectionTo<Client>| {
 					match req {
+						ClientRequest::ExtMethodRequest(ext)
+							if ext.method.as_ref() == super::oauth::RESPONSE_METHOD =>
+						{
+							responder.respond_with_result(oauth.resolve(&ext))
+						}
 						ClientRequest::ExtMethodRequest(ext) => {
 							let cmd_tx = cmd_tx.clone();
 							cx.spawn(in_flight.track_future(async move {
@@ -2508,23 +2536,27 @@ where
 			},
 			agent_client_protocol::on_receive_notification!(),
 		)
-		.connect_with(transport, async move |cx: ConnectionTo<Client>| {
-			// Hand the long-lived client connection to the actor once serving starts.
-			let _ = cmd_tx.send(Command::SetConnection(cx.clone()));
-			// `incoming_closed` resolves only after the SDK has dispatched every
-			// frame read before EOF, so each request the client sent is already
-			// registered in `in_flight`. Wait for their replies, then keep stdout
-			// and the session monitors alive until finite background work has
-			// reported and every resulting inbox turn has finished. Returning
-			// drains queued output before the connection closes.
-			cx.incoming_closed().await;
-			in_flight.close();
-			in_flight.wait().await;
-			let (idle_tx, idle_rx) = oneshot::channel();
-			if cmd_tx.send(Command::WaitUntilIdle(idle_tx)).is_ok() {
-				let _ = idle_rx.await;
+		.connect_with(transport, {
+			let oauth = agent.oauth.clone();
+			async move |cx: ConnectionTo<Client>| {
+				// Hand the long-lived client connection to the actor once serving starts.
+				let _ = cmd_tx.send(Command::SetConnection(cx.clone()));
+				// `incoming_closed` resolves only after the SDK has dispatched every
+				// frame read before EOF, so each request the client sent is already
+				// registered in `in_flight`. Wait for their replies, then keep stdout
+				// and the session monitors alive until finite background work has
+				// reported and every resulting inbox turn has finished. Returning
+				// drains queued output before the connection closes.
+				cx.incoming_closed().await;
+				oauth.disconnect();
+				in_flight.close();
+				in_flight.wait().await;
+				let (idle_tx, idle_rx) = oneshot::channel();
+				if cmd_tx.send(Command::WaitUntilIdle(idle_tx)).is_ok() {
+					let _ = idle_rx.await;
+				}
+				Ok(())
 			}
-			Ok(())
 		})
 		.await;
 

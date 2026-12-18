@@ -206,19 +206,48 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/mcp":
             length = int(self.headers.get("Content-Length") or 0)
             req = json.loads(self.rfile.read(length) or b"{}")
-            resp = handle_rpc(req, self.headers.get("Authorization"))
+            if MODE == "browser" and not self.headers.get("Authorization"):
+                self._send_empty(401)
+                return
+            resp = handle_rpc(req, None if MODE == "browser" else self.headers.get("Authorization"))
             if resp is None:
                 self._send_empty(202)
             else:
                 self._send_json(200, resp)
         elif self.path == "/register":
-            self._send_json(201, {"client_id": "dcr-client-123", "client_secret": "s3cret", "client_name": "octomind", "redirect_uris": ["http://localhost:34567/oauth/callback"]})
+            redirect_uris = ["http://localhost:34567/oauth/callback"]
+            if MODE == "browser":
+                redirect_uris = ["https://octomind.run/oauth/callback"]
+                data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                if data.get("redirect_uris") != redirect_uris:
+                    self._send_json(400, {"error": "invalid_redirect_uri"})
+                    return
+            self._send_json(201, {"client_id": "dcr-client-123", "client_secret": "s3cret", "client_name": "octomind", "redirect_uris": redirect_uris})
         elif self.path == "/token":
+            if MODE == "browser":
+                import base64, hashlib
+                from urllib.parse import parse_qs
+                data = parse_qs(self.rfile.read(int(self.headers["Content-Length"])).decode())
+                verifier = data.get("code_verifier", [""])[0]
+                challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
+                if data.get("code") != ["browser-test-code"] or data.get("redirect_uri") != ["https://octomind.run/oauth/callback"] or not verifier or challenge != getattr(self.server, "challenge", None):
+                    self._send_json(400, {"error": "invalid_grant"})
+                    return
             self._send_json(200, {"access_token": "test-token-xyz", "token_type": "Bearer", "expires_in": 3600, "refresh_token": "rt-1", "scope": ""})
         else:
             self._send_json(404, {"error": "not found"})
 
     def do_GET(self):
+        from urllib.parse import parse_qs, urlsplit
+        route = urlsplit(self.path)
+        if MODE == "browser" and route.path == "/authorize":
+            data = parse_qs(route.query)
+            if data.get("code_challenge_method") != ["S256"] or not data.get("code_challenge"):
+                self._send_json(400, {"error": "invalid_request"})
+                return
+            self.server.challenge = data["code_challenge"][0]
+            self._send_json(200, {"code": "browser-test-code"})
+            return
         base = "http://127.0.0.1:{}".format(self.server.server_address[1])
         if self.path == "/mcp":
             self._send_empty(405)
@@ -228,7 +257,7 @@ class Handler(BaseHTTPRequestHandler):
             # discovery fails fast and the client connects unauthenticated;
             # with it, a tokenless connect would launch the interactive
             # browser flow (minutes-long callback wait) instead.
-            if MODE != "oauth":
+            if MODE not in ("oauth", "browser"):
                 self._send_json(404, {"error": "not found"})
                 return
             # Discovery probes the well-known URLs with and without the
@@ -263,11 +292,12 @@ fn write_script(tag: &str, body: &str) -> std::path::PathBuf {
 	path
 }
 
-async fn spawn_fake_http_server(tag: &str, mode: &str) -> (String, tokio::process::Child) {
+pub(crate) async fn spawn_fake_http_server(tag: &str, mode: &str) -> (String, tokio::process::Child) {
 	let script = write_script(tag, FAKE_HTTP_SERVER);
 	let mut child = tokio::process::Command::new("python3")
 		.arg(&script)
 		.env("FAKE_MODE", mode)
+		.kill_on_drop(true)
 		.stdout(std::process::Stdio::piped())
 		.stderr(std::process::Stdio::null())
 		.spawn()

@@ -16,6 +16,7 @@
 // copied to every observer.
 
 use super::server::{WsSender, MAX_QUEUED_BYTES, MAX_QUEUED_FRAMES};
+use crate::mcp::oauth::browser;
 use crate::protocol::{
 	observed_frame, server_capabilities, AckPayload, ObserveMark, ObserverMessage, ServerMessage, StreamResume,
 };
@@ -93,6 +94,8 @@ struct StreamState {
 	sink: Option<WsSender>,
 	/// Connections whose latest bind of this session listed `elicitation_v1`.
 	answering: Vec<WsSender>,
+	oauth_clients: Vec<WsSender>,
+	oauth: Option<Arc<browser::Transport>>,
 	/// Observer connections: they get a copy of every frame and never own the
 	/// output.
 	observers: Vec<WsSender>,
@@ -133,7 +136,7 @@ impl StreamState {
 		if let Some(sink) = &self.sink {
 			if sink.send(Message::text(text.to_owned())).is_err() {
 				crate::log_debug!("Session stream {}: bound connection is gone", self.id);
-				self.set_owner(None);
+				self.set_owner(None, false);
 			}
 		}
 	}
@@ -153,7 +156,7 @@ impl StreamState {
 	/// its output, when it bound with `elicitation_v1`. With no live owner, open
 	/// questions end as cancelled instead of holding their tool calls. Returns
 	/// whether the new owner answers, so the caller can re-send open questions.
-	fn set_owner(&mut self, sink: Option<WsSender>) -> bool {
+	fn set_owner(&mut self, sink: Option<WsSender>, resend_oauth: bool) -> bool {
 		let answers = sink
 			.as_ref()
 			.is_some_and(|sink| self.answering.iter().any(|answering| answering.same_channel(sink)));
@@ -164,6 +167,21 @@ impl StreamState {
 				&self.session_id,
 				answers.then_some(crate::mcp::elicitation::Answerer::Client),
 			);
+		}
+		if let Some(transport) = &self.oauth {
+			let owner = sink
+				.as_ref()
+				.filter(|sink| self.oauth_clients.iter().any(|client| client.same_channel(sink)));
+			let owner = match (owner.cloned(), sink.as_ref()) {
+				(Some(owner), _) => browser::Owner::Capable(Box::new(move |event| {
+					if let Ok(text) = serde_json::to_string(event) {
+						let _ = owner.send(Message::text(text));
+					}
+				})),
+				(None, Some(_)) => browser::Owner::Incapable,
+				(None, None) => browser::Owner::Detached,
+			};
+			transport.set_owner(owner, resend_oauth);
 		}
 		self.sink = sink;
 		answers
@@ -214,6 +232,8 @@ impl SessionStream {
 			held_bytes: 0,
 			sink: None,
 			answering: Vec::new(),
+			oauth_clients: Vec::new(),
+			oauth: None,
 			observers: Vec::new(),
 		}))
 	}
@@ -234,13 +254,46 @@ impl SessionStream {
 	/// A client frame starts a turn: the connection that sent it reads that
 	/// turn, as it does any later one until another connection takes over.
 	pub(crate) fn own(&self, sink: &WsSender) {
-		self.0.lock().unwrap().set_owner(Some(sink.clone()));
+		let mut state = self.0.lock().unwrap();
+		let changed = !state.sink.as_ref().is_some_and(|owner| owner.same_channel(sink));
+		state.set_owner(Some(sink.clone()), changed);
 	}
 
 	/// A connected client owns the output, so a reply to the session can still
 	/// arrive.
 	pub(crate) fn has_live_owner(&self) -> bool {
 		self.0.lock().unwrap().sink.is_some()
+	}
+
+	pub(crate) fn configure_oauth(&self, sink: &WsSender, uri: Option<url::Url>) -> Result<()> {
+		let mut state = self.0.lock().unwrap();
+		if let Some(uri) = uri {
+			if let Some(transport) = &state.oauth {
+				anyhow::ensure!(
+					transport.redirect_uri == uri,
+					"oauth_redirect_uri cannot change for a loaded session"
+				);
+			} else {
+				let transport = browser::Transport::new(state.session_id.clone(), uri);
+				browser::install(state.session_id.clone(), transport.clone());
+				state.oauth = Some(transport);
+			}
+			state.oauth_clients.retain(|client| !client.same_channel(sink));
+			state.oauth_clients.push(sink.clone());
+		} else {
+			state.oauth_clients.retain(|client| !client.same_channel(sink));
+		}
+		Ok(())
+	}
+
+	fn resolve_oauth(&self, sink: &WsSender, response: browser::Response) -> bool {
+		let state = self.0.lock().unwrap();
+		state.sink.as_ref().is_some_and(|owner| owner.same_channel(sink))
+			&& state.oauth_clients.iter().any(|client| client.same_channel(sink))
+			&& state
+				.oauth
+				.as_ref()
+				.is_some_and(|transport| transport.resolve(response))
 	}
 
 	/// Bind `sink` to the stream. Sends the bind's ack — completed with the
@@ -283,7 +336,10 @@ impl SessionStream {
 				state.answering.push(sink.clone());
 			}
 			let owns = resume.is_some() || state.sink.as_ref().is_none_or(|owner| owner.same_channel(sink));
-			(owns && state.set_owner(Some(sink.clone())), state.session_id.clone())
+			(
+				owns && state.set_owner(Some(sink.clone()), true),
+				state.session_id.clone(),
+			)
 		};
 		// After the lock: re-sent questions travel the session's notification
 		// channel, which emits on this stream.
@@ -297,8 +353,9 @@ impl SessionStream {
 		let mut state = self.0.lock().unwrap();
 		state.answering.retain(|answering| !answering.same_channel(sink));
 		state.observers.retain(|observer| !observer.same_channel(sink));
+		state.oauth_clients.retain(|client| !client.same_channel(sink));
 		if state.sink.as_ref().is_some_and(|bound| bound.same_channel(sink)) {
-			state.set_owner(None);
+			state.set_owner(None, false);
 		}
 	}
 
@@ -388,6 +445,24 @@ struct Registry {
 }
 
 impl Streams {
+	pub(crate) fn get(&self, session_id: &str) -> Option<Arc<SessionStream>> {
+		self.0.lock().unwrap().streams.get(session_id).cloned()
+	}
+
+	/// Run one synchronous bind step only on the captured generation. Hold the
+	/// registry through the step so close cannot remove it between check and use.
+	/// Lock order matches close: registry, then stream.
+	pub(crate) fn with_live_generation<T>(
+		&self,
+		session_id: &str,
+		stream: &Arc<SessionStream>,
+		f: impl FnOnce(&SessionStream) -> T,
+	) -> Option<T> {
+		let registry = self.0.lock().unwrap();
+		let live = registry.streams.get(session_id)?;
+		Arc::ptr_eq(live, stream).then(|| f(live))
+	}
+
 	pub(crate) fn open(&self, session_id: &str) -> Arc<SessionStream> {
 		let mut registry = self.0.lock().unwrap();
 		if let Some(stream) = registry.streams.get(session_id) {
@@ -397,6 +472,11 @@ impl Streams {
 		stream.announce_open(&registry.observers);
 		registry.streams.insert(session_id.to_string(), Arc::clone(&stream));
 		stream
+	}
+
+	pub(crate) fn resolve_oauth(&self, sink: &WsSender, response: browser::Response) -> bool {
+		let stream = self.0.lock().unwrap().streams.get(&response.session_id).cloned();
+		stream.is_some_and(|stream| stream.resolve_oauth(sink, response))
 	}
 
 	pub(crate) fn close(&self, session_id: &str) {

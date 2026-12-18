@@ -1093,10 +1093,7 @@ pub async fn connect_http(server: &McpServerConfig) -> Result<Arc<McpService>> {
 /// auth or the sign-in did not produce a token; a [`oauth::SignInUnavailable`]
 /// error when only a person could sign in and nobody in this context can.
 async fn fetch_http_token(url: &str, server_name: &str) -> Result<Option<String>> {
-	oauth::get_access_token(server_name, oauth::TokenMode::AllowSignIn, || {
-		oauth::discover_oauth_from_mcp_server(url, server_name)
-	})
-	.await
+	oauth::http_access_token(url, server_name, oauth::TokenMode::AllowSignIn).await
 }
 
 /// Get the existing connection for a server or establish a new one.
@@ -2057,4 +2054,4 @@ mod client_tests;
 
 #[cfg(test)]
 #[path = "client_coverage_tests.rs"]
-mod client_coverage_tests;
+pub(crate) mod client_coverage_tests;

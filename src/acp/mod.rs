@@ -23,6 +23,7 @@ pub mod commands;
 pub(crate) mod driver;
 pub(crate) mod handback;
 pub(crate) mod hosted;
+mod oauth;
 
 pub use command::{failed_start, resolve_role, AcpArgs};
 

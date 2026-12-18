@@ -1216,6 +1216,7 @@ pub fn cleanup_session(session_id: &SessionId) {
 	crate::mcp::orchestration::schedule::execution::clear_for_session(session_id);
 	crate::mcp::orchestration::monitor::clear_for_session(session_id);
 	crate::mcp::elicitation::clear_session(session_id);
+	crate::mcp::oauth::browser::clear_session(session_id);
 	clear_notification_sender_for_session(session_id);
 	clear_session_workdir(session_id);
 	clear_session_role(session_id);

@@ -157,6 +157,57 @@ async fn resolve_client_id_registers_via_dcr_when_cimd_unsupported() {
 }
 
 #[tokio::test]
+async fn browser_dcr_caches_only_requested_or_omitted_redirect_uris() {
+	use super::super::token_store::clear_registration;
+
+	for (body, accepted) in [
+		(r#"{"client_id":"dcr-client"}"#, true),
+		(
+			r#"{"client_id":"dcr-client","redirect_uris":["http://127.0.0.1:34567/oauth/callback"]}"#,
+			true,
+		),
+		(r#"{"client_id":"dcr-client","redirect_uris":[]}"#, false),
+		(
+			r#"{"client_id":"dcr-client","redirect_uris":["http://127.0.0.1:34568/oauth/callback"]}"#,
+			false,
+		),
+	] {
+		let endpoint = spawn_http_stub("200 OK", body).await;
+		let metadata = auth_metadata(Some(false), Some(endpoint));
+		let name = unique_server("dcr-redirect");
+		let config = oauth_config();
+		let result = resolve_client_id_with_cimd(config.clone(), &metadata, &name, true, true).await;
+		let stored = load_registration(&name).await.unwrap();
+		clear_registration(&name).await.unwrap();
+
+		if accepted {
+			assert_eq!(result.unwrap().client_id, "dcr-client");
+			assert_eq!(stored.unwrap().redirect_uri, config.callback_url);
+		} else {
+			assert!(result.unwrap_err().to_string().contains("redirect_uris"), "{body}");
+			assert!(stored.is_none(), "{body}");
+		}
+	}
+}
+
+#[tokio::test]
+async fn cli_dcr_accepts_a_different_returned_redirect_uri_as_before() {
+	let endpoint = spawn_http_stub(
+		"200 OK",
+		r#"{"client_id":"dcr-client","redirect_uris":["http://127.0.0.1:34568/oauth/callback"]}"#,
+	)
+	.await;
+	let metadata = auth_metadata(Some(false), Some(endpoint));
+	let name = unique_server("dcr-cli-redirect");
+	let config = oauth_config();
+	let resolved = resolve_client_id(config.clone(), &metadata, &name).await.unwrap();
+	let stored = load_registration(&name).await.unwrap().unwrap();
+	super::super::token_store::clear_registration(&name).await.unwrap();
+	assert_eq!(resolved.client_id, "dcr-client");
+	assert_eq!(stored.redirect_uri, config.callback_url);
+}
+
+#[tokio::test]
 async fn resolve_client_id_surfaces_dcr_http_failure() {
 	let endpoint = spawn_http_stub("400 Bad Request", r#"{"error":"invalid_client_metadata"}"#).await;
 	let metadata = auth_metadata(None, Some(endpoint));

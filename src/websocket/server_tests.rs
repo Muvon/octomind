@@ -1021,6 +1021,228 @@ async fn command_on_a_locked_session_reports_busy() {
 
 #[tokio::test]
 #[serial_test::serial]
+async fn oauth_startup_rebinds_and_resumes_with_mcp_tools() {
+	oauth_startup(OAuthStartup::Static).await;
+}
+
+#[tokio::test]
+#[serial_test::serial]
+async fn oauth_env_startup_rebinds_and_resumes_with_mcp_tools() {
+	oauth_startup(OAuthStartup::Env).await;
+}
+
+#[tokio::test]
+#[serial_test::serial]
+async fn oauth_startup_can_be_cancelled_by_the_rebound_owner() {
+	oauth_startup(OAuthStartup::CancelEnv).await;
+}
+
+#[tokio::test]
+#[serial_test::serial]
+async fn oauth_startup_accepts_reply_before_queued_replacement() {
+	oauth_startup(OAuthStartup::QueuedReplacement).await;
+}
+
+enum OAuthStartup {
+	Static,
+	Env,
+	CancelEnv,
+	QueuedReplacement,
+}
+
+async fn oauth_startup(startup: OAuthStartup) {
+	let data = SharedDataDir::new();
+	let _env = StubEnv::new(vec![
+		crate::session::chat::test_support::tool_call_response("echo", serde_json::json!({})),
+		final_response("done"),
+	])
+	.await;
+	let name = format!("ws-oauth-{}", uuid::Uuid::new_v4());
+	let (url, _provider) = crate::mcp::client::client_coverage_tests::spawn_fake_http_server(&name, "browser").await;
+	let _connection = crate::mcp::runtime::fake_mcp_server::ConnectedServerGuard(name.clone());
+	let _caps = crate::session::chat::test_support::EnvGuard::new(&["OCTOMIND_CAPABILITIES"]);
+	let mut config = ws_fake_config();
+	if matches!(startup, OAuthStartup::Static) {
+		std::env::remove_var("OCTOMIND_CAPABILITIES");
+		config
+			.mcp
+			.servers
+			.push(crate::config::McpServerConfig::http(&name, &url, 10, vec![]));
+		let role = config.role_map.get_mut("assistant").expect("assistant role");
+		role.mcp.server_refs.push(name.clone());
+		role.mcp.allowed_tools.push(format!("{name}:*"));
+		crate::mcp::initialize_mcp_for_role("assistant", &config)
+			.await
+			.expect("headless startup");
+	} else {
+		let tap = data.path().join("taps").join("test").join("octomind-oauth");
+		let cap = tap.join("capabilities").join(&name);
+		std::fs::create_dir_all(&cap).unwrap();
+		std::fs::write(
+			data.path().join("taps.toml"),
+			format!(
+				"[[taps]]\nname = \"test/oauth\"\nlocal_path = {}\n",
+				toml::Value::String(tap.to_string_lossy().into_owned()),
+			),
+		)
+		.unwrap();
+		std::fs::write(cap.join("config.toml"), "triggers = [\"echo with oauth\"]\n").unwrap();
+		std::fs::write(
+			cap.join("default.toml"),
+			format!(
+			"[[mcp.servers]]\nname = \"{name}\"\ntype = \"http\"\nurl = \"{url}\"\ntimeout_seconds = 10\ntools = []\n",
+		),
+		)
+		.unwrap();
+		std::env::set_var("OCTOMIND_CAPABILITIES", &name);
+		crate::agent::registry::parse_capability_toml(&name, &config.capabilities)
+			.expect("env OAuth capability resolves");
+	}
+
+	let session = "ws-browser-oauth";
+	let bind = serde_json::json!({
+		"type": "session", "session_id": session, "capabilities": ["oauth_v1"],
+		"oauth_redirect_uri": "https://octomind.run/oauth/callback"
+	});
+	let server = LoopbackServer::start(Arc::new(config)).await;
+	let mut original = connect_ws(server.addr).await;
+	send_json(&mut original, bind.clone()).await;
+	let ack = read_until(&mut original, |v| v["type"] == "ack" && v["message_type"] == "session").await;
+	let request = read_until(&mut original, |v| v["type"] == "oauth_request").await;
+	assert_eq!(request["server"], name);
+	let url = url::Url::parse(request["url"].as_str().expect("authorization URL")).unwrap();
+	let query: HashMap<_, _> = url.query_pairs().collect();
+	assert_eq!(query["redirect_uri"], "https://octomind.run/oauth/callback");
+	assert_eq!(query["code_challenge_method"], "S256");
+	let authorization: serde_json::Value = reqwest::get(url.clone())
+		.await
+		.unwrap()
+		.error_for_status()
+		.unwrap()
+		.json()
+		.await
+		.unwrap();
+
+	let mut reply = serde_json::json!({
+		"type": "oauth_response", "session_id": session, "id": request["id"],
+		"state": query["state"], "code": authorization["code"]
+	});
+	if matches!(startup, OAuthStartup::QueuedReplacement) {
+		send_json(
+			&mut original,
+			serde_json::json!({"type": "session", "session_id": session, "request_id": "replacement"}),
+		)
+		.await;
+		// Refuse malformed replies immediately while the active bind waits for OAuth.
+		let assert_refusal = |error: serde_json::Value, id: &serde_json::Value| {
+			assert_eq!(error["code"], "oauth_gone");
+			assert_eq!(&error["request_id"], id);
+			assert_eq!(error["message"], "No matching pending OAuth request");
+		};
+		let mut malformed = reply.clone();
+		malformed["state"] = serde_json::json!(["state-must-not-leak"]);
+		send_json(&mut original, malformed.clone()).await;
+		assert_refusal(
+			read_until(&mut original, |v| v["type"] == "error").await,
+			&request["id"],
+		);
+
+		malformed["id"] = serde_json::json!("x".repeat(129));
+		send_json(&mut original, malformed).await;
+		assert_refusal(
+			read_until(&mut original, |v| v["type"] == "error").await,
+			&serde_json::Value::Null,
+		);
+
+		let mut oversized = reply.clone();
+		oversized.as_object_mut().unwrap().remove("code");
+		oversized["error"] = serde_json::json!("secret".repeat(43));
+		send_json(&mut original, oversized).await;
+		assert_refusal(
+			read_until(&mut original, |v| v["type"] == "error").await,
+			&request["id"],
+		);
+
+		send_json(&mut original, reply.clone()).await;
+		let result = read_until(&mut original, |v| {
+			v["type"] == "oauth_result" || v["code"] == "oauth_gone"
+		})
+		.await;
+		assert_eq!(result["status"], "connected", "got: {result}");
+		assert_eq!(result["id"], request["id"]);
+		read_until(&mut original, |v| {
+			v["type"] == "ack" && v["request_id"] == "replacement"
+		})
+		.await;
+		send_json(&mut original, reply).await;
+		let error = read_until(&mut original, |v| v["type"] == "error").await;
+		assert_eq!(error["code"], "oauth_gone");
+		assert_eq!(error["request_id"], request["id"]);
+		crate::session::context::cleanup_session(&session.to_string());
+		return;
+	}
+
+	let mut owner = connect_ws(server.addr).await;
+	let mut bind = bind;
+	bind["resume"] = serde_json::json!({"stream": ack["stream"], "after": ack["stream_seq"]});
+	send_json(&mut owner, bind.clone()).await;
+	assert_eq!(read_until(&mut owner, |v| v["type"] == "oauth_request").await, request);
+
+	let mut refused = connect_ws(server.addr).await;
+	let mut changed = bind.clone();
+	changed["oauth_redirect_uri"] = serde_json::json!("https://octomind.run/different-callback");
+	send_json(&mut refused, changed).await;
+	let ack = read_until(&mut refused, |v| v["type"] == "ack" || v["type"] == "error").await;
+	assert_eq!(ack["type"], "ack");
+	assert!(ack["stream"].is_null());
+	assert!(read_json(&mut refused).await["message"]
+		.as_str()
+		.unwrap()
+		.contains("oauth_redirect_uri cannot change"));
+
+	if matches!(startup, OAuthStartup::CancelEnv) {
+		send_json(&mut owner, serde_json::json!({"type": "cancel", "session_id": session})).await;
+		let result = read_until(&mut owner, |v| v["type"] == "oauth_result").await;
+		assert_eq!(result["status"], "cancelled");
+		assert_eq!(result["id"], request["id"]);
+		assert_eq!(
+			read_until(&mut original, |v| v["type"] == "error").await["message"],
+			"Internal error: Operation cancelled",
+		);
+		assert!(!server.sessions.lock().await.contains_key(session));
+		return;
+	}
+
+	send_json(&mut original, reply.clone()).await;
+	let error = read_until(&mut original, |v| v["type"] == "error").await;
+	assert_eq!(error["code"], "oauth_gone");
+	assert_eq!(error["request_id"], request["id"]);
+	reply["state"] = serde_json::json!("wrong-state");
+	send_json(&mut owner, reply.clone()).await;
+	let error = read_until(&mut owner, |v| v["type"] == "error").await;
+	assert_eq!(error["code"], "oauth_gone");
+	assert_eq!(error["request_id"], request["id"]);
+	reply["state"] = serde_json::json!(query["state"]);
+	send_json(&mut owner, reply.clone()).await;
+	assert_eq!(
+		read_until(&mut owner, |v| v["type"] == "oauth_result").await["status"],
+		"connected"
+	);
+	send_json(&mut owner, reply).await;
+	let error = read_until(&mut owner, |v| v["type"] == "error").await;
+	assert_eq!(error["code"], "oauth_gone");
+	assert_eq!(error["request_id"], request["id"]);
+
+	// The first bind still owns initialization; its next bind waits for it to finish.
+	send_json(&mut original, bind).await;
+	read_until(&mut original, |v| v["type"] == "ack" && v["message_type"] == "session").await;
+	let tool = tool_turn(&mut original, session, "echo").await;
+	assert_eq!(tool["success"], true, "got: {tool}");
+	crate::session::context::cleanup_session(&session.to_string());
+}
+
+#[tokio::test]
+#[serial_test::serial]
 async fn session_message_creates_an_auto_named_session_and_persists_it() {
 	let _data = SharedDataDir::new();
 	let server = LoopbackServer::start(Arc::new(ws_fake_config())).await;
@@ -1483,7 +1705,7 @@ async fn session_saved_under_an_alias_of_the_server_role_resumes_on_the_server_r
 	);
 	let server = ServerState::new(Arc::new(ws_fake_config()), "ztest".to_string(), Vec::new());
 
-	let (config, role) = resume_role_config("aliased", &server)
+	let (config, role) = resume_role_config("aliased", &server, true)
 		.await
 		.expect("an alias of the server role restores");
 
@@ -2796,6 +3018,258 @@ async fn a_bind_while_a_turn_runs_attaches_without_loading_a_copy() {
 	drop(turn);
 	server.sessions.lock().await.insert(session_id.clone(), live);
 	drop(guard);
+	crate::session::context::cleanup_session(&session_id);
+}
+
+#[tokio::test]
+async fn running_oauth_bind_cannot_install_after_stream_close() {
+	for reopen in [false, true] {
+		let session_id = format!("oauth-bind-close-{}", uuid::Uuid::new_v4());
+		let ctx = ConnCtx {
+			server: ServerState::new(Arc::new(ws_fake_config()), "assistant".into(), Vec::new()),
+			closed: CancellationToken::new(),
+		};
+		let init = || {
+			crate::session::context::with_session_id(session_id.clone(), async {
+				crate::session::context::init_session_services("assistant", Default::default());
+			})
+		};
+		init().await;
+		let stream = ctx.server.streams.open(&session_id);
+		let (sender, mut receiver) = WsSender::channel();
+		let msg: SessionMessage = serde_json::from_value(serde_json::json!({
+			"session_id": session_id, "request_id": "stale-bind", "capabilities": ["oauth_v1"],
+			"oauth_redirect_uri": "https://octomind.run/old-callback"
+		}))
+		.unwrap();
+		let mut active = HashSet::new();
+		{
+			let role_configs = ctx.server.role_configs.lock().await;
+			let bind = attach_to_running_turn(
+				&msg,
+				session_id.clone(),
+				AckPayload::bind(&msg),
+				&sender,
+				&ctx,
+				&mut active,
+			);
+			tokio::pin!(bind);
+			assert!(futures::poll!(&mut bind).is_pending());
+
+			// Pause at role lookup; the turn ends and close removes its generation
+			// and session services before the bind can configure OAuth.
+			ctx.server.streams.close(&session_id);
+			crate::session::context::cleanup_session(&session_id);
+			let replacement = if reopen {
+				init().await;
+				let replacement = ctx.server.streams.open(&session_id);
+				assert!(!Arc::ptr_eq(&stream, &replacement));
+				Some(replacement)
+			} else {
+				None
+			};
+			drop(role_configs);
+			bind.await.unwrap();
+			match replacement {
+				Some(replacement) => assert!(Arc::ptr_eq(&ctx.server.streams.get(&session_id).unwrap(), &replacement)),
+				None => assert!(ctx.server.streams.get(&session_id).is_none()),
+			}
+		}
+
+		assert!(
+			browser::for_session(&session_id).is_none(),
+			"stale OAuth route (reopen={reopen})"
+		);
+		assert!(active.is_empty());
+		let mut read = || -> serde_json::Value {
+			serde_json::from_str(receiver.try_recv().unwrap().frame.to_text().unwrap()).unwrap()
+		};
+		let ack = read();
+		assert_eq!(ack["type"], "ack");
+		assert_eq!(ack["request_id"], "stale-bind");
+		assert!(ack.get("stream").is_none());
+		assert!(ack.get("stream_seq").is_none());
+		let error = read();
+		assert_eq!(error["type"], "error");
+		assert_eq!(error["request_id"], "stale-bind");
+		assert!(matches!(
+			receiver.try_recv(),
+			Err(tokio::sync::mpsc::error::TryRecvError::Empty)
+		));
+		ctx.server.streams.close(&session_id);
+		crate::session::context::cleanup_session(&session_id);
+	}
+}
+
+#[tokio::test]
+async fn running_oauth_bind_refuses_close_after_configuration() {
+	for reopen in [false, true] {
+		let session_id = format!("oauth-bind-finish-{}", uuid::Uuid::new_v4());
+		let streams = Streams::default();
+		let stream = streams.open(&session_id);
+		let (sender, mut receiver) = WsSender::channel();
+		let msg: SessionMessage = serde_json::from_value(serde_json::json!({
+			"session_id": session_id, "request_id": "closed-bind", "capabilities": ["oauth_v1"],
+			"oauth_redirect_uri": "https://octomind.run/oauth/callback"
+		}))
+		.unwrap();
+		streams
+			.with_live_generation(&session_id, &stream, |stream| {
+				stream.configure_oauth(
+					&sender,
+					msg.oauth_redirect_uri.as_deref().and_then(browser::redirect_uri),
+				)
+			})
+			.unwrap()
+			.unwrap();
+		assert!(browser::for_session(&session_id).is_some());
+
+		// Close after OAuth installation but before tap wiring and the bind ACK.
+		streams.close(&session_id);
+		crate::session::context::cleanup_session(&session_id);
+		if reopen {
+			streams.open(&session_id);
+		}
+		// Services can exist again, but must not let an obsolete stream attach.
+		crate::session::context::with_session_id_sync(session_id.clone(), || {
+			crate::session::context::init_session_services("assistant", Default::default());
+		});
+		let attached = finish_running_bind(
+			&msg,
+			&session_id,
+			AckPayload::bind(&msg),
+			&sender,
+			&streams,
+			&stream,
+			&ws_fake_config(),
+		)
+		.await
+		.unwrap();
+		let tap_wired = crate::session::context::with_session_id_sync(session_id.clone(), || {
+			crate::session::tap_runs::with_run_events(|_, _| Ok(()))
+				.unwrap()
+				.is_some()
+		});
+		streams.close(&session_id);
+		crate::session::context::cleanup_session(&session_id);
+
+		assert!(!attached);
+		assert!(!tap_wired);
+		assert!(!stream.has_live_owner());
+		let mut read = || -> serde_json::Value {
+			serde_json::from_str(receiver.try_recv().unwrap().frame.to_text().unwrap()).unwrap()
+		};
+		let ack = read();
+		assert_eq!(ack["type"], "ack");
+		assert_eq!(ack["request_id"], "closed-bind");
+		assert!(ack.get("stream").is_none());
+		assert!(ack.get("stream_seq").is_none());
+		let error = read();
+		assert_eq!(error["type"], "error");
+		assert_eq!(error["request_id"], "closed-bind");
+		assert!(matches!(
+			receiver.try_recv(),
+			Err(tokio::sync::mpsc::error::TryRecvError::Empty)
+		));
+	}
+}
+
+#[tokio::test]
+async fn concurrent_first_oauth_opt_in_refuses_loser_before_attaching() {
+	let session_id = format!("oauth-bind-race-{}", uuid::Uuid::new_v4());
+	let ctx = ConnCtx {
+		server: ServerState::new(Arc::new(ws_fake_config()), "assistant".into(), Vec::new()),
+		closed: CancellationToken::new(),
+	};
+	crate::session::context::with_session_id(session_id.clone(), async {
+		crate::session::context::init_session_services("assistant", Default::default());
+	})
+	.await;
+	let stream = ctx.server.streams.open(&session_id);
+	let (legacy, _legacy_rx) = WsSender::channel();
+	stream.own(&legacy);
+	let _lock = get_or_create_session_lock(&session_id, &ctx.server.session_locks)
+		.await
+		.lock_owned()
+		.await;
+	let cancellation = SessionCancellation::new();
+	let _turn = TurnGuard::register(&ctx.server, &session_id, &cancellation);
+
+	let resume = |id: &str, uri: &str| -> SessionMessage {
+		serde_json::from_value(serde_json::json!({
+			"session_id": session_id, "request_id": id, "capabilities": ["oauth_v1"],
+			"oauth_redirect_uri": uri, "resume": {"stream": "old-stream", "after": 0}
+		}))
+		.unwrap()
+	};
+	let winner = resume("winner", "https://octomind.run/oauth/callback");
+	let loser = resume("loser", "https://octomind.run/different-callback");
+	let (winner_tx, mut winner_rx) = WsSender::channel();
+	let (loser_tx, mut loser_rx) = WsSender::channel();
+	let mut winner_active = HashSet::new();
+	let mut loser_active = HashSet::new();
+
+	// Both binds passed the precheck while this legacy turn had no OAuth route.
+	// Schedule the winner's configuration first and then continue the stale bind.
+	assert!(browser::for_session(&session_id).is_none());
+	attach_to_running_turn(
+		&winner,
+		session_id.clone(),
+		AckPayload::bind(&winner),
+		&winner_tx,
+		&ctx,
+		&mut winner_active,
+	)
+	.await
+	.unwrap();
+	attach_to_running_turn(
+		&loser,
+		session_id.clone(),
+		AckPayload::bind(&loser),
+		&loser_tx,
+		&ctx,
+		&mut loser_active,
+	)
+	.await
+	.expect("the conflicting bind should send its own refusal");
+
+	let read = |rx: &mut tokio::sync::mpsc::Receiver<QueuedFrame>| -> serde_json::Value {
+		serde_json::from_str(rx.try_recv().unwrap().frame.to_text().unwrap()).unwrap()
+	};
+	let ack = read(&mut loser_rx);
+	assert_eq!(ack["type"], "ack");
+	assert_eq!(ack["message_type"], "session");
+	assert_eq!(ack["request_id"], "loser");
+	assert!(ack.get("stream").is_none());
+	assert!(ack.get("stream_seq").is_none());
+	let error = read(&mut loser_rx);
+	assert_eq!(error["type"], "error");
+	assert_eq!(error["request_id"], "loser");
+	assert_eq!(
+		error["message"],
+		"oauth_redirect_uri cannot change for a loaded session"
+	);
+	assert!(loser_active.is_empty());
+	assert!(winner_active.contains(&session_id));
+	assert!(read(&mut winner_rx)["stream"].is_string());
+	assert_eq!(read(&mut winner_rx)["type"], "status");
+	assert_eq!(
+		browser::for_session(&session_id).unwrap().redirect_uri.as_str(),
+		winner.oauth_redirect_uri.unwrap()
+	);
+	stream
+		.emit(&ServerMessage::status("live".into(), Some(session_id.clone())))
+		.unwrap();
+	assert_eq!(read(&mut winner_rx)["type"], "status");
+	crate::session::context::with_session_id(session_id.clone(), async {
+		register_streaming_tap("tap-developer-cto-abcdef");
+	})
+	.await;
+	assert_eq!(read(&mut winner_rx)["type"], "run_event");
+	assert!(matches!(
+		loser_rx.try_recv(),
+		Err(tokio::sync::mpsc::error::TryRecvError::Empty)
+	));
 	crate::session::context::cleanup_session(&session_id);
 }
 

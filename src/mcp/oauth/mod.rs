@@ -18,6 +18,7 @@
 //! All OAuth configuration is discovered automatically via RFC 9728/8414 metadata;
 //! no manual user configuration is needed.
 
+pub(crate) mod browser;
 pub mod callback_server;
 pub mod cimd;
 pub mod discovery;
@@ -154,9 +155,20 @@ lazy_static::lazy_static! {
 /// Starts the complete OAuth authorization flow. `server_name` keys the token
 /// store — it must be the MCP config server name that lookups use.
 pub async fn start_oauth_flow(config: &OAuthConfig, server_name: &str) -> Result<OAuthCallbackResult, anyhow::Error> {
+	start_oauth_flow_via(config, server_name, browser::current()).await
+}
+
+async fn start_oauth_flow_via(
+	config: &OAuthConfig,
+	server_name: &str,
+	transport: Option<Arc<browser::Transport>>,
+) -> anyhow::Result<OAuthCallbackResult> {
 	config
 		.validate()
 		.map_err(|e| anyhow::anyhow!("OAuth config validation failed: {}", e))?;
+	if let Some(transport) = transport {
+		return browser_sign_in(config, server_name, &transport).await;
+	}
 	let channel = sign_in_channel(server_name)?;
 
 	let pkce = generate_pkce_pair();
@@ -165,6 +177,62 @@ pub async fn start_oauth_flow(config: &OAuthConfig, server_name: &str) -> Result
 	// Start callback server using the configured callback_url
 	let result = start_callback_server(config, server_name, state, pkce.code_verifier, channel).await?;
 
+	Ok(result)
+}
+
+async fn browser_sign_in(
+	config: &OAuthConfig,
+	server_name: &str,
+	transport: &Arc<browser::Transport>,
+) -> anyhow::Result<OAuthCallbackResult> {
+	use browser::{Request, Status};
+
+	let redirect_uri = transport.redirect_uri.as_str();
+	anyhow::ensure!(
+		config.callback_url == redirect_uri,
+		"OAuth callback does not match registration"
+	);
+	let pkce = generate_pkce_pair();
+	let state = generate_state();
+	let url = build_authorization_url(config, &pkce.code_challenge, &state, redirect_uri);
+	let (send, receive) = tokio::sync::oneshot::channel();
+	let pending = transport
+		.begin(
+			Request {
+				session_id: String::new(),
+				id: uuid::Uuid::new_v4().to_string(),
+				server: server_name.to_string(),
+				url,
+				via: None,
+			},
+			Box::new(move |response| {
+				let _ = send.send(response);
+			}),
+		)
+		.ok_or_else(|| anyhow::anyhow!("Could not open an OAuth request"))?;
+
+	let result = match tokio::time::timeout(browser::TIMEOUT, receive).await {
+		Err(_) => OAuthCallbackResult::Timeout,
+		Ok(Err(_)) => OAuthCallbackResult::Cancelled,
+		Ok(Ok(response)) => match response.code {
+			Some(code) => {
+				callback_server::finish_sign_in(config, server_name, &code, &pkce.code_verifier, redirect_uri, true)
+					.await
+			}
+			None if response.error.as_deref() == Some("access_denied") => OAuthCallbackResult::Cancelled,
+			None => OAuthCallbackResult::Error {
+				error: "authorization_failed".into(),
+				description: None,
+			},
+		},
+	};
+	let status = match result {
+		OAuthCallbackResult::Success { .. } => Status::Connected,
+		OAuthCallbackResult::Cancelled => Status::Cancelled,
+		OAuthCallbackResult::Error { .. } => Status::Failed,
+		OAuthCallbackResult::Timeout => Status::Expired,
+	};
+	pending.finish(status);
 	Ok(result)
 }
 
@@ -246,6 +314,25 @@ pub async fn get_access_token<F: std::future::Future<Output = anyhow::Result<OAu
 	mode: TokenMode,
 	discover: impl Fn() -> F,
 ) -> Result<Option<String>, anyhow::Error> {
+	access_token(server_name, mode, |_, _| discover()).await
+}
+
+pub(super) async fn http_access_token(url: &str, server_name: &str, mode: TokenMode) -> anyhow::Result<Option<String>> {
+	access_token(server_name, mode, |redirect, browser_redirect| async move {
+		discovery::discover_with_redirect(url, server_name, &redirect, browser_redirect).await
+	})
+	.await
+}
+
+async fn access_token<F: std::future::Future<Output = anyhow::Result<OAuthConfig>>>(
+	server_name: &str,
+	mode: TokenMode,
+	discover: impl Fn(String, bool) -> F,
+) -> anyhow::Result<Option<String>> {
+	let transport = browser::current();
+	let callback = transport
+		.as_ref()
+		.map_or(discovery::CLI_REDIRECT_URI, |transport| transport.redirect_uri.as_str());
 	// Agent processes that start together all ask at once. A token that needs no
 	// renewal is only read, so none of them takes the lock or asks the network.
 	if mode != TokenMode::ForceRefresh {
@@ -268,7 +355,18 @@ pub async fn get_access_token<F: std::future::Future<Output = anyhow::Result<OAu
 		}
 	}
 
-	let config = match discover().await {
+	let registration = if load_token(server_name)
+		.await?
+		.is_some_and(|stored| stored.refresh_token.is_some())
+	{
+		token_store::load_registration(server_name).await?
+	} else {
+		None
+	};
+	let refresh_callback = registration
+		.as_ref()
+		.map_or(callback, |registration| registration.redirect_uri.as_str());
+	let config = match discover(refresh_callback.to_string(), transport.is_some()).await {
 		Ok(config) => config,
 		Err(e) => {
 			crate::log_debug!("MCP Authorization discovery failed for server '{}': {}", server_name, e);
@@ -288,8 +386,8 @@ pub async fn get_access_token<F: std::future::Future<Output = anyhow::Result<OAu
 
 	// Usually a cache hit. An invalid_client refresh evicted the rejected identity:
 	// sign in with its replacement, not the config we used for the refresh.
-	let config = discover().await?;
-	let result = start_oauth_flow(&config, server_name).await?;
+	let config = discover(callback.to_string(), transport.is_some()).await?;
+	let result = start_oauth_flow_via(&config, server_name, transport).await?;
 
 	match result {
 		OAuthCallbackResult::Success { access_token, .. } => Ok(Some(access_token)),

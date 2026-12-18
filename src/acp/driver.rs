@@ -12,20 +12,19 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+use crate::mcp::oauth::browser;
 use crate::protocol::RunEvent;
 use anyhow::{Context, Result};
 use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::sync::Arc;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::Command;
 use tokio::sync::watch;
+use tokio::time::Duration;
 
-/// A started ACP agent answers `initialize` as soon as it knows its role, so one
-/// that stays silent or sends something else is given up on after this long.
-/// `session/new` has no limit of its own: it runs the role's dependency scripts, which
-/// may install for minutes, and starts the role's MCP servers, each within that server's
-/// `timeout_seconds`. The wait for it ends when the agent answers, exits or the run is
-/// cancelled.
-const ACP_HANDSHAKE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+/// Bound initialize, which does not start the peer's dependencies.
+const ACP_HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// `clientInfo.name` the ACP `initialize` of a delegated child carries. The child cannot tell an
 /// agent client from an IDE client otherwise, and it matches on this to learn it was delegated to.
@@ -232,7 +231,11 @@ async fn run_acp_peer(
 	.await?;
 	wait_for_response(&mut lines, 1, ACP_HANDSHAKE_TIMEOUT).await?;
 
+	let mut oauth = OAuthRelay::new(tap_run_id);
 	let mut new_session_params = acp_new_session_params(workdir);
+	if let Some(upstream) = &oauth.upstream {
+		new_session_params["_meta"][super::oauth::REDIRECT_META] = json!(upstream.redirect_uri.as_str());
+	}
 	if let Some(parent) = &plugin_parent {
 		crate::plugins::lifecycle::write_child_meta(&mut new_session_params, parent, &plugin_inherited);
 	}
@@ -251,7 +254,9 @@ async fn run_acp_peer(
 	)
 	.await?;
 
-	let session_resp = read_response(&mut lines, 2).await?;
+	let session_resp = oauth
+		.session_response(&mut lines, stdin.as_mut().expect("session creation keeps stdin open"))
+		.await?;
 	let session_id = session_resp.pointer("/result/sessionId").and_then(Value::as_str)
 		.ok_or_else(|| anyhow::anyhow!("No sessionId in session/new response"))?;
 	let session_id = session_id.to_string();
@@ -337,10 +342,16 @@ async fn run_acp_peer(
 				next_prompt = Some(prompt);
 				continue;
 			}
-			line = lines.next_line() => {
-				match line? {
-					Some(l) => l,
-					None => break,
+			input = oauth.next(&mut lines) => {
+				match input? {
+					PeerInput::Line(Some(line)) => line,
+					PeerInput::Line(None) => break,
+					PeerInput::OAuth(response) => {
+						if let Some(writer) = stdin.as_mut() {
+							oauth.reply(writer, response).await?;
+						}
+						continue;
+					}
 				}
 			}
 			_ = async {
@@ -494,6 +505,127 @@ async fn run_acp_peer(
 		crate::plugins::lifecycle::subagent_ended(parent, child_session_id.as_deref()).await;
 	}
 	result
+}
+
+/// These frames are consumed before any child update can reach a tap log or a model.
+struct OAuthRelay {
+	upstream: Option<Arc<browser::Transport>>,
+	via: Option<String>,
+	leases: HashMap<String, RelayedOAuth>,
+	tx: tokio::sync::mpsc::UnboundedSender<browser::Response>,
+	rx: tokio::sync::mpsc::UnboundedReceiver<browser::Response>,
+}
+
+struct RelayedOAuth {
+	session_id: String,
+	lease: browser::Lease,
+}
+
+enum PeerInput {
+	Line(Option<String>),
+	OAuth(browser::Response),
+}
+
+impl OAuthRelay {
+	fn new(via: Option<&str>) -> Self {
+		let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+		Self {
+			upstream: browser::current(),
+			via: via.map(str::to_string),
+			leases: HashMap::new(),
+			tx,
+			rx,
+		}
+	}
+
+	// session/new starts dependencies before it replies. Only individual OAuth
+	// attempts are timed; the enclosing exchange still handles cancellation.
+	async fn session_response<R: tokio::io::AsyncBufRead + Unpin>(
+		&mut self,
+		lines: &mut tokio::io::Lines<R>,
+		writer: &mut PeerWriter,
+	) -> Result<Value> {
+		if self.upstream.is_none() {
+			return read_response(lines, 2).await;
+		}
+		loop {
+			match self.next(lines).await? {
+				PeerInput::Line(Some(line)) => {
+					if let Some(response) = response_line(&line, 2) {
+						return response;
+					}
+				}
+				PeerInput::Line(None) => anyhow::bail!("Subprocess closed before response id=2"),
+				PeerInput::OAuth(response) => self.reply(writer, response).await?,
+			}
+		}
+	}
+
+	async fn next<R: tokio::io::AsyncBufRead + Unpin>(&mut self, lines: &mut tokio::io::Lines<R>) -> Result<PeerInput> {
+		loop {
+			tokio::select! {
+				biased;
+				response = self.rx.recv(), if self.upstream.is_some() => {
+					return Ok(PeerInput::OAuth(response.expect("relay owns a sender")));
+				}
+				line = lines.next_line() => {
+					let line = line?;
+					let Some(text) = &line else { return Ok(PeerInput::Line(None)); };
+					let Ok(msg) = serde_json::from_str::<Value>(text) else { return Ok(PeerInput::Line(line)); };
+					if msg.get("method").and_then(Value::as_str) != Some(super::oauth::EVENT_METHOD) {
+						return Ok(PeerInput::Line(line));
+					}
+					if let (Some(upstream), Some(params)) = (&self.upstream, msg.get("params")) {
+						if let Ok(event) = serde_json::from_value::<browser::Event>(params.clone()) {
+							match event {
+								browser::Event::OAuthRequest(mut request) => {
+									let child_id = request.session_id.clone();
+									let reply_session = child_id.clone();
+									let request_id = request.id.clone();
+									let tx = self.tx.clone();
+									if request.via.is_none() {
+										request.via.clone_from(&self.via);
+									}
+									if let Some(lease) = upstream.begin(request, Box::new(move |mut response| {
+										response.session_id = reply_session;
+										let _ = tx.send(response);
+									})) {
+										// begin rejects duplicate ids even across sibling peers.
+										self.leases.insert(request_id, RelayedOAuth {
+											session_id: child_id, lease,
+										});
+									}
+								}
+								browser::Event::OAuthResult { session_id, id, status } => {
+									if let std::collections::hash_map::Entry::Occupied(pending) = self.leases.entry(id) {
+										if pending.get().session_id == session_id {
+											pending.remove().lease.finish(status);
+										}
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+
+	async fn reply(&self, writer: &mut PeerWriter, response: browser::Response) -> Result<()> {
+		if self.leases.contains_key(&response.id) {
+			write_acp_request(
+				writer,
+				json!({
+					"jsonrpc": "2.0",
+					"id": format!("oauth:{}", response.id),
+					"method": super::oauth::RESPONSE_METHOD,
+					"params": response,
+				}),
+			)
+			.await?;
+		}
+		Ok(())
+	}
 }
 
 pub(crate) fn route_child_update(msg: &Value, tap_run_id: Option<&str>, websocket_tap: bool) {
@@ -779,29 +911,30 @@ where
 		let Some(line) = lines.next_line().await? else {
 			return Err(anyhow::anyhow!("Subprocess closed before response id={id}"));
 		};
-		if line.trim().is_empty() {
-			continue;
-		}
-		let msg: Value = match serde_json::from_str(&line) {
-			Ok(v) => v,
-			Err(_) => continue,
-		};
-		if msg.get("id").and_then(|i| i.as_u64()) == Some(id) {
-			if let Some(err) = msg.get("error") {
-				// `data` carries the agent's own explanation (e.g. which keys a
-				// agent is missing); `message` is only the JSON-RPC category.
-				let detail = err
-					.get("data")
-					.and_then(Value::as_str)
-					.or_else(|| err.get("message").and_then(Value::as_str));
-				return Err(match detail {
-					Some(detail) => anyhow::anyhow!("ACP error: {detail}"),
-					None => anyhow::anyhow!("ACP error: {err}"),
-				});
-			}
-			return Ok(msg);
+		if let Some(response) = response_line(&line, id) {
+			return response;
 		}
 	}
+}
+
+fn response_line(line: &str, id: u64) -> Option<Result<Value>> {
+	let msg = serde_json::from_str::<Value>(line).ok()?;
+	if msg.get("id").and_then(|i| i.as_u64()) == Some(id) {
+		if let Some(err) = msg.get("error") {
+			// `data` carries the agent's own explanation (e.g. which keys a
+			// agent is missing); `message` is only the JSON-RPC category.
+			let detail = err
+				.get("data")
+				.and_then(Value::as_str)
+				.or_else(|| err.get("message").and_then(Value::as_str));
+			return Some(Err(match detail {
+				Some(detail) => anyhow::anyhow!("ACP error: {detail}"),
+				None => anyhow::anyhow!("ACP error: {err}"),
+			}));
+		}
+		return Some(Ok(msg));
+	}
+	None
 }
 
 /// [`read_response`], given up on after `timeout`.

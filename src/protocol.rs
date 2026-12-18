@@ -36,6 +36,9 @@ pub const STREAM_RESUME_CAPABILITY: &str = "stream_resume_v1";
 /// frames, and a client that lists it in its bind `capabilities` answers them
 /// with `elicitation_response`. Without it, the session declines them.
 pub const ELICITATION_CAPABILITY: &str = "elicitation_v1";
+use crate::mcp::oauth::browser;
+pub use crate::mcp::oauth::browser::Response as OAuthResponseMessage;
+
 /// A client that lists it in its bind `capabilities` gets the slash commands a
 /// session can run in the bind ack's `commands`. Without it the ack has no such
 /// field, so older clients see the ack they always did.
@@ -89,6 +92,9 @@ pub struct SessionMessage {
 	/// Re-sent on each bind; they belong to whichever client owns the output.
 	#[serde(default, skip_serializing_if = "Vec::is_empty")]
 	pub capabilities: Vec<String>,
+	/// Trusted UI callback for dedicated browser OAuth.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub oauth_redirect_uri: Option<String>,
 }
 
 /// Where a client stopped reading a session's output.
@@ -362,6 +368,8 @@ pub enum ClientMessage {
 	Close(CloseMessage),
 	RunLog(RunLogMessage),
 	ElicitationResponse(ElicitationResponseMessage),
+	#[serde(rename = "oauth_response")]
+	OAuthResponse(OAuthResponseMessage),
 	Observe(ObserveMessage),
 }
 
@@ -388,7 +396,7 @@ impl ClientMessage {
 			ClientMessage::Close(c) => validate_request_id(&c.request_id)?,
 			ClientMessage::RunLog(c) => validate_request_id(&c.request_id)?,
 			ClientMessage::ElicitationResponse(c) => validate_request_id(&c.request_id)?,
-			ClientMessage::Observe(_) => {}
+			ClientMessage::OAuthResponse(_) | ClientMessage::Observe(_) => {}
 		}
 
 		match self {
@@ -399,6 +407,15 @@ impl ClientMessage {
 				crate::session::tap_runs::validate_run_id(&m.run_id)
 			}
 			ClientMessage::Session(m) => {
+				let oauth = m
+					.capabilities
+					.iter()
+					.any(|capability| capability == browser::CAPABILITY);
+				match &m.oauth_redirect_uri {
+					Some(uri) if oauth && browser::redirect_uri(uri).is_some() => {}
+					None if !oauth => {}
+					_ => return Err("oauth_v1 requires a valid oauth_redirect_uri (HTTPS or HTTP loopback)".into()),
+				}
 				if let Some(cwd) = &m.cwd {
 					if !Path::new(cwd).is_absolute() {
 						return Err("cwd must be an absolute path".to_string());
@@ -457,6 +474,8 @@ impl ClientMessage {
 				Ok(())
 			}
 
+			ClientMessage::OAuthResponse(m) if !m.valid() => Err("invalid OAuth response".into()),
+			ClientMessage::OAuthResponse(_) => Ok(()),
 			ClientMessage::Observe(m) => {
 				if m.sessions
 					.iter()
@@ -478,7 +497,7 @@ impl ClientMessage {
 			ClientMessage::Close(c) => c.request_id.as_deref(),
 			ClientMessage::RunLog(c) => c.request_id.as_deref(),
 			ClientMessage::ElicitationResponse(c) => c.request_id.as_deref(),
-			ClientMessage::Observe(_) => None,
+			ClientMessage::OAuthResponse(_) | ClientMessage::Observe(_) => None,
 		}
 	}
 
@@ -491,6 +510,7 @@ impl ClientMessage {
 			ClientMessage::Close(_) => "close",
 			ClientMessage::RunLog(_) => "run_log",
 			ClientMessage::ElicitationResponse(_) => "elicitation_response",
+			ClientMessage::OAuthResponse(_) => "oauth_response",
 			ClientMessage::Observe(_) => "observe",
 		}
 	}
@@ -504,6 +524,7 @@ impl ClientMessage {
 			ClientMessage::Close(c) => Some(c.session_id.as_str()),
 			ClientMessage::RunLog(c) => Some(c.session_id.as_str()),
 			ClientMessage::ElicitationResponse(c) => Some(c.session_id.as_str()),
+			ClientMessage::OAuthResponse(c) => Some(c.session_id.as_str()),
 			ClientMessage::Observe(_) => None,
 		}
 	}
@@ -855,6 +876,7 @@ pub(crate) fn server_capabilities() -> Vec<String> {
 		RUN_EVENTS_CAPABILITY,
 		STREAM_RESUME_CAPABILITY,
 		ELICITATION_CAPABILITY,
+		browser::CAPABILITY,
 		COMMANDS_CAPABILITY,
 		OBSERVE_CAPABILITY,
 	]

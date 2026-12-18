@@ -144,7 +144,7 @@ pub(crate) fn track(session_id: &str, id: &str, target: Target<'_>) {
 		tokio::spawn(context::with_session_id(session_id.clone(), async move {
 			loop {
 				tokio::time::sleep(Duration::from_secs(5)).await;
-				check(&session_id, Instant::now()).await;
+				check(&session_id, Instant::now());
 			}
 		}))
 	});
@@ -220,13 +220,11 @@ pub(crate) fn interval_text(period: Duration) -> String {
 	}
 }
 
-fn warning_text(id: &str, kind: Kind, entry: &Entry, tools: &[crate::mcp::McpFunction]) -> String {
+fn warning_text(id: &str, kind: Kind, entry: &Entry, (has_tap, has_monitor): (bool, bool)) -> String {
 	let label = entry.source.display_label();
 	let timeout = interval_text(entry.timeout);
 	let hold = interval_text(entry.hold);
 	let id = serde_json::json!(id);
-	let has_tap = tools.iter().any(|tool| tool.name == "tap");
-	let has_monitor = tools.iter().any(|tool| tool.name == "monitor");
 	let mut message = format!("{label} reached its configured time limit of {timeout}.");
 	if has_tap {
 		message.push_str(&format!(
@@ -260,21 +258,11 @@ fn warning_text(id: &str, kind: Kind, entry: &Entry, tools: &[crate::mcp::McpFun
 	message
 }
 
-async fn check(session_id: &SessionId, now: Instant) {
-	let warning_due = SESSIONS.lock().unwrap().get(session_id).is_some_and(|session| {
-		session
-			.jobs
-			.values()
-			.any(|entry| matches!(entry.phase, Phase::Running(Some(deadline)) if now >= deadline))
-	});
-	let tools = if warning_due {
-		match context::get_session_config(session_id) {
-			Some(config) => crate::mcp::get_available_functions(&config).await,
-			None => Vec::new(),
-		}
-	} else {
-		Vec::new()
-	};
+pub(crate) fn check(session_id: &SessionId, now: Instant) {
+	let tools = context::get_session_config(session_id)
+		.as_ref()
+		.map(crate::mcp::job_timeout_tools)
+		.unwrap_or_default();
 	let mut expired = Vec::new();
 	{
 		let mut sessions = SESSIONS.lock().unwrap();
@@ -291,7 +279,7 @@ async fn check(session_id: &SessionId, now: Instant) {
 						session_id,
 						InboxMessage {
 							source: entry.source.clone(),
-							content: warning_text(id, *kind, entry, &tools),
+							content: warning_text(id, *kind, entry, tools),
 						},
 						receipt,
 					);

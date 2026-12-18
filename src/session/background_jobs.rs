@@ -391,7 +391,7 @@ pub(crate) fn expire_job(session_id: &str, key: &str, now: std::time::Instant) {
 		|resource| !resource.task && job_timeout::take_expired(session_id, key, Kind::BackgroundJob, now),
 		job_timeout::RELEASED,
 		Some(&resource_tag),
-		None,
+		Delivery::Text,
 	);
 }
 
@@ -525,7 +525,7 @@ pub(crate) fn deliver_for_session(session_id: &str, uri: &str, body: &str, claim
 		|watched| watched.registration == claim.registration,
 		body,
 		Some(open_tag),
-		None,
+		Delivery::Text,
 	)
 }
 
@@ -548,14 +548,32 @@ pub(crate) fn deliver_async_call_for_session(
 		|watched| watched.registration == claim.registration,
 		body,
 		Some(open_tag),
-		Some(result),
+		Delivery::Result(result),
 	)
 }
 
 /// Bank a resource once its update has arrived, without queueing a delivery.
 /// Returns true if it was watched.
 pub fn complete_for_session(session_id: &str, uri: &str, body: &str) -> bool {
-	finalize_for_session(session_id, uri, |_| true, body, None, None)
+	finalize_for_session(session_id, uri, |_| true, body, None, Delivery::Text)
+}
+
+pub(crate) fn deliver_cancel_attempt_for_session(session_id: &str, uri: &str, claim: Claim) -> bool {
+	let open_tag = format!("<background_job task=\"{uri}\"{DELIVERY_ERROR_ATTR}>");
+	finalize_for_session(
+		session_id,
+		uri,
+		|watched| watched.registration == claim.registration,
+		"stopped on request; the server was asked to cancel it",
+		Some(&open_tag),
+		Delivery::CancelAttempted,
+	)
+}
+
+enum Delivery<'a> {
+	Text,
+	Result(&'a CallToolResult),
+	CancelAttempted,
 }
 
 /// Finish one registration under the registry lock: `admit` revalidates that the
@@ -571,7 +589,7 @@ fn finalize_for_session(
 	admit: impl Fn(&WatchedResource) -> bool,
 	body: &str,
 	open_tag: Option<&str>,
-	content: Option<&CallToolResult>,
+	delivery: Delivery<'_>,
 ) -> bool {
 	let mut guard = WATCHED.write().unwrap();
 	let Some(jobs) = guard.as_mut().and_then(|registry| registry.get_mut(session_id)) else {
@@ -580,15 +598,14 @@ fn finalize_for_session(
 	let Some(resource) = jobs.get(uri).filter(|resource| admit(resource)) else {
 		return false;
 	};
-	let timeout_tag;
-	let (body, open_tag) = if resource.timed_out && content.is_none() {
-		timeout_tag = format!("<background_job task=\"{uri}\"{DELIVERY_ERROR_ATTR}>");
-		(
-			"Octomind requested cancellation because the job's time limit passed without an extension. Octomind did not confirm that the server stopped the job.",
-			Some(timeout_tag.as_str()),
-		)
+	let body = if resource.timed_out && matches!(delivery, Delivery::CancelAttempted) {
+		"Octomind requested cancellation because the job's time limit passed without an extension. Octomind did not confirm that the server stopped the job."
 	} else {
-		(body, open_tag)
+		body
+	};
+	let content = match delivery {
+		Delivery::Result(result) => Some(result),
+		_ => None,
 	};
 	if let Some(open_tag) = open_tag {
 		crate::session::inbox::push_inbox_message_for_session(

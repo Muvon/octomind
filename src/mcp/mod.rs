@@ -557,6 +557,34 @@ fn allowed_tools_for(server: &crate::config::McpServerConfig) -> Vec<String> {
 	allowed
 }
 
+/// Built-in tap and monitor permissions for a session's resolved configuration.
+pub(crate) fn job_timeout_tools(config: &crate::config::Config) -> (bool, bool) {
+	use crate::session::context;
+	if context::current_session_mode().readonly
+		|| context::current_session_id().is_some_and(|sid| {
+			context::get_dynamic_server_for_session(&sid, "orchestration").is_some_and(|(_, enabled)| !enabled)
+		}) {
+		return (false, false);
+	}
+	let Some(server) = config
+		.mcp
+		.servers
+		.iter()
+		.find(|server| server.connection_type() == McpConnectionType::Builtin && server.name() == "orchestration")
+	else {
+		return (false, false);
+	};
+	let allowed = allowed_tools_for(server);
+	let permits = |tool| {
+		is_tool_allowed_by_patterns(tool, &allowed)
+			&& config
+				.authored_grants
+				.as_ref()
+				.is_none_or(|grants| grants.get(tool).is_some_and(|owner| owner == server.name()))
+	};
+	(permits("tap"), permits("monitor"))
+}
+
 /// Whether the calling session may call `shell` on `server` right now.
 pub fn shell_granted(server: &crate::config::McpServerConfig) -> bool {
 	// An enabled dynamic server exposes exactly its stored (already filtered)

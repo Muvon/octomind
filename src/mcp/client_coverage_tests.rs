@@ -2011,6 +2011,82 @@ async fn session_task_errors_reach_the_inbox_flagged() {
 	disconnect(&name);
 }
 
+#[tokio::test]
+async fn job_timeout_preserves_a_failed_poll_response_that_wins_the_race() {
+	use crate::session::{background_jobs, context, inbox, job_timeout};
+	use std::time::Instant;
+
+	let name = unique_server("job-timeout-terminal");
+	let peer = serve_in_memory(&name);
+	let server = stdin_config(&name, "unused", Vec::new(), 5);
+	let cancels = StdArc::new(AtomicUsize::new(0));
+	let counter = cancels.clone();
+	let responder = spawn_responder(peer.outgoing, peer.incoming, move |request| match request {
+		ClientRequest::GetTaskRequest(request) => {
+			let id = request.params.task_id;
+			let error = serde_json::json!({"code": -32603, "message": "server failure won the race"});
+			Some(ServerResult::GetTaskResult(GetTaskResult::new(DetailedTask::new(
+				Task::new(&id, TaskStatus::Failed, "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z"),
+				TaskPayload::Failed {
+					error: error.as_object().unwrap().clone(),
+				},
+			))))
+		}
+		ClientRequest::CancelTaskRequest(_) => {
+			counter.fetch_add(1, Ordering::SeqCst);
+			Some(ServerResult::task_ack(()))
+		}
+		_ => None,
+	});
+
+	let sid = name.clone();
+	context::with_session_id(sid.clone(), async {
+		let mut config: crate::config::Config =
+			toml::from_str(include_str!("../../config-templates/default.toml")).unwrap();
+		config.jobs.hold_seconds = 0;
+		context::set_session_config(&sid, &config);
+		inbox::init_inbox_for_session();
+		job_timeout::init_for_session(&sid);
+		let key = "job";
+		let (stop, claim) = background_jobs::register_async_call_for_session(&sid, &name, key, "work", "tool", "call");
+		job_timeout::check(&sid, Instant::now() + Duration::from_secs(config.jobs.timeout_seconds));
+		assert_eq!(inbox::drain_inbox_batch().len(), 1);
+
+		let mut poll_stop = Some(stop.clone());
+		let outcome = tokio::time::timeout(
+			WAIT,
+			drive_task(
+				StdArc::new(peer.service),
+				&server,
+				CreateTaskResult::new(working_task("server-task")),
+				&mut poll_stop,
+				|state| {
+					assert_eq!(state.status, TaskStatus::Failed);
+					// The reply has won select!, but expiry signals before finalization.
+					job_timeout::check(&sid, Instant::now());
+					assert!(*stop.borrow());
+				},
+				|| false,
+			),
+		)
+		.await
+		.unwrap();
+
+		assert!(deliver_task_outcome(&sid, key, claim, outcome));
+		let result = background_jobs::take_async_result_for_session(&sid, key).unwrap();
+		let expected = "MCP task 'server-task' failed: {\"code\":-32603,\"message\":\"server failure won the race\"}";
+		assert!(result.is_error());
+		assert_eq!(result.extract_content(), expected);
+		let messages = inbox::drain_inbox_batch();
+		assert_eq!(messages.len(), 1);
+		assert!(messages[0].content.contains(expected));
+		assert_eq!(cancels.load(Ordering::SeqCst), 0);
+	})
+	.await;
+	responder.abort();
+	context::cleanup_session(&sid);
+}
+
 /// The poller records each polled status message, and a stop request (what
 /// `monitor` stop sends) cancels the task on the server and still ends the job
 /// with a flagged outcome.

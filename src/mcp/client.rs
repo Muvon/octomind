@@ -1466,12 +1466,6 @@ async fn wait_stop(stop: &mut Option<tokio::sync::watch::Receiver<bool>>) -> Sto
 	}
 }
 
-/// True for a poller that ended because its registry entry was dropped — not a
-/// cancellation, and the task was left alone.
-fn is_released(error: &anyhow::Error) -> bool {
-	matches!(error.downcast_ref::<Stop>(), Some(Stop::Released))
-}
-
 /// End the poller for a stop signal: an explicit stop cancels the task on the
 /// server once; a released entry ends the polling without touching the task.
 async fn end_for_stop(stop: Stop, service: &McpService, server: &McpServerConfig, task_id: &str) -> anyhow::Error {
@@ -1482,7 +1476,7 @@ async fn end_for_stop(stop: Stop, service: &McpService, server: &McpServerConfig
 				service.peer().cancel_task(CancelTaskParams::new(task_id.to_string())),
 			)
 			.await;
-			anyhow::Error::new(crate::session::cancellation::Cancelled)
+			anyhow::Error::new(Stop::Requested)
 		}
 		Stop::Released => anyhow::Error::new(Stop::Released),
 	}
@@ -1704,72 +1698,7 @@ fn background_task(
 				},
 			)
 			.await;
-			let stopped = stop.as_ref().is_some_and(|stop| *stop.borrow());
-			// The whole result travels with the delivery: a model that waits for
-			// the call gets its structured content as it would have on time.
-			let (body, is_error, whole) = match outcome {
-				Ok(result) => {
-					let body = result
-						.content
-						.iter()
-						.filter_map(|block| block.as_text().map(|text| text.text.as_str()))
-						.collect::<Vec<_>>()
-						.join("\n");
-					(body, result.is_error == Some(true), Some(result))
-				}
-				// The entry is gone — completed elsewhere, replaced — so there is
-				// nobody to deliver to and nothing to cancel.
-				Err(error) if is_released(&error) => return,
-				Err(_) if stopped => (
-					"stopped on request; the server was asked to cancel it".to_string(),
-					true,
-					None,
-				),
-				Err(error) if crate::session::cancellation::is_cancelled(&error) => {
-					("the server cancelled the task".to_string(), true, None)
-				}
-				Err(error) => {
-					let loss = if let Some(TrackingLost(why)) = error.downcast_ref::<TrackingLost>() {
-						Some(TrackingLoss::Unreachable(why.clone()))
-					} else {
-						error.downcast_ref::<TaskForgotten>().map(|forgotten| {
-							TrackingLoss::Forgotten(format!("MCP task '{}': {}", forgotten.task_id, forgotten.message))
-						})
-					};
-					match loss {
-						// Not the task's outcome: nobody can observe it any more, and the
-						// result says so rather than passing for a failure.
-						Some(loss) => {
-							if !background_jobs::tracking_lost_for_session(&session_id, &key, true, registration, &loss)
-							{
-								crate::log_debug!(
-									"task {}: registration replaced before tracking was lost; dropping the result",
-									key
-								);
-							}
-							return;
-						}
-						None => (format!("{error:#}"), true, None),
-					}
-				}
-			};
-			let error = if is_error {
-				background_jobs::DELIVERY_ERROR_ATTR
-			} else {
-				""
-			};
-			let open_tag = format!("<background_job task=\"{key}\"{error}>");
-			let delivered = match whole {
-				Some(result) => background_jobs::deliver_async_call_for_session(
-					&session_id,
-					&key,
-					&body,
-					registration,
-					&open_tag,
-					&result,
-				),
-				None => background_jobs::deliver_for_session(&session_id, &key, &body, registration, &open_tag),
-			};
+			let delivered = deliver_task_outcome(&session_id, &key, registration, outcome);
 			if !delivered {
 				crate::log_debug!(
 					"task {}: registration replaced before its outcome; dropping the result",
@@ -1780,6 +1709,73 @@ fn background_task(
 	));
 
 	rmcp::model::CallToolResult::success(vec![rmcp::model::ContentBlock::text(notice)])
+}
+
+fn deliver_task_outcome(
+	session_id: &str,
+	key: &str,
+	registration: crate::session::background_jobs::Claim,
+	outcome: Result<rmcp::model::CallToolResult>,
+) -> bool {
+	use crate::session::background_jobs;
+
+	// The whole result travels with the delivery: a model that waits for
+	// the call gets its structured content as it would have on time.
+	let (body, is_error, whole) = match outcome {
+		Ok(result) => {
+			let body = result
+				.content
+				.iter()
+				.filter_map(|block| block.as_text().map(|text| text.text.as_str()))
+				.collect::<Vec<_>>()
+				.join("\n");
+			(body, result.is_error == Some(true), Some(result))
+		}
+		// The entry is gone — completed elsewhere, replaced — so there is
+		// nobody to deliver to and nothing to cancel.
+		Err(error) if error.downcast_ref::<Stop>() == Some(&Stop::Released) => return true,
+		Err(error) if error.downcast_ref::<Stop>() == Some(&Stop::Requested) => {
+			return background_jobs::deliver_cancel_attempt_for_session(session_id, key, registration);
+		}
+		Err(error) if crate::session::cancellation::is_cancelled(&error) => {
+			("the server cancelled the task".to_string(), true, None)
+		}
+		Err(error) => {
+			let loss = if let Some(TrackingLost(why)) = error.downcast_ref::<TrackingLost>() {
+				Some(TrackingLoss::Unreachable(why.clone()))
+			} else {
+				error.downcast_ref::<TaskForgotten>().map(|forgotten| {
+					TrackingLoss::Forgotten(format!("MCP task '{}': {}", forgotten.task_id, forgotten.message))
+				})
+			};
+			match loss {
+				// Not the task's outcome: nobody can observe it any more, and the
+				// result says so rather than passing for a failure.
+				Some(loss) => {
+					if !background_jobs::tracking_lost_for_session(session_id, key, true, registration, &loss) {
+						crate::log_debug!(
+							"task {}: registration replaced before tracking was lost; dropping the result",
+							key
+						);
+					}
+					return true;
+				}
+				None => (format!("{error:#}"), true, None),
+			}
+		}
+	};
+	let error = if is_error {
+		background_jobs::DELIVERY_ERROR_ATTR
+	} else {
+		""
+	};
+	let open_tag = format!("<background_job task=\"{key}\"{error}>");
+	match whole {
+		Some(result) => {
+			background_jobs::deliver_async_call_for_session(session_id, key, &body, registration, &open_tag, &result)
+		}
+		None => background_jobs::deliver_for_session(session_id, key, &body, registration, &open_tag),
+	}
 }
 
 /// Open a `subscriptions/listen` stream (MCP 2026-07-28) for every resource
@@ -2002,7 +1998,15 @@ pub async fn call_tool(
 						call,
 					));
 				}
-				return drive_task(service, server, task, &mut cancellation_token, |_| {}, || true).await;
+				return drive_task(service, server, task, &mut cancellation_token, |_| {}, || true)
+					.await
+					.map_err(|error| {
+						if error.downcast_ref::<Stop>() == Some(&Stop::Requested) {
+							anyhow::Error::new(crate::session::cancellation::Cancelled)
+						} else {
+							error
+						}
+					});
 			}
 			CallToolResponse::InputRequired(result) => {
 				let had_requests = result

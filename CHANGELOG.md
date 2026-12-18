@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.81.0] - 2026-12-18
+
+Browser-mediated OAuth is now supported for MCP, and development, architecture, and SIGHUP configuration reload documentation has been updated.
+
+### ✨ New Features & Enhancements
+
+- **oauth**: support browser-mediated MCP OAuth `f1c07704`
+
+### 📚 Documentation & Examples
+
+- **dev-docs**: rework development and architecture guidance `61065f20`
+- **config**: document SIGHUP configuration reloads `ee8f603c`
+
 ## [0.80.2] - 2026-12-17
 
 Configuration can now be reloaded by sending the process SIGHUP.

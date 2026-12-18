@@ -857,6 +857,73 @@ async fn test_run_jsonl_format() {
 	);
 }
 
+#[cfg(unix)]
+#[tokio::test]
+async fn sighup_reload_rejection_reaches_cli_stderr_with_or_without_tracing() {
+	use tokio::io::{AsyncBufReadExt, BufReader};
+
+	let stub_url = spawn_openai_stub().await;
+	for rust_log in [Some("off"), None] {
+		let home = tempfile::tempdir().expect("temp home");
+		write_sandbox_config(home.path());
+		let mut command = tokio::process::Command::from(octomind_cmd(home.path(), &stub_url));
+		match rust_log {
+			Some(value) => command.env("RUST_LOG", value),
+			None => command.env_remove("RUST_LOG"),
+		};
+		let mut child = command
+			.args(["run", "--daemon", "--format", "jsonl"])
+			.stdin(Stdio::piped())
+			.stdout(Stdio::piped())
+			.stderr(Stdio::piped())
+			.kill_on_drop(true)
+			.spawn()
+			.expect("spawn octomind run");
+		child
+			.stdin
+			.take()
+			.expect("CLI stdin")
+			.write_all(b"answer with the marker\n")
+			.await
+			.expect("write prompt");
+		let mut stdout = BufReader::new(child.stdout.take().unwrap()).lines();
+		tokio::time::timeout(std::time::Duration::from_secs(15), async {
+			while let Some(line) = stdout.next_line().await.expect("read CLI stdout") {
+				if line.contains(MARKER) {
+					return;
+				}
+			}
+			panic!("CLI exited before responding");
+		})
+		.await
+		.expect("CLI responded before SIGHUP");
+
+		let fragment = home.path().join(".local/share/octomind/config/reload.toml");
+		std::fs::write(fragment, "max_session_tokens_threshold = 1\n").expect("write restart-only setting");
+		assert!(tokio::process::Command::new("kill")
+			.args(["-HUP", &child.id().expect("CLI PID").to_string()])
+			.status()
+			.await
+			.expect("signal CLI")
+			.success());
+		let mut stderr = BufReader::new(child.stderr.take().unwrap()).lines();
+		tokio::time::timeout(std::time::Duration::from_secs(10), async {
+			while let Some(line) = stderr.next_line().await.unwrap() {
+				if line
+					.contains("SIGHUP: configuration reload rejected; restart required (max_session_tokens_threshold)")
+				{
+					return;
+				}
+				assert!(!line.contains("SIGHUP"), "unexpected SIGHUP diagnostic: {line}");
+			}
+			panic!("CLI exited without reporting rejection with RUST_LOG={rust_log:?}");
+		})
+		.await
+		.unwrap_or_else(|_| panic!("no SIGHUP rejection on stderr with RUST_LOG={rust_log:?}"));
+		child.kill().await.expect("stop daemon");
+	}
+}
+
 /// `--format jsonl` reserves stdout for JSON events: every non-empty line must
 /// parse, whatever human notices the run printed along the way.
 fn assert_stdout_is_jsonl(stdout: &str, stderr: &str) {

@@ -47,6 +47,16 @@ impl std::fmt::Debug for ManifestOverlay {
 	}
 }
 
+fn report_reload_rejection(message: &str) {
+	if crate::logging::tracing_setup::is_structured_output_mode() {
+		crate::log_error!(message);
+	} else {
+		use colored::Colorize;
+		// CLI rejections must stay visible even when RUST_LOG filters out errors.
+		crate::eprintln!("{}", message.bright_red());
+	}
+}
+
 #[cfg(unix)]
 pub fn listen(config: &mut Config, overrides: Vec<String>) -> anyhow::Result<()> {
 	use tokio::signal::unix::{signal, SignalKind};
@@ -67,11 +77,13 @@ pub fn listen(config: &mut Config, overrides: Vec<String>) -> anyhow::Result<()>
 				Ok(Ok(candidate)) => {
 					let accepted = sender.borrow().1.clone();
 					if let Some(reason) = restart_required(&accepted, &candidate) {
-						crate::log_error!("SIGHUP: configuration reload rejected; restart required ({})", reason);
+						report_reload_rejection(&format!(
+							"SIGHUP: configuration reload rejected; restart required ({reason})"
+						));
 						continue;
 					}
 					if !changed_models_have_credentials(&accepted, &candidate) {
-						crate::log_error!(
+						report_reload_rejection(
 							"SIGHUP: configuration reload rejected; changed model selection failed local provider credential validation"
 						);
 						continue;
@@ -85,8 +97,8 @@ pub fn listen(config: &mut Config, overrides: Vec<String>) -> anyhow::Result<()>
 					}
 				}
 				// Parse/validation diagnostics can contain config values or entire lines.
-				_ => crate::log_error!(
-					"SIGHUP: configuration reload rejected; check configuration files and launch overrides"
+				_ => report_reload_rejection(
+					"SIGHUP: configuration reload rejected; check configuration files and launch overrides",
 				),
 			}
 		}
@@ -191,8 +203,8 @@ impl Config {
 					merged
 				}
 				Err(_) => {
-					crate::log_error!(
-						"SIGHUP: could not apply the pinned role overlay; retaining its previous configuration"
+					report_reload_rejection(
+						"SIGHUP: could not apply the pinned role overlay; retaining its previous configuration",
 					);
 					return None;
 				}

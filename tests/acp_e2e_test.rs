@@ -174,6 +174,7 @@ impl AcpClient {
 			.env("OCTOMIND_DATA_DIR", home.join(".local/share/octomind"))
 			.env("OLLAMA_API_URL", stub_url)
 			.env("DO_NOT_TRACK", "1")
+			.env_remove("RUST_LOG")
 			.current_dir(home)
 			.arg("acp")
 			.stdin(Stdio::piped())
@@ -511,7 +512,7 @@ async fn test_acp_initialize_new_session_prompt() {
 	}
 }
 
-// Unix-only: the ACP process must report reloads on stderr and keep serving JSON-RPC.
+// Unix-only: reload diagnostics go to the ACP log; adoption appears in the session stream.
 #[cfg(unix)]
 #[tokio::test]
 async fn sighup_reloads_the_model_for_an_existing_acp_session() {
@@ -529,22 +530,47 @@ async fn sighup_reloads_the_model_for_an_existing_acp_session() {
 	let prompt = |text| json!({"sessionId": session["sessionId"], "prompt": [{"type": "text", "text": text}]});
 	client.request("session/prompt", prompt("before reload")).await;
 
-	let fragment = home.path().join(".local/share/octomind/config/model.toml");
-	std::fs::write(fragment, "[model]\nname = \"ollama:fake-reloaded\"\n").expect("write model fragment");
-	assert!(tokio::process::Command::new("kill")
-		.args(["-HUP", &client.child.id().expect("ACP PID").to_string()])
-		.status()
+	let data = home.path().join(".local/share/octomind");
+	let fragment = data.join("config/reload.toml");
+	let log = data.join("logs/acp-debug.log");
+	for (settings, message) in [
+		(
+			"max_session_tokens_threshold = 1\n",
+			"SIGHUP: configuration reload rejected; restart required (max_session_tokens_threshold)",
+		),
+		(
+			"[model]\nname = \"ollama:fake-reloaded\"\n",
+			"SIGHUP: configuration reloaded",
+		),
+	] {
+		std::fs::write(&fragment, settings).expect("write config fragment");
+		assert!(tokio::process::Command::new("kill")
+			.args(["-HUP", &client.child.id().expect("ACP PID").to_string()])
+			.status()
+			.await
+			.expect("signal ACP process")
+			.success());
+		tokio::time::timeout(Duration::from_secs(10), async {
+			while !std::fs::read_to_string(&log).expect("read ACP log").contains(message) {
+				tokio::time::sleep(Duration::from_millis(20)).await;
+			}
+		})
 		.await
-		.expect("signal ACP process")
-		.success());
-	tokio::time::timeout(Duration::from_secs(10), async {
-		while !client.stderr_dump().contains("SIGHUP: configuration reloaded") {
-			tokio::time::sleep(Duration::from_millis(20)).await;
-		}
-	})
-	.await
-	.unwrap_or_else(|_| panic!("ACP failed to report reload: {}", client.stderr_dump()));
-	client.request("session/prompt", prompt("after reload")).await;
+		.unwrap_or_else(|_| panic!("ACP log missing {message}: {:?}", std::fs::read_to_string(&log)));
+		let stderr = client.stderr_dump();
+		assert!(!stderr.contains(message), "unexpected ACP stderr: {stderr}");
+	}
+	let (_, updates) = client.request("session/prompt", prompt("after reload")).await;
+	assert!(
+		updates.iter().any(|notification| {
+			let params = &notification["params"];
+			let update = &params["update"];
+			params["sessionId"] == session["sessionId"]
+				&& update["sessionUpdate"] == "agent_thought_chunk"
+				&& update["content"]["text"] == "config reloaded; model: ollama:fake-reloaded\n"
+		}),
+		"missing session-scoped reload notice: {updates:?}"
+	);
 
 	let requests = captured.lock().expect("captured requests");
 	assert_eq!(requests.first().expect("first request")["model"], "fake-model");

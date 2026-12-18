@@ -55,7 +55,18 @@ async fn schema_session_keeps_its_profile_until_a_compatible_reload() {
 	candidate.model_profile.max_tokens += 1;
 	sender.send_replace((1, std::sync::Arc::new(candidate.clone())));
 	let rejected = startup.reloaded("assistant").expect("incompatible snapshot");
-	session.adopt_reload(&rejected);
+	let outcome = session.adopt_reload(&rejected);
+	assert_eq!(
+		outcome,
+		ReloadOutcome::Retained {
+			model: "openai:gpt-4.1".into(),
+			reason: ReloadModelRejection::Schema,
+		}
+	);
+	assert_eq!(
+		outcome.notice_text().as_deref(),
+		Some("warning: config reloaded; keeping openai:gpt-4.1 (JSON schema cannot be enforced)")
+	);
 	assert_eq!(session.get_effective_model(), previous.model.as_str());
 	assert_eq!(session.model_profile(&rejected), previous);
 
@@ -63,7 +74,17 @@ async fn schema_session_keeps_its_profile_until_a_compatible_reload() {
 	let expected = candidate.get_model_profile_for_role("assistant");
 	sender.send_replace((2, std::sync::Arc::new(candidate)));
 	let recovered = rejected.reloaded("assistant").expect("compatible snapshot");
-	session.adopt_reload(&recovered);
+	let outcome = session.adopt_reload(&recovered);
+	assert_eq!(
+		outcome,
+		ReloadOutcome::Adopted {
+			new_model: Some("anthropic:claude-sonnet-4-6".into()),
+		}
+	);
+	assert_eq!(
+		outcome.notice_text().as_deref(),
+		Some("config reloaded; model: anthropic:claude-sonnet-4-6")
+	);
 	assert_eq!(session.get_effective_model(), expected.model.as_str());
 	assert_eq!(session.model_profile(&recovered), expected);
 }
@@ -96,7 +117,18 @@ async fn reload_retains_profile_without_replacement_credentials_and_recovers() {
 	candidate.skills.auto_validation = !startup.skills.auto_validation;
 	sender.send_replace((1, std::sync::Arc::new(candidate.clone())));
 	let rejected = startup.reloaded("assistant").expect("credentialless snapshot");
-	crate::session::context::with_session_id_sync(id.clone(), || session.adopt_reload(&rejected));
+	let outcome = crate::session::context::with_session_id_sync(id.clone(), || session.adopt_reload(&rejected));
+	assert_eq!(
+		outcome,
+		ReloadOutcome::Retained {
+			model: "ollama:before".into(),
+			reason: ReloadModelRejection::Credentials,
+		}
+	);
+	assert_eq!(
+		outcome.notice_text().as_deref(),
+		Some("warning: config reloaded; keeping ollama:before (provider credential validation failed)")
+	);
 	assert_eq!(session.get_effective_model(), previous.model);
 	assert_eq!(session.model_profile(&rejected), previous);
 	let registered = crate::session::context::get_session_config(&id).expect("other settings adopted");
@@ -115,9 +147,37 @@ async fn reload_retains_profile_without_replacement_credentials_and_recovers() {
 	let expected = candidate.get_model_profile_for_role("assistant");
 	sender.send_replace((3, std::sync::Arc::new(candidate)));
 	let same_model = recovered.reloaded("assistant").expect("same-model snapshot");
-	crate::session::context::with_session_id_sync(id.clone(), || session.adopt_reload(&same_model));
+	let outcome = crate::session::context::with_session_id_sync(id.clone(), || session.adopt_reload(&same_model));
+	assert_eq!(outcome, ReloadOutcome::Adopted { new_model: None });
+	assert_eq!(outcome.notice_text().as_deref(), Some("config reloaded"));
 	assert_eq!(session.model_profile(&same_model), expected);
 	crate::session::context::cleanup_session(&id);
+}
+
+#[cfg(unix)]
+#[test]
+fn reload_already_seen_has_no_outcome_notice() {
+	let mut config = test_config();
+	let candidate = std::sync::Arc::new(config.clone());
+	let sender = crate::config::reload::tests::reload_channel(&mut config);
+	let mut session = ChatSession::new(ChatSessionParams {
+		name: "repeated-reload".into(),
+		profile: config.get_model_profile_for_role("assistant"),
+		role: "assistant".into(),
+	});
+	session.reload_profile = Some((0, Default::default()));
+	sender.send_replace((1, candidate));
+
+	crate::session::context::with_session_id_sync("repeated-reload".into(), || {
+		assert_eq!(
+			session.refresh_config(&mut config),
+			ReloadOutcome::Adopted { new_model: None }
+		);
+		let outcome = session.adopt_reload(&config);
+		assert_eq!(outcome, ReloadOutcome::Unchanged);
+		assert_eq!(outcome.notice_text(), None);
+	});
+	crate::session::context::cleanup_session(&"repeated-reload".into());
 }
 
 fn message(role: &str, content: &str) -> crate::session::Message {

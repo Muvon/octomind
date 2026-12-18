@@ -434,6 +434,19 @@ fn failed_tool_result_marks_failed_and_falls_back_to_string_output() {
 }
 
 #[test]
+fn config_reload_notification_is_a_session_scoped_thought() {
+	let notice = reload_notification("s", "config reloaded; model: ollama:next".into());
+	assert_eq!(notice.session_id.to_string(), "s");
+	match notice.update {
+		SessionUpdate::AgentThoughtChunk(chunk) => match chunk.content {
+			ContentBlock::Text(text) => assert_eq!(text.text, "config reloaded; model: ollama:next\n"),
+			other => panic!("expected text, got {other:?}"),
+		},
+		other => panic!("expected an agent thought, got {other:?}"),
+	}
+}
+
+#[test]
 fn messages_without_an_acp_equivalent_are_dropped() {
 	// Cost is reported through a separate channel; status/skill have no
 	// session-update shape — all must translate to None, never panic.

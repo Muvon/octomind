@@ -67,21 +67,27 @@ pub fn listen(config: &mut Config, overrides: Vec<String>) -> anyhow::Result<()>
 				Ok(Ok(candidate)) => {
 					let accepted = sender.borrow().1.clone();
 					if let Some(reason) = restart_required(&accepted, &candidate) {
-						eprintln!("SIGHUP: configuration reload rejected; restart required ({reason})");
+						crate::log_error!("SIGHUP: configuration reload rejected; restart required ({})", reason);
 						continue;
 					}
 					if !changed_models_have_credentials(&accepted, &candidate) {
-						eprintln!(
+						crate::log_error!(
 							"SIGHUP: configuration reload rejected; changed model selection failed local provider credential validation"
 						);
 						continue;
 					}
 					generation += 1;
 					sender.send_replace((generation, Arc::new(candidate)));
-					eprintln!("SIGHUP: configuration reloaded");
+					use crate::logging::tracing_setup::{is_structured_output_mode, is_tracing_initialized};
+					if is_structured_output_mode() && is_tracing_initialized() {
+						// This task has no session config for log_info! to consult.
+						tracing::info!("SIGHUP: configuration reloaded");
+					}
 				}
 				// Parse/validation diagnostics can contain config values or entire lines.
-				_ => eprintln!("SIGHUP: configuration reload rejected; check configuration files and launch overrides"),
+				_ => crate::log_error!(
+					"SIGHUP: configuration reload rejected; check configuration files and launch overrides"
+				),
 			}
 		}
 	});
@@ -185,7 +191,9 @@ impl Config {
 					merged
 				}
 				Err(_) => {
-					eprintln!("SIGHUP: could not apply the pinned role overlay; retaining its previous configuration");
+					crate::log_error!(
+						"SIGHUP: could not apply the pinned role overlay; retaining its previous configuration"
+					);
 					return None;
 				}
 			};

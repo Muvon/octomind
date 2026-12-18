@@ -228,9 +228,9 @@ kill -HUP <pid>
 Interactive and daemon `octomind run`, `octomind acp`, and `octomind server`
 read the original config directory in the usual merge order, with the original
 `-c` overrides. Reload does not create or migrate files or reread `.env`.
-Use the process's stderr (or service logs) to confirm success or rejection. A
-rejection leaves the last accepted config active; correct the files and signal
-again. Changed default and configured role models, new or changed `[taps]`
+If the process rejects a reload, it reports the reason on stderr or in service logs
+and keeps the last accepted config active. Correct the files and signal again.
+Changed default and configured role models, new or changed `[taps]`
 model overrides, and new or changed explicit compression models (`[compression.model]`
 `name`) must pass the same local credential check as a new session. Removing a tap
 or explicit compression model override requires a restart because it can expose a
@@ -242,6 +242,13 @@ The same process keeps running, and existing sessions and WebSocket connections
 stay open. New sessions and the next request or inbox turn use accepted changes
 such as model defaults, request limits and configured commands. In-flight turns
 keep their config.
+
+An existing session shows a notice when it applies the reload, not when the signal
+arrives. The CLI writes it to stderr; JSONL and WebSocket send a `status` frame,
+and ACP sends an agent thought update. The notice names the new model if it changed,
+or the model kept and why if the session could not switch. In the CLI, that warning
+is highlighted in yellow when color is enabled.
+
 Existing transcripts keep their initial system and welcome messages. Explicit
 session model choices (including `--model` and `/model`) and models restored
 from disk are preserved, as are WebSocket `/loglevel` overrides (including across

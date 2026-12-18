@@ -1401,7 +1401,19 @@ async fn websocket_reload_keeps_output_mode_and_loglevel_override() {
 	candidate.skills.auto_validation = false;
 	reload.send_replace((1, Arc::new(candidate)));
 	send_json(&mut ws, command(&[])).await;
+	let notice = read_until(&mut ws, |frame| frame["type"] == "status").await;
+	assert_eq!(notice["message"], "config reloaded");
+	assert_eq!(notice["session_id"], existing);
+	assert!(notice["stream_seq"].is_u64(), "notice must be on the session stream");
 	read_until(&mut ws, |frame| frame["type"] == "status" && frame["data"].is_object()).await;
+
+	send_json(&mut ws, command(&[])).await;
+	let result = read_until(&mut ws, |frame| frame["type"] == "status").await;
+	assert!(
+		result["data"].is_object(),
+		"expected a command result, not a second notice: {result}"
+	);
+
 	let adopted = get_session_config(&existing).expect("existing config");
 	assert_eq!(adopted.reload_generation(), Some(1));
 	assert_eq!(adopted.get_log_level(), LogLevel::Debug);

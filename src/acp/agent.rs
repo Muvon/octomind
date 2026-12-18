@@ -539,6 +539,21 @@ pub(super) fn notify_usage(conn: Option<&ConnectionTo<Client>>, session_id: &str
 	}
 }
 
+fn reload_notification(session_id: &str, text: String) -> SessionNotification {
+	SessionNotification::new(
+		std::sync::Arc::<str>::from(session_id),
+		SessionUpdate::AgentThoughtChunk(ContentChunk::new(format!("{text}\n").into())),
+	)
+}
+
+pub(super) fn notify_reload(conn: Option<&ConnectionTo<Client>>, session_id: &str, notice: Option<String>) {
+	if let (Some(conn), Some(text)) = (conn, notice) {
+		if let Err(error) = conn.send_notification(reload_notification(session_id, text)) {
+			log_error!("ACP: failed to send config reload notification: {}", error);
+		}
+	}
+}
+
 /// Parameter names tools use for the file a call works on.
 const PATH_KEYS: &[&str] = &["path", "file", "filepath", "file_path", "filename", "file_name"];
 /// Parameter names for a list of such files.
@@ -1014,7 +1029,8 @@ impl OctomindAgent {
 						let refreshed =
 							request_config(&config.borrow(), chat_session.acp_config.as_deref(), &chat_session.role);
 						let config_for_role = refreshed.get_merged_config_for_role(&chat_session.role);
-						chat_session.adopt_reload(&config_for_role);
+						let notice = chat_session.adopt_reload(&config_for_role).notice_text();
+						notify_reload(conn.borrow().as_ref(), &session_id, notice);
 						chat_session.acp_config = Some(Box::new(refreshed));
 						let keepalive = keepalives.borrow_mut().remove(&session_id);
 						if let Some(handle) = keepalive {
@@ -1529,7 +1545,8 @@ impl OctomindAgent {
 					.or_default()
 					.new_operation();
 				let config_for_role = request_config.get_merged_config_for_role(&chat_session.role);
-				chat_session.adopt_reload(&config_for_role);
+				let notice = chat_session.adopt_reload(&config_for_role).notice_text();
+				notify_reload(self.conn.borrow().as_ref(), &session_id, notice);
 				chat_session.acp_config = Some(Box::new(request_config.clone()));
 				let status_text = match crate::session::chat::session::commands::handle_done(
 					&mut chat_session,
@@ -1613,7 +1630,10 @@ impl OctomindAgent {
 
 				let mut config = request_config;
 				let previous_log_level = config.runtime_log_level.clone();
-				chat_session.adopt_reload(&config.get_merged_config_for_role(&chat_session.role));
+				let notice = chat_session
+					.adopt_reload(&config.get_merged_config_for_role(&chat_session.role))
+					.notice_text();
+				notify_reload(self.conn.borrow().as_ref(), &session_id, notice);
 
 				// /done is now intercepted above; this branch handles all other slash commands.
 				let result = crate::session::chat::session::commands::process_command(
@@ -1693,7 +1713,8 @@ impl OctomindAgent {
 			crate::mcp::set_session_working_directory(session_cwd.clone());
 
 			let config_for_role = request_config.get_merged_config_for_role(&chat_session.role);
-			chat_session.adopt_reload(&config_for_role);
+			let notice = chat_session.adopt_reload(&config_for_role).notice_text();
+			notify_reload(self.conn.borrow().as_ref(), &session_id, notice);
 			chat_session.acp_config = Some(Box::new(request_config));
 
 			// A hosted-gateway call without a key would fail on a bare 401; `auth_required`

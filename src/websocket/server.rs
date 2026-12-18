@@ -1411,7 +1411,8 @@ fn ensure_session_monitor(server: &ServerState, session_id: &str) {
 						}
 					};
 					let config_for_role = session_config(&server.config, &server.role_configs, &chat_session).await;
-					chat_session.adopt_reload(&config_for_role);
+					let notice = chat_session.adopt_reload(&config_for_role).notice_text();
+					emit_reload_notice(&stream, &session_id, notice);
 					server.finish_keepalive(&mut chat_session, true).await;
 					let mut cancellation = crate::session::cancellation::SessionCancellation::new();
 					let op_rx = cancellation.new_operation();
@@ -2230,6 +2231,14 @@ fn turn_stream(server: &ServerState, session_id: &str, ws_sender: &WsSender) -> 
 	stream
 }
 
+fn emit_reload_notice(stream: &SessionStream, session_id: &str, notice: Option<String>) {
+	if let Some(text) = notice {
+		if let Err(error) = stream.emit(&ServerMessage::status(text, Some(session_id.to_string()))) {
+			log_error!("WS: failed to emit config reload notice for {}: {}", session_id, error);
+		}
+	}
+}
+
 /// Handle a "command" type message: execute a session command (e.g. /info, /model, /mcp list).
 /// Requires session_id and command. Args are optional.
 /// The command is assembled into the CLI slash-command format and routed through process_command.
@@ -2262,7 +2271,8 @@ async fn handle_command_message(msg: CommandMessage, ws_sender: &WsSender, serve
 	let session_id = session_id.to_string();
 	let stream = turn_stream(server, &session_id, ws_sender);
 	let config_for_role = session_config(&server.config, &server.role_configs, &chat_session).await;
-	chat_session.adopt_reload(&config_for_role);
+	let notice = chat_session.adopt_reload(&config_for_role).notice_text();
+	emit_reload_notice(&stream, &session_id, notice);
 	// A command is the client acting: the wait got its answer.
 	server.finish_keepalive(&mut chat_session, true).await;
 	let mut cancellation = SessionCancellation::new();
@@ -2622,7 +2632,8 @@ async fn handle_user_message(msg: UserMessage, ws_sender: &WsSender, server: &Se
 	let operation_rx = cancellation.operation_receiver();
 	let _turn = TurnGuard::register(server, &session_id, &cancellation);
 	let config_for_role = session_config(&server.config, &server.role_configs, &chat_session).await;
-	chat_session.adopt_reload(&config_for_role);
+	let notice = chat_session.adopt_reload(&config_for_role).notice_text();
+	emit_reload_notice(&stream, &session_id, notice);
 	server.finish_keepalive(&mut chat_session, true).await;
 
 	// Process any inbox messages that arrived before this user message

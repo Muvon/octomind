@@ -138,7 +138,8 @@ pub async fn execute_command(
 
 	// Execute the command
 	let result = crate::session::context::with_session_id(chat_session.session.info.name.clone(), async {
-		chat_session.adopt_reload(&effective);
+		let notice = chat_session.adopt_reload(&effective).notice_text();
+		super::agent::notify_reload(conn, &request.session_id, notice);
 		process_command(&mut chat_session, &full_command, &mut config_clone, role, operation_rx).await
 	})
 	.await;

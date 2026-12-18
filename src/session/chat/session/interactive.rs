@@ -24,7 +24,7 @@ use super::error_utils::{handle_api_error, handle_followup_api_error};
 use super::layer_processor::run_pipe_if_enabled;
 use super::main_loop::{
 	drain_keepalive_into_session, init_session_runtime, print_command_output, record_session_telemetry,
-	session_start_source, telemetry_context, SESSION_END_EXIT,
+	refresh_and_render_reload, session_start_source, telemetry_context, SESSION_END_EXIT,
 };
 use super::prompt_setup::setup_system_prompt_and_cache;
 use super::setup::setup_and_initialize_session;
@@ -515,7 +515,7 @@ pub async fn run_interactive_session(args: &super::params::GenericSessionArgs, c
 					// Set state to reading input
 					*processing_state.lock().unwrap() = ProcessingState::ReadingInput;
 
-					chat_session.refresh_config(&mut current_config);
+					refresh_and_render_reload(&mut chat_session, &mut current_config);
 
 					// Flush any due schedule entries into the inbox so all injection sources
 					// are unified — the loop only needs to drain the inbox from here on.
@@ -631,7 +631,7 @@ pub async fn run_interactive_session(args: &super::params::GenericSessionArgs, c
 					// ping costs into the session before this turn adds anything.
 					drain_keepalive_into_session(&mut keepalive, &mut chat_session, true).await;
 
-					chat_session.refresh_config(&mut current_config);
+					refresh_and_render_reload(&mut chat_session, &mut current_config);
 
 					// Handle the input result with proper error recovery
 					let mut input = match input_result {

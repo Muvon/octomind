@@ -47,8 +47,9 @@ RUST_LOG=debug octomind acp --name editor-session 2>acp-startup.log
 
 On Unix, confirm the running process is Octomind 0.80.2 or later; older versions may terminate on SIGHUP.
 Then send `kill -HUP <pid>` to the ACP process after saving the config. The stdio connection stays open and
-in-flight work continues. New sessions and the next turn use accepted changes. Check stderr for the
-[reload result](../usage/03-configuration.md#reload-a-running-process-unix).
+in-flight work continues. New sessions and the next turn use accepted changes. An existing session receives an agent
+thought update when it applies the [reload](../usage/03-configuration.md#reload-a-running-process-unix); check the ACP log
+for rejected reloads.
 
 > ACP output reuses the same internal `ServerMessage` pipeline as the WebSocket server — `ToolCall`/`ToolCallUpdate`
 > translation mirrors the WebSocket message types. See [WebSocket Server](01-websocket-server.md) for the shared message

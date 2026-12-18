@@ -197,6 +197,41 @@ pub(crate) struct TurnStart {
 /// advisory and two repair rounds.
 pub const MAX_PLUGIN_CONTINUATIONS: u8 = 5;
 
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum ReloadOutcome {
+	Unchanged,
+	Adopted {
+		new_model: Option<String>,
+	},
+	Retained {
+		model: String,
+		reason: ReloadModelRejection,
+	},
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum ReloadModelRejection {
+	Schema,
+	Credentials,
+}
+
+impl ReloadOutcome {
+	pub(crate) fn notice_text(self) -> Option<String> {
+		match self {
+			Self::Unchanged => None,
+			Self::Adopted { new_model: None } => Some("config reloaded".into()),
+			Self::Adopted { new_model: Some(model) } => Some(format!("config reloaded; model: {model}")),
+			Self::Retained { model, reason } => {
+				let reason = match reason {
+					ReloadModelRejection::Schema => "JSON schema cannot be enforced",
+					ReloadModelRejection::Credentials => "provider credential validation failed",
+				};
+				Some(format!("warning: config reloaded; keeping {model} ({reason})"))
+			}
+		}
+	}
+}
+
 // Chat session manager for interactive coding sessions
 pub struct ChatSession {
 	pub(crate) acp_config: Option<Box<Config>>,
@@ -847,38 +882,48 @@ impl ChatSession {
 		self.reasoning_effort = Some(profile.reasoning_effort);
 	}
 
-	pub(crate) fn adopt_reload(&mut self, config: &Config) {
+	pub(crate) fn adopt_reload(&mut self, config: &Config) -> ReloadOutcome {
 		let Some(generation) = config.reload_generation() else {
-			return;
+			return ReloadOutcome::Unchanged;
 		};
 		let Some((previous_generation, overrides)) = &mut self.reload_profile else {
-			return;
+			return ReloadOutcome::Unchanged;
 		};
 		if *previous_generation == generation {
-			return;
+			return ReloadOutcome::Unchanged;
 		}
 		let profile = overrides.resolve(&config.get_model_profile_for_role(&self.role));
 		*previous_generation = generation;
-		if self.schema.is_some() && crate::session::ensure_structured_output_support(&profile.model).is_err() {
-			eprintln!(
-				"SIGHUP: reload model cannot enforce this session's JSON schema; retaining its previous model profile"
-			);
-		} else if profile.model != self.model && super::setup::validate_provider_credentials(&profile.model).is_err() {
-			eprintln!(
-				"SIGHUP: reload model failed provider credential validation; retaining this session's previous model profile"
-			);
-		} else {
-			self.apply_model_profile(&profile);
-		}
+		let model_changed = profile.model != self.model;
+		let outcome =
+			if self.schema.is_some() && crate::session::ensure_structured_output_support(&profile.model).is_err() {
+				ReloadOutcome::Retained {
+					model: self.model.clone(),
+					reason: ReloadModelRejection::Schema,
+				}
+			} else if model_changed && super::setup::validate_provider_credentials(&profile.model).is_err() {
+				ReloadOutcome::Retained {
+					model: self.model.clone(),
+					reason: ReloadModelRejection::Credentials,
+				}
+			} else {
+				self.apply_model_profile(&profile);
+				ReloadOutcome::Adopted {
+					new_model: model_changed.then_some(profile.model),
+				}
+			};
 		self.last_sent_messages.clear();
 		crate::config::set_thread_config(config);
+		outcome
 	}
 
-	pub(super) fn refresh_config(&mut self, config: &mut Config) {
-		if let Some(next) = config.reloaded(&self.role) {
-			self.adopt_reload(&next);
-			*config = next;
-		}
+	pub(super) fn refresh_config(&mut self, config: &mut Config) -> ReloadOutcome {
+		let Some(next) = config.reloaded(&self.role) else {
+			return ReloadOutcome::Unchanged;
+		};
+		let outcome = self.adopt_reload(&next);
+		*config = next;
+		outcome
 	}
 
 	/// Attach image from file path

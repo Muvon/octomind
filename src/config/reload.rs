@@ -197,7 +197,12 @@ impl Config {
 			config.roles.retain(|role| role.name != overlay.role);
 			config = match super::loading::merge_agent_toml(&config, &overlay.toml) {
 				Ok(mut merged) => {
-					if let Some(model) = overlay.model_keys.iter().find_map(|key| snapshot.taps.get(key)) {
+					merged.tap_model_override = overlay
+						.model_keys
+						.iter()
+						.find_map(|key| snapshot.taps.get(key))
+						.cloned();
+					if let Some(model) = &merged.tap_model_override {
 						merged.model_profile.model.clone_from(model);
 					}
 					merged

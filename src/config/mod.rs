@@ -414,6 +414,9 @@ pub struct Config {
 	/// The run is bound to its pinned tap role, so `/role` is refused.
 	#[serde(skip)]
 	pub bound_tap_run: bool,
+	/// Model selected by the user's tap mapping, not the manifest or main profile.
+	#[serde(skip)]
+	pub(crate) tap_model_override: Option<String>,
 
 	// Internal role lookup map (populated during loading)
 	#[serde(skip)]

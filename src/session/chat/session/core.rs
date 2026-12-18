@@ -580,10 +580,12 @@ impl ChatSession {
 					crate::mcp::runtime::skill::retire_tap_skill_bodies(&mut session.messages, None);
 
 					let mut role_profile = params.config.get_model_profile_for_role(role);
-					// Restoring a role must preserve the session's model; explicitly
-					// selecting a role instead adopts its configured profile.
-					if !params.role_explicit {
-						role_profile.model = session.info.model.clone();
+					// A bound continuation follows the current tap selection. Otherwise
+					// restoring a role keeps the saved model unless the call picks a role.
+					match (params.config.bound_tap_run, &params.config.tap_model_override) {
+						(true, Some(model)) => role_profile.model.clone_from(model),
+						_ if !params.role_explicit => role_profile.model.clone_from(&session.info.model),
+						_ => {}
 					}
 					let effective_profile = runtime_profile.resolve(&role_profile);
 					session.info.model = effective_profile.model.clone();

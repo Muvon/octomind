@@ -1374,3 +1374,73 @@ async fn fresh_bound_tap_cannot_claim_an_existing_named_transcript() {
 	.unwrap();
 	assert!(resumed.was_resumed);
 }
+
+#[serial_test::serial]
+#[tokio::test]
+async fn bound_tap_resume_uses_current_tag_model() {
+	let _data = SharedDataDir::new();
+	let tag = "octomind:review";
+	let id = crate::session::tap_runs::generate_id(tag).unwrap();
+	let manifest = crate::agent::manifest::Manifest::create(
+		tag.into(),
+		"Review changes",
+		"Review the changes.",
+		Some("ollama:manifest"),
+		&Default::default(),
+	)
+	.unwrap();
+	manifest.pin(&id).unwrap();
+
+	let mut base = test_config();
+	let args = crate::acp::AcpArgs {
+		tag: Some(tag.into()),
+		name: Some(id.clone()),
+		resume: Some(id.clone()),
+		resume_recent: false,
+		model: None,
+		effort: None,
+		sandbox: false,
+		readonly: true,
+		copy: false,
+		bound_tap: true,
+	};
+	let (config, role, _) = crate::acp::resolve_role(&args, &base).await.unwrap();
+	let mut session = ChatSession::initialize(
+		SessionInitParams::new(&config, &role)
+			.with_name(id.clone())
+			.with_model("ollama:saved".into())
+			.with_readonly(true),
+	)
+	.await
+	.unwrap();
+	session.add_user_message("review the changes").unwrap();
+	session.save().unwrap();
+
+	for (key, configured, bound, explicit, expected) in [
+		("octomind", None, true, None, "ollama:saved"),
+		("octomind", Some("ollama:first"), false, None, "ollama:saved"),
+		("octomind", Some("ollama:first"), true, None, "ollama:first"),
+		(tag, Some("ollama:second"), true, None, "ollama:second"),
+		(tag, Some("ollama:second"), true, Some("ollama:call"), "ollama:call"),
+		(tag, Some("ollama:second"), true, None, "ollama:second"),
+	] {
+		if let Some(model) = configured {
+			base.taps.insert(key.into(), model.into());
+		}
+		let (mut config, role, _) = crate::acp::resolve_role(&args, &base).await.unwrap();
+		assert_eq!(config.tap_manifest.as_ref().unwrap().raw, manifest.raw);
+		assert_eq!(config.authored_grants.as_ref(), Some(&Default::default()));
+		config.bound_tap_run = bound;
+		let mut params = SessionInitParams::new(&config, &role).with_resume(id.clone());
+		if let Some(model) = explicit {
+			params = params.with_model(model.into());
+		}
+		let mut resumed = ChatSession::initialize(params).await.unwrap();
+		assert!(resumed.was_resumed && resumed.session.info.readonly);
+		assert_eq!(resumed.role, tag);
+		assert_eq!(resumed.session.info.role, tag);
+		assert_eq!(resumed.model, expected);
+		assert_eq!(resumed.session.info.model, expected);
+		resumed.save().unwrap();
+	}
+}

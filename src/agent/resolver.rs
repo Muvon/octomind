@@ -176,7 +176,8 @@ pub async fn resolve_manifest(
 	let mut model_keys = vec![name.to_owned()];
 	model_keys.extend(crate::agent::taps::alias_tags_of(name)?);
 	model_keys.push(namespace_of(name).to_owned());
-	if let Some(tap_model) = model_keys.iter().find_map(|key| config.taps.get(key)) {
+	merged.tap_model_override = model_keys.iter().find_map(|key| config.taps.get(key)).cloned();
+	if let Some(tap_model) = &merged.tap_model_override {
 		merged.model_profile.model.clone_from(tap_model);
 		crate::log_debug!("Applied tap model override: {} -> {}", name, tap_model);
 	}

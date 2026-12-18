@@ -202,3 +202,41 @@ async fn context_tokens_grow_with_messages() {
 
 	assert!(one > empty, "one={one} empty={empty}");
 }
+
+#[test]
+fn switch_session_params_preserves_schema_and_validates_target_model() {
+	let mut config: Config =
+		toml::from_str(&crate::config::template_with_assistant_role::template_with_assistant_role())
+			.expect("parse default config template");
+	config.build_role_map();
+	config.model_profile.model = "openai:gpt-4.1".to_string();
+
+	let schema = serde_json::json!({"type": "object"});
+	let mut args = super::super::params::GenericSessionArgs::new("assistant".to_string());
+	args.schema = Some(schema.clone());
+
+	let params = build_switch_session_params(&config, "assistant", "next-session".to_string(), &args)
+		.expect("structured-output-capable model accepts /new with schema");
+	assert_eq!(params.schema.as_ref(), Some(&schema));
+
+	// Simulate a SIGHUP reload that moved the role onto a non-structured-output model.
+	config.model_profile.model = "minimax:MiniMax-M3".to_string();
+	let Err(err) = build_switch_session_params(&config, "assistant", "next-session".to_string(), &args) else {
+		panic!("non-structured-output model must reject /new when schema is active");
+	};
+	assert!(err.to_string().contains("structured output"), "unexpected error: {err}");
+
+	// An explicit structured-output-capable --model override still succeeds.
+	args.model = Some("openai:gpt-4.1".to_string());
+	let params = build_switch_session_params(&config, "assistant", "next-session".to_string(), &args)
+		.expect("explicit structured-output-capable --model succeeds");
+	assert_eq!(params.schema.as_ref(), Some(&schema));
+	assert_eq!(params.model.as_deref(), Some("openai:gpt-4.1"));
+
+	// Without a schema, non-structured-output models are unaffected.
+	args.model = None;
+	args.schema = None;
+	let params = build_switch_session_params(&config, "assistant", "next-session".to_string(), &args)
+		.expect("without schema, /new accepts any model");
+	assert_eq!(params.schema, None);
+}

@@ -922,6 +922,18 @@ pub async fn run_interactive_session(args: &super::params::GenericSessionArgs, c
 								// This input should be treated as user input, fall through to normal processing
 							}
 							CommandResult::SwitchSession(new_session_name) => {
+								let session_params = match build_switch_session_params(
+									&current_config,
+									&role,
+									new_session_name.clone(),
+									args,
+								) {
+									Ok(params) => params,
+									Err(e) => {
+										println!("{}: {:#}", "❌ Command failed".bright_red(), e);
+										continue;
+									}
+								};
 								crate::plugins::lifecycle::session_ended(&mut chat_session, SESSION_END_SWITCH).await;
 								// The session ends here for this process: its row is its own, and
 								// the row at exit reports the session current then.
@@ -946,15 +958,6 @@ pub async fn run_interactive_session(args: &super::params::GenericSessionArgs, c
 										crate::config::set_thread_config(&current_config);
 										crate::config::set_thread_role(&role);
 										crate::session::context::set_session_workdir(&new_session_name, workdir);
-										let mut session_params = SessionInitParams::new(&current_config, &role)
-											.with_name(new_session_name)
-											.with_readonly(args.readonly);
-										if let Some(model) = &args.model {
-											session_params = session_params.with_model(model.clone());
-										}
-										if let Some(retries) = args.max_retries {
-											session_params = session_params.with_max_retries(retries);
-										}
 										let mut new_session = ChatSession::initialize(session_params).await?;
 										new_session.session.info.interactive = true;
 										crate::mcp::elicitation::set_answerer(
@@ -1454,6 +1457,34 @@ async fn pop_inbox_message(
 		.expect("a converted delivery leaves the note that starts the turn");
 	shape_background_deliveries(std::slice::from_mut(&mut msg), chat_session, config).await?;
 	Ok(Some(msg))
+}
+
+fn build_switch_session_params<'a>(
+	config: &'a Config,
+	role: &'a str,
+	name: String,
+	args: &super::params::GenericSessionArgs,
+) -> Result<SessionInitParams<'a>> {
+	if args.schema.is_some() {
+		let next_model = args
+			.model
+			.clone()
+			.unwrap_or_else(|| config.get_model_profile_for_role(role).model);
+		crate::session::ensure_structured_output_support(&next_model)?;
+	}
+	let mut params = SessionInitParams::new(config, role)
+		.with_name(name)
+		.with_readonly(args.readonly);
+	if let Some(model) = &args.model {
+		params = params.with_model(model.clone());
+	}
+	if let Some(retries) = args.max_retries {
+		params = params.with_max_retries(retries);
+	}
+	if let Some(schema) = &args.schema {
+		params = params.with_schema(schema.clone());
+	}
+	Ok(params)
 }
 
 #[cfg(test)]

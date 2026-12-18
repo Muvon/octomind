@@ -231,6 +231,38 @@ async fn test_model_accepts_provider_qualified_value() {
 }
 
 #[tokio::test]
+async fn test_model_rejects_non_structured_output_model_when_schema_active() {
+	let mut session = ChatSession::for_tests(Vec::new());
+	session.model = "openai:gpt-4.1".to_string();
+	session.session.info.model = "openai:gpt-4.1".to_string();
+	session.schema = Some(serde_json::json!({"type": "object"}));
+	let mut config = test_config();
+
+	let result = dispatch_rendered(&mut session, &mut config, "/model minimax:MiniMax-M3")
+		.await
+		.expect("unsupported structured-output model is handled, not an error");
+	let CommandResult::HandledWithOutput(output) = result else {
+		panic!("expected typed output");
+	};
+	let CommandOutput::Error { error, .. } = *output else {
+		panic!("expected CommandOutput::Error, got {output:?}");
+	};
+	assert!(error.contains("structured output"), "unexpected error: {error}");
+	assert_eq!(session.model, "openai:gpt-4.1");
+	assert_eq!(session.session.info.model, "openai:gpt-4.1");
+
+	let result = dispatch_rendered(&mut session, &mut config, "/model anthropic:claude-sonnet-4-6")
+		.await
+		.expect("structured-output-capable model dispatches");
+	let CommandResult::HandledWithOutput(output) = result else {
+		panic!("expected typed output");
+	};
+	assert!(matches!(*output, CommandOutput::Model { changed: true, .. }));
+	assert_eq!(session.model, "anthropic:claude-sonnet-4-6");
+	assert_eq!(session.session.info.model, "anthropic:claude-sonnet-4-6");
+}
+
+#[tokio::test]
 async fn test_model_switch_keeps_the_cache_record_of_the_model_that_wrote_it() {
 	let mut session = ChatSession::for_tests(Vec::new());
 	let mut config = test_config();

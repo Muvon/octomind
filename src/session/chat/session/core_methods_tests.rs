@@ -1444,3 +1444,32 @@ async fn bound_tap_resume_uses_current_tag_model() {
 		resumed.save().unwrap();
 	}
 }
+
+#[serial_test::serial]
+#[tokio::test]
+async fn initialize_applies_schema_on_new_and_resumed_sessions() {
+	let _data = SharedDataDir::new();
+	let config = test_config();
+	let schema = serde_json::json!({"type": "object", "properties": {"ok": {"type": "boolean"}}});
+
+	let mut created = ChatSession::initialize(
+		SessionInitParams::new(&config, "assistant")
+			.with_name("core-init-schema".to_string())
+			.with_schema(schema.clone()),
+	)
+	.await
+	.expect("create session with schema");
+	assert_eq!(created.schema.as_ref(), Some(&schema));
+	created.add_user_message("check").unwrap();
+	created.save().unwrap();
+
+	let resumed = ChatSession::initialize(
+		SessionInitParams::new(&config, "assistant")
+			.with_name("core-init-schema".to_string())
+			.with_schema(schema.clone()),
+	)
+	.await
+	.expect("resume session with schema");
+	assert!(resumed.was_resumed);
+	assert_eq!(resumed.schema.as_ref(), Some(&schema));
+}

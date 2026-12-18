@@ -377,3 +377,67 @@ async fn authored_grants_refuse_a_role_switch() {
 	assert_eq!(context, None);
 	assert_eq!(session.role, "task_refiner", "the role must stay unchanged");
 }
+
+#[tokio::test]
+#[serial]
+async fn schema_session_validates_target_role_structured_output_support() {
+	let _guard = crate::session::chat::test_support::ENV_LOCK.lock().await;
+	let data = SharedDataDir::new();
+	let sessions_dir = data.path().join("sessions");
+	std::fs::create_dir_all(&sessions_dir).expect("create sessions dir");
+
+	let schema = serde_json::json!({"type": "object"});
+	let mut session = ChatSession::for_tests(Vec::new());
+	session.role = "task_refiner".to_string();
+	session.model = "openai:gpt-4.1".to_string();
+	session.session.info.model = "openai:gpt-4.1".to_string();
+	session.session.info.name = "role-schema-test".to_string();
+	session.session.session_file = Some(sessions_dir.join("role-schema-test.jsonl.zst"));
+	session.schema = Some(schema.clone());
+
+	let mut config = template_config();
+	config
+		.roles
+		.iter_mut()
+		.find(|r| r.name == "assistant")
+		.expect("assistant role")
+		.config
+		.model
+		.model = Some("minimax:MiniMax-M3".to_string());
+	config
+		.roles
+		.iter_mut()
+		.find(|r| r.name == "task_researcher")
+		.expect("task_researcher role")
+		.config
+		.model
+		.model = Some("anthropic:claude-sonnet-4-6".to_string());
+	config.build_role_map();
+
+	let output = run(&mut session, &mut config, &["assistant"]).await;
+	let CommandOutput::Error { error, context } = output else {
+		panic!("expected Error output, got {output:?}");
+	};
+	assert!(error.contains("structured output"), "unexpected error: {error}");
+	assert_eq!(context, None);
+	assert_eq!(session.role, "task_refiner", "role must stay unchanged");
+	assert_eq!(session.model, "openai:gpt-4.1", "model must stay unchanged");
+	assert_eq!(session.session.info.model, "openai:gpt-4.1");
+
+	let output = run(&mut session, &mut config, &["task_researcher"]).await;
+	let CommandOutput::Role {
+		old_role,
+		new_role,
+		changed,
+		..
+	} = output
+	else {
+		panic!("expected Role output, got {output:?}");
+	};
+	assert_eq!(old_role.as_deref(), Some("task_refiner"));
+	assert_eq!(new_role, "task_researcher");
+	assert!(changed);
+	assert_eq!(session.role, "task_researcher");
+	assert_eq!(session.model, "anthropic:claude-sonnet-4-6");
+	assert_eq!(session.schema.as_ref(), Some(&schema));
+}

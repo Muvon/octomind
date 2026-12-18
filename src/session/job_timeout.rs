@@ -15,15 +15,15 @@
 //! Warn about long-running jobs, then cancel or release them unless extended.
 
 use std::collections::HashMap;
-use std::sync::{LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use super::context::{self, SessionId};
-use super::inbox::{push_inbox_message_for_session, InboxMessage, InboxSource};
+use super::inbox::{push_timeout_warning, InboxMessage, InboxSource};
 
 pub(crate) const STOPPED: &str = "stopped: job timeout exceeded and was not extended";
 pub(crate) const RELEASED: &str =
-	"released: job timeout exceeded and was not extended; it may still be running on its server";
+	"Octomind stopped following this job because its time limit passed without an extension; it may still be running on its server.";
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum Kind {
@@ -38,23 +38,53 @@ pub(crate) enum Target<'a> {
 }
 
 enum Phase {
-	Running,
-	Hold,
+	// An interval too large for Instant's range cannot expire on this host.
+	Running(Option<Instant>),
+	Warning(Arc<OnceLock<Instant>>),
+}
+
+#[derive(Clone, Copy)]
+enum Ended {
+	Finished,
+	TimedOut,
+	WatchReleased,
+}
+
+impl Ended {
+	fn reason(self) -> &'static str {
+		match self {
+			Self::Finished => "it is no longer running",
+			Self::TimedOut => "it was stopped by its timeout",
+			Self::WatchReleased => "Octomind stopped following it after its timeout",
+		}
+	}
 }
 
 struct Entry {
 	source: InboxSource,
 	release: bool,
 	phase: Phase,
-	// An interval too large for Instant's range cannot expire on this host.
-	deadline: Option<Instant>,
 	timeout: Duration,
 	hold: Duration,
+}
+
+impl Entry {
+	fn hold_deadline(&self) -> Option<Instant> {
+		match &self.phase {
+			Phase::Running(_) => None,
+			Phase::Warning(delivery) => delivery.get()?.checked_add(self.hold),
+		}
+	}
+
+	fn hold_elapsed(&self, now: Instant) -> bool {
+		self.hold_deadline().is_some_and(|deadline| now >= deadline)
+	}
 }
 
 #[derive(Default)]
 struct Session {
 	jobs: HashMap<(String, Kind), Entry>,
+	ended: HashMap<(String, Kind), Ended>,
 	ticker: Option<tokio::task::JoinHandle<()>>,
 }
 
@@ -95,13 +125,14 @@ pub(crate) fn track(session_id: &str, id: &str, target: Target<'_>) {
 		return;
 	};
 	let timeout = Duration::from_secs(config.timeout_seconds);
+	let key = (id.to_string(), kind);
+	session.ended.remove(&key);
 	session.jobs.insert(
-		(id.to_string(), kind),
+		key,
 		Entry {
 			source,
 			release: matches!(target, Target::ResourceWatch),
-			phase: Phase::Running,
-			deadline: Instant::now().checked_add(timeout),
+			phase: Phase::Running(Instant::now().checked_add(timeout)),
 			timeout,
 			hold: Duration::from_secs(config.hold_seconds),
 		},
@@ -119,30 +150,46 @@ pub(crate) fn track(session_id: &str, id: &str, target: Target<'_>) {
 	});
 }
 
-pub(crate) fn extend(session_id: &SessionId, id: &str) -> anyhow::Result<()> {
+pub(crate) fn extend(session_id: &SessionId, id: &str) -> anyhow::Result<Duration> {
 	extend_at(session_id, id, Instant::now())
 }
 
-fn extend_at(session_id: &SessionId, id: &str, now: Instant) -> anyhow::Result<()> {
+fn extend_at(session_id: &SessionId, id: &str, now: Instant) -> anyhow::Result<Duration> {
 	let mut sessions = SESSIONS.lock().unwrap();
-	let missing = || anyhow::anyhow!("no extendable job '{id}' in this session");
-	let session = sessions.get_mut(session_id).ok_or_else(missing)?;
-	let mut candidates = session.jobs.iter_mut().filter(|((key, _), entry)| {
-		key == id && !(matches!(entry.phase, Phase::Hold) && entry.deadline.is_some_and(|d| now >= d))
-	});
-	let (_, entry) = candidates.next().ok_or_else(missing)?;
+	let unavailable = |reason: &str| {
+		anyhow::anyhow!(
+			"Cannot extend job {id}: {reason}. Use the tap tool with action \"list\" to see this session's tap runs."
+		)
+	};
+	let unknown = || unavailable("this session has no timeout record for that job ID");
+	let session = sessions.get_mut(session_id).ok_or_else(unknown)?;
+	let mut candidates = session.jobs.iter_mut().filter(|((key, _), _)| key == id);
+	let Some((_, entry)) = candidates.next() else {
+		let mut ended = session.ended.iter().filter(|((key, _), _)| key == id);
+		return match (ended.next(), ended.next()) {
+			(Some((_, state)), None) => Err(unavailable(state.reason())),
+			(None, _) => Err(unknown()),
+			_ => anyhow::bail!("job id '{id}' is ambiguous in this session"),
+		};
+	};
 	anyhow::ensure!(
 		candidates.next().is_none(),
 		"job id '{id}' is ambiguous in this session"
 	);
-	entry.phase = Phase::Running;
-	entry.deadline = now.checked_add(entry.timeout);
-	Ok(())
+	anyhow::ensure!(
+		!entry.hold_elapsed(now),
+		unavailable("its hold period ended and it can no longer be extended")
+	);
+	entry.phase = Phase::Running(now.checked_add(entry.timeout));
+	Ok(entry.timeout)
 }
 
 pub(crate) fn forget(session_id: &str, id: &str, kind: Kind) {
 	if let Some(session) = SESSIONS.lock().unwrap().get_mut(session_id) {
-		session.jobs.remove(&(id.to_string(), kind));
+		let key = (id.to_string(), kind);
+		if session.jobs.remove(&key).is_some() {
+			session.ended.insert(key, Ended::Finished);
+		}
 	}
 }
 
@@ -154,22 +201,50 @@ pub(crate) fn take_expired(session_id: &str, id: &str, kind: Kind, now: Instant)
 		return false;
 	};
 	let key = (id.to_string(), kind);
-	if session.jobs.get(&key).is_some_and(|entry| {
-		matches!(entry.phase, Phase::Hold) && entry.deadline.is_some_and(|deadline| now >= deadline)
-	}) {
-		session.jobs.remove(&key);
-		return true;
-	}
-	false
+	let Some(entry) = session.jobs.get(&key).filter(|entry| entry.hold_elapsed(now)) else {
+		return false;
+	};
+	let ended = if entry.release {
+		Ended::WatchReleased
+	} else {
+		Ended::TimedOut
+	};
+	session.jobs.remove(&key);
+	session.ended.insert(key, ended);
+	true
 }
 
-fn interval_text(period: Duration) -> String {
+pub(crate) fn interval_text(period: Duration) -> String {
 	let seconds = period.as_secs();
-	if seconds != 0 && seconds.is_multiple_of(60) {
-		format!("{}m", seconds / 60)
-	} else {
-		format!("{seconds}s")
+	match seconds {
+		60 => "1 minute".into(),
+		n if n != 0 && n.is_multiple_of(60) => format!("{} minutes", n / 60),
+		1 => "1 second".into(),
+		n => format!("{n} seconds"),
 	}
+}
+
+fn warning_text(id: &str, kind: Kind, entry: &Entry) -> String {
+	let label = entry.source.display_label();
+	let timeout = interval_text(entry.timeout);
+	let hold = interval_text(entry.hold);
+	let id = serde_json::json!(id);
+	let stop = match (kind, entry.release) {
+		(_, true) => format!(
+			"If you do nothing, Octomind will stop following this job in {hold}; the job on its server will keep running."
+		),
+		(Kind::TapRun, false) => format!(
+			"To stop now, call the tap tool with {{\"action\":\"stop\",\"session\":{id}}}; if you do nothing, Octomind will stop the run in {hold}."
+		),
+		(Kind::BackgroundJob, false) => format!(
+			"To stop now, call the monitor tool with {{\"action\":\"stop\",\"id\":{id}}}; if you do nothing, Octomind will stop the job in {hold}."
+		),
+	};
+	format!(
+		"{label} reached its configured time limit of {timeout}. \
+		 To keep waiting, call the tap tool with {{\"action\":\"extend\",\"session\":{id}}} for another full {timeout}. \
+		 If the job is still running then, this warning will return and you can extend it again. {stop}"
+	)
 }
 
 fn check(session_id: &SessionId, now: Instant) {
@@ -180,30 +255,23 @@ fn check(session_id: &SessionId, now: Instant) {
 			return;
 		};
 		for ((id, kind), entry) in &mut session.jobs {
-			if entry.deadline.is_none_or(|deadline| now < deadline) {
-				continue;
+			match entry.phase {
+				Phase::Running(Some(deadline)) if now >= deadline => {
+					let delivery = Arc::new(OnceLock::new());
+					let receipt = Arc::downgrade(&delivery);
+					entry.phase = Phase::Warning(delivery);
+					push_timeout_warning(
+						session_id,
+						InboxMessage {
+							source: entry.source.clone(),
+							content: warning_text(id, *kind, entry),
+						},
+						receipt,
+					);
+				}
+				Phase::Warning(_) if entry.hold_elapsed(now) => expired.push((id.clone(), *kind)),
+				_ => {}
 			}
-			if matches!(entry.phase, Phase::Hold) {
-				expired.push((id.clone(), *kind));
-				continue;
-			}
-			entry.phase = Phase::Hold;
-			entry.deadline = now.checked_add(entry.hold);
-			let label = entry.source.display_label();
-			let (outcome, stop) = match &entry.source {
-				_ if entry.release => ("released (no longer tracked)", ""),
-				InboxSource::TapRun { .. } => ("stopped", " Use tap stop to stop now."),
-				_ => ("stopped", " Use monitor stop to stop now."),
-			};
-			let timeout = interval_text(entry.timeout);
-			let hold = interval_text(entry.hold);
-			// Inbox enqueue only takes the inbox lock and wakes its consumer.
-			push_inbox_message_for_session(session_id, InboxMessage {
-				source: entry.source.clone(),
-				content: format!(
-					"{label} has been running for {timeout}. Use tap extend (session: {id}) to keep it going. Otherwise it will be {outcome} in {hold}.{stop}"
-				),
-			});
 		}
 	}
 	// Owners take their own lock before touching the timeout registry.

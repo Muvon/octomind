@@ -26,7 +26,8 @@
 //!   - `PENDING_SKILL_INJECTIONS`    (static map in context.rs)
 
 use std::collections::{HashMap, VecDeque};
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, OnceLock, RwLock, Weak};
+use std::time::Instant;
 
 use tokio::sync::Notify;
 
@@ -205,10 +206,26 @@ pub fn display_injected_input(msg: &InboxMessage, config: &crate::config::Config
 
 /// Per-session inbox: a queue of pending messages plus a Notify for wakeup.
 struct InboxQueue {
-	messages: VecDeque<InboxMessage>,
+	messages: VecDeque<QueuedMessage>,
 	/// Notified whenever a message is pushed.  The session loop awaits this
 	/// to wake up from the `select!` arm without busy-polling.
 	notify: Arc<Notify>,
+}
+
+struct QueuedMessage {
+	message: InboxMessage,
+	delivery: Option<Weak<OnceLock<Instant>>>,
+}
+
+impl QueuedMessage {
+	fn deliver(self) -> Option<InboxMessage> {
+		if let Some(delivery) = self.delivery {
+			// Only the current warning owns a receipt. Recording delivery here
+			// takes no timeout or job-registry lock while the inbox is locked.
+			delivery.upgrade()?.get_or_init(Instant::now);
+		}
+		Some(self.message)
+	}
 }
 
 static INBOX: RwLock<Option<HashMap<SessionId, InboxQueue>>> = RwLock::new(None);
@@ -259,13 +276,7 @@ pub fn push_inbox_message(msg: InboxMessage) {
 		Some(id) => id,
 		None => return,
 	};
-	let mut guard = INBOX.write().unwrap();
-	if let Some(registry) = guard.as_mut() {
-		if let Some(q) = registry.get_mut(&session_id) {
-			q.messages.push_back(msg);
-			q.notify.notify_one();
-		}
-	}
+	push_inbox_message_for_session(&session_id, msg);
 }
 
 /// Push a message into a specific session's inbox by explicit session ID.
@@ -273,10 +284,18 @@ pub fn push_inbox_message(msg: InboxMessage) {
 /// Use this when the caller is NOT running inside a session context
 /// (e.g. a `tokio::spawn`-ed task that doesn't inherit the task-local).
 pub fn push_inbox_message_for_session(session_id: &str, msg: InboxMessage) {
+	enqueue_for_session(session_id, msg, None);
+}
+
+pub(crate) fn push_timeout_warning(session_id: &str, msg: InboxMessage, delivery: Weak<OnceLock<Instant>>) {
+	enqueue_for_session(session_id, msg, Some(delivery));
+}
+
+fn enqueue_for_session(session_id: &str, message: InboxMessage, delivery: Option<Weak<OnceLock<Instant>>>) {
 	let mut guard = INBOX.write().unwrap();
 	if let Some(registry) = guard.as_mut() {
 		if let Some(q) = registry.get_mut(session_id) {
-			q.messages.push_back(msg);
+			q.messages.push_back(QueuedMessage { message, delivery });
 			q.notify.notify_one();
 		}
 	}
@@ -322,22 +341,28 @@ pub fn push_monitor_message_for_session(
 		return;
 	};
 	let limit = max_batch_bytes.saturating_add(2048);
-	let pending = if let Some(pending) = queue
-		.messages
-		.iter_mut()
-		.find(|message| matches!(&message.source, InboxSource::Monitor { id: pending_id, .. } if pending_id == id))
-	{
-		append_monitor_content(&mut pending.content, &content, limit);
-		pending
-	} else {
-		queue.messages.push_back_mut(InboxMessage {
-			source: InboxSource::Monitor {
-				id: id.to_string(),
-				description: description.to_string(),
-			},
-			content,
-		})
-	};
+	let pending =
+		if let Some(pending) =
+			queue.messages.iter_mut().map(|queued| &mut queued.message).find(
+				|message| matches!(&message.source, InboxSource::Monitor { id: pending_id, .. } if pending_id == id),
+			) {
+			append_monitor_content(&mut pending.content, &content, limit);
+			pending
+		} else {
+			&mut queue
+				.messages
+				.push_back_mut(QueuedMessage {
+					message: InboxMessage {
+						source: InboxSource::Monitor {
+							id: id.to_string(),
+							description: description.to_string(),
+						},
+						content,
+					},
+					delivery: None,
+				})
+				.message
+		};
 	// A terminal notice must survive even when earlier output filled the delivery.
 	if let Some(status) = terminal {
 		let mut footer = format!("\nStatus: {status}");
@@ -408,7 +433,7 @@ pub(crate) fn remove_skill_messages(session_id: &str, skill: &str) {
 	let mut guard = INBOX.write().unwrap();
 	if let Some(queue) = guard.as_mut().and_then(|registry| registry.get_mut(session_id)) {
 		queue.messages.retain(|message| {
-			!matches!(&message.source, InboxSource::Skill { name } | InboxSource::SkillValidator { name } if name == skill)
+			!matches!(&message.message.source, InboxSource::Skill { name } | InboxSource::SkillValidator { name } if name == skill)
 		});
 	}
 }
@@ -419,7 +444,12 @@ pub fn try_pop_inbox_message() -> Option<InboxMessage> {
 	let mut guard = INBOX.write().unwrap();
 	let registry = guard.as_mut()?;
 	let queue = registry.get_mut(&session_id)?;
-	queue.messages.pop_front()
+	while let Some(queued) = queue.messages.pop_front() {
+		if let Some(msg) = queued.deliver() {
+			return Some(msg);
+		}
+	}
+	None
 }
 
 /// Whether a message shaped as the user's own words is queued for the session:
@@ -430,7 +460,12 @@ pub(crate) fn user_message_pending(session_id: &str) -> bool {
 		.unwrap()
 		.as_ref()
 		.and_then(|registry| registry.get(session_id))
-		.is_some_and(|queue| queue.messages.iter().any(|message| !message.source.is_system_managed()))
+		.is_some_and(|queue| {
+			queue
+				.messages
+				.iter()
+				.any(|message| !message.message.source.is_system_managed())
+		})
 }
 
 /// Pop the next pending *system-managed* message for the current session — a
@@ -442,8 +477,16 @@ pub fn try_pop_system_managed_message() -> Option<InboxMessage> {
 	let mut guard = INBOX.write().unwrap();
 	let registry = guard.as_mut()?;
 	let queue = registry.get_mut(&session_id)?;
-	let idx = queue.messages.iter().position(|msg| msg.source.is_system_managed())?;
-	queue.messages.remove(idx)
+	while let Some(idx) = queue
+		.messages
+		.iter()
+		.position(|msg| msg.message.source.is_system_managed())
+	{
+		if let Some(msg) = queue.messages.remove(idx).and_then(QueuedMessage::deliver) {
+			return Some(msg);
+		}
+	}
+	None
 }
 
 /// Take every message the session can answer in ONE turn: the head plus the run
@@ -468,13 +511,20 @@ fn drain_inbox_batch_with_monitors(include_monitors: bool) -> Vec<InboxMessage> 
 	let Some(queue) = guard.as_mut().and_then(|registry| registry.get_mut(&session_id)) else {
 		return Vec::new();
 	};
-	let eligible = |msg: &InboxMessage| include_monitors || !matches!(msg.source, InboxSource::Monitor { .. });
+	let eligible = |msg: &QueuedMessage| include_monitors || !matches!(msg.message.source, InboxSource::Monitor { .. });
 	let mut batch = Vec::new();
 	while let Some(index) = queue.messages.iter().position(eligible) {
-		if !batch.is_empty() && !queue.messages[index].source.is_system_managed() {
+		if !batch.is_empty() && !queue.messages[index].message.source.is_system_managed() {
 			break;
 		}
-		let msg = queue.messages.remove(index).expect("eligible inbox message exists");
+		let Some(msg) = queue
+			.messages
+			.remove(index)
+			.expect("eligible inbox message exists")
+			.deliver()
+		else {
+			continue;
+		};
 		let system_managed = msg.source.is_system_managed();
 		batch.push(msg);
 		if !system_managed {
@@ -503,7 +553,12 @@ pub fn has_inbox_messages() -> bool {
 /// Takes an explicit session_id so it works from any thread.
 pub fn peek_inbox_preview(session_id: &str) -> Option<String> {
 	let guard = INBOX.read().unwrap();
-	let msg = guard.as_ref().and_then(|r| r.get(session_id))?.messages.front()?;
+	let msg = &guard
+		.as_ref()
+		.and_then(|r| r.get(session_id))?
+		.messages
+		.front()?
+		.message;
 	let source = match &msg.source {
 		InboxSource::Schedule { .. } => "scheduled message",
 		InboxSource::Monitor { id, description } => {

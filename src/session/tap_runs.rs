@@ -611,7 +611,14 @@ fn cancel_job_inner(session_id: &SessionId, id: &str, expiry: Option<std::time::
 				return Some(current);
 			}
 			job.error = Some(job_timeout::STOPPED.to_string());
-			hand_back(session_id, job, format!("Run {id}: {}", job_timeout::STOPPED));
+			let mut message = format!("Run {id}: {}.", job_timeout::STOPPED);
+			if !job.role.starts_with("workflow:") {
+				let id = serde_json::json!(id);
+				message.push_str(&format!(
+					" Once cancellation finishes, call the tap tool with {{\"action\":\"run\",\"session\":{id},\"prompt\":\"<your next instruction>\"}} to continue. It reuses the run's saved conversation if one exists."
+				));
+			}
+			hand_back(session_id, job, message);
 		} else {
 			job_timeout::forget(session_id, id, Kind::TapRun);
 		}

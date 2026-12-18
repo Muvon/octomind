@@ -25,6 +25,7 @@ fn init(sid: &SessionId, timeout: Option<u64>) -> Config {
 		config.jobs.timeout_seconds = seconds;
 	}
 	context::set_session_config(sid, &config);
+	context::set_session_mode(sid, context::SessionMode::default());
 	inbox::init_inbox_for_session();
 	tap_runs::init_for_session();
 	init_for_session(sid);
@@ -68,15 +69,13 @@ fn extend_call(id: &str) -> McpToolCall {
 	}
 }
 
-const LIST_HINT: &str = "Use the tap tool with action \"list\" to see this session's tap runs.";
-
 #[tokio::test]
 async fn zero_disables_tracking_and_ticker() {
 	let sid = "timeout-disabled".to_string();
 	context::with_session_id(sid.clone(), async {
 		init(&sid, Some(0));
 		let (_, stop) = register_tap("run", "developer");
-		check(&sid, Instant::now() + Duration::from_secs(1200));
+		check(&sid, Instant::now() + Duration::from_secs(1200)).await;
 		let sessions = SESSIONS.lock().unwrap();
 		assert!(sessions[&sid].jobs.is_empty());
 		assert!(sessions[&sid].ticker.is_none());
@@ -97,8 +96,8 @@ async fn tap_run_warns_once_then_stops_and_records_timeout() {
 		tap_runs::enable_run_events(None).unwrap();
 		let (status, stop) = register_tap("run", "developer");
 		let warning = Instant::now() + Duration::from_secs(900);
-		check(&sid, warning);
-		check(&sid, warning + Duration::from_secs(600));
+		check(&sid, warning).await;
+		check(&sid, warning + Duration::from_secs(600)).await;
 		assert!(!*stop.borrow(), "an undelivered warning cannot stop a run");
 		assert!(inbox::peek_inbox_preview(&sid).is_some());
 		let before_delivery = Instant::now();
@@ -111,26 +110,29 @@ async fn tap_run_warns_once_then_stops_and_records_timeout() {
 		);
 		assert_eq!(
 			notice.content,
-			r#"tap-run run (developer) reached its configured time limit of 15 minutes. To keep waiting, call the tap tool with {"action":"extend","session":"run"} for another full 15 minutes. If the job is still running then, this warning will return and you can extend it again. To stop now, call the tap tool with {"action":"stop","session":"run"}; if you do nothing, Octomind will stop the run in 5 minutes."#
+			r#"tap-run run (developer) reached its configured time limit of 15 minutes. To keep waiting, call the tap tool with {"action":"extend","session":"run"} for another full 15 minutes. If the job is still running then, this warning will return and you can extend it again. To stop now, call the tap tool with {"action":"stop","session":"run"}. If you do nothing, Octomind will stop the run in 5 minutes."#
 		);
-		check(&sid, deadline - Duration::from_nanos(1));
+		check(&sid, deadline - Duration::from_nanos(1)).await;
 		assert!(!*stop.borrow());
 		assert!(inbox::drain_inbox_batch().is_empty());
 
-		check(&sid, deadline);
+		check(&sid, deadline).await;
 		assert!(*stop.borrow());
 		assert_eq!(tap_runs::find_job("run").unwrap().error.as_deref(), Some(STOPPED));
 		assert_eq!(
 			take_notice().content,
-			r#"Run run: stopped: job timeout exceeded and was not extended. Once cancellation finishes, call the tap tool with {"action":"run","session":"run","prompt":"<your next instruction>"} to continue. It reuses the run's saved conversation if one exists."#
+			"Run run is being stopped because its time limit passed without an extension."
 		);
 		let error = execute_tap_command(&extend_call("run"), &config).await.unwrap();
 		assert!(error.is_error());
 		assert_eq!(
 			error.extract_content(),
-			format!("Cannot extend job run: it was stopped by its timeout. {LIST_HINT}")
+			"Cannot extend job run: its timeout hold period ended."
 		);
-		assert!(tap_runs::resume_run("run").unwrap_err().to_string().contains("already running"));
+		assert_eq!(
+			tap_runs::resume_run("run").unwrap_err().to_string(),
+			"Run run is still finishing its timeout stop. Retry once the stopped notice arrives."
+		);
 		tap_runs::finish_run_with_handback(
 			"run",
 			&status,
@@ -142,6 +144,11 @@ async fn tap_run_warns_once_then_stops_and_records_timeout() {
 		let finished = tap_runs::find_job("run").unwrap();
 		assert_eq!(finished.status, tap_runs::TapJobStatus::Cancelled);
 		assert_eq!(finished.error.as_deref(), Some(STOPPED));
+		assert_eq!(
+			take_notice().content,
+			r#"Run run stopped because its time limit passed without an extension. To continue, call the tap tool with {"action":"run","session":"run","prompt":"<your next instruction>"}. It reuses the run's saved conversation if one exists."#
+		);
+		tap_runs::finish_run("run", &status, tap_runs::TapJobStatus::Cancelled, None).unwrap();
 		assert!(inbox::drain_inbox_batch().is_empty());
 
 		let resumed = tap_runs::resume_run("run").unwrap();
@@ -161,8 +168,8 @@ async fn extend_through_tool_resets_background_job_and_warns_again() {
 		let uri = "job-extend";
 		background_jobs::register_for_session(&sid, "test", uri, "work");
 		let warn = Instant::now() + Duration::from_secs(900);
-		check(&sid, warn);
-		let warning = r#"job job-extend reached its configured time limit of 15 minutes. To keep waiting, call the tap tool with {"action":"extend","session":"job-extend"} for another full 15 minutes. If the job is still running then, this warning will return and you can extend it again. If you do nothing, Octomind will stop following this job in 5 minutes; the job on its server will keep running."#;
+		check(&sid, warn).await;
+		let warning = r#"job job-extend reached its configured time limit of 15 minutes. To keep waiting, call the tap tool with {"action":"extend","session":"job-extend"} for another full 15 minutes. If the job is still running then, this warning will return and you can extend it again. If you do nothing, Octomind will stop following this job in 5 minutes. The job may still be running on its server."#;
 		assert_eq!(take_notice().content, warning);
 		let original_hold = hold_deadline(&sid, uri, Kind::BackgroundJob);
 
@@ -173,23 +180,23 @@ async fn extend_through_tool_resets_background_job_and_warns_again() {
 			result.extract_content(),
 			"Extended job job-extend for another 15 minutes starting now. If the job is still running then, the timeout warning will return and you can extend it again."
 		);
-		check(&sid, original_hold);
+		check(&sid, original_hold).await;
 		assert!(background_jobs::has_pending_for_session(&sid));
 		assert!(inbox::drain_inbox_batch().is_empty());
 		let deadline = match SESSIONS.lock().unwrap()[&sid].jobs[&(uri.to_string(), Kind::BackgroundJob)].phase {
 			Phase::Running(Some(deadline)) => deadline,
 			_ => panic!("extension should set a new running deadline"),
 		};
-		check(&sid, deadline - Duration::from_nanos(1));
+		check(&sid, deadline - Duration::from_nanos(1)).await;
 		assert!(inbox::drain_inbox_batch().is_empty());
-		check(&sid, deadline);
+		check(&sid, deadline).await;
 		assert_eq!(take_notice().content, warning);
 		let hold = hold_deadline(&sid, uri, Kind::BackgroundJob);
 		assert_eq!(
 			extend_at(&sid, uri, hold).unwrap_err().to_string(),
-			format!("Cannot extend job job-extend: its hold period ended and it can no longer be extended. {LIST_HINT}")
+			"Cannot extend job job-extend: its hold period ended and it can no longer be extended."
 		);
-		check(&sid, hold);
+		check(&sid, hold).await;
 		assert!(!background_jobs::has_pending_for_session(&sid));
 		assert!(take_notice().content.contains(
 			"Octomind stopped following this job because its time limit passed without an extension; it may still be running on its server."
@@ -198,7 +205,7 @@ async fn extend_through_tool_resets_background_job_and_warns_again() {
 		assert!(error.is_error());
 		assert_eq!(
 			error.extract_content(),
-			format!("Cannot extend job job-extend: Octomind stopped following it after its timeout. {LIST_HINT}")
+			"Cannot extend job job-extend: Octomind stopped following it after its timeout."
 		);
 	})
 	.await;
@@ -206,33 +213,37 @@ async fn extend_through_tool_resets_background_job_and_warns_again() {
 }
 
 #[tokio::test]
-async fn background_task_is_signalled_and_its_late_result_records_timeout() {
+async fn background_task_result_wins_when_timeout_signals_stop() {
 	let sid = "timeout-task-expiry".to_string();
 	context::with_session_id(sid.clone(), async {
 		init(&sid, None);
 		let id = "job-async";
 		let (stop, claim) = background_jobs::register_async_call_for_session(&sid, "test", id, "work", "test", "call");
 		let warn = Instant::now() + Duration::from_secs(900);
-		check(&sid, warn);
+		check(&sid, warn).await;
 		let warning = inbox::try_pop_system_managed_message().unwrap();
 		assert_eq!(
 			warning.content,
-			r#"job job-async reached its configured time limit of 15 minutes. To keep waiting, call the tap tool with {"action":"extend","session":"job-async"} for another full 15 minutes. If the job is still running then, this warning will return and you can extend it again. To stop now, call the monitor tool with {"action":"stop","id":"job-async"}; if you do nothing, Octomind will stop the job in 5 minutes."#
+			r#"job job-async reached its configured time limit of 15 minutes. To keep waiting, call the tap tool with {"action":"extend","session":"job-async"} for another full 15 minutes. If the job is still running then, this warning will return and you can extend it again. To request cancellation now, call the monitor tool with {"action":"stop","id":"job-async"}. If you do nothing, Octomind will request cancellation of this job in 5 minutes."#
 		);
-		check(&sid, hold_deadline(&sid, id, Kind::BackgroundJob));
+		check(&sid, hold_deadline(&sid, id, Kind::BackgroundJob)).await;
 		assert!(*stop.borrow());
 		assert!(extend(&sid, id).is_err());
-		assert!(background_jobs::deliver_for_session(
+		let result = rmcp::model::CallToolResult::success(vec![rmcp::model::ContentBlock::text("finished work")]);
+		assert!(background_jobs::deliver_async_call_for_session(
 			&sid,
 			id,
-			"cancelled",
+			"finished work",
 			claim,
-			"<background_job task=\"job-async\">"
+			"<background_job task=\"job-async\">",
+			&result,
 		));
-		assert!(take_notice().content.contains(STOPPED));
+		let notice = take_notice().content;
+		assert!(notice.contains("finished work"));
+		assert!(!notice.contains("is_error"));
 		let result = background_jobs::take_async_result_for_session(&sid, id).unwrap();
-		assert!(result.is_error());
-		assert_eq!(result.extract_content(), STOPPED);
+		assert!(!result.is_error());
+		assert_eq!(result.extract_content(), "finished work");
 		assert!(!background_jobs::has_pending_for_session(&sid));
 	})
 	.await;
@@ -246,15 +257,15 @@ async fn completion_forgets_job_and_resume_restarts_clock() {
 		init(&sid, None);
 		let (status, _) = register_tap("run", "developer");
 		tap_runs::finish_run("run", &status, tap_runs::TapJobStatus::Done, None).unwrap();
-		check(&sid, Instant::now() + Duration::from_secs(1200));
+		check(&sid, Instant::now() + Duration::from_secs(1200)).await;
 		assert!(inbox::drain_inbox_batch().is_empty());
 		assert_eq!(
 			extend(&sid, "run").unwrap_err().to_string(),
-			format!("Cannot extend job run: it is no longer running. {LIST_HINT}")
+			"Cannot extend job run: it is no longer running."
 		);
 		assert_eq!(
 			extend(&sid, "unknown").unwrap_err().to_string(),
-			format!("Cannot extend job unknown: this session has no timeout record for that job ID. {LIST_HINT}")
+			"Cannot extend job unknown: this session has no timeout record for that job ID."
 		);
 
 		let claim = tap_runs::resume_run("run").unwrap();
@@ -263,7 +274,7 @@ async fn completion_forgets_job_and_resume_restarts_clock() {
 			extend(&sid, "run").is_ok(),
 			"the old turn cannot forget the resumed turn"
 		);
-		check(&sid, Instant::now() + Duration::from_secs(900));
+		check(&sid, Instant::now() + Duration::from_secs(900)).await;
 		assert!(take_notice().content.contains(r#"{"action":"extend","session":"run"}"#));
 		assert!(!*claim.cancel_rx.borrow());
 	})
@@ -277,7 +288,7 @@ async fn extending_an_undelivered_warning_invalidates_it() {
 	context::with_session_id(sid.clone(), async {
 		init(&sid, None);
 		let (_, stop) = register_tap("run", "developer");
-		check(&sid, Instant::now() + Duration::from_secs(900));
+		check(&sid, Instant::now() + Duration::from_secs(900)).await;
 		assert!(inbox::has_inbox_messages());
 		assert!(extend(&sid, "run").is_ok());
 		assert!(inbox::try_pop_inbox_message().is_none());
@@ -292,16 +303,149 @@ async fn workflow_timeout_does_not_offer_resume() {
 	let sid = "timeout-workflow".to_string();
 	context::with_session_id(sid.clone(), async {
 		init(&sid, None);
-		let (_, stop) = register_tap("run", "workflow:test");
-		check(&sid, Instant::now() + Duration::from_secs(900));
+		let (status, stop) = register_tap("run", "workflow:test");
+		check(&sid, Instant::now() + Duration::from_secs(900)).await;
 		assert!(inbox::try_pop_inbox_message().is_some());
-		check(&sid, hold_deadline(&sid, "run", Kind::TapRun));
+		check(&sid, hold_deadline(&sid, "run", Kind::TapRun)).await;
 		assert!(*stop.borrow());
 		assert_eq!(
 			take_notice().content,
-			"Run run: stopped: job timeout exceeded and was not extended."
+			"Run run is being stopped because its time limit passed without an extension."
+		);
+		tap_runs::finish_run("run", &status, tap_runs::TapJobStatus::Cancelled, None).unwrap();
+		assert_eq!(
+			take_notice().content,
+			"Run run stopped because its time limit passed without an extension."
 		);
 	})
 	.await;
+	context::cleanup_session(&sid);
+}
+
+#[tokio::test]
+async fn timeout_warning_without_orchestration_tools_explains_what_happens() {
+	let sid = "timeout-no-orchestration".to_string();
+	context::with_session_id(sid.clone(), async {
+		init(&sid, None);
+		context::set_session_mode(&sid, context::SessionMode { readonly: true, copy: false });
+		let (_stop, _claim) =
+			background_jobs::register_async_call_for_session(&sid, "test", "task", "work", "test", "call");
+		check(&sid, Instant::now() + Duration::from_secs(900)).await;
+		assert_eq!(
+			take_notice().content,
+			"job task reached its configured time limit of 15 minutes. If you do nothing, Octomind will request cancellation of this job in 5 minutes."
+		);
+		background_jobs::register_for_session(&sid, "test", "watch", "work");
+		check(&sid, Instant::now() + Duration::from_secs(900)).await;
+		assert_eq!(
+			take_notice().content,
+			"job watch reached its configured time limit of 15 minutes. If you do nothing, Octomind will stop following this job in 5 minutes. The job may still be running on its server."
+		);
+	})
+	.await;
+	context::cleanup_session(&sid);
+}
+
+#[tokio::test]
+async fn background_jobs_timeout_when_cancel_is_rejected() {
+	check_unconfirmed_task_cancellation("rejected").await;
+}
+
+#[tokio::test]
+async fn background_jobs_timeout_when_cancel_goes_unanswered() {
+	check_unconfirmed_task_cancellation("unanswered").await;
+}
+
+async fn check_unconfirmed_task_cancellation(mode: &str) {
+	use crate::mcp::client;
+	use rmcp::model::{CreateTaskResult, Task, TaskStatus};
+
+	let sid = format!("timeout-cancel-{mode}");
+	let files = tempfile::tempdir().unwrap();
+	let cancel_log = files.path().join("cancels");
+	let task = CreateTaskResult::new(
+		Task::new(
+			"task",
+			TaskStatus::Working,
+			"2026-01-01T00:00:00Z",
+			"2026-01-01T00:00:00Z",
+		)
+		.with_poll_interval_ms(60_000),
+	);
+	let server = crate::config::McpServerConfig::Stdin {
+		name: sid.clone(),
+		command: "python3".into(),
+		args: vec![
+			"-u".into(),
+			"-c".into(),
+			r#"
+import json, sys
+
+for line in sys.stdin:
+    request = json.loads(line)
+    method = request["method"]
+    if "id" not in request:
+        continue
+    reply = {"jsonrpc": "2.0", "id": request["id"]}
+    if method == "server/discover":
+        reply["result"] = {"resultType": "complete", "supportedVersions": ["2026-07-28"],
+                           "capabilities": {}, "ttlMs": 0, "cacheScope": "private"}
+    elif method == "tools/call":
+        reply["result"] = json.loads(sys.argv[1])
+    elif method == "tasks/cancel":
+        with open(sys.argv[2], "a") as log:
+            log.write("cancel\n")
+        if sys.argv[3] == "unanswered":
+            continue
+        reply["error"] = {"code": -32601, "message": "cancel rejected"}
+    else:
+        reply["error"] = {"code": -32601, "message": "method not found"}
+    print(json.dumps(reply))
+"#
+			.into(),
+			serde_json::to_string(&task).unwrap(),
+			cancel_log.to_string_lossy().into_owned(),
+			mode.into(),
+		],
+		timeout_seconds: 1,
+		tools: Vec::new(),
+		env: Default::default(),
+		cwd: None,
+		auto_bind: None,
+	};
+
+	context::with_session_id(sid.clone(), async {
+		init(&sid, None);
+		let call = McpToolCall {
+			tool_name: "test".into(),
+			tool_id: "call".into(),
+			parameters: serde_json::json!({}),
+		};
+		client::call_tool(&server, &call, None).await.unwrap();
+		let jobs = background_jobs::pending_resources_for_session(&sid);
+		assert_eq!(jobs.len(), 1);
+		let id = &jobs[0].uri;
+		check(&sid, Instant::now() + Duration::from_secs(900)).await;
+		take_notice();
+		check(&sid, hold_deadline(&sid, id, Kind::BackgroundJob)).await;
+
+		let result = tokio::time::timeout(Duration::from_secs(5), async {
+			loop {
+				if let Some(result) = background_jobs::take_async_result_for_session(&sid, id) {
+					break result;
+				}
+				tokio::time::sleep(Duration::from_millis(10)).await;
+			}
+		})
+		.await
+		.expect("poller should report an unconfirmed cancellation");
+		let expected = "Octomind requested cancellation because the job's time limit passed without an extension. Octomind did not confirm that the server stopped the job.";
+		assert_eq!(std::fs::read_to_string(&cancel_log).unwrap(), "cancel\n");
+		assert!(take_notice().content.contains(expected));
+		assert!(result.is_error());
+		assert_eq!(result.extract_content(), expected);
+	})
+	.await;
+	client::disconnect(&sid);
 	context::cleanup_session(&sid);
 }

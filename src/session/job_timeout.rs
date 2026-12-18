@@ -54,7 +54,7 @@ impl Ended {
 	fn reason(self) -> &'static str {
 		match self {
 			Self::Finished => "it is no longer running",
-			Self::TimedOut => "it was stopped by its timeout",
+			Self::TimedOut => "its timeout hold period ended",
 			Self::WatchReleased => "Octomind stopped following it after its timeout",
 		}
 	}
@@ -144,7 +144,7 @@ pub(crate) fn track(session_id: &str, id: &str, target: Target<'_>) {
 		tokio::spawn(context::with_session_id(session_id.clone(), async move {
 			loop {
 				tokio::time::sleep(Duration::from_secs(5)).await;
-				check(&session_id, Instant::now());
+				check(&session_id, Instant::now()).await;
 			}
 		}))
 	});
@@ -156,11 +156,7 @@ pub(crate) fn extend(session_id: &SessionId, id: &str) -> anyhow::Result<Duratio
 
 fn extend_at(session_id: &SessionId, id: &str, now: Instant) -> anyhow::Result<Duration> {
 	let mut sessions = SESSIONS.lock().unwrap();
-	let unavailable = |reason: &str| {
-		anyhow::anyhow!(
-			"Cannot extend job {id}: {reason}. Use the tap tool with action \"list\" to see this session's tap runs."
-		)
-	};
+	let unavailable = |reason: &str| anyhow::anyhow!("Cannot extend job {id}: {reason}.");
 	let unknown = || unavailable("this session has no timeout record for that job ID");
 	let session = sessions.get_mut(session_id).ok_or_else(unknown)?;
 	let mut candidates = session.jobs.iter_mut().filter(|((key, _), _)| key == id);
@@ -224,30 +220,61 @@ pub(crate) fn interval_text(period: Duration) -> String {
 	}
 }
 
-fn warning_text(id: &str, kind: Kind, entry: &Entry) -> String {
+fn warning_text(id: &str, kind: Kind, entry: &Entry, tools: &[crate::mcp::McpFunction]) -> String {
 	let label = entry.source.display_label();
 	let timeout = interval_text(entry.timeout);
 	let hold = interval_text(entry.hold);
 	let id = serde_json::json!(id);
-	let stop = match (kind, entry.release) {
-		(_, true) => format!(
-			"If you do nothing, Octomind will stop following this job in {hold}; the job on its server will keep running."
-		),
-		(Kind::TapRun, false) => format!(
-			"To stop now, call the tap tool with {{\"action\":\"stop\",\"session\":{id}}}; if you do nothing, Octomind will stop the run in {hold}."
-		),
-		(Kind::BackgroundJob, false) => format!(
-			"To stop now, call the monitor tool with {{\"action\":\"stop\",\"id\":{id}}}; if you do nothing, Octomind will stop the job in {hold}."
-		),
+	let has_tap = tools.iter().any(|tool| tool.name == "tap");
+	let has_monitor = tools.iter().any(|tool| tool.name == "monitor");
+	let mut message = format!("{label} reached its configured time limit of {timeout}.");
+	if has_tap {
+		message.push_str(&format!(
+			" To keep waiting, call the tap tool with {{\"action\":\"extend\",\"session\":{id}}} for another full {timeout}. \
+			 If the job is still running then, this warning will return and you can extend it again."
+		));
+	}
+	let consequence = match (kind, entry.release) {
+		(_, true) => "stop following this job",
+		(Kind::TapRun, false) => {
+			if has_tap {
+				message.push_str(&format!(
+					" To stop now, call the tap tool with {{\"action\":\"stop\",\"session\":{id}}}."
+				));
+			}
+			"stop the run"
+		}
+		(Kind::BackgroundJob, false) => {
+			if has_monitor {
+				message.push_str(&format!(
+					" To request cancellation now, call the monitor tool with {{\"action\":\"stop\",\"id\":{id}}}."
+				));
+			}
+			"request cancellation of this job"
+		}
 	};
-	format!(
-		"{label} reached its configured time limit of {timeout}. \
-		 To keep waiting, call the tap tool with {{\"action\":\"extend\",\"session\":{id}}} for another full {timeout}. \
-		 If the job is still running then, this warning will return and you can extend it again. {stop}"
-	)
+	message.push_str(&format!(" If you do nothing, Octomind will {consequence} in {hold}."));
+	if entry.release {
+		message.push_str(" The job may still be running on its server.");
+	}
+	message
 }
 
-fn check(session_id: &SessionId, now: Instant) {
+async fn check(session_id: &SessionId, now: Instant) {
+	let warning_due = SESSIONS.lock().unwrap().get(session_id).is_some_and(|session| {
+		session
+			.jobs
+			.values()
+			.any(|entry| matches!(entry.phase, Phase::Running(Some(deadline)) if now >= deadline))
+	});
+	let tools = if warning_due {
+		match context::get_session_config(session_id) {
+			Some(config) => crate::mcp::get_available_functions(&config).await,
+			None => Vec::new(),
+		}
+	} else {
+		Vec::new()
+	};
 	let mut expired = Vec::new();
 	{
 		let mut sessions = SESSIONS.lock().unwrap();
@@ -264,7 +291,7 @@ fn check(session_id: &SessionId, now: Instant) {
 						session_id,
 						InboxMessage {
 							source: entry.source.clone(),
-							content: warning_text(id, *kind, entry),
+							content: warning_text(id, *kind, entry, &tools),
 						},
 						receipt,
 					);

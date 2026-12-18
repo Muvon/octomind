@@ -349,11 +349,11 @@ pub fn stop_task_for_session(session_id: &str, key: &str) -> bool {
 	else {
 		return false;
 	};
-	if !request_stop(resource) {
+	if resource.stop.is_none() {
 		return false;
 	}
 	job_timeout::forget(session_id, key, Kind::BackgroundJob);
-	true
+	request_stop(resource)
 }
 
 fn request_stop(resource: &WatchedResource) -> bool {
@@ -581,11 +581,14 @@ fn finalize_for_session(
 		return false;
 	};
 	let timeout_tag;
-	let (body, open_tag, content) = if resource.timed_out {
+	let (body, open_tag) = if resource.timed_out && content.is_none() {
 		timeout_tag = format!("<background_job task=\"{uri}\"{DELIVERY_ERROR_ATTR}>");
-		(job_timeout::STOPPED, Some(timeout_tag.as_str()), None)
+		(
+			"Octomind requested cancellation because the job's time limit passed without an extension. Octomind did not confirm that the server stopped the job.",
+			Some(timeout_tag.as_str()),
+		)
 	} else {
-		(body, open_tag, content)
+		(body, open_tag)
 	};
 	if let Some(open_tag) = open_tag {
 		crate::session::inbox::push_inbox_message_for_session(

@@ -611,14 +611,11 @@ fn cancel_job_inner(session_id: &SessionId, id: &str, expiry: Option<std::time::
 				return Some(current);
 			}
 			job.error = Some(job_timeout::STOPPED.to_string());
-			let mut message = format!("Run {id}: {}.", job_timeout::STOPPED);
-			if !job.role.starts_with("workflow:") {
-				let id = serde_json::json!(id);
-				message.push_str(&format!(
-					" Once cancellation finishes, call the tap tool with {{\"action\":\"run\",\"session\":{id},\"prompt\":\"<your next instruction>\"}} to continue. It reuses the run's saved conversation if one exists."
-				));
-			}
-			hand_back(session_id, job, message);
+			hand_back(
+				session_id,
+				job,
+				format!("Run {id} is being stopped because its time limit passed without an extension."),
+			);
 		} else {
 			job_timeout::forget(session_id, id, Kind::TapRun);
 		}
@@ -661,10 +658,12 @@ pub(crate) fn resume_run(id: &str) -> Result<TapRunClaim> {
 		.get_mut(&session_id)
 		.and_then(|jobs| jobs.iter_mut().find(|job| job.id == id))
 		.ok_or_else(missing)?;
-	anyhow::ensure!(
-		*job.status.read().map_err(|_| anyhow::anyhow!("tap status poisoned"))? != TapJobStatus::Running,
-		"run {id} is already running; use send to queue a prompt or stop to cancel it."
-	);
+	if *job.status.read().map_err(|_| anyhow::anyhow!("tap status poisoned"))? == TapJobStatus::Running {
+		if job.error.as_deref() == Some(job_timeout::STOPPED) {
+			anyhow::bail!("Run {id} is still finishing its timeout stop. Retry once the stopped notice arrives.");
+		}
+		anyhow::bail!("run {id} is already running; use send to queue a prompt or stop to cancel it.");
+	}
 	if let Some(events) = reg.websocket.get_mut(&session_id).and_then(Option::as_mut) {
 		events.begin(&session_id, id, &job.role)?;
 	}
@@ -716,7 +715,8 @@ pub(crate) fn finish_run_with_handback(
 	let mut status = turn_status
 		.write()
 		.map_err(|_| anyhow::anyhow!("tap status poisoned"))?;
-	if *status == TapJobStatus::Running {
+	let was_running = *status == TapJobStatus::Running;
+	if was_running {
 		*status = terminal;
 	}
 	if let Some(parent) = crate::session::context::current_session_id() {
@@ -732,6 +732,17 @@ pub(crate) fn finish_run_with_handback(
 				if job.error.as_deref() == Some(job_timeout::STOPPED) {
 					*status = TapJobStatus::Cancelled;
 					error.clone_from(&job.error);
+					if was_running {
+						let mut message =
+							format!("Run {id} stopped because its time limit passed without an extension.");
+						if !job.role.starts_with("workflow:") {
+							let id = serde_json::json!(id);
+							message.push_str(&format!(
+								" To continue, call the tap tool with {{\"action\":\"run\",\"session\":{id},\"prompt\":\"<your next instruction>\"}}. It reuses the run's saved conversation if one exists."
+							));
+						}
+						hand_back(&parent, job, message);
+					}
 				} else {
 					if let Some(content) = content {
 						hand_back(&parent, job, content);

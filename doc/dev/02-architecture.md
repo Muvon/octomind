@@ -15,10 +15,17 @@ the default `run` arguments.
 | ACP stdio | `src/commands/acp.rs` | `src/acp/agent.rs` |
 | External workflow | `src/commands/workflow.rs` | child `octomind run --format jsonl` processes driven by `src/workflow/proc.rs` |
 
-Every session entry point initializes session-keyed services through `session::context::init_session_services`, then
-restores plan and schedule state for the selected session. The CLI `run` path additionally owns the `octomind send` IPC
-listener and configured webhook listeners. ACP and WebSocket use their own transports and spawn inbox monitors for
-asynchronous schedule and job events.
+All transports pass the role and a `SessionMode` to `init_session_services` in `src/session/context.rs` inside
+`with_session_id`. The callers are CLI `init_session_runtime` (interactive and piped), ACP `new_session` and
+`load_session` (not `initialize`), and WebSocket bind and reload from disk. Add session-keyed state there and
+release it in `cleanup_session`, not in a single transport. Spawned session work must enter `with_session_id` too.
+
+MCP elicitation is the exception: each transport sets its answerer based on how the user can respond. The
+interactive CLI sets it again on session switches. See [MCP elicitation](03-mcp-server-development.md#elicitation)
+for answerer ownership, routing and cleanup.
+
+The CLI `run` path owns the `octomind send` IPC listener and configured webhook listeners. ACP and WebSocket
+use their own transports and spawn inbox monitors for asynchronous schedule and job events.
 
 Start a session or select a transport with these entry points (run each separately):
 
@@ -35,6 +42,28 @@ and `--format jsonl` explicitly select non-interactive output. ACP expects a cli
 WebSocket command listens for clients rather than reading a terminal prompt. For workflow definitions, see
 [Workflows](../usage/09-workflows.md).
 
+### Hosted ACP and Runs Without Replies
+
+A tap run or an ACP entry in `[[commands]]` goes through `run_acp_command` in `src/acp/driver.rs`. Its `open_peer`
+uses `AcpCommand::parse` and `Agent::start` in `src/acp/hosted.rs` to serve this binary's own ACP command on
+another thread over an in-memory pipe when it would see the same environment. The same driver starts a child
+process for another executable, sandboxing, `--resume-recent`, a different working directory, an already-hosted
+agent ID, or conflicting launch settings for a same-named connected MCP server (`runs_with_other_launch`).
+
+Hosted agents share the process, not the session: they use session-local tool maps and served-session telemetry.
+Keep ACP writes to process-wide flags out of the host: `initialize` checks `on_agent_thread()`, and
+`is_hosted()` also recognizes session tasks off that thread. Hosted diagnostics go to
+`acp-debug.log`. A hosted agent's release-mode panic aborts the whole process, and its MCP connections stay open
+until the process exits.
+
+`no_reply_section` in `src/session/prompt.rs` injects `<delegated_run>` for agents driven by Octomind, including
+hosted and tap agents, or `<autonomy>` for other non-interactive or JSONL runs, including workflow steps.
+Interactive CLI, WebSocket and ordinary IDE ACP sessions get neither. The delegated flag comes from the ACP
+client identity in `initialize` or from `is_hosted()` (see `is_delegated` in `src/agent/inputs.rs`).
+Both sections share `NO_REPLY_RULES`. Change and test those rules across models in the runtime, not in tap
+prompts, skills or workflow steps; those should specify only actions requiring explicit approval and
+any domain-specific default when approval cannot be requested.
+
 ## Configuration and Roles
 
 `Config::load` in `src/config/loading.rs` chooses the config path, upgrades that file when needed, then merges all TOML
@@ -44,9 +73,14 @@ earlier arrays. Deserialization, role-map construction, and validation follow. `
 its sibling directory, not an isolated single-file load.
 
 `Config::get_merged_config_for_role` in `src/config/merge.rs` selects servers referenced by the role or matched through
-exact-string `auto_bind`. When a role uses a non-empty `allowed_tools` list, tools outside its patterns are filtered.
-Interactive CLI roles receive a narrow overlay for `schedule` and `monitor`; piped, ACP, and WebSocket paths retain the
-ordinary role merge.
+exact-string `auto_bind`. A non-empty role `allowed_tools` list filters explicit `server_refs`. For servers added
+through `auto_bind`, resolution can append `"<server>:*"` to that list, but this does not bypass the server's own
+`tools` filter or the global `[mcp].allowed_tools` allowlist. Keep the global filter separate across merges.
+Drop a server when the filters grant it no tools; an empty server `tools` list means *all*, not *none*.
+
+Interactive CLI roles normally get an overlay for `schedule` and `monitor`; piped, ACP, and WebSocket paths retain
+the ordinary role merge. When an authored role has an immutable tool-to-server grant map, neither auto-binding,
+re-merging, nor overlays can broaden those grants.
 
 For example, add this role to a sibling `roles.toml` in your config directory. The full role definition is needed when
 replacing a same-name entry; names match exactly.
@@ -87,13 +121,14 @@ compression default comes from `config-templates/default.toml`. A plugin such as
 
 ## MCP Activation and Tool Routing
 
-The default config declares four builtin servers:
+The runtime routes these builtin servers:
 
 | Server | Tool surface |
 |--------|--------------|
-| `core` | `code`; `recall` when attention or attention governance is enabled; planning is done by a plugin, not a tool |
+| `core` | Code mode (`code` and catalog search); `recall` when attention or attention governance is enabled |
 | `orchestration` | `tap`, `schedule`, `monitor` |
 | `runtime` | `mcp`, `skill`, `capability` management |
+| `local` | Executable project tools under `<workdir>/.agents/tools/` |
 
 `initialize_servers_for_role_with_callback` starts configured stdio and HTTP servers and reports progress.
 `tool_map::initialize_tool_map` then maps each visible tool name to its server configuration. A call flows through
@@ -102,9 +137,10 @@ forwarded through `mcp::server::execute_tool_call`.
 
 Two inventories exist. `get_available_functions` returns every callable tool and serves routing and display.
 `get_model_functions` returns what the model is sent. With `[mcp] code_mode` on (the default) that is the builtin tools
-and `code`, which comes with every session that has an external tool; the external tools become a catalog of script signatures inside the `code` description
-(`src/mcp/code/`). A script's tool calls go back through `execute_tool_call`, so guardrails and the `tool.before` check
-apply to each of them.
+and, when the session has external tools, `code`. External tool names form a catalog in the `code` description.
+When the index exceeds the positive MCP response token threshold, `src/mcp/code/mod.rs` sends a server index instead
+and exposes `search_tools`; scripts can also look up a server with `help("server")`. A script's tool calls go back through
+`execute_tool_call`, so guardrails and the `tool.before` check apply to each of them.
 
 Dynamic MCP servers update the tool map at runtime. Their registries are session-keyed when a session
 context is active, and execution checks reject a dynamic tool owned by another session. Project-local executable tools
@@ -114,7 +150,9 @@ under `<workdir>/.agents/tools/` use the synthetic `local` server and are revali
 
 `src/session/context.rs` keys the inbox, tap-run state, skills, schedules, private tap roles, dynamic MCP
 servers, and other runtime services by session ID. This keeps concurrent ACP and WebSocket sessions from sharing their
-logical queues even though some underlying process registries and the global tool map are process-wide.
+logical queues even where underlying MCP connections are shared. `target_tool_map` in `src/mcp/tool_map.rs`
+can share the process map for matching configurations; hosted sessions and sessions with differing tool configs
+use their own maps.
 
 Asynchronous external input enters `src/session/inbox.rs` as an `InboxMessage` with a typed source such as schedule,
 monitor, background agent/job, tap run, skill, inject, webhook, guardrail hook, or validator. Plugin notes have separate
@@ -135,9 +173,24 @@ Unix IPC sockets live under `$XDG_RUNTIME_DIR/octomind` or the system temporary 
 uses named pipes. These are host-local, even if persistent data is shared (`src/directories.rs`,
 `src/commands/send.rs`).
 
+### User Turns and Async Tool Calls
+
+A turn handles slash commands first, then runs skill activation for user input before the prompt reaches the
+guardrails, pipe, workflows and layers. Keep `run_activation` in both CLI loops, ACP `prompt`, WebSocket
+`handle_user_message`, and inbox user turns in `add_inbox_batch`. Inline tap capabilities activate skills too.
+Start at `src/session/chat/session/api_executor.rs` for model requests and `src/session/chat/response.rs` for
+response processing, the tool loop and `run_validators`.
+
+Eligible tool calls that outlast `mcp.async_yield_seconds` may continue as background jobs.
+`src/session/chat/response/async_calls.rs` owns the yield, hand-off, running receipt and `wait` logic.
+Results are stored in `src/session/background_jobs.rs` and rejoin the transcript through
+`add_late_tool_results` in `src/session/chat/response/tool_execution.rs`. `project_async_results` in
+`src/providers.rs` shapes them for providers with and without native async support.
+
 ### Output Surfaces
 
-`src/session/output.rs` defines three sinks over the shared `websocket::ServerMessage` schema:
+Output sinks in `src/session/output.rs` use `ServerMessage` from core `src/protocol.rs`, independent of the
+`server` feature:
 
 - `SilentSink` discards structured events because CLI rendering happens separately.
 - `JsonlSink` serializes one server message per stdout line.
@@ -183,9 +236,20 @@ kept from the old built-in supervisor are `src/session/accounting/`, `src/sessio
 `src/acp/handback.rs`, and `src/plugins/workdir.rs`. See [Besydr plugin](../usage/14-supervisor.md) and
 [Learning](../usage/13-learning.md) for the user-facing side.
 
-`src/session/accounting/` holds what plugins and background folds spent on a session's behalf, shown in `/info`. Persisted
-session accounting lives in `SessionInfo`; anonymous telemetry has its own explicit schema in
-`src/telemetry.rs`. Do not infer one sink's contents from another.
+Octomind keeps the `max_identical_rounds` hard stop, guardrails, compression and plan state (shown by `/plan`).
+Do not infer one observability sink's contents from another:
+
+- **Accounting:** `src/session/accounting/` tracks spending on a session's behalf by plugins and background
+  folds, shown in `/info` and in the cost record's `supervisor_accounting` section.
+- **Persistence:** `SessionInfo` in `src/session/mod.rs` is the persisted session record. Add a metric there only
+  if it must survive restart; use `#[serde(default)]` and cover resume. Ephemeral state can stay session-keyed.
+- **Telemetry:** `Event` in `src/telemetry.rs` defines the anonymous wire schema. Use `record_count` with a fixed
+  `Count` variant, not a string from user config. A `SessionScope::Served` row takes its task-local session's
+  counts in `record_session`; the `Process` row takes the rest. For a new wire field, check the producer and the receiver's field
+  allowlist in `../octomind-api/app/src/Telemetry/EventModel.php`. Audit the CLI exit and session switch, ACP
+  disconnect, WebSocket close, exit and server shutdown, and workflow telemetry (`record_workflow`).
+  The panic hook writes an error row with `error_kind = "panic"` and a source-only `location` to
+  `telemetry-crashes.jsonl` for the next run to send; never record a user path there.
 
 ```text
 /info
@@ -222,14 +286,16 @@ src/
   config/                         TOML loading, merge, validation, migrations, roles
   agent/                          tap registry, manifests, capabilities, dependencies
   acp/                            ACP stdio agent and extension commands
-  websocket/                      WebSocket protocol and server
+  protocol.rs                     shared JSONL, WebSocket and ACP event frames
+  websocket/                      WebSocket transport and server
   workflow/                       external workflow schema, validation, execution
   mcp/
     mod.rs                        initialization and builtin/external tool routing
-    tool_map.rs                   process-global tool-to-server map
+    tool_map.rs                   process and per-session tool-to-server maps
     process.rs                    external process state and notification bridges
     server.rs                     stdio and HTTP MCP clients
-    core/                         recall, plan state, local project tools
+    core/                         recall and local project tools
+    code/                         code mode and catalog search
     orchestration/                tap, schedule, monitor
     runtime/                      mcp, skill, capability management
     oauth/                        OAuth discovery, PKCE, callback, token storage

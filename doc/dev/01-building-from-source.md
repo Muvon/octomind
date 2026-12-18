@@ -10,10 +10,10 @@ platform-specific builds. This guide is for contributors who need a development 
 - **C/C++ toolchain** (for native dependencies)
   - Linux: `build-essential` / `gcc`
   - macOS: Xcode Command Line Tools (`xcode-select --install`)
-- **Protocol Buffers compiler (`protoc`)**, **ripgrep**, and **ast-grep** for the CI test environment.
+- **Protocol Buffers compiler (`protoc`)** on PATH for builds
+- **ripgrep (`rg`)** and **ast-grep** on PATH for tests that spawn these commands
 
-`Cargo.toml` declares Rust 1.95 as the minimum; the checked-in CI test matrix uses 1.99.1, plus beta and nightly on
-Linux. Check your tools before building:
+`Cargo.toml` declares Rust 1.95 as the minimum. Check your tools before building:
 
 ```bash
 rustc --version
@@ -215,8 +215,13 @@ MSVC toolchain; these are different from the Makefile's Windows GNU target:
 RUSTFLAGS='-C target-feature=-crt-static' CXXFLAGS_x86_64_pc_windows_msvc=-MD cargo test --verbose
 ```
 
-Embedding smoke tests can download model weights on first use. The CI workflow caches those weights separately from
-`target/`; see [ci.yml](../../.github/workflows/ci.yml) for platform cache paths and exact setup.
+Windows and macOS can use the ONNX Runtime prebuilts when `ORT_LIB_LOCATION` is unset. Linux musl builds cannot
+use those prebuilts or the glibc archive above: the [CI musl job](../../.github/workflows/ci.yml) and
+[release workflow](../../.github/workflows/release.yml) link a musl-specific static archive in Alpine. The
+[Debian benchmarks](../../bench/README.md) use a glibc build instead.
+
+Embedding smoke tests can download `muvon/octomind-embed` (about 130 MB) on first use. The CI workflow caches
+those weights separately from `target/`; see [ci.yml](../../.github/workflows/ci.yml) for platform cache paths.
 
 ### Which binary or configuration am I using?
 

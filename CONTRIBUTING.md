@@ -17,6 +17,7 @@ Please follow the [Code of Conduct](CODE_OF_CONDUCT.md). Report security vulnera
   - [New Session Command](#new-session-command-name)
   - [New Config Field](#new-config-field)
   - [New Session-Scoped State](#new-session-scoped-state)
+  - [Embedding Changes](#embedding-changes)
 - [Rust Patterns](#rust-patterns)
 - [Error Handling](#error-handling)
 - [Logging](#logging)
@@ -28,6 +29,8 @@ Please follow the [Code of Conduct](CODE_OF_CONDUCT.md). Report security vulnera
 ---
 
 ## Development Setup
+
+In the auto-synced setup, run builds and validation on the [dev host](AGENTS.md#validation-on-dev).
 
 ```bash
 # Clone and build
@@ -102,50 +105,9 @@ std::eprintln!("error");
 
 ## Architecture Overview
 
-```
-Config::load()  →  get_merged_config_for_role(role)  →  initialize_mcp_for_role()
-                                                              └─ TOOL_MAP built
-
-User input  →  /command?  →  guardrails/pipe  →  workflows  →  layers
-                                                             └─  tool execution loop  →  response
-```
-
-Key files:
-
-| What | Where |
-|------|-------|
-| Tool routing | `src/mcp/mod.rs` → `try_execute_tool_call()` / `route_builtin_tool()` |
-| Tool map (name → server) | `src/mcp/tool_map.rs` |
-| Builtin `core` tools | `src/mcp/core/functions.rs` |
-| Builtin `orchestration` tools | `src/mcp/orchestration/mod.rs` |
-| Builtin `runtime` tools | `src/mcp/runtime/mod.rs` |
-| Builtin `agent_*` tools | `src/mcp/agent/functions.rs` |
-| Session main loop | `src/session/chat/session/main_loop.rs` |
-| Session commands | `src/session/chat/session/commands/` |
-| Session-scoped services | `src/session/context.rs` → `init_session_services()` |
-| Config types | `src/config/` |
-| Config defaults | `config-templates/default.toml` |
-| Directory constants | `src/directories.rs` |
-
-Builtin servers (each has its own match arm in `route_builtin_tool()` and `tool_map`):
-
-| Server | Tools |
-|--------|-------|
-| `core` | `recall` (conditional) |
-| `orchestration` | `tap`, `schedule`, `monitor` |
-| `runtime` | `mcp`, `agent`, `skill`, `capability` |
-| `agent` | generated `agent_<name>` delegation tools |
-| `local` | scripts auto-discovered from `<workdir>/.agents/tools/` |
-
-See [Architecture](doc/dev/02-architecture.md) for module-by-module detail.
-
-### Config merge rules
-
-- All `*.toml` files in the config directory are merged alphabetically
-- Files matching `mcp-*.toml` are loaded **after** all base files — they always win for same-named servers
-- Arrays are concatenated and deduped by `name`; tables are deep-merged
-- `auto_bind` is **exact-match** against the role name
-- `allowed_tools` non-empty silently drops any unlisted tool — `get_merged_config_for_role` auto-appends `"<server>:*"` for auto-bind servers
+Use the task map in [AGENTS.md](AGENTS.md#where-to-start) to find the owning module, then read
+[Architecture](doc/dev/02-architecture.md) for the runtime flows, including
+[configuration merge and role selection](doc/dev/02-architecture.md#configuration-and-roles).
 
 ---
 
@@ -184,7 +146,7 @@ match tool::execute(call).await {
 1. Create `src/session/chat/session/commands/<name>.rs` — implement the handler returning `CommandResult`
 2. Add `mod <name>;` in `commands/mod.rs` and a routing arm in `process_command()`
 3. If the command has a new result shape, add a `CommandOutput` variant to the enum in `commands/mod.rs`
-4. Add the constant to `src/session/chat/commands.rs` and the `COMMANDS` array (it is a fixed-size array — bump the length)
+4. Add the constant and a row to the fixed-size `BUILTIN_COMMANDS` array in `src/session/chat/commands.rs` and bump the length. Use `Reach::CliOnly` for commands not exposed to WebSocket clients.
 
 Note: the CLI main loop and the ACP prompt path intercept `/done` before dispatch, but the ACP `octomind/command` ext-method and WebSocket command messages reach `process_command()` directly. The `DONE_COMMAND` arm there is real and transport-agnostic — keep it working.
 
@@ -192,26 +154,29 @@ Note: the CLI main loop and the ACP prompt path intercept `/done` before dispatc
 
 1. Add the field with its default value to `config-templates/default.toml` **first**
 2. Add the corresponding field to the matching Rust type in `src/config/`
-3. Never hardcode config values — all defaults belong in the template
+3. When adding, renaming, moving or removing a key, bump `version` in the template and add a step to `plan()` in
+   `src/config/migrations.rs`. Test upgrading a file from the previous version.
+
+Keep defaults in the template, not in the code. In TOML, put scalar keys before nested table headers in their section:
+a scalar after `[x.y]` belongs to that table.
+
+For changes to CLI flags, config keys, installation or login, update the installed CLI skill and its evidence rows in
+the sibling octomind-plugin checkout (`../octomind-plugin/plugins/octomind/skills/cli/SKILL.md` and
+`../octomind-plugin/evidence/cli.md`), and the [Hermes skill](skills/octomind/SKILL.md).
 
 ### New Session-Scoped State
 
-There are **four** session entry points that must all be updated together:
+Add session state to `init_session_services(role, mode)` in `src/session/context.rs` and release it in
+`cleanup_session`. Never initialize individual services directly from a transport. Verify every caller with
+`rg -n 'init_session_services|cleanup_session' src`; see the [session lifecycle](doc/dev/02-architecture.md#entry-points-and-session-setup)
+for the caller list and the transport-owned elicitation exception.
 
-| Mode | Location |
-|------|----------|
-| Interactive / non-interactive CLI | `src/session/chat/session/main_loop.rs` → `init_session_runtime()` |
-| ACP `new_session` | `src/acp/agent.rs` |
-| ACP `initialize` | `src/acp/agent.rs` |
-| WebSocket | `src/websocket/server.rs` |
+### Embedding Changes
 
-All session-scoped services are initialized through a single call inside the `with_session_id` context:
-
-```rust
-crate::session::context::init_session_services(&role);
-```
-
-Never call `init_inbox_for_session`, `init_job_manager`, or similar directly. If you add new session-scoped state, add it inside `init_session_services` and verify every entry point still calls it (`rg init_session_services src`).
+Besydr keeps a copy of `src/embeddings/` in `../besydr/src/embeddings/`. Update both repos in the same change when
+changing the model revision, service protocol or module tests. Besydr's
+`the_embedding_model_is_the_one_octomind_loads` checks that the `MODEL_REVISION` pins agree; see the “Embedding model”
+section of `../besydr/AGENTS.md`.
 
 ---
 
@@ -222,6 +187,23 @@ Never call `init_inbox_for_session`, `init_job_manager`, or similar directly. If
 - Default to owned types in struct fields (`String`, `Vec<T>`, `PathBuf`) — borrowed fields force lifetime parameters that infect callers
 - Borrow in function signatures: `&str`, `&[T]`, `&Path`; return owned values
 - Reach for `Cow<'a, T>` only when benchmarks show real allocation pressure
+
+### Build and platform boundaries
+
+Gate whole modules or items that need feature or OS dependencies. When shared code needs a platform-dependent
+operation, keep the same function across builds (for example, `markdown::render_markdown`); avoid repeating
+the feature check at call sites. Keep event frames in core `src/protocol.rs`, not behind `server`.
+Without `server`, `RunEvents` in `src/session/tap_runs.rs` is an uninhabited enum: there is no event sink,
+so callers do not need their own feature gates.
+
+Keep `run`, `workflow`, `acp` and `compact` available in every build. Workflow steps invoke `run`, tap
+workflows invoke `workflow`, and detached compression invokes `compact` via `current_exe()`. Tap runs
+likewise target the current binary's `acp` command, which must work in a child process when it cannot be
+[hosted](doc/dev/02-architecture.md#hosted-acp-and-runs-without-replies).
+
+Use the `src/sandbox/{linux,macos}.rs` split for OS-specific implementations. Landlock is Linux-only;
+`libc` and `proctitle` are Unix-only dependencies in this crate. Tests should pass on every supported OS
+unless an explicit gate states why they cannot.
 
 ### Shared state
 
@@ -316,7 +298,9 @@ The pre-commit hooks run automatically on `git commit`:
 
 Install once with `pre-commit install`. All hooks must pass before a commit lands. `make pre-commit` runs every hook over all files.
 
-CI (`.github/workflows/ci.yml`) runs the test suite across the toolchain matrix and publishes coverage; `dependencies.yml` runs `cargo audit`.
+[CI](.github/workflows/ci.yml) tests on Linux for pull requests and adds macOS and Windows on pushes. Scheduled and
+manual runs also test beta and nightly on Linux; nightly may fail. CI publishes coverage; `dependencies.yml` runs
+`cargo audit`. In the auto-synced setup, use the [dev-host gate](AGENTS.md#validation-on-dev), not workstation checks.
 
 ---
 
@@ -361,9 +345,7 @@ Before opening a pull request:
 - [ ] `mcp-*.toml` override behavior considered if adding config loading logic
 - [ ] `auto_bind` strings are exact-match — full role tag in both places
 - [ ] No hardcoded config values
-- [ ] `cargo fmt --all` clean
-- [ ] `cargo clippy --all-targets --all-features -- -D warnings` clean
-- [ ] `cargo test` passes
+- [ ] `make dev` passes (format check, compile check, Clippy on four feature sets, debug tests)
 - [ ] Every changed line traces directly to the request — no opportunistic cleanups
 
 ---

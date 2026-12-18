@@ -48,6 +48,15 @@ pub fn handle_model(session: &mut ChatSession, params: &[&str]) -> Result<Comman
 		})));
 	}
 
+	if session.schema.is_some() {
+		if let Err(e) = crate::session::ensure_structured_output_support(&new_model) {
+			return Ok(CommandResult::HandledWithOutput(Box::new(CommandOutput::Error {
+				error: e.to_string(),
+				context: None,
+			})));
+		}
+	}
+
 	let old_model = session.model.clone();
 
 	// The selection belongs to this session, not the shared configuration.

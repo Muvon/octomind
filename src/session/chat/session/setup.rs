@@ -185,6 +185,9 @@ pub async fn setup_and_initialize_session(
 	if let Some(max_retries) = max_retries {
 		session_params = session_params.with_max_retries(max_retries);
 	}
+	if let Some(schema) = &args.schema {
+		session_params = session_params.with_schema(schema.clone());
+	}
 
 	// Set output mode for CLI output suppression in JSONL mode
 	let output_mode_for_check = output_mode.clone();
@@ -249,7 +252,6 @@ pub async fn setup_and_initialize_session(
 		}
 		return Err(error);
 	}
-	chat_session.schema = args.schema.clone();
 
 	let suppress =
 		crate::session::output::OutputMode::from_runtime_mode(&output_mode_for_check).should_suppress_cli_output();

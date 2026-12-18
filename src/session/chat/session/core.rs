@@ -665,7 +665,7 @@ impl ChatSession {
 						fold_cooldown_until_call: 0,
 						plan_boundary_pending: false,
 						fold_deferral: None,
-						schema: None,                   // Schema applied after init via CLI override
+						schema: None,
 						critical_knowledge: Vec::new(), // Will be restored from session log below
 						analysis_findings: Vec::new(),
 						last_sent_messages: Vec::new(),
@@ -819,6 +819,7 @@ impl ChatSession {
 
 			chat_session
 		};
+		chat_session.schema = params.schema.clone();
 		if let Some(generation) = params.config.reload_generation() {
 			if chat_session.was_resumed && !params.role_explicit {
 				runtime_profile.model = Some(chat_session.model.clone());

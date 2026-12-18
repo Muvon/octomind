@@ -105,6 +105,14 @@ pub async fn handle_role(session: &mut ChatSession, config: &mut Config, params:
 
 	// Apply the complete resolved role profile.
 	let role_profile = resolved_config.get_model_profile_for_role(&target_role);
+	if session.schema.is_some() {
+		if let Err(e) = crate::session::ensure_structured_output_support(&role_profile.model) {
+			return Ok(CommandResult::HandledWithOutput(Box::new(CommandOutput::Error {
+				error: e.to_string(),
+				context: None,
+			})));
+		}
+	}
 	session.role = target_role.clone();
 	session.apply_model_profile(&role_profile);
 

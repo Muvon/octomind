@@ -72,3 +72,26 @@ fn handle_cancels_the_operation_current_when_it_fires() {
 	assert!(!*first.borrow(), "a superseded operation is left alone");
 	assert!(cancellation.is_cancelled());
 }
+
+#[cfg(unix)]
+#[test]
+fn a_terminal_reads_as_hung_up_only_after_its_other_end_closes() {
+	let (mut master, mut slave) = (0, 0);
+	// SAFETY: openpty fills both descriptors; the null arguments ask for defaults.
+	let opened = unsafe {
+		libc::openpty(
+			&mut master,
+			&mut slave,
+			std::ptr::null_mut(),
+			std::ptr::null_mut(),
+			std::ptr::null_mut(),
+		)
+	};
+	assert_eq!(opened, 0, "openpty: {}", std::io::Error::last_os_error());
+	assert!(!terminal_hung_up(slave), "an open terminal has not hung up");
+
+	// SAFETY: this test owns both descriptors and closes each once.
+	unsafe { libc::close(master) };
+	assert!(terminal_hung_up(slave), "closing the other end hangs the terminal up");
+	unsafe { libc::close(slave) };
+}

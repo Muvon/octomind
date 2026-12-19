@@ -125,8 +125,20 @@ impl SessionCancellation {
 					}
 				};
 
+				let sighup = match signal(SignalKind::hangup()) {
+					Ok(sig) => sig,
+					Err(e) => {
+						crate::log_error!("Warning: Failed to register SIGHUP handler: {}", e);
+						return;
+					}
+				};
+
 				let mut sigint = sigint;
 				let mut sigterm = sigterm;
+				let mut sighup = sighup;
+				// A piped or redirected run has no terminal to lose; there SIGHUP
+				// only reloads the configuration.
+				let had_terminal = std::io::IsTerminal::is_terminal(&std::io::stdin());
 
 				tokio::select! {
 					_ = async {
@@ -138,6 +150,14 @@ impl SessionCancellation {
 						}
 					} => {},
 					_ = sigterm.recv() => terminate(),
+					_ = async {
+						loop {
+							sighup.recv().await;
+							if had_terminal && terminal_hung_up(libc::STDIN_FILENO) {
+								break;
+							}
+						}
+					} => exit_without_terminal(),
 				}
 			}
 
@@ -264,6 +284,35 @@ fn terminate() -> ! {
 	std::io::Write::flush(&mut std::io::stdout()).unwrap_or(());
 	let _ = crate::mcp::server::cleanup_servers();
 	std::process::exit(130);
+}
+
+/// Exit status of a process ended by SIGHUP, as a shell reports it (128 + 1).
+#[cfg(unix)]
+const EXIT_HANGUP: i32 = 129;
+
+/// Whether the terminal behind `fd` has hung up, i.e. its other end closed.
+/// `isatty` cannot tell: macOS still answers yes for a hung-up terminal.
+#[cfg(unix)]
+fn terminal_hung_up(fd: std::os::fd::RawFd) -> bool {
+	let mut poll_fd = libc::pollfd {
+		fd,
+		events: libc::POLLIN,
+		revents: 0,
+	};
+	// SAFETY: one initialized pollfd and a zero timeout, so the call returns at once.
+	let ready = unsafe { libc::poll(&mut poll_fd, 1, 0) };
+	ready > 0 && poll_fd.revents & (libc::POLLHUP | libc::POLLERR | libc::POLLNVAL) != 0
+}
+
+/// The session's terminal closed: stop MCP servers and exit. Without this the
+/// process outlives its terminal, because SIGHUP is caught for configuration
+/// reload, and the input thread spins on reads that return end of file.
+/// Nothing is printed, as there is nowhere to print, and the terminal UI is
+/// not unwound: its input thread never returns from the closed terminal.
+#[cfg(unix)]
+fn exit_without_terminal() -> ! {
+	let _ = crate::mcp::server::cleanup_servers();
+	std::process::exit(EXIT_HANGUP);
 }
 
 /// Handle interrupt signal with double-Ctrl+C detection.

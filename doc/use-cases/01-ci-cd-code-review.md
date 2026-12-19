@@ -37,15 +37,20 @@ Two facts shape everything below, so get them straight up front:
 
 ### Basic: Review from Stdin
 
+Check out the pull request head and fetch the target branch. The examples use `origin/main`. Substitute your target
+ref if it differs. In a shallow checkout, fetch enough history for Git to find the common ancestor. The three dots
+in `git diff origin/main...HEAD` compare that ancestor with `HEAD`, so changes made only on the target branch stay
+out of the review.
+
 In non-interactive mode Octomind reads the **entire** message from stdin — a single stream. Do not combine a pipe with a
 here-string (`<<<`); only one of them reaches stdin and the other is silently dropped. Build the whole prompt, diff
 included, and pipe it once:
 
 ```bash
 # Feed the prompt + diff to Octomind and print a human-readable review
-diff=$(git diff main..HEAD)
-printf 'Review this diff for bugs and security issues. Cite files and lines.\n\n%s' "$diff" \
-  | octomind run developer --format plain
+diff=$(git diff origin/main...HEAD) &&
+  printf 'Review this diff for bugs and security issues. Cite files and lines.\n\n%s' "$diff" \
+    | octomind run developer --format plain
 ```
 
 The `--format plain` output is framed and may be terminal-styled, which is fine for a human reading the log. Use JSONL
@@ -89,7 +94,7 @@ Save that as `review-schema.json` at the repository root. Save the following scr
 # ci-review.sh
 set -euo pipefail
 
-diff=$(git diff main..HEAD)
+diff=$(git diff origin/main...HEAD)
 
 # Run non-interactively. jsonl is a stream of type-tagged objects, one per line.
 stream=$(printf 'Review this diff for issues. Return the requested structured review.\n\n%s' "$diff" \
@@ -115,8 +120,7 @@ fi
 
 ## Run the CI gate
 
-Run from the checked-out repository root after fetching your target branch. These examples compare `main` with `HEAD`;
-substitute your repository's base branch if it differs. Configure your CI job to fail when this script exits non-zero:
+Run the script from the repository root. Configure your CI job to fail if the script exits with a nonzero status.
 
 ```bash
 bash ci-review.sh

@@ -176,10 +176,11 @@ Print all three answers so you can inspect whether the judge discarded a valid c
 python3 - <<'PY'
 import json
 from pathlib import Path
-for line in Path("comparison.jsonl").read_text().splitlines():
-    event = json.loads(line)
-    if event["type"] == "assistant":
-        print(f"\n=== {event['step']} ===\n{event['content']}")
+with Path("comparison.jsonl").open(encoding="utf-8") as stream:
+    for line in stream:
+        event = json.loads(line)
+        if event["type"] == "assistant":
+            print(f"\n=== {event['step']} ===\n{event['content']}")
 PY
 ```
 
@@ -193,7 +194,8 @@ event presence alone does not establish review quality.
 python3 - <<'PY'
 import json
 from pathlib import Path
-events = [json.loads(line) for line in Path("comparison.jsonl").read_text().splitlines()]
+with Path("comparison.jsonl").open(encoding="utf-8") as stream:
+    events = [json.loads(line) for line in stream]
 answers = {e["step"]: e["content"] for e in events if e["type"] == "assistant"}
 assert all(answers.get(name, "").strip() for name in ("correctness", "operations", "judge"))
 assert events[-1]["type"] == "cost"

@@ -252,7 +252,8 @@ python3 -m unittest -v test_slug.py
 python3 - <<'PY'
 import json
 from pathlib import Path
-events = [json.loads(line) for line in Path("review.jsonl").read_text().splitlines()]
+with Path("review.jsonl").open(encoding="utf-8") as stream:
+    events = [json.loads(line) for line in stream]
 verdicts = [e["content"] for e in events if e["type"] == "assistant" and e["step"] == "verdict"]
 assert verdicts and verdicts[-1].strip() == "PASS", verdicts
 assert events[-1]["type"] == "cost"

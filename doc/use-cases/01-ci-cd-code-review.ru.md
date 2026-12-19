@@ -37,15 +37,20 @@ octomind login
 
 ### Базовый вариант: ревью из stdin
 
+Переключитесь на ветку pull request и получите целевую ветку. В примерах это `origin/main`. Если у вас другая
+целевая ветка, подставьте её имя. В неглубоком клоне загрузите достаточно истории, чтобы Git нашёл общего предка.
+Три точки в `git diff origin/main...HEAD` означают, что Git сравнивает общего предка с `HEAD`. Так изменения,
+которые внесли только в целевую ветку, не попадут в ревью.
+
 В неинтерактивном режиме Octomind читает **всё** сообщение из stdin — это один поток. Не сочетайте pipe с here-string
 (`<<<`): до stdin дойдёт только что-то одно, а второе будет молча отброшено. Соберите весь промпт целиком, вместе с диффом,
 и передайте его через pipe один раз:
 
 ```bash
 # Feed the prompt + diff to Octomind and print a human-readable review
-diff=$(git diff main..HEAD)
-printf 'Review this diff for bugs and security issues. Cite files and lines.\n\n%s' "$diff" \
-  | octomind run developer --format plain
+diff=$(git diff origin/main...HEAD) &&
+  printf 'Review this diff for bugs and security issues. Cite files and lines.\n\n%s' "$diff" \
+    | octomind run developer --format plain
 ```
 
 Вывод `--format plain` обрамлён и может быть оформлен для терминала — для человека, читающего лог, это нормально. Если ответ
@@ -89,7 +94,7 @@ printf 'Review this diff for bugs and security issues. Cite files and lines.\n\n
 # ci-review.sh
 set -euo pipefail
 
-diff=$(git diff main..HEAD)
+diff=$(git diff origin/main...HEAD)
 
 # Run non-interactively. jsonl is a stream of type-tagged objects, one per line.
 stream=$(printf 'Review this diff for issues. Return the requested structured review.\n\n%s' "$diff" \
@@ -115,9 +120,7 @@ fi
 
 ## Запуск CI-гейта
 
-Запускайте из корня клонированного репозитория после получения целевой ветки. В примерах сравниваются `main` и `HEAD`; если
-базовая ветка вашего репозитория называется иначе, подставьте её. Настройте CI-задачу так, чтобы она падала, когда скрипт
-завершается с ненулевым кодом:
+Запустите скрипт из корня репозитория. Настройте задачу CI так, чтобы ненулевой код выхода скрипта означал ошибку.
 
 ```bash
 bash ci-review.sh

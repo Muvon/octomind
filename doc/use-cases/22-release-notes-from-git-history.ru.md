@@ -156,7 +156,8 @@ import json
 from pathlib import Path
 
 root = Path("release-draft")
-events = [json.loads(line) for line in (root / "events.jsonl").read_text().splitlines()]
+with (root / "events.jsonl").open(encoding="utf-8") as stream:
+    events = [json.loads(line) for line in stream]
 if any(e["type"] == "error" for e in events):
     raise SystemExit("Octomind emitted an error; inspect events.jsonl")
 answers = [e["content"] for e in events if e["type"] == "assistant"]

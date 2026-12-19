@@ -200,10 +200,11 @@ Print the plan, accumulated research, and final report:
 python3 - <<'PY'
 import json
 from pathlib import Path
-for line in Path("research.jsonl").read_text().splitlines():
-    event = json.loads(line)
-    if event["type"] == "assistant":
-        print(f"\n=== {event['step']} ===\n{event['content']}")
+with Path("research.jsonl").open(encoding="utf-8") as stream:
+    for line in stream:
+        event = json.loads(line)
+        if event["type"] == "assistant":
+            print(f"\n=== {event['step']} ===\n{event['content']}")
 PY
 ```
 
@@ -217,7 +218,8 @@ python3 - <<'PY'
 import json
 import re
 from pathlib import Path
-events = [json.loads(line) for line in Path("research.jsonl").read_text().splitlines()]
+with Path("research.jsonl").open(encoding="utf-8") as stream:
+    events = [json.loads(line) for line in stream]
 answers = {e["step"]: e["content"] for e in events if e["type"] == "assistant"}
 items = [s.strip() for s in re.findall(r"(?s)<task>(.*?)</task>", answers["plan"]) if s.strip()]
 assert items, "Planner emitted no usable tasks"

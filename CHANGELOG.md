@@ -1,5 +1,45 @@
 # Changelog
 
+## [0.82.0] - 2026-12-19
+
+Session pickers prioritize current-project sessions and handle cancellation, hangups, and structured-output schemas; configuration reloads notify sessions, and job timeouts are configurable.
+
+### 🚨 Breaking Changes
+
+- **timeouts**: unify background job timeout handling `e20d6875`
+
+### ✨ New Features & Enhancements
+
+- **session**: prioritize current-project sessions in picker `27b446a4`
+- **jobs**: add configurable timeouts for session jobs `5f74acef`
+- **session**: notify sessions when configuration reloads `3b2a2357`
+
+### 🔧 Improvements & Optimizations
+
+- **session**: write cancellation logs with fixed newlines `183c84e8`
+- **mcp**: extract released-stop error check `f5352376`
+
+### 🐛 Bug Fixes & Stability
+
+- **session**: exit when session selection is cancelled `17692030`
+- **session**: exit when the session terminal hangs up `d098cff6`
+- **session**: preserve and enforce structured-output schema across /model, /role, and /new `e71ccffb`
+- **guardrails**: refuse to start a non-interactive run on an unparseable guardrails.toml `7e6c4214`
+- **tap**: fix bound tap resumes to use current model mappings `cdc417f9`
+- **jobs**: fix background job timeout and result handling `ea795084`
+- **session**: handle timeout cancellation and tap-run stopping `c63f6b1b`
+- **session**: start timeout holds when warnings are delivered `3a245ad3`
+- **config**: show reload rejections regardless of log filter `20e0e68c`
+
+### 📚 Documentation & Examples
+
+- **workflow**: preserve Unicode separators in JSONL examples `e4a51231`
+- **architecture**: document session and tool execution architecture `2a6ad327`
+
+### 🔄 Other Changes
+
+1 maintenance, dependency, and tooling update not listed individually.
+
 ## [0.81.0] - 2026-12-18
 
 Browser-mediated OAuth is now supported for MCP, and development, architecture, and SIGHUP configuration reload documentation has been updated.

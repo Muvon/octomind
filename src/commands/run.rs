@@ -103,12 +103,16 @@ pub async fn execute(args: &RunArgs, config: &Config) -> Result<()> {
 
 	// Interactive startup with bare `--resume` (no value): offer a fuzzy picker
 	// of recent sessions (newest first). Picking one is resume-equivalent;
-	// Esc starts a fresh session. Bare `octomind run` still starts a new
+	// Esc or Ctrl-C exits without starting a session. Bare `octomind run` still starts a new
 	// session directly — the picker is opt-in via `--resume`. Non-interactive
 	// mode is untouched.
 	#[cfg(feature = "tui")]
 	let picker_resume = if is_interactive_session && args.resume.as_deref() == Some("") {
-		session::picker::pick_session()?
+		match session::picker::pick_session()? {
+			session::picker::SessionChoice::Resume(name) => Some(name),
+			session::picker::SessionChoice::StartNew => None,
+			session::picker::SessionChoice::Cancelled => return Ok(()),
+		}
 	} else {
 		None
 	};

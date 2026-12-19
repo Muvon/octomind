@@ -15,7 +15,7 @@
 // Interactive session picker shown when `octomind` starts in a terminal
 // without --resume/--name: a fuzzy-searchable list of recent sessions.
 // Sessions of the current project come first, the rest follow dimmed, each
-// group newest first. Enter resumes the highlighted session, Esc starts fresh.
+// group newest first. Enter resumes the highlighted session, Esc or Ctrl-C exits.
 
 use anyhow::Result;
 use colored::Colorize;
@@ -77,10 +77,17 @@ fn row_labels(entries: &[PickerEntry]) -> Vec<String> {
 		.collect()
 }
 
-/// Show the picker. Returns `Some(session_name)` to resume, or `None` when the
-/// user chose to start a brand-new session. Returns `Ok(None)` silently when
-/// there is nothing to pick from.
-pub fn pick_session() -> Result<Option<String>> {
+/// How the picker ended.
+pub enum SessionChoice {
+	Resume(String),
+	/// There was no saved session to offer, so the run starts a new one.
+	StartNew,
+	/// The user left the picker without choosing: the run stops here.
+	Cancelled,
+}
+
+/// Show the picker and report what the user chose.
+pub fn pick_session() -> Result<SessionChoice> {
 	// Listing sessions reads every session's metadata — show a spinner so the
 	// terminal isn't blank until the picker renders.
 	let spinner = ProgressBar::new_spinner();
@@ -119,19 +126,19 @@ pub fn pick_session() -> Result<Option<String>> {
 
 	let mut entries = entries?;
 	if entries.is_empty() {
-		return Ok(None);
+		return Ok(SessionChoice::StartNew);
 	}
 
 	current_project_first(&mut entries);
 	let labels = row_labels(&entries);
 	let picked = pick_index(
-		"Resume session (type to filter, ↑/↓ to move, Enter to resume, Esc for new session)",
+		"Resume session (type to filter, ↑/↓ to move, Enter to resume, Esc to exit)",
 		&labels,
 		0,
 	)?;
 	Ok(match picked {
-		Picked::Index(i) => Some(entries[i].name.clone()),
-		Picked::Back | Picked::Quit => None,
+		Picked::Index(i) => SessionChoice::Resume(entries[i].name.clone()),
+		Picked::Back | Picked::Quit => SessionChoice::Cancelled,
 	})
 }
 

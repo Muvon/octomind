@@ -21,7 +21,52 @@ fn entry(name: &str, title: Option<&str>, role: Option<&str>, model: Option<&str
 		role: role.map(|r| r.to_string()),
 		model: model.map(|m| m.to_string()),
 		created_at,
+		in_current_project: false,
 	}
+}
+
+fn project_entry(name: &str, created_at: u64, in_current_project: bool) -> PickerEntry {
+	PickerEntry {
+		in_current_project,
+		..entry(name, None, None, None, created_at)
+	}
+}
+
+fn names(entries: &[PickerEntry]) -> Vec<&str> {
+	entries.iter().map(|e| e.name.as_str()).collect()
+}
+
+#[test]
+fn current_project_sessions_come_first_and_each_group_stays_newest_first() {
+	let mut entries = vec![
+		project_entry("other-new", 400, false),
+		project_entry("mine-new", 300, true),
+		project_entry("other-old", 200, false),
+		project_entry("mine-old", 100, true),
+	];
+	current_project_first(&mut entries);
+	assert_eq!(names(&entries), ["mine-new", "mine-old", "other-new", "other-old"]);
+}
+
+#[test]
+fn order_is_unchanged_when_no_session_belongs_to_the_current_project() {
+	let mut entries = vec![project_entry("b", 200, false), project_entry("a", 100, false)];
+	current_project_first(&mut entries);
+	assert_eq!(names(&entries), ["b", "a"]);
+}
+
+#[test]
+fn current_project_rows_are_never_dimmed() {
+	let entries = vec![project_entry("mine", 200, true), project_entry("other", 100, false)];
+	let labels = row_labels(&entries);
+	assert_eq!(labels[0], entries[0].label());
+}
+
+#[test]
+fn nothing_is_dimmed_when_no_session_belongs_to_the_current_project() {
+	let entries = vec![project_entry("b", 200, false), project_entry("a", 100, false)];
+	let labels = row_labels(&entries);
+	assert_eq!(labels, [entries[0].label(), entries[1].label()]);
 }
 
 /// The label starts with a `%Y-%m-%d %H:%M` timestamp. The wall-clock value is

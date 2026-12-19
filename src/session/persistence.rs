@@ -84,7 +84,7 @@ pub fn list_available_sessions() -> Result<Vec<(String, SessionInfo)>, anyhow::E
 // Generated names use YYMMDD-project-HHMM-<word>-<word> (see scoped_id::strip_name).
 // Older logs end in one dash-free suffix, or use
 // YYMMDD-HHMMSS-project-suffix. The project itself can contain dashes.
-fn transcript_project(name: &str) -> Option<&str> {
+pub(super) fn transcript_project(name: &str) -> Option<&str> {
 	let digits = |s: &str, len| s.len() == len && s.bytes().all(|b| b.is_ascii_digit());
 	let (date, rest) = name.split_once('-')?;
 	if !digits(date, 6) {

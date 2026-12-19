@@ -13,10 +13,12 @@
 // limitations under the License.
 
 // Interactive session picker shown when `octomind` starts in a terminal
-// without --resume/--name: a fuzzy-searchable list of recent sessions
-// (newest first). Enter resumes the highlighted session, Esc starts fresh.
+// without --resume/--name: a fuzzy-searchable list of recent sessions.
+// Sessions of the current project come first, the rest follow dimmed, each
+// group newest first. Enter resumes the highlighted session, Esc starts fresh.
 
 use anyhow::Result;
+use colored::Colorize;
 use indicatif::{ProgressBar, ProgressStyle};
 use octolib::terminal::{pick_index, Picked};
 use std::io::Write;
@@ -28,6 +30,7 @@ struct PickerEntry {
 	role: Option<String>,
 	model: Option<String>,
 	created_at: u64,
+	in_current_project: bool,
 }
 
 impl PickerEntry {
@@ -51,6 +54,29 @@ impl PickerEntry {
 	}
 }
 
+/// Moves the current project's sessions to the top. The sort is stable, so each
+/// group keeps the newest-first order it arrived in.
+fn current_project_first(entries: &mut [PickerEntry]) {
+	entries.sort_by_key(|entry| !entry.in_current_project);
+}
+
+/// Rows of other projects are dimmed so the current project's group stands out.
+/// With no session in the current project nothing is dimmed: a fully dim list
+/// would only be harder to read.
+fn row_labels(entries: &[PickerEntry]) -> Vec<String> {
+	let has_current_project = entries.iter().any(|entry| entry.in_current_project);
+	entries
+		.iter()
+		.map(|entry| {
+			if has_current_project && !entry.in_current_project {
+				entry.label().dimmed().to_string()
+			} else {
+				entry.label()
+			}
+		})
+		.collect()
+}
+
 /// Show the picker. Returns `Some(session_name)` to resume, or `None` when the
 /// user chose to start a brand-new session. Returns `Ok(None)` silently when
 /// there is nothing to pick from.
@@ -67,12 +93,17 @@ pub fn pick_session() -> Result<Option<String>> {
 	spinner.set_message("Loading sessions...");
 	spinner.enable_steady_tick(Duration::from_millis(80));
 
+	let current_dir = crate::mcp::get_thread_working_directory();
+	let current_project = current_dir.file_name().and_then(|name| name.to_str());
 	let entries = crate::session::list_available_sessions().map(|sessions| {
 		sessions
 			.into_iter()
 			.map(|(name, info)| {
 				let meta = crate::session::titles::get_session_meta(&name);
+				let in_current_project = current_project.is_some()
+					&& crate::session::persistence::transcript_project(&name) == current_project;
 				PickerEntry {
+					in_current_project,
 					name,
 					title: meta.as_ref().and_then(|m| m.title.clone()),
 					role: meta.as_ref().and_then(|m| m.role.clone()).or(Some(info.role.clone())),
@@ -86,12 +117,13 @@ pub fn pick_session() -> Result<Option<String>> {
 	print!("\x1B[2K\r");
 	std::io::stdout().flush().ok();
 
-	let entries = entries?;
+	let mut entries = entries?;
 	if entries.is_empty() {
 		return Ok(None);
 	}
 
-	let labels: Vec<String> = entries.iter().map(PickerEntry::label).collect();
+	current_project_first(&mut entries);
+	let labels = row_labels(&entries);
 	let picked = pick_index(
 		"Resume session (type to filter, ↑/↓ to move, Enter to resume, Esc for new session)",
 		&labels,

@@ -557,14 +557,14 @@ fn allowed_tools_for(server: &crate::config::McpServerConfig) -> Vec<String> {
 	allowed
 }
 
-/// Built-in tap and monitor permissions for a session's resolved configuration.
-pub(crate) fn job_timeout_tools(config: &crate::config::Config) -> (bool, bool) {
+/// Whether the session may call the built-in `monitor` tool under its resolved configuration.
+pub(crate) fn monitor_granted(config: &crate::config::Config) -> bool {
 	use crate::session::context;
 	if context::current_session_mode().readonly
 		|| context::current_session_id().is_some_and(|sid| {
 			context::get_dynamic_server_for_session(&sid, "orchestration").is_some_and(|(_, enabled)| !enabled)
 		}) {
-		return (false, false);
+		return false;
 	}
 	let Some(server) = config
 		.mcp
@@ -572,17 +572,14 @@ pub(crate) fn job_timeout_tools(config: &crate::config::Config) -> (bool, bool) 
 		.iter()
 		.find(|server| server.connection_type() == McpConnectionType::Builtin && server.name() == "orchestration")
 	else {
-		return (false, false);
+		return false;
 	};
-	let allowed = allowed_tools_for(server);
-	let permits = |tool| {
-		is_tool_allowed_by_patterns(tool, &allowed)
-			&& config
-				.authored_grants
-				.as_ref()
-				.is_none_or(|grants| grants.get(tool).is_some_and(|owner| owner == server.name()))
-	};
-	(permits("tap"), permits("monitor"))
+	const MONITOR: &str = "monitor";
+	is_tool_allowed_by_patterns(MONITOR, &allowed_tools_for(server))
+		&& config
+			.authored_grants
+			.as_ref()
+			.is_none_or(|grants| grants.get(MONITOR).is_some_and(|owner| owner == server.name()))
 }
 
 /// Whether the calling session may call `shell` on `server` right now.

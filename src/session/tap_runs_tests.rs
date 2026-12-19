@@ -323,6 +323,28 @@ async fn resume_run_replaces_the_latched_receiver() {
 }
 
 #[tokio::test]
+async fn a_stopped_turn_that_ends_late_does_not_finish_the_resumed_run() {
+	let parent = "tap-runs-late-turn".to_string();
+	crate::session::context::with_session_id(parent.clone(), async {
+		init_for_session();
+		let (job, _old_rx) = test_job("run", "developer:general", UNIX_EPOCH, TapJobStatus::Running);
+		let old_turn = job.status.clone();
+		register_job(job);
+		assert_eq!(cancel_job("run"), Some(TapJobStatus::Cancelled));
+		let resumed = resume_run("run").unwrap();
+
+		finish_run("run", &old_turn, TapJobStatus::Failed, Some("late failure".into())).unwrap();
+
+		let run = find_job("run").unwrap();
+		assert_eq!(run.status, TapJobStatus::Running);
+		assert_eq!(run.error, None);
+		assert!(!*resumed.cancel_rx.borrow());
+	})
+	.await;
+	clear_for_session(&parent);
+}
+
+#[tokio::test]
 #[serial]
 async fn registry_is_isolated_by_session() {
 	let session_a = "tap-runs-session-a".to_string();

@@ -392,7 +392,8 @@ server_refs = []
 allowed_tools = []
 
 [jobs]
-# Running time before warning about a delegated run or background job (0 disables protection).
+# Running time before warning about a background job, such as a long shell command (0 = no limit).
+# Delegated agents and workflows have no time limit.
 timeout_seconds = 900
 # Time after the warning to extend before cancellation or release of a resource-only watch.
 hold_seconds = 300

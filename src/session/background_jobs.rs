@@ -45,7 +45,7 @@
 //! first failed probe: one terminal result says the outcome is unknown
 //! (`tracking_lost_for_session`). A successful probe clears the outage.
 
-use super::job_timeout::{self, Kind, Target};
+use super::job_timeout::{self, Target};
 use crate::config::McpServerConfig;
 use rmcp::model::{CallToolResult, ContentBlock};
 use std::collections::HashMap;
@@ -292,7 +292,7 @@ fn register(
 	} else {
 		Target::ResourceWatch
 	};
-	job_timeout::forget(session_id, key, Kind::BackgroundJob);
+	job_timeout::forget(session_id, key);
 	job_timeout::track(session_id, key, target);
 	guard
 		.get_or_insert_with(HashMap::new)
@@ -352,7 +352,7 @@ pub fn stop_task_for_session(session_id: &str, key: &str) -> bool {
 	if resource.stop.is_none() {
 		return false;
 	}
-	job_timeout::forget(session_id, key, Kind::BackgroundJob);
+	job_timeout::forget(session_id, key);
 	request_stop(resource)
 }
 
@@ -374,7 +374,7 @@ pub(crate) fn expire_job(session_id: &str, key: &str, now: std::time::Instant) {
 			return;
 		};
 		if resource.task {
-			if job_timeout::take_expired(session_id, key, Kind::BackgroundJob, now) {
+			if job_timeout::take_expired(session_id, key, now) {
 				// Keep the registration until its poller handles the stop, so a
 				// concurrent failed poll does not mistake it for a dropped watch.
 				resource.timed_out = true;
@@ -388,7 +388,7 @@ pub(crate) fn expire_job(session_id: &str, key: &str, now: std::time::Instant) {
 	finalize_for_session(
 		session_id,
 		key,
-		|resource| !resource.task && job_timeout::take_expired(session_id, key, Kind::BackgroundJob, now),
+		|resource| !resource.task && job_timeout::take_expired(session_id, key, now),
 		job_timeout::RELEASED,
 		Some(&resource_tag),
 		Delivery::Text,
@@ -617,7 +617,7 @@ fn finalize_for_session(
 		);
 	}
 	let watched = jobs.remove(uri).expect("admitted under the same lock");
-	job_timeout::forget(session_id, uri, Kind::BackgroundJob);
+	job_timeout::forget(session_id, uri);
 	// A typed call's result is kept whole for the transcript to send as the
 	// call's late result. Whether it failed is the result's own flag, never
 	// read off its text; a job that ended without one (stopped, tracking lost)
@@ -958,7 +958,7 @@ pub fn clear_for_session(session_id: &str) {
 	if let Some(jobs) = &removed {
 		for (id, resource) in jobs {
 			request_stop(resource);
-			job_timeout::forget(session_id, id, Kind::BackgroundJob);
+			job_timeout::forget(session_id, id);
 		}
 	}
 	let removed = removed.is_some();

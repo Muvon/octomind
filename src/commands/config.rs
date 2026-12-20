@@ -473,27 +473,7 @@ pub fn execute(args: &ConfigArgs, mut config: Config) -> Result<(), anyhow::Erro
 	if !config.mcp.servers.is_empty() {
 		block_section("mcp servers");
 		for server in &config.mcp.servers {
-			let name = server.name();
-			let effective_type = match name {
-				"core" => McpConnectionType::Builtin,
-				_ => server.connection_type(),
-			};
-			let detail = match effective_type {
-				McpConnectionType::Builtin => match name {
-					"core" => "built-in core tools".dimmed().to_string(),
-					_ => "built-in tools".dimmed().to_string(),
-				},
-				McpConnectionType::Http | McpConnectionType::Stdin => {
-					if let Some(url) = server.url() {
-						format!("HTTP: {}", url).dimmed().to_string()
-					} else if let Some(command) = server.command() {
-						format!("Command: {}", command).dimmed().to_string()
-					} else {
-						"external (not configured)".yellow().to_string()
-					}
-				}
-			};
-			block_row_text(&format!("{}  {}", name.bright_white(), detail));
+			block_row_text(&mcp_server_detail(server));
 		}
 	}
 
@@ -661,6 +641,30 @@ fn format_root_model(config: &Config) -> String {
 	}
 }
 
+fn mcp_server_detail(server: &McpServerConfig) -> String {
+	let name = server.name();
+	let effective_type = match name {
+		"core" => McpConnectionType::Builtin,
+		_ => server.connection_type(),
+	};
+	let detail = match effective_type {
+		McpConnectionType::Builtin => match name {
+			"core" => "built-in core tools".dimmed().to_string(),
+			_ => "built-in tools".dimmed().to_string(),
+		},
+		McpConnectionType::Http | McpConnectionType::Stdin => {
+			if let Some(url) = server.url() {
+				format!("HTTP: {}", url).dimmed().to_string()
+			} else if let Some(command) = server.command() {
+				format!("Command: {}", command).dimmed().to_string()
+			} else {
+				"external (not configured)".yellow().to_string()
+			}
+		}
+	};
+	format!("{}  {}", name.bright_white(), detail)
+}
+
 /// Display comprehensive configuration information with defaults
 fn show_configuration(config: &Config) -> Result<(), anyhow::Error> {
 	let config_path = directories::get_config_file_path()?;
@@ -744,27 +748,7 @@ fn show_configuration(config: &Config) -> Result<(), anyhow::Error> {
 	if !config.mcp.servers.is_empty() {
 		block_section("mcp servers");
 		for server in &config.mcp.servers {
-			let name = server.name();
-			let effective_type = match name {
-				"core" => McpConnectionType::Builtin,
-				_ => server.connection_type(),
-			};
-			let detail = match effective_type {
-				McpConnectionType::Builtin => match name {
-					"core" => "built-in core tools".dimmed().to_string(),
-					_ => "built-in tools".dimmed().to_string(),
-				},
-				McpConnectionType::Http | McpConnectionType::Stdin => {
-					if let Some(url) = server.url() {
-						format!("HTTP: {}", url).dimmed().to_string()
-					} else if let Some(command) = server.command() {
-						format!("Command: {}", command).dimmed().to_string()
-					} else {
-						"external (not configured)".yellow().to_string()
-					}
-				}
-			};
-			block_row_text(&format!("{}  {}", name.bright_white(), detail));
+			block_row_text(&mcp_server_detail(server));
 			if server.timeout_seconds() != DEFAULT_MCP_TIMEOUT_SECONDS {
 				block_row_text(&format!("  timeout: {}s", server.timeout_seconds()).dimmed().to_string());
 			}

@@ -124,8 +124,8 @@ octomind acp --resume-recent --sandbox
 ### Пример обмена сообщениями
 
 Используйте этот Python-клиент из каталога вашего проекта. Он запускает агента, ждёт каждый ответ, печатает обновления и
-использует возвращённый ID сессии. Формат обмена — один JSON-объект на строку; не закрывайте stdin, пока не пришли
-ожидаемые ответы.
+использует возвращённый ID сессии. Каждая строка содержит один JSON-объект в кодировке UTF-8. Не закрывайте stdin,
+пока не придут ожидаемые ответы.
 
 ```python
 import json
@@ -134,7 +134,7 @@ import subprocess
 
 agent = subprocess.Popen(
     ["octomind", "acp", "--name", "editor-session"],
-    stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1,
+    stdin=subprocess.PIPE, stdout=subprocess.PIPE, encoding="utf-8", bufsize=1,
 )
 
 def request(number, method, params):

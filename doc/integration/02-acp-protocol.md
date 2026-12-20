@@ -123,7 +123,7 @@ Each step is labelled with who acts — **(host)** = the editor/parent client, *
 ### Example message exchange
 
 Use this Python client from your project directory. It starts the agent, waits for each response, prints updates, and
-uses the returned session ID. The wire format is one JSON object per line; do not close stdin before the pending
+uses the returned session ID. Each line carries one UTF-8 JSON object. Keep stdin open until the pending
 responses arrive.
 
 ```python
@@ -133,7 +133,7 @@ import subprocess
 
 agent = subprocess.Popen(
     ["octomind", "acp", "--name", "editor-session"],
-    stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1,
+    stdin=subprocess.PIPE, stdout=subprocess.PIPE, encoding="utf-8", bufsize=1,
 )
 
 def request(number, method, params):

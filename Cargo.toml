@@ -62,7 +62,7 @@ tui = ["dep:unicode-width", "dep:fuzzy-matcher", "dep:arboard", "dep:viuer", "de
 server = ["dep:tokio-tungstenite"]
 
 [dependencies]
-octolib = { version = "0.61.1", default-features = false, features = ["llm", "websockets", "embeddings", "huggingface", "onnx", "terminal"] }
+octolib = { version = "0.62.0", default-features = false, features = ["llm", "websockets", "embeddings", "huggingface", "onnx", "terminal"] }
 rmcp = { version = "3.15.0", default-features = false, features = [
 	"client",                                  # MCP client service (2026-07-28 + legacy lifecycle)
 	"transport-child-process",                 # stdio servers via tokio child process

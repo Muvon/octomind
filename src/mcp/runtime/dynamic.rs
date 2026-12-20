@@ -20,7 +20,7 @@
 
 use crate::config::{McpServerConfig, DEFAULT_MCP_TIMEOUT_SECONDS};
 use crate::mcp::{McpFunction, McpToolResult};
-use anyhow::Result;
+use anyhow::{Context, Result};
 use serde_json::json;
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock, RwLock};
@@ -138,96 +138,103 @@ pub(super) async fn enable_server_with_owner(
 			.ok_or_else(|| anyhow::anyhow!("Server '{}' not registered. Use 'add' first.", name))?
 	};
 
-	// The grant sent with tools/list depends on what the server exposes, which
-	// this enable changes; see the re-fetch below.
-	let listed_grant = crate::mcp::shell_granted(&server);
-	let functions = crate::mcp::server::get_server_functions(&server)
+	anyhow::ensure!(
+		server.connection_type() != crate::mcp::McpConnectionType::Builtin,
+		"Built-in server '{}' cannot be enabled dynamically",
+		name
+	);
+	let previous = get_functions(name).map(|functions| functions.into_iter().map(|f| f.name).collect::<Vec<_>>());
+	let listed_grant = previous.as_ref().map_or_else(
+		|| crate::mcp::shell_granted(&server),
+		|names| names.iter().any(|name| name == crate::mcp::SHELL_TOOL),
+	);
+	let mut tools = crate::mcp::client::list_tools_for_shell_grant(&server, listed_grant)
 		.await
-		.map_err(|e| anyhow::anyhow!("Failed to connect to server '{}': {}", name, e))?;
+		.with_context(|| format!("Failed to discover tools of server '{name}'"))?
+		.tools;
+	let granted: Vec<String> = tools
+		.iter()
+		.filter(|tool| {
+			crate::mcp::server::has_object_input_schema(tool)
+				&& filter_tools
+					.as_ref()
+					.is_none_or(|filter| crate::mcp::is_tool_allowed_by_patterns(&tool.name, filter))
+		})
+		.map(|tool| tool.name.to_string())
+		.collect();
 
-	// Apply tool filter if provided
-	let functions = if let Some(ref filter) = filter_tools {
-		if filter.is_empty() {
-			functions
-		} else {
-			crate::mcp::filter_tools_by_patterns(functions, filter)
-		}
+	// The session merges grants; the non-session registry replaces its tool list.
+	let mut published = granted.clone();
+	if let (Some(_), Some(existing)) = (&session_id, &previous) {
+		published.extend_from_slice(existing);
+	}
+	let shell = published.iter().any(|tool| tool == crate::mcp::SHELL_TOOL);
+	if shell != listed_grant {
+		tools = crate::mcp::client::list_tools_for_shell_grant(&server, shell)
+			.await
+			.with_context(|| format!("Failed to refresh tools of server '{name}'"))?
+			.tools;
+		// Do not discard an existing owner's schema or publish a route without one.
+		anyhow::ensure!(
+			published.iter().all(|name| tools.iter().any(|tool| {
+				tool.name.as_ref() == name.as_str() && crate::mcp::server::has_object_input_schema(tool)
+			})),
+			"Refreshed tools of server '{}' omitted a granted schema",
+			name
+		);
 	} else {
-		functions
-	};
+		published = granted.clone();
+	}
 
-	crate::log_debug!("Dynamic server '{}' enabled with {} functions", name, functions.len());
-
-	let tool_names: Vec<String> = functions.iter().map(|f| f.name.clone()).collect();
-
-	// Update the registry (session or global)
+	// Nothing above has published a grant. Commit synchronously after the last await.
+	tools.retain(|tool| published.iter().any(|name| tool.name.as_ref() == name.as_str()));
+	let functions = crate::mcp::server::tools_to_functions(name, &tools);
+	let activated: Vec<_> = functions
+		.iter()
+		.filter(|f| granted.contains(&f.name))
+		.cloned()
+		.collect();
 	if let Some(ref sid) = session_id {
-		if let Some(skill) = skill {
-			crate::session::context::enable_dynamic_functions(sid, name, functions.clone(), Some(skill));
-		} else {
-			crate::session::context::enable_dynamic_server_for_session(sid, name, functions.clone());
-		}
+		anyhow::ensure!(
+			crate::session::context::publish_dynamic_functions(
+				sid,
+				&server,
+				previous.as_deref(),
+				functions,
+				&granted,
+				skill,
+			),
+			"Dynamic server '{}' changed during enable",
+			name
+		);
 	} else {
-		// Fall back to global singleton for CLI mode
-		let manager = get_manager();
-		let mut state = manager.write().unwrap();
-		state.functions.insert(name.to_string(), functions.clone());
+		let mut state = get_manager().write().unwrap();
+		let current = state
+			.functions
+			.get(name)
+			.map(|functions| functions.iter().map(|f| f.name.clone()).collect::<Vec<_>>());
+		anyhow::ensure!(
+			state.servers.get(name) == Some(&server) && current == previous,
+			"Dynamic server '{}' changed during enable",
+			name
+		);
+		crate::mcp::tool_map::replace_dynamic_server_tools(
+			name,
+			&server,
+			current.as_deref().unwrap_or_default(),
+			&granted,
+		);
+		state.functions.insert(name.to_string(), functions);
 		state.enabled.insert(name.to_string(), true);
 	}
-
-	// Tool schemas depend on the `shell` grant the list was fetched under. When
-	// this enable flips the grant, the list (and any list stored by an earlier
-	// capability) was fetched under the old one: fetch it again.
-	let functions = if crate::mcp::shell_granted(&server) != listed_grant {
-		refresh_stored_functions(&server).await?;
-		get_functions(name)
-			.unwrap_or_default()
-			.into_iter()
-			.filter(|f| tool_names.contains(&f.name))
-			.collect()
-	} else {
-		functions
-	};
-
-	// Register tools in the global tool map
-	crate::mcp::tool_map::register_dynamic_server_tools(name, &server, &tool_names);
-
-	Ok(functions)
-}
-
-/// Re-fetch the schemas of the tools stored for a dynamic server, replacing the
-/// stored copies (merging would keep the stale ones).
-async fn refresh_stored_functions(server: &McpServerConfig) -> Result<()> {
-	let name = server.name();
-	let stored: std::collections::HashSet<String> = get_functions(name)
-		.unwrap_or_default()
-		.into_iter()
-		.map(|f| f.name)
-		.collect();
-	let refreshed: Vec<McpFunction> = crate::mcp::server::get_server_functions(server)
-		.await
-		.map_err(|e| anyhow::anyhow!("Failed to refresh tools of server '{}': {}", name, e))?
-		.into_iter()
-		.filter(|f| stored.contains(&f.name))
-		.collect();
-	if let Some(session_id) = crate::session::context::current_session_id() {
-		crate::session::context::replace_dynamic_functions(&session_id, name, refreshed);
-	} else {
-		get_manager()
-			.write()
-			.unwrap()
-			.functions
-			.insert(name.to_string(), refreshed);
-	}
-	Ok(())
+	crate::log_debug!("Dynamic server '{}' enabled with {} functions", name, activated.len());
+	Ok(activated)
 }
 
 /// Disable an enabled server fully. Strips ALL of its tools from the global
 /// TOOL_MAP, flips it to `enabled=false` in the appropriate registry, and
-/// clears the function cache. Equivalent to `disable_server_tools(name,
-/// &all_tools, true, config)` and kept for callers that genuinely want the
-/// whole server gone (e.g. the user's `capability disable` on a cap with
-/// no shared servers, or CLI mode).
+/// clears the function cache. In global mode this also withdraws shadowed
+/// grants that are not visible in the dispatch table.
 ///
 /// Works on BOTH dynamic and config-loaded servers:
 /// - Dynamic server already in session registry → flipped to `enabled=false`.
@@ -254,7 +261,8 @@ pub fn disable_server(name: &str, config: Option<&crate::config::Config>) -> Res
 ///   call is responsible for. Always unregistered from the global tool_map.
 /// - `kill_server`: when true, also flips the server to `enabled=false` in
 ///   the session/global registry and clears the function cache (full server
-///   disable). When false, the server stays enabled and its process keeps
+///   disable). In global mode, all recorded grants are withdrawn, regardless
+///   of `tool_names`. When false, the server stays enabled and its process keeps
 ///   running — appropriate when another active cap still references it.
 ///
 /// Behaviour mirrors `disable_server`'s session/CLI/config-fallback branches
@@ -296,34 +304,23 @@ pub fn disable_server_tools(
 
 	// CLI / non-session mode — fall back to the global singleton.
 	if kill_server {
-		let manager = get_manager();
-		let mut state = manager.write().unwrap();
-		if state.servers.contains_key(name) {
-			state.enabled.insert(name.to_string(), false);
-			state.functions.remove(name);
-			drop(state);
-
-			crate::mcp::tool_map::unregister_dynamic_server_tools(name, tool_names);
-			crate::mcp::server::clear_function_cache_for_server(name);
-			return Ok(());
-		}
-		drop(state);
-
-		// Not dynamic — try the config-loaded servers (CLI path).
-		if let Some(server_config) = config.and_then(|c| c.mcp.servers.iter().find(|s| s.name() == name)) {
-			// Stuff it into the global singleton so enable/persist find it later.
-			let manager = get_manager();
-			let mut state = manager.write().unwrap();
+		let mut state = get_manager().write().unwrap();
+		if !state.servers.contains_key(name) {
+			// Register a config-loaded server so enable/persist can find it later.
+			let server_config = config
+				.and_then(|c| c.mcp.servers.iter().find(|s| s.name() == name))
+				.ok_or_else(|| anyhow::anyhow!("Server '{}' not found", name))?;
 			state.servers.insert(name.to_string(), server_config.clone());
-			state.enabled.insert(name.to_string(), false);
-			drop(state);
-
-			crate::mcp::tool_map::unregister_dynamic_server_tools(name, tool_names);
-			crate::mcp::server::clear_function_cache_for_server(name);
-			return Ok(());
 		}
 
-		anyhow::bail!("Server '{}' not found", name)
+		state.enabled.insert(name.to_string(), false);
+		state.functions.remove(name);
+		// Match enable's registry → tool map lock order so a replacement cannot
+		// interleave with revoking the disabled server's routes.
+		crate::mcp::tool_map::unregister_global_server_tools(name, tool_names);
+		drop(state);
+		crate::mcp::server::clear_function_cache_for_server(name);
+		Ok(())
 	} else {
 		// kill_server == false in CLI mode: drop the cached list (see above) and
 		// strip the tools.
@@ -374,11 +371,12 @@ pub fn remove_server(name: &str) -> Option<McpServerConfig> {
 	state.functions.remove(name);
 	state.enabled.remove(name);
 	let removed = state.servers.remove(name);
-	drop(state); // Release lock before calling tool_map
-
-	// Unregister tools from the global tool map
 	if removed.is_some() {
 		crate::mcp::tool_map::unregister_dynamic_server_tools(name, &tool_names);
+	}
+	drop(state);
+
+	if removed.is_some() {
 		// Clear the global function cache so stale definitions don't linger
 		crate::mcp::server::clear_function_cache_for_server(name);
 		// Kill the OS process too — otherwise a removed stdin server keeps

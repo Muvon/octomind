@@ -315,6 +315,41 @@ async fn test_skill_use_and_forget_round_trip() {
 	crate::session::context::cleanup_session(&sid);
 }
 
+/// A skill whose automatic setup was cancelled is active with its body in the
+/// session: `use` finishes the setup and does not queue the body again.
+#[tokio::test]
+#[serial]
+async fn test_skill_use_finishes_a_cancelled_setup_without_reinjecting() {
+	use crate::session::context::{register_active_skill, set_skill_setup_pending, skills_pending_setup};
+
+	let sid = "__skilltest_resume".to_string();
+	crate::session::context::with_session_id(sid.clone(), async {
+		let _tmp = skill_workdir(&sid);
+		crate::session::inbox::init_inbox_for_session();
+		register_active_skill(&sid, SKILL_NAME, None);
+		set_skill_setup_pending(&sid, SKILL_NAME, true);
+
+		let use_call = skill_call(serde_json::json!({"action": "use", "name": SKILL_NAME}));
+		let resumed = execute_skill_tool(&use_call).await.expect("use dispatches");
+		assert!(
+			text_of(&resumed).contains("is now active"),
+			"got: {}",
+			text_of(&resumed)
+		);
+		assert!(skills_pending_setup(&sid).is_empty());
+
+		let repeated = execute_skill_tool(&use_call).await.expect("use dispatches");
+		assert!(
+			text_of(&repeated).contains("is already active"),
+			"got: {}",
+			text_of(&repeated)
+		);
+		assert!(crate::session::inbox::try_pop_inbox_message().is_none());
+	})
+	.await;
+	crate::session::context::cleanup_session(&sid);
+}
+
 /// OCTOMIND_SKILLS env loading: the named project skill is force-activated
 /// and its instructions land in the session; unknown names fail without
 /// aborting; a second load is an idempotent no-op.
@@ -918,7 +953,7 @@ async fn test_skill_use_env_gated_capability_skips_with_warning() {
 
 #[tokio::test]
 #[serial]
-async fn test_skill_use_refcounts_already_enabled_server() {
+async fn test_skill_use_does_not_claim_an_enabled_server_when_its_grant_fails() {
 	let _data = SharedDataDir::new();
 	let sid = "__skilltest_refcap".to_string();
 
@@ -937,9 +972,7 @@ async fn test_skill_use_refcounts_already_enabled_server() {
 	crate::session::context::with_session_id(sid.clone(), async {
 		crate::session::context::set_session_workdir(&sid.to_string(), workdir.path().to_path_buf());
 
-		// Pre-register and mark the server enabled in the session registry so
-		// the skill hits the already-enabled refcount branch instead of a
-		// fresh enable (builtin servers cannot go through enable_server).
+		// A builtin can be enabled independently, but dynamic grant setup for it fails.
 		crate::mcp::runtime::dynamic::register_server(crate::config::McpServerConfig::builtin(
 			"skilltest-refcap-srv",
 			30,
@@ -955,14 +988,16 @@ async fn test_skill_use_refcounts_already_enabled_server() {
 		.expect("dispatch");
 		assert!(!is_err(&result), "use failed: {}", text_of(&result));
 		assert!(
-			text_of(&result).contains("Loaded capability 'skilltest-refcap' (servers: skilltest-refcap-srv)"),
+			!text_of(&result).contains("Loaded capability 'skilltest-refcap'"),
 			"got: {}",
 			text_of(&result)
 		);
 
-		// The forget path can inspect the server but must not remove the independently enabled owner.
-		let owned = crate::session::context::take_skill_capability_servers(&sid, "skilltest-refcap-skill");
-		assert_eq!(owned, vec!["skilltest-refcap-srv".to_string()]);
+		assert!(crate::session::context::take_skill_capability_servers(&sid, "skilltest-refcap-skill").is_empty());
+		assert!(
+			crate::session::context::get_dynamic_server_for_session(&sid, "skilltest-refcap-srv")
+				.is_some_and(|(_, enabled)| enabled)
+		);
 	})
 	.await;
 
@@ -1014,6 +1049,17 @@ async fn test_skill_use_capability_enable_failures_fail_open() {
 			!text.contains("Loaded capability 'skilltest-broken'"),
 			"unspawnable server must not load: {text}"
 		);
+		for (server, capability) in [
+			("skilltest-badreg-srv", "skilltest-badreg"),
+			("skilltest-broken-srv", "skilltest-broken"),
+		] {
+			assert!(
+				text.contains(&format!(
+					"Server '{server}' of capability '{capability}' failed to load: "
+				)),
+				"the model must learn why the server is missing: {text}"
+			);
+		}
 		assert!(crate::session::context::has_active_skill(
 			&sid,
 			"skilltest-capfail-skill"
@@ -1083,6 +1129,10 @@ async fn test_skill_use_plugin_servers_fail_open() {
 		assert!(
 			!text.contains("Loaded plugin 'plug2'"),
 			"unspawnable plugin server must not load: {text}"
+		);
+		assert!(
+			text.contains("Server 'plug2-srv' of plugin 'plug2' failed to load: "),
+			"got: {text}"
 		);
 		assert!(crate::session::context::has_active_skill(&sid, "skilltest-plugfail"));
 	})
@@ -2106,7 +2156,7 @@ async fn an_authored_role_gets_no_capability_grant_on_the_server_it_runs() {
 		.into(),
 	);
 
-	let granted = grant_on_role_server(&role_server, &["skilltest-authored-srv:echo".to_string()], &config).await;
+	let granted = resolve_role_server_grant(&role_server, &["skilltest-authored-srv:echo".to_string()], &config).await;
 
 	assert!(
 		granted.is_empty(),

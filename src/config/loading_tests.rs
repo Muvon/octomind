@@ -681,3 +681,23 @@ fn tap_manifest_merge_preserves_the_original_global_cap() {
 		assert_eq!(merged.global_allowed_tools(), global);
 	}
 }
+
+#[test]
+fn skill_advice_loads_a_legacy_config_and_applies_overrides_and_manifest_merge() {
+	let legacy = template_toml()
+		.lines()
+		.filter(|line| !line.starts_with("activation_advice ="))
+		.collect::<Vec<_>>()
+		.join("\n");
+	let config: Config = toml::from_str(&legacy).unwrap();
+	assert!(config.skills.activation_advice);
+	let merged = merge_agent_toml(&config, "[skills]\nactivation_advice = false").unwrap();
+	assert!(!merged.skills.activation_advice);
+	assert_eq!(merged.skills.auto_activation, config.skills.auto_activation);
+
+	// CLI overrides can only replace a key present in the source configuration.
+	let mut value: toml::Value = toml::from_str(&template_toml()).unwrap();
+	apply_config_overrides(&mut value, &["skills.activation_advice=false".to_string()]).unwrap();
+	let config: Config = value.try_into().unwrap();
+	assert!(!config.skills.activation_advice);
+}

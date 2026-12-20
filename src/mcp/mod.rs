@@ -557,6 +557,29 @@ fn allowed_tools_for(server: &crate::config::McpServerConfig) -> Vec<String> {
 	allowed
 }
 
+/// Whether the model can see and call the built-in runtime skill tool in this session.
+pub(crate) fn skill_granted(config: &crate::config::Config) -> bool {
+	use crate::session::context;
+	const SKILL: &str = "skill";
+	const RUNTIME: &str = "runtime";
+	if context::current_session_mode().readonly
+		|| context::current_session_id().is_some_and(|sid| {
+			context::get_dynamic_server_for_session(&sid, RUNTIME).is_some_and(|(_, enabled)| !enabled)
+		}) || config
+		.authored_grants
+		.as_ref()
+		.is_some_and(|grants| grants.get(SKILL).is_none_or(|owner| owner != RUNTIME))
+	{
+		return false;
+	}
+	config.mcp.servers.iter().any(|server| {
+		server.connection_type() == McpConnectionType::Builtin
+			&& server.name() == RUNTIME
+			&& is_tool_allowed_by_patterns(SKILL, &allowed_tools_for(server))
+			&& tool_map::get_server_for_tool(SKILL).as_ref() == Some(server)
+	})
+}
+
 /// Whether the session may call the built-in `monitor` tool under its resolved configuration.
 pub(crate) fn monitor_granted(config: &crate::config::Config) -> bool {
 	use crate::session::context;

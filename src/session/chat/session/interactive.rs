@@ -1059,24 +1059,27 @@ pub async fn run_interactive_session(args: &super::params::GenericSessionArgs, c
 					// Race the whole input stage: skills, pipes and prompt.submit can each
 					// wait on external work. Dropping the wait cancels the pipe/plugin
 					// request; the loop's Ctrl+C path takes care of the UI and session.
-					let processed_input = tokio::select! {
+					let (processed_input, advice) = tokio::select! {
 						biased;
 						_ = cancellation.cancelled() => continue,
 						result = async {
 							// Control-plane input drives work but isn't a user request.
-							if !system_managed_input {
+							let advice = if system_managed_input {
+								None
+							} else {
 								crate::mcp::runtime::skill_auto::run_activation(
 									&input, &current_dir, &mut chat_session, &current_config,
-								).await;
-							}
+								).await
+							};
 							let prompt = run_pipe_if_enabled(&input, &role, first_message_processed).await?;
-							if system_managed_input {
-								Ok(prompt)
+							let prompt = if system_managed_input {
+								prompt
 							} else {
-								chat_session.submit_prompt(prompt, &input).await
-							}
+								chat_session.submit_prompt(prompt, &input).await?
+							};
+							Ok::<_, anyhow::Error>((prompt, advice))
 						} => match result {
-							Ok(prompt) => prompt,
+							Ok(turn) => turn,
 							Err(error) if error.is::<crate::plugins::PromptBlocked>() => {
 								animation_manager.stop_current().await;
 								println!("{}", error.to_string().bright_yellow());
@@ -1141,6 +1144,7 @@ pub async fn run_interactive_session(args: &super::params::GenericSessionArgs, c
 						chat_session.add_system_managed_turn_message(&final_input)?;
 					} else {
 						chat_session.add_user_message(&final_input)?;
+						chat_session.skill_advice = advice;
 					}
 
 					// Create operation context for tracking

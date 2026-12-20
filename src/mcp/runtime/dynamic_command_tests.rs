@@ -19,7 +19,7 @@
 
 use super::*;
 use crate::directories::test_support::SharedDataDir;
-use crate::mcp::runtime::fake_mcp_server::{spawn_fake_mcp_server, FAKE_TOOL};
+use crate::mcp::runtime::fake_mcp_server::{spawn_fake_mcp_server, spawn_fake_shell_tools_server, FAKE_TOOL};
 use serial_test::serial;
 
 fn call(params: serde_json::Value) -> crate::mcp::McpToolCall {
@@ -634,21 +634,11 @@ async fn test_disable_config_server_in_session_registers_shadow() {
 	clear_all();
 }
 
-fn stored_function(name: &str) -> McpFunction {
-	McpFunction {
-		name: name.to_string(),
-		freeform: None,
-		annotations: None,
-		description: String::new(),
-		parameters: serde_json::json!({}),
-	}
-}
-
 #[tokio::test]
 #[serial]
 async fn test_list_reports_http_and_stdio_config_servers() {
 	let _data = SharedDataDir::new();
-	let _registry = RegistryGuard { server: None };
+	let _registry = RegistryGuard(&[]);
 	clear_all();
 
 	let mut config = test_config();
@@ -675,17 +665,13 @@ async fn test_list_reports_http_and_stdio_config_servers() {
 	assert!(msg.contains("__dyntest_list_stdio [stdio] ✓ active"), "got: {msg}");
 }
 
-/// Removes the server this test registered, if any, and clears the registry
-/// when the test ends — panic or not, so a failed assertion cannot leave a
-/// connected server behind for the next test.
-struct RegistryGuard {
-	server: Option<String>,
-}
+/// Removes the registered servers before clearing the registry, even on panic.
+struct RegistryGuard<'a>(&'a [&'a str]);
 
-impl Drop for RegistryGuard {
+impl Drop for RegistryGuard<'_> {
 	fn drop(&mut self) {
-		if let Some(server) = self.server.take() {
-			remove_server(&server);
+		for server in self.0 {
+			remove_server(server);
 		}
 		clear_all();
 	}
@@ -695,9 +681,7 @@ impl Drop for RegistryGuard {
 #[serial]
 async fn test_enable_connects_a_server_and_keeps_every_tool_of_an_empty_filter() {
 	let _data = SharedDataDir::new();
-	let _registry = RegistryGuard {
-		server: Some("__dyntest_enable".to_string()),
-	};
+	let _registry = RegistryGuard(&["__dyntest_enable"]);
 	clear_all();
 	let config = test_config();
 
@@ -741,44 +725,139 @@ async fn test_enable_connects_a_server_and_keeps_every_tool_of_an_empty_filter()
 
 #[tokio::test]
 #[serial]
-async fn test_refresh_stored_functions_drops_a_tool_the_server_no_longer_exposes() {
+async fn test_global_grant_restores_only_enabled_shadowed_owners() {
 	let _data = SharedDataDir::new();
-	let _registry = RegistryGuard {
-		server: Some("__dyntest_refresh".to_string()),
-	};
+	let first_name = "__dyntest_refresh_first";
+	let second_name = "__dyntest_refresh";
+	let names = [second_name, first_name];
+	let _registry = RegistryGuard(&names);
 	clear_all();
 
-	let url = spawn_fake_mcp_server().await;
-	let server = McpServerConfig::http("__dyntest_refresh", &url, 10, vec![]);
-	register_server(server.clone()).expect("register");
-	get_manager().write().unwrap().functions.insert(
-		"__dyntest_refresh".to_string(),
-		vec![stored_function(FAKE_TOOL), stored_function("gone")],
-	);
+	use crate::mcp::{execute_tool_call, tool_map, McpToolCall};
 
-	tokio::time::timeout(std::time::Duration::from_secs(30), refresh_stored_functions(&server))
+	let first_url = spawn_fake_shell_tools_server().await;
+	let second_url = spawn_fake_shell_tools_server().await;
+	let mut config = test_config();
+	config.mcp.servers = vec![McpServerConfig::builtin("core", 30, vec!["plan".into()])];
+	tool_map::initialize_tool_map(&config)
 		.await
-		.expect("refresh must not hang")
-		.expect("refresh must succeed");
+		.expect("initialize routing");
+	register_server(McpServerConfig::http(first_name, &first_url, 10, vec![])).expect("register A");
+	register_server(McpServerConfig::http(
+		second_name,
+		&second_url,
+		10,
+		vec![FAKE_TOOL.into()],
+	))
+	.expect("register B");
 
-	let names: Vec<String> = get_functions("__dyntest_refresh")
-		.expect("stored functions")
+	let echo_only = vec![FAKE_TOOL.to_string()];
+	let both_tools = vec![FAKE_TOOL.to_string(), "shell".to_string()];
+	let call = |tool: &str| McpToolCall {
+		tool_name: tool.to_string(),
+		tool_id: tool.to_string(),
+		parameters: json!({}),
+	};
+	let advertised = |name: &str| {
+		let mut names: Vec<_> = get_functions(name)
+			.expect("enabled")
+			.into_iter()
+			.map(|f| f.name)
+			.collect();
+		names.sort();
+		names
+	};
+
+	enable_server(first_name, Some(echo_only.clone()), &config)
+		.await
+		.expect("enable A");
+	assert_eq!(tool_map::get_tool_server_name(FAKE_TOOL).as_deref(), Some(first_name));
+
+	// A rebuilt map must retain A as a dynamic owner, not as a static fallback.
+	config.mcp.code_mode = !config.mcp.code_mode;
+	tool_map::initialize_tool_map(&config).await.expect("rebuild routing");
+
+	enable_server(second_name, Some(both_tools.clone()), &config)
+		.await
+		.expect("enable B");
+	assert_eq!(advertised(second_name), [FAKE_TOOL, "shell"]);
+	for tool in [FAKE_TOOL, "shell"] {
+		assert_eq!(tool_map::get_tool_server_name(tool).as_deref(), Some(second_name));
+		let (result, _) = execute_tool_call(&call(tool), &config, None)
+			.await
+			.expect("dispatch to B");
+		assert!(!result.is_error());
+		assert_eq!(result.extract_content(), format!("{} {tool}", &*second_url));
+	}
+
+	enable_server(second_name, Some(vec!["shell".into()]), &config)
+		.await
+		.expect("narrow B to shell");
+	assert_eq!(advertised(second_name), ["shell"]);
+	assert_eq!(tool_map::get_tools_for_server(second_name), ["shell"]);
+	let (result, _) = execute_tool_call(&call("shell"), &config, None)
+		.await
+		.expect("dispatch retained route to B");
+	assert!(!result.is_error());
+	assert_eq!(result.extract_content(), format!("{} shell", &*second_url));
+	assert_eq!(advertised(first_name), [FAKE_TOOL]);
+	assert_eq!(tool_map::get_tool_server_name(FAKE_TOOL).as_deref(), Some(first_name));
+	let (result, _) = execute_tool_call(&call(FAKE_TOOL), &config, None)
+		.await
+		.expect("dispatch restored route to A");
+	assert!(!result.is_error());
+	assert_eq!(result.extract_content(), format!("{} {FAKE_TOOL}", &*first_url));
+
+	enable_server(second_name, Some(both_tools.clone()), &config)
+		.await
+		.expect("restore B's echo grant");
+	assert_eq!(tool_map::get_tool_server_name(FAKE_TOOL).as_deref(), Some(second_name));
+	disable_server(first_name, Some(&config)).expect("disable A while B shadows it");
+	assert!(get_functions(first_name).is_none());
+	assert!(list_servers()
 		.iter()
-		.map(|f| f.name.clone())
-		.collect();
-	assert_eq!(
-		names,
-		vec![FAKE_TOOL.to_string()],
-		"stale tools must not survive a refresh"
+		.any(|(name, _, enabled)| name == first_name && !enabled));
+	assert_eq!(tool_map::get_tool_server_name(FAKE_TOOL).as_deref(), Some(second_name));
+
+	enable_server(second_name, Some(vec!["shell".into()]), &config)
+		.await
+		.expect("narrow B after disabling A");
+	assert!(tool_map::get_tool_server_name(FAKE_TOOL).is_none());
+	let error = execute_tool_call(&call(FAKE_TOOL), &config, None).await.unwrap_err();
+	assert!(
+		error.to_string().contains(&format!("Tool '{FAKE_TOOL}' not found")),
+		"{error}"
 	);
+	assert_eq!(tool_map::get_tool_server_name("shell").as_deref(), Some(second_name));
+	let (result, _) = execute_tool_call(&call("shell"), &config, None)
+		.await
+		.expect("dispatch shell to B after disabling A");
+	assert!(!result.is_error());
+	assert_eq!(result.extract_content(), format!("{} shell", &*second_url));
+
+	enable_server(first_name, Some(echo_only), &config)
+		.await
+		.expect("re-enable A");
+	enable_server(second_name, Some(both_tools), &config)
+		.await
+		.expect("re-enable B's echo grant");
+	assert_eq!(tool_map::get_tool_server_name(FAKE_TOOL).as_deref(), Some(second_name));
+	assert!(remove_server(second_name).is_some());
+	assert!(get_functions(second_name).is_none());
+	assert_eq!(tool_map::get_tool_server_name(FAKE_TOOL).as_deref(), Some(first_name));
+	assert!(tool_map::get_tool_server_name("shell").is_none());
+	let error = execute_tool_call(&call("shell"), &config, None).await.unwrap_err();
+	assert!(error.to_string().contains("Tool 'shell' not found"), "{error}");
+
+	assert!(remove_server(first_name).is_some());
+	assert!(get_functions(first_name).is_none());
+	assert!(tool_map::get_tool_server_name(FAKE_TOOL).is_none());
 }
 
 #[tokio::test]
 #[serial]
 async fn test_remove_server_of_a_never_started_server_still_unregisters_it() {
-	let _registry = RegistryGuard {
-		server: Some("__dyntest_never_started".to_string()),
-	};
+	let _registry = RegistryGuard(&["__dyntest_never_started"]);
 	clear_all();
 	// The cleanup of a server that never ran fails by design and is logged at
 	// debug level, so the log argument only runs with debug logging on.

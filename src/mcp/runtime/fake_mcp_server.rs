@@ -28,6 +28,10 @@ pub(crate) const FAKE_SKILL: &str = "fake-remote-skill";
 pub(crate) enum FakeServer {
 	/// One tool and no skills extension.
 	Tools,
+	/// Two callable tools, including shell, with discovery under either grant.
+	ShellTools,
+	/// Lists a normal tool and shell, but fails discovery under a shell grant.
+	FailingShellRefresh,
 	/// The skills extension, and one skill in `skills/list`.
 	Skills,
 	/// The skills extension, and a `skills/list` that fails.
@@ -61,6 +65,15 @@ pub(crate) async fn spawn_fake_mcp_server() -> FakeMcpServer {
 	spawn(FakeServer::Tools).await
 }
 
+pub(crate) async fn spawn_fake_shell_tools_server() -> FakeMcpServer {
+	spawn(FakeServer::ShellTools).await
+}
+
+/// Bind a fake that rejects tools/list when the request advertises shell access.
+pub(crate) async fn spawn_failing_shell_refresh_server() -> FakeMcpServer {
+	spawn(FakeServer::FailingShellRefresh).await
+}
+
 /// Bind a fake that advertises the skills extension and lists one skill.
 pub(crate) async fn spawn_fake_skills_mcp_server() -> FakeMcpServer {
 	spawn(FakeServer::Skills).await
@@ -77,6 +90,15 @@ async fn spawn(kind: FakeServer) -> FakeMcpServer {
 	let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
 		.await
 		.expect("bind fake mcp server");
+	serve(listener, kind)
+}
+
+/// Serve one tool on a port the test bound itself, e.g. to leave it silent first.
+pub(crate) fn serve_fake_mcp_server(listener: tokio::net::TcpListener) -> FakeMcpServer {
+	serve(listener, FakeServer::Tools)
+}
+
+fn serve(listener: tokio::net::TcpListener, kind: FakeServer) -> FakeMcpServer {
 	let addr = listener.local_addr().expect("fake mcp server addr");
 	let accept = tokio::spawn(async move {
 		while let Ok((sock, _)) = listener.accept().await {
@@ -121,14 +143,15 @@ async fn answer_fake_mcp_request(mut sock: tokio::net::TcpStream, kind: FakeServ
 		buf.extend_from_slice(&chunk[..read]);
 	}
 	let body = &buf[header_end..(header_end + content_length).min(buf.len())];
-	let _ = sock.write_all(fake_mcp_response(&method, body, kind).as_bytes()).await;
+	let response = fake_mcp_response(&method, body, kind, sock.local_addr().expect("bound fake MCP socket"));
+	let _ = sock.write_all(response.as_bytes()).await;
 	let _ = sock.shutdown().await;
 }
 
 /// The HTTP answer for one request: the MCP results this fake implements, an
 /// empty body for a notification, and `405` for the server stream a client may
 /// open with `GET`.
-fn fake_mcp_response(method: &str, body: &[u8], kind: FakeServer) -> String {
+fn fake_mcp_response(method: &str, body: &[u8], kind: FakeServer, addr: std::net::SocketAddr) -> String {
 	if method == "GET" {
 		return http_answer(405, "Method Not Allowed", None);
 	}
@@ -156,10 +179,26 @@ fn fake_mcp_response(method: &str, body: &[u8], kind: FakeServer) -> String {
 		);
 	}
 
-	let capabilities = if kind == FakeServer::Tools {
-		serde_json::json!({})
-	} else {
+	if matches!(kind, FakeServer::ShellTools | FakeServer::FailingShellRefresh) && called == Some("tools/list") {
+		let shell = &request["params"]["_meta"]["io.modelcontextprotocol/clientCapabilities"]["experimental"]
+			["session"]["shell"];
+		let response = if kind == FakeServer::ShellTools || shell.as_bool() == Some(false) {
+			serde_json::json!({"jsonrpc": "2.0", "id": id, "result": {"tools": [
+				{"name": FAKE_TOOL, "description": "echo tool", "inputSchema": {"type": "object"}},
+				{"name": "shell", "inputSchema": {"type": "object"}}
+			]}})
+		} else {
+			serde_json::json!({
+				"jsonrpc": "2.0", "id": id, "error": {"code": -32603, "message": "shell schema refresh failed"}
+			})
+		};
+		return http_answer(200, "OK", Some(response.to_string()));
+	}
+
+	let capabilities = if matches!(kind, FakeServer::Skills | FakeServer::FailingSkills) {
 		serde_json::json!({"extensions": {rmcp::model::SKILLS_EXTENSION_ID: {}}})
+	} else {
+		serde_json::json!({})
 	};
 
 	let result = match called {
@@ -181,6 +220,12 @@ fn fake_mcp_response(method: &str, body: &[u8], kind: FakeServer) -> String {
 			"description": "echo tool",
 			"inputSchema": {"type": "object"}
 		}]})),
+		Some("tools/call") if kind == FakeServer::ShellTools => match request["params"]["name"].as_str() {
+			Some(name @ (FAKE_TOOL | "shell")) => Some(serde_json::json!({
+				"content": [{"type": "text", "text": format!("http://{addr}/mcp {name}")}]
+			})),
+			_ => None,
+		},
 		Some("skills/list") => Some(serde_json::json!({"skills": [{
 			"uri": format!("skill://fake/{FAKE_SKILL}/SKILL.md"),
 			"frontmatter": {"name": FAKE_SKILL, "description": "A skill the fake server serves"},

@@ -322,6 +322,7 @@ impl ChatSession {
 		images: Vec<crate::session::image::ImageAttachment>,
 		videos: Vec<crate::session::video::VideoAttachment>,
 	) -> Result<()> {
+		self.skill_advice = None;
 		self.note_current_time()?;
 		// Build the message in full WITHOUT pushing, attach image/video media,
 		// persist it, and only THEN push to the in-memory Vec. This keeps memory
@@ -498,6 +499,7 @@ impl ChatSession {
 	/// response. Unlike supervisor/recall notes injected *inside* a user turn,
 	/// this message does not own the latest human task and cannot complete it.
 	pub fn add_system_managed_turn_message(&mut self, content: &str) -> Result<()> {
+		self.skill_advice = None;
 		self.note_current_time()?;
 		self.add_system_managed_user_message(content)?;
 		self.abandon_turn_timing();
@@ -534,7 +536,7 @@ impl ChatSession {
 			} else {
 				// A user turn that arrives through the inbox (`octomind send`, a webhook)
 				// selects skills like a typed one.
-				crate::mcp::runtime::skill_auto::run_activation(
+				let advice = crate::mcp::runtime::skill_auto::run_activation(
 					&head.content,
 					&crate::mcp::get_thread_working_directory(),
 					self,
@@ -542,7 +544,10 @@ impl ChatSession {
 				)
 				.await;
 				match self.submit_prompt(head.content.clone(), &head.content).await {
-					Ok(prompt) => self.add_user_message(&prompt)?,
+					Ok(prompt) => {
+						self.add_user_message(&prompt)?;
+						self.skill_advice = advice;
+					}
 					Err(error) => match error.downcast::<crate::plugins::PromptBlocked>() {
 						Ok(blocked) => {
 							crate::session::notice::supervisor_notice(&blocked.0);

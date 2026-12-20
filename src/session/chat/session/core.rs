@@ -326,6 +326,8 @@ pub struct ChatSession {
 	/// holds the stored form; the cache keepalive replays this copy so a ping
 	/// matches the cached prefix without rebuilding the request.
 	pub last_sent_messages: Vec<crate::session::Message>,
+	/// Optional skill metadata for the next provider request, never session history.
+	pub(crate) skill_advice: Option<String>,
 	/// Pack-local IDs the agent reported materially using this turn. Unioned
 	/// across tool rounds and consumed by outcome-driven reinforcement.
 	pub used_memory_ids: std::collections::HashSet<String>,
@@ -452,6 +454,7 @@ impl ChatSession {
 			critical_knowledge: Vec::new(),
 			analysis_findings: Vec::new(),
 			last_sent_messages: Vec::new(),
+			skill_advice: None,
 			used_memory_ids: std::collections::HashSet::new(),
 			reasoning_effort: Some(profile.reasoning_effort),
 			last_self_report: None,
@@ -669,6 +672,7 @@ impl ChatSession {
 						critical_knowledge: Vec::new(), // Will be restored from session log below
 						analysis_findings: Vec::new(),
 						last_sent_messages: Vec::new(),
+						skill_advice: None,
 						used_memory_ids: std::collections::HashSet::new(),
 						reasoning_effort: Some(effective_profile.reasoning_effort),
 						last_self_report: None,
@@ -1593,6 +1597,7 @@ impl ChatSession {
 		ChatSession {
 			// Tests start from a conversation already sent to the provider.
 			last_sent_messages: messages.clone(),
+			skill_advice: None,
 			session: crate::session::Session {
 				info,
 				messages,

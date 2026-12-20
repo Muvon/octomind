@@ -342,6 +342,11 @@ fn ensure_disk_cache_loaded(revision: &str) {
 	});
 }
 
+#[cfg(test)]
+pub(crate) fn is_reusably_cached(text: &str) -> bool {
+	cache().read().unwrap().vectors.contains_key(&cache_key(text))
+}
+
 fn cache_key(text: &str) -> u64 {
 	let mut h = std::collections::hash_map::DefaultHasher::new();
 	text.hash(&mut h);

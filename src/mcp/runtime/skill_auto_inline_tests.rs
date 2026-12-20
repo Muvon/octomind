@@ -529,3 +529,74 @@ async fn validators_report_failure_then_cap_after_max_retries() {
 	get_retry_tracker().write().unwrap().clear();
 	crate::session::context::cleanup_session(&sid);
 }
+
+fn advice_entry(name: &str, description: &str, reference: &str, dir: &str) -> super::super::skill::SkillEntry {
+	super::super::skill::SkillEntry {
+		meta: super::super::skill::parse_skill_meta(&format!(
+			"---\nname: {name}\ndescription: {description}\n---\n\nPrivate instructions"
+		))
+		.unwrap(),
+		reference: reference.to_owned(),
+		dir: dir.into(),
+	}
+}
+
+#[test]
+fn skill_advice_ranks_semantic_and_lexical_matches_without_padding() {
+	let catalog = [
+		advice_entry("db-upgrades", "postgres migrations", "db-upgrades", "one"),
+		advice_entry(
+			"persistent-storage",
+			"Change a live schema safely",
+			"developer/persistent-storage",
+			"two",
+		),
+		advice_entry("sourdough", "Bake sourdough bread", "sourdough", "three"),
+		advice_entry("incidental", "postgres connection pool", "incidental", "four"),
+	];
+	let query = "plan postgres migrations";
+	let ranked = rank_advice(query, &catalog, &[0.6, 0.8, 0.1, 0.2]);
+	assert_eq!(
+		ranked.iter().map(|entry| entry.reference.as_str()).collect::<Vec<_>>(),
+		["db-upgrades", "developer/persistent-storage"],
+	);
+	assert_eq!(
+		rank_advice(query, &catalog, &[]).len(),
+		1,
+		"lexical search works before warmup"
+	);
+	assert!(format_advice(&rank_advice("study classical piano", &catalog, &[0.1; 4])).is_none());
+
+	let text = format_advice(&ranked).unwrap();
+	assert!(text.contains(r#"skill(action="use", name=<reference>)"#));
+	assert!(text.contains("otherwise proceed without a skill"));
+	assert!(text.contains(r#""developer/persistent-storage": Change a live schema safely"#));
+	assert!(!text.contains("<skill"));
+	assert!(!text.contains("Private instructions"));
+
+	let many: Vec<_> = (0..8)
+		.map(|index| {
+			let name = format!("candidate-{index}");
+			advice_entry(&name, "postgres migrations", &name, &name)
+		})
+		.collect();
+	assert_eq!(rank_advice(query, &many, &[]).len(), 5);
+}
+
+#[test]
+fn skill_advice_collapses_aliases_and_suppresses_active_skill_identities() {
+	let one = advice_entry("db", "postgres migrations", "db", "one");
+	let alias = advice_entry("db", "postgres migrations", "other/db", "one");
+	let other = advice_entry("db", "postgres migrations", "writer/db", "other");
+	let catalog = vec![alias, other, one];
+	let ranked = advice_candidates(catalog.clone(), &[], "no-registered-plugins");
+	assert_eq!(
+		ranked.iter().map(|entry| entry.reference.as_str()).collect::<Vec<_>>(),
+		["db", "writer/db"],
+	);
+	for active in ["db", "other/db"] {
+		let remaining = advice_candidates(catalog.clone(), &[active.to_string()], "no-registered-plugins");
+		assert_eq!(remaining.len(), 1);
+		assert_eq!(remaining[0].reference, "writer/db");
+	}
+}

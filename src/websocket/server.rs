@@ -2747,7 +2747,7 @@ async fn handle_user_message(msg: UserMessage, ws_sender: &WsSender, server: &Se
 	// Run pipe pre-processing if a matching [[pipe]] is configured.
 	let first_message_processed = !chat_session.session.messages.is_empty();
 	// Skill rules match every user message, as in the CLI loops and the ACP prompt path.
-	crate::mcp::runtime::skill_auto::run_activation(
+	let advice = crate::mcp::runtime::skill_auto::run_activation(
 		&input,
 		&crate::mcp::get_thread_working_directory(),
 		&mut chat_session,
@@ -2834,6 +2834,8 @@ async fn handle_user_message(msg: UserMessage, ws_sender: &WsSender, server: &Se
 		)
 		.await;
 	}
+
+	chat_session.skill_advice = advice;
 
 	// Reset the per-request spending checkpoint at the request boundary, like the
 	// interactive loop (main_loop.rs) — otherwise max_request_spending_threshold

@@ -77,7 +77,7 @@ pub use roles::*;
 // Agent configuration - removed, now uses LayerConfig directly
 
 // Current config version - increment when making breaking changes
-pub const CURRENT_CONFIG_VERSION: u32 = 39;
+pub const CURRENT_CONFIG_VERSION: u32 = 40;
 
 /// Accepted only for old configs and tap manifests; remove in a later release.
 pub(crate) const DEPRECATED_SAMPLING_KEYS: [&str; 3] = ["temperature", "top_p", "top_k"];
@@ -231,12 +231,25 @@ fn default_telemetry() -> bool {
 	true
 }
 
+// Config loads that bypass file migration still use the shipped default.
+pub(crate) fn default_activation_advice() -> bool {
+	static DEFAULT: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
+		let template: toml::Value =
+			toml::from_str(migrations::DEFAULT_CONFIG_TEMPLATE).expect("embedded configuration template should parse");
+		template["skills"]["activation_advice"]
+			.as_bool()
+			.expect("embedded skills.activation_advice should be a boolean")
+	});
+	*DEFAULT
+}
+
 /// Skill auto-activation and validation configuration.
 /// Required `[skills]` section in config TOML.
 ///
 /// ```toml
 /// [skills]
 /// auto_activation = true
+/// activation_advice = true
 /// activation_timeout = 3
 /// validation_timeout = 60
 /// max_retries = 3
@@ -247,6 +260,10 @@ fn default_telemetry() -> bool {
 pub struct SkillsConfig {
 	/// Enable automatic skill activation via declarative rules in SKILL.md frontmatter.
 	pub auto_activation: bool,
+
+	/// Suggest relevant skills after auto-activation abstains or fails.
+	#[serde(default = "default_activation_advice")]
+	pub activation_advice: bool,
 
 	/// Enable automatic validation via `validate` scripts at end of each assistant turn.
 	pub auto_validation: bool,

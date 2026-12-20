@@ -1393,6 +1393,9 @@ async fn a_pool_built_after_the_registration_includes_the_skill_dirs() {
 #[tokio::test]
 #[serial]
 async fn a_plugin_skill_match_is_reported_by_mode_and_observed_ones_stay_out() {
+	let _env = crate::session::chat::test_support::ENV_LOCK.lock().await;
+	let _data = SharedDataDir::new();
+	default_tap_dir();
 	let root = tempfile::tempdir().unwrap();
 	let live = write_plugin_skill(root.path(), "plugin-live");
 	let watched = write_plugin_skill(root.path(), "plugin-watched");
@@ -1406,13 +1409,26 @@ async fn a_plugin_skill_match_is_reported_by_mode_and_observed_ones_stay_out() {
 
 	let live_binding = pool_binding(&session.sid, "plugin-live");
 	let watched_binding = pool_binding(&session.sid, "plugin-watched");
-	let (live_observed, watched_observed) = with_session_id(session.sid.clone(), async {
-		(observed_only(&live_binding), observed_only(&watched_binding))
+	with_session_id(session.sid.clone(), async {
+		let config = test_config();
+		let mut chat = ChatSession::for_tests(Vec::new());
+		chat.session.session_file = Some(root.path().to_path_buf());
+		assert!(!auto_activate_skill("plugin-live", "content(rust)", Some(&live_binding), &mut chat, &config).await);
+		chat.session.session_file = None;
+		assert!(auto_activate_skill("plugin-live", "content(rust)", Some(&live_binding), &mut chat, &config).await);
+		assert!(
+			!auto_activate_skill(
+				"plugin-watched",
+				"content(rust)",
+				Some(&watched_binding),
+				&mut chat,
+				&config
+			)
+			.await
+		);
+		assert_eq!(chat.session.messages.len(), 1);
 	})
 	.await;
-
-	assert!(!live_observed);
-	assert!(watched_observed);
 	assert_eq!(
 		session.reported_matches().await,
 		serde_json::json!([
@@ -1872,4 +1888,635 @@ async fn init_pool_skips_a_universal_skill_dir_that_is_a_file() {
 		);
 	})
 	.await;
+}
+
+fn advice_config(mut config: crate::config::Config) -> crate::config::Config {
+	config.mcp.servers = vec![crate::config::McpServerConfig::builtin(
+		"runtime",
+		crate::config::DEFAULT_MCP_TIMEOUT_SECONDS,
+		vec!["skill".to_string()],
+	)];
+	config
+}
+
+#[tokio::test]
+#[serial]
+async fn skill_advice_follows_actual_activation_and_resolved_tool_access() {
+	use crate::session::context::{set_session_mode, SessionMode};
+
+	let _env = crate::session::chat::test_support::ENV_LOCK.lock().await;
+	let _data = SharedDataDir::new();
+	let workdir = tempfile::tempdir().unwrap();
+	let sid = "skill-advice-gates".to_string();
+	let _session = SessionGuard { sid: sid.clone() };
+	let foreign_dir = install_owned_skill("writer", "postgres-migrations", &[]);
+	install_owned_skill("developer", "brief-only", &["content(inline-check)"]);
+	let prompt = "Plan postgres migrations for an existing schema";
+	set_session_role(&sid, "developer:rust");
+	set_session_mode(&sid, SessionMode::default());
+	crate::session::context::set_session_workdir(&sid, workdir.path().to_path_buf());
+
+	with_session_id(sid.clone(), async {
+		let mut config = advice_config(test_config());
+		crate::mcp::tool_map::initialize_tool_map(&config).await.unwrap();
+		init_pool("developer:rust");
+		let mut session = ChatSession::for_tests(Vec::new());
+		let advice = run_activation(prompt, workdir.path(), &mut session, &config)
+			.await
+			.unwrap();
+		assert!(advice.contains(r#""writer/postgres-migrations": Test skill postgres-migrations"#));
+		assert!(session.session.messages.is_empty());
+		assert!(!has_active_skill(&sid, "writer/postgres-migrations"));
+
+		config.skills.activation_advice = false;
+		assert!(run_activation(prompt, workdir.path(), &mut session, &config)
+			.await
+			.is_none());
+		config.skills.activation_advice = true;
+		config.skills.auto_activation = false;
+		assert!(run_activation(prompt, workdir.path(), &mut session, &config)
+			.await
+			.is_none());
+		config.skills.auto_activation = true;
+		assert!(run_activation("okay", workdir.path(), &mut session, &config)
+			.await
+			.is_none());
+		let control = format!("<system-note>\n{prompt}\n</system-note>");
+		assert!(run_activation(&control, workdir.path(), &mut session, &config)
+			.await
+			.is_none());
+
+		let mut no_skill = config.clone();
+		no_skill.mcp.servers.clear();
+		assert!(run_activation(prompt, workdir.path(), &mut session, &no_skill)
+			.await
+			.is_none());
+		let mut ungranted = config.clone();
+		ungranted.authored_grants = Some(Default::default());
+		assert!(run_activation(prompt, workdir.path(), &mut session, &ungranted)
+			.await
+			.is_none());
+		set_session_mode(
+			&sid,
+			SessionMode {
+				readonly: true,
+				..SessionMode::default()
+			},
+		);
+		assert!(run_activation(prompt, workdir.path(), &mut session, &config)
+			.await
+			.is_none());
+		set_session_mode(&sid, SessionMode::default());
+
+		let mut disabled_tool = config.clone();
+		disabled_tool.mcp.servers = vec![crate::config::McpServerConfig::builtin(
+			"runtime",
+			crate::config::DEFAULT_MCP_TIMEOUT_SECONDS,
+			vec!["capability".to_owned()],
+		)];
+		assert!(run_activation(prompt, workdir.path(), &mut session, &disabled_tool)
+			.await
+			.is_none());
+
+		let shadow = crate::plugins::protocol::SkillDir {
+			id: "observe".into(),
+			path: foreign_dir.to_string_lossy().into_owned(),
+			mode: MODE_OBSERVE.into(),
+		};
+		PLUGIN_SKILLS
+			.write()
+			.unwrap()
+			.get_or_insert_with(Default::default)
+			.insert(sid.clone(), vec![("test-plugin".into(), shadow)]);
+		let advice = run_activation(prompt, workdir.path(), &mut session, &config).await;
+		assert!(!advice.is_some_and(|text| text.contains("writer/postgres-migrations")));
+		PLUGIN_SKILLS.write().unwrap().as_mut().unwrap().remove(&sid);
+
+		// A stale rule can match even though the underlying skill cannot load.
+		// A true activation of the other fixture must still suppress advice.
+		for (name, rule) in [("missing-skill", "postgres"), ("brief-only", "inline-check")] {
+			get_pool().write().unwrap().insert(
+				sid.clone(),
+				SkillPool {
+					entries: vec![PoolEntry {
+						name: name.to_owned(),
+						description: String::new(),
+						rules: content_rule(rule),
+						evolution: None,
+					}],
+				},
+			);
+			let advice = run_activation(&format!("{prompt} inline-check"), workdir.path(), &mut session, &config).await;
+			if name == "missing-skill" {
+				assert!(advice.unwrap().contains("writer/postgres-migrations"));
+			} else {
+				assert!(advice.is_none());
+				assert!(has_active_skill(&sid, "brief-only"));
+				assert!(session
+					.session
+					.messages
+					.iter()
+					.any(|msg| msg.content.contains("<skill name=\"brief-only\"")));
+			}
+		}
+	})
+	.await;
+}
+
+#[tokio::test]
+#[serial]
+async fn skill_advice_uses_the_loadable_reference_and_description() {
+	let _env = crate::session::chat::test_support::ENV_LOCK.lock().await;
+	let _data = SharedDataDir::new();
+	default_tap_dir();
+	let workdir = tempfile::tempdir().unwrap();
+	let sid = "skill-advice-directory-mismatch".to_string();
+	let _session = SessionGuard { sid: sid.clone() };
+	set_session_role(&sid, "developer:rust");
+	crate::session::context::set_session_mode(&sid, Default::default());
+	crate::session::context::set_session_workdir(&sid, workdir.path().to_path_buf());
+
+	let project = workdir.path().join(".agents/skills");
+	write_file(
+		&project.join("renamed").join("SKILL.md"),
+		&skill_md("orphan-postgres-skill", "", &[]),
+	);
+	write_file(
+		&project.join("wrong-directory").join("SKILL.md"),
+		&skill_md("postgres-migrations", "", &[]).replace("Test skill", "Wrong source for"),
+	);
+	let registered = workdir.path().join("registered");
+	write_file(&registered.join("SKILL.md"), &skill_md("postgres-migrations", "", &[]));
+	let advice = with_session_id(sid.clone(), async {
+		let config = advice_config(test_config());
+		crate::mcp::tool_map::isolate_session_tool_map(&sid);
+		crate::mcp::tool_map::initialize_tool_map(&config).await.unwrap();
+		init_pool("developer:rust");
+		PLUGIN_SKILLS.write().unwrap().as_mut().unwrap().insert(
+			sid.clone(),
+			vec![(
+				"test-plugin".into(),
+				crate::plugins::protocol::SkillDir {
+					id: "registered".into(),
+					path: registered.to_string_lossy().into_owned(),
+					mode: MODE_APPLY.into(),
+				},
+			)],
+		);
+		let mut session = ChatSession::for_tests(Vec::new());
+		run_activation(
+			"Plan postgres migrations or use the orphan postgres skill",
+			workdir.path(),
+			&mut session,
+			&config,
+		)
+		.await
+	})
+	.await;
+	PLUGIN_SKILLS.write().unwrap().as_mut().unwrap().remove(&sid);
+	let advice = advice.expect("the loadable postgres-migrations skill should be recommended");
+	assert!(advice.contains(r#""postgres-migrations": Test skill postgres-migrations"#));
+	assert!(!advice.contains("Wrong source"));
+	assert!(!advice.contains("orphan-postgres-skill"));
+}
+
+#[tokio::test]
+#[serial]
+async fn skill_advice_survives_a_failed_auto_activation_history_write() {
+	let _env = crate::session::chat::test_support::ENV_LOCK.lock().await;
+	let _data = SharedDataDir::new();
+	let workdir = tempfile::tempdir().unwrap();
+	let sid = "skill-advice-failed-injection".to_string();
+	let _session = SessionGuard { sid: sid.clone() };
+	set_session_role(&sid, "developer:rust");
+	crate::session::context::set_session_mode(&sid, Default::default());
+	crate::session::context::set_session_workdir(&sid, workdir.path().to_path_buf());
+	let (frames_tx, mut frames) = tokio::sync::mpsc::unbounded_channel();
+	crate::session::context::set_notification_sender_for_session(&sid, frames_tx);
+	install_owned_skill("developer", "postgres-migrations", &["content(postgres migrations)"]);
+
+	with_session_id(sid.clone(), async {
+		let config = advice_config(test_config());
+		crate::mcp::tool_map::isolate_session_tool_map(&sid);
+		crate::mcp::tool_map::initialize_tool_map(&config).await.unwrap();
+		init_pool("developer:rust");
+		let mut session = ChatSession::for_tests(Vec::new());
+		// Opening the directory itself as a session log must fail.
+		session.session.session_file = Some(workdir.path().to_path_buf());
+		let prompt = "Plan postgres migrations";
+		let advice = run_activation(prompt, workdir.path(), &mut session, &config).await;
+		assert!(session.session.messages.is_empty());
+		assert!(!has_active_skill(&sid, "postgres-migrations"));
+		assert!(advice
+			.unwrap()
+			.contains(r#""postgres-migrations": Test skill postgres-migrations"#));
+		assert!(!std::iter::from_fn(|| frames.try_recv().ok()).any(|frame| matches!(
+			frame,
+			crate::protocol::ServerMessage::Skill(payload) if payload.action == "activate"
+		)));
+
+		session.session.session_file = Some(workdir.path().join("session.json.zst"));
+		assert!(run_activation(prompt, workdir.path(), &mut session, &config)
+			.await
+			.is_none());
+		assert!(has_active_skill(&sid, "postgres-migrations"));
+		assert_eq!(session.session.messages.len(), 1);
+		assert!(session.session.messages[0]
+			.content
+			.contains("# postgres-migrations body"));
+		assert!(std::iter::from_fn(|| frames.try_recv().ok()).any(|frame| matches!(
+			frame,
+			crate::protocol::ServerMessage::Skill(payload) if payload.action == "activate"
+		)));
+	})
+	.await;
+}
+
+#[tokio::test]
+#[serial]
+async fn cancelled_capability_setup_is_finished_on_the_next_turn() {
+	use crate::mcp::runtime::fake_mcp_server::{serve_fake_mcp_server, spawn_fake_mcp_server};
+	use crate::session::context::{get_dynamic_server_for_session, init_session_services, skills_pending_setup};
+	use tokio::net::TcpListener;
+
+	let _env = crate::session::chat::test_support::ENV_LOCK.lock().await;
+	let _data = SharedDataDir::new();
+	let ready_server = spawn_fake_mcp_server().await;
+	let ready_url: &str = &ready_server;
+	let _ready_connection = ConnectedServerGuard("skill-cancel-ready".to_string());
+	let _pending_connection = ConnectedServerGuard("skill-cancel-pending".to_string());
+	// Accept the second server's connection but never answer its MCP handshake.
+	let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+	let pending_url = format!("http://{}/mcp", listener.local_addr().unwrap());
+	let cap = default_tap_dir().join("capabilities/skill-cancel-cap");
+	write_file(&cap.join("config.toml"), "triggers = [\"skill cancel\"]\n");
+	write_file(
+		&cap.join("default.toml"),
+		&format!(
+			"[[mcp.servers]]\nname = \"skill-cancel-ready\"\ntype = \"http\"\nurl = \"{ready_url}\"\ntimeout_seconds = 10\ntools = []\n\
+			 [[mcp.servers]]\nname = \"skill-cancel-pending\"\ntype = \"http\"\nurl = \"{pending_url}\"\ntimeout_seconds = 10\ntools = []\n"
+		),
+	);
+	let name = "skill-cancel";
+	let skill_dir = install_owned_skill("developer", name, &[]);
+	write_file(
+		&skill_dir.join("SKILL.md"),
+		"---\nname: skill-cancel\ndescription: cancellation fixture\ncapabilities: skill-cancel-cap\n---\n\n# skill-cancel body\n",
+	);
+
+	let sid = "skill-auto-cancel".to_string();
+	let _session = SessionGuard { sid: sid.clone() };
+	let workdir = tempfile::tempdir().unwrap();
+	let history = workdir.path().join("session.jsonl.zst");
+	let mut session = ChatSession::for_tests(Vec::new());
+	session.session.session_file = Some(history.clone());
+	let config = test_config();
+	with_session_id(sid.clone(), async {
+		init_session_services("developer", Default::default());
+		let socket = {
+			let mut activate = std::pin::pin!(auto_activate_skill(name, "test", None, &mut session, &config));
+			tokio::select! {
+				result = tokio::time::timeout(Duration::from_secs(5), listener.accept()) => {
+					result.expect("capability setup should connect").unwrap().0
+				}
+				result = &mut activate => panic!("activation returned before setup was cancelled: {result}"),
+			}
+		};
+
+		assert!(has_active_skill(&sid, name));
+		assert_eq!(session.session.messages.len(), 1);
+		assert!(session.session.messages[0].content.contains("# skill-cancel body"));
+		let persisted = crate::session::persistence::load_session(&history).unwrap();
+		assert_eq!(persisted.messages.len(), 1);
+		assert_eq!(persisted.messages[0].content, session.session.messages[0].content);
+		let enabled = |server: &str| get_dynamic_server_for_session(&sid, server).is_some_and(|(_, enabled)| enabled);
+		assert!(enabled("skill-cancel-ready"));
+		assert!(!enabled("skill-cancel-pending"));
+
+		// The server answers now. A message too short to match any rule still
+		// finishes the setup, without adding the body again.
+		drop(socket);
+		let _pending_server = serve_fake_mcp_server(listener);
+		assert!(run_activation("go on", workdir.path(), &mut session, &config)
+			.await
+			.is_none());
+		assert!(enabled("skill-cancel-ready"));
+		assert!(enabled("skill-cancel-pending"));
+		assert!(skills_pending_setup(&sid).is_empty());
+		assert_eq!(session.session.messages.len(), 1);
+		assert!(!auto_activate_skill(name, "test", None, &mut session, &config).await);
+		assert_eq!(session.session.messages.len(), 1);
+
+		// Forget must release the grants of both setup runs.
+		let call = crate::mcp::McpToolCall {
+			tool_name: "skill".into(),
+			tool_id: "forget-cancelled-skill".into(),
+			parameters: serde_json::json!({ "action": "forget", "name": name }),
+		};
+		let result = super::super::skill::execute_skill_tool(&call, &config).await.unwrap();
+		assert!(!result.is_error());
+		assert!(get_dynamic_server_for_session(&sid, "skill-cancel-ready").is_none());
+		assert!(get_dynamic_server_for_session(&sid, "skill-cancel-pending").is_none());
+	})
+	.await;
+}
+
+#[tokio::test]
+#[serial]
+async fn failed_skill_schema_refresh_leaves_existing_grant_routable() {
+	use crate::mcp::runtime::dynamic;
+	use crate::mcp::runtime::fake_mcp_server::{spawn_failing_shell_refresh_server, FAKE_TOOL};
+	use crate::mcp::tool_map;
+	use crate::session::context::{
+		get_dynamic_server_for_session, init_session_services, take_skill_capability_servers,
+	};
+
+	let _env = crate::session::chat::test_support::ENV_LOCK.lock().await;
+	let _data = SharedDataDir::new();
+	let fake = spawn_failing_shell_refresh_server().await;
+	let url: &str = &fake;
+	let server = "skill-refresh-server";
+	let _connection = ConnectedServerGuard(server.to_string());
+	let sid = "skill-auto-refresh".to_string();
+	let _session = SessionGuard { sid: sid.clone() };
+	let config = test_config();
+	let cap = default_tap_dir().join("capabilities/skill-refresh-cap");
+	write_file(&cap.join("config.toml"), "triggers = [\"skill refresh\"]\n");
+	write_file(
+		&cap.join("default.toml"),
+		&format!(
+			"[roles.mcp]\nallowed_tools = [\"shell\"]\n\
+			 [[mcp.servers]]\nname = \"{server}\"\ntype = \"http\"\nurl = \"{url}\"\ntimeout_seconds = 10\ntools = [\"{FAKE_TOOL}\"]\n"
+		),
+	);
+	for name in ["first-grant", "second-grant"] {
+		let skill_dir = install_owned_skill("developer", name, &[]);
+		write_file(
+			&skill_dir.join("SKILL.md"),
+			&format!(
+				"---\nname: {name}\ndescription: refresh fixture\ncapabilities: skill-refresh-cap\n---\n\n# {name} body\n"
+			),
+		);
+	}
+	let workdir = tempfile::tempdir().unwrap();
+	let history = workdir.path().join("session.jsonl.zst");
+	let mut session = ChatSession::for_tests(Vec::new());
+	session.session.session_file = Some(history.clone());
+	with_session_id(sid.clone(), async {
+		init_session_services("developer", Default::default());
+		tool_map::isolate_session_tool_map(&sid);
+		tool_map::initialize_tool_map(&config).await.unwrap();
+		let use_skill = |name: &str| crate::mcp::McpToolCall {
+			tool_name: "skill".into(),
+			tool_id: name.to_string(),
+			parameters: serde_json::json!({ "name": name }),
+		};
+		let first = super::super::skill::execute_automatic_use(&use_skill("first-grant"), &mut session, &config)
+			.await
+			.unwrap();
+		assert!(!first.is_error());
+		assert!(!first.extract_content().contains("Loaded capability"));
+		assert!(get_dynamic_server_for_session(&sid, server).is_some_and(|(_, enabled)| !enabled));
+		assert!(dynamic::get_functions(server).is_none());
+		assert!(tool_map::get_tool_server_name(FAKE_TOOL).is_none());
+		assert!(tool_map::get_tool_server_name("shell").is_none());
+
+		let original =
+			dynamic::enable_server_with_owner(server, Some(vec![FAKE_TOOL.to_string()]), &config, Some("original"))
+				.await
+				.unwrap();
+		assert_eq!(
+			original.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(),
+			[FAKE_TOOL]
+		);
+
+		let second = super::super::skill::execute_automatic_use(&use_skill("second-grant"), &mut session, &config)
+			.await
+			.unwrap();
+		assert!(!second.is_error());
+		assert!(!second.extract_content().contains("Loaded capability"));
+		assert!(get_dynamic_server_for_session(&sid, server).is_some_and(|(_, enabled)| enabled));
+		let exposed = dynamic::get_functions(server).unwrap();
+		assert_eq!(exposed.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(), [FAKE_TOOL]);
+		assert_eq!(exposed[0].parameters, original[0].parameters);
+		assert_eq!(tool_map::get_tool_server_name(FAKE_TOOL).as_deref(), Some(server));
+		assert!(tool_map::get_tool_server_name("shell").is_none());
+		assert_eq!(take_skill_capability_servers(&sid, "original"), [server]);
+		let persisted = crate::session::persistence::load_session(&history).unwrap();
+		assert_eq!(persisted.messages.len(), 2);
+		for (message, name) in persisted.messages.iter().zip(["first-grant", "second-grant"]) {
+			assert!(message.content.contains(&format!("# {name} body")));
+			assert!(has_active_skill(&sid, name));
+			assert!(take_skill_capability_servers(&sid, name).is_empty());
+		}
+	})
+	.await;
+}
+
+#[tokio::test]
+#[serial]
+#[serial_test::serial(embed_model)]
+async fn skill_advice_caches_catalog_metadata_but_not_the_query() {
+	use crate::embeddings;
+
+	let _env = crate::session::chat::test_support::ENV_LOCK.lock().await;
+	let _data = SharedDataDir::new();
+	// Join the embedding service without adding any reusable vectors.
+	embeddings::embed_many(&[]).await.unwrap();
+	let unique = uuid::Uuid::new_v4();
+	let query = format!("Help plan private work for {unique}");
+	let description = format!("Plan work with the catalog fixture {unique}");
+	let meta =
+		super::super::skill::parse_skill_meta(&format!("---\nname: planning\ndescription: {description}\n---\n"))
+			.unwrap();
+	let catalog_text = format!("planning: {description}");
+	let catalog = [super::super::skill::SkillEntry {
+		meta,
+		dir: PathBuf::new(),
+		reference: "planning".into(),
+	}];
+	assert_eq!(
+		embeddings::chunk_to_token_limit(&query, embeddings::EMBED_MAX_INPUT_TOKENS),
+		[query.as_str()]
+	);
+	assert!(!embeddings::is_reusably_cached(&query));
+	assert!(!embeddings::is_reusably_cached(&catalog_text));
+
+	let scores = advice_similarity(&query, &catalog).await;
+	assert_eq!(scores.len(), 1);
+	assert!(scores[0].is_finite());
+	assert!(!embeddings::is_reusably_cached(&query));
+	assert!(embeddings::is_reusably_cached(&catalog_text));
+}
+
+#[tokio::test]
+#[serial]
+async fn skill_advice_reaches_the_inbox_provider_request_once_without_persisting() {
+	use crate::session::chat::session::execute_api_call_and_process_response;
+	use crate::session::chat::test_support::{
+		fake_provider_config, final_response, spawn_recording_stub, EnvGuard, ENV_LOCK,
+	};
+	use crate::session::context::{set_session_mode, SessionMode};
+	use crate::session::inbox::{InboxMessage, InboxSource};
+	use crate::session::output::{OutputMode, SilentSink};
+
+	let _env = ENV_LOCK.lock().await;
+	let _provider = EnvGuard::new(&["OLLAMA_API_URL"]);
+	let _data = SharedDataDir::new();
+	let workdir = tempfile::tempdir().unwrap();
+	let sid = "skill-advice-inbox".to_string();
+	let _session = SessionGuard { sid: sid.clone() };
+	// Only a foreign rule-less skill exists; the owning rule pool is empty.
+	install_owned_skill("writer", "postgres-migrations", &[]);
+	set_session_role(&sid, "developer:rust");
+	set_session_mode(&sid, SessionMode::default());
+	crate::session::context::set_session_workdir(&sid, workdir.path().to_path_buf());
+	let config = advice_config(fake_provider_config());
+	let (url, requests) =
+		spawn_recording_stub(vec![final_response("First answer"), final_response("Second answer")]).await;
+	std::env::set_var("OLLAMA_API_URL", url);
+
+	let mut session = ChatSession::for_tests(Vec::new());
+	session.model.clone_from(&config.model);
+	let (_tx, rx) = tokio::sync::watch::channel(false);
+	let prompt = "Help plan postgres migrations";
+	with_session_id(sid.clone(), async {
+		crate::mcp::tool_map::initialize_tool_map(&config).await.unwrap();
+		init_pool("developer:rust");
+		// The inline tap uses the same intent but must not stage advice for the parent.
+		activate_for_inline_tap(prompt, workdir.path(), &mut session, &config).await;
+		assert!(session.skill_advice.is_none());
+		session
+			.add_inbox_batch(
+				vec![
+					InboxMessage {
+						source: InboxSource::Inject,
+						content: prompt.to_owned(),
+					},
+					InboxMessage {
+						source: InboxSource::Inject,
+						content: prompt.to_owned(),
+					},
+				],
+				&config,
+				rx.clone(),
+			)
+			.await
+			.unwrap();
+		for round in 0..2 {
+			if round == 1 {
+				session
+					.add_system_managed_turn_message("Second turn has no user task")
+					.unwrap();
+			}
+			execute_api_call_and_process_response(
+				&mut session,
+				&config,
+				"developer:rust",
+				rx.clone(),
+				OutputMode::NonInteractive,
+				SilentSink,
+			)
+			.await
+			.unwrap();
+		}
+	})
+	.await;
+	let requests = requests.lock().unwrap();
+	assert_eq!(requests.len(), 2);
+	let first = requests[0]["messages"].to_string();
+	let second = requests[1]["messages"].to_string();
+	assert_eq!(first.matches("Optional skill advice for this turn").count(), 1);
+	assert!(first.contains("writer/postgres-migrations"));
+	assert!(!first.contains("postgres-migrations body"));
+	assert!(!second.contains("Optional skill advice for this turn"));
+	assert!(session
+		.session
+		.messages
+		.iter()
+		.all(|msg| !msg.content.contains("Optional skill advice for this turn")));
+	assert!(!has_active_skill(&sid, "writer/postgres-migrations"));
+}
+
+#[tokio::test]
+#[serial]
+async fn skill_advice_is_omitted_when_only_the_transcript_fits() {
+	use crate::session::chat::session::execute_api_call_and_process_response;
+	use crate::session::chat::test_support::{
+		fake_provider_config, fake_session, final_response, spawn_recording_stub, EnvGuard, ENV_LOCK,
+	};
+	use crate::session::output::{OutputMode, SilentSink};
+
+	let _env = ENV_LOCK.lock().await;
+	let _provider = EnvGuard::new(&["OLLAMA_API_URL"]);
+	let _data = SharedDataDir::new();
+	let workdir = tempfile::tempdir().unwrap();
+	let sid = "skill-advice-context-boundary".to_string();
+	let _session = SessionGuard { sid: sid.clone() };
+	set_session_role(&sid, "developer:rust");
+	crate::session::context::set_session_mode(&sid, Default::default());
+	crate::session::context::set_session_workdir(&sid, workdir.path().to_path_buf());
+	install_owned_skill("writer", "postgres-migrations", &[]);
+	let (url, requests) = spawn_recording_stub(vec![
+		final_response("Configured cap"),
+		final_response("Completion reserve"),
+	])
+	.await;
+	std::env::set_var("OLLAMA_API_URL", url);
+
+	let prompt = "Help plan postgres migrations";
+	with_session_id(sid.clone(), async {
+		let mut config = advice_config(fake_provider_config());
+		crate::mcp::tool_map::isolate_session_tool_map(&sid);
+		crate::mcp::tool_map::initialize_tool_map(&config).await.unwrap();
+		init_pool("developer:rust");
+		let (_tx, rx) = tokio::sync::watch::channel(false);
+		for reserve_limited in [false, true] {
+			let mut session = fake_session(prompt);
+			let advice = run_activation(prompt, workdir.path(), &mut session, &config)
+				.await
+				.expect("the skill is relevant and callable");
+			let baseline = session.get_full_context_tokens(&config).await;
+			let cap = baseline + 1;
+			if reserve_limited {
+				config.max_session_tokens_threshold = 0;
+				let window = crate::session::model_max_input_tokens(&session.model).unwrap();
+				session.max_tokens = u32::try_from(window - cap).unwrap();
+			} else {
+				config.max_session_tokens_threshold = cap;
+			}
+			let mut projected = session.session.messages.clone();
+			projected.push(crate::session::Session::build_message(
+				"user",
+				&crate::session::ensure_system_managed(&advice),
+			));
+			assert!(
+				crate::session::estimate_sent_full_context_tokens(
+					&projected,
+					session.cached_tools.as_deref(),
+					&session.model,
+				) > cap
+			);
+			session.skill_advice = Some(advice);
+			execute_api_call_and_process_response(
+				&mut session,
+				&config,
+				"developer:rust",
+				rx.clone(),
+				OutputMode::NonInteractive,
+				SilentSink,
+			)
+			.await
+			.unwrap();
+			assert!(session.skill_advice.is_none());
+		}
+	})
+	.await;
+	let requests = requests.lock().unwrap();
+	assert_eq!(requests.len(), 2);
+	for request in requests.iter() {
+		let messages = request["messages"].to_string();
+		assert!(messages.contains(prompt));
+		assert!(!messages.contains("Optional skill advice for this turn"));
+	}
 }

@@ -374,8 +374,13 @@ pub async fn run_interactive_session_with_input(
 			}
 
 			// Run skill activation on user input
-			crate::mcp::runtime::skill_auto::run_activation(&input, &current_dir, &mut chat_session, &current_config)
-				.await;
+			let advice = crate::mcp::runtime::skill_auto::run_activation(
+				&input,
+				&current_dir,
+				&mut chat_session,
+				&current_config,
+			)
+			.await;
 
 			// Pipe pre-processing if a matching [[pipe]] is configured.
 			let processed_input = run_pipe_if_enabled(&input, &role, first_message_processed).await?;
@@ -396,6 +401,7 @@ pub async fn run_interactive_session_with_input(
 			// Add user message - same as interactive.
 			let user_message_index = chat_session.session.messages.len();
 			chat_session.add_user_message(&input)?;
+			chat_session.skill_advice = advice;
 
 			// Prepare for API call using helper function
 			prepare_for_api_call(&mut chat_session, &current_config, operation_rx.clone()).await?;

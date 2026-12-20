@@ -236,19 +236,36 @@ async fn run_request_round<S: OutputSink>(
 	{
 		crate::log_debug!("pre-request cache marker advance failed: {}", e);
 	}
-	// Project the bounded summary views only for the provider request; they may
-	// not enter persistence, compression, extraction, or later history.
 	let full_summaries = chat_session.prepare_request_messages();
-
-	// Make API call. `session.messages` is borrowed directly — no clone — and
-	// the validation params hold that shared borrow only until they're consumed
-	// by `chat_completion_with_validation` below.
-	let schema = chat_session.schema.clone();
 	let model_profile = chat_session.model_profile(&config_clone);
-	let validation_params =
-		ChatCompletionWithValidationParams::from_profile(&chat_session.session.messages, &model_profile, &config_clone)
-			.with_full_context_tokens(true)
-			.with_cancellation_token(operation_rx.clone());
+	// Optional advice must fit the finished projection, without triggering a fold.
+	// Prompt hooks can also change tool access since the activation hook ran.
+	if let Some(advice) = chat_session.skill_advice.take() {
+		if crate::mcp::skill_granted(&config_clone) {
+			let tools = crate::mcp::get_model_functions(&config_clone).await;
+			let messages = &mut chat_session.last_sent_messages;
+			messages.push(crate::session::Session::build_message(
+				"user",
+				&crate::session::ensure_system_managed(&advice),
+			));
+			let raw = crate::session::estimate_sent_full_context_tokens(messages, Some(&tools), &model_profile.model);
+			let estimated = chat_session.calibrated(raw);
+			let cap = config_clone.max_session_tokens_threshold;
+			let exceeds_reserve = crate::session::model_max_input_tokens(&model_profile.model)
+				.is_some_and(|window| raw.max(estimated) > window.saturating_sub(model_profile.max_tokens as usize));
+			if (cap != 0 && estimated > cap) || exceeds_reserve {
+				chat_session.last_sent_messages.pop();
+			}
+		}
+	}
+	let schema = chat_session.schema.clone();
+	let validation_params = ChatCompletionWithValidationParams::from_profile(
+		&chat_session.last_sent_messages,
+		&model_profile,
+		&config_clone,
+	)
+	.with_full_context_tokens(true)
+	.with_cancellation_token(operation_rx.clone());
 	let validation_params = if let Some(schema) = schema {
 		validation_params.with_schema(schema)
 	} else {

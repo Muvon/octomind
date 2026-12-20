@@ -44,6 +44,10 @@ lazy_static::lazy_static! {
 		Arc::new(RwLock::new(HashMap::new()));
 }
 
+pub(super) fn has_object_input_schema(tool: &rmcp::model::Tool) -> bool {
+	tool.input_schema.get("type").and_then(serde_json::Value::as_str) == Some("object")
+}
+
 /// Map rmcp tools to octomind function definitions.
 ///
 /// Returns the server's FULL tool inventory — no role/capability filtering
@@ -63,7 +67,7 @@ pub fn tools_to_functions(server: &str, tools: &[rmcp::model::Tool]) -> Vec<McpF
 			// request when any tool breaks that (`tools.N.custom.input_schema.type: Field
 			// required`), so one non-compliant tool is dropped here instead of failing
 			// every model call of the session.
-			if parameters.get("type").and_then(serde_json::Value::as_str) != Some("object") {
+			if !has_object_input_schema(tool) {
 				crate::log_error!(
 					"MCP server '{}' tool '{}' skipped: inputSchema is not an object schema ({})",
 					server,

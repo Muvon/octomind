@@ -33,7 +33,7 @@ use std::path::{Path, PathBuf};
 
 /// Schema source of truth: the version stamped here is what every config is
 /// migrated up to.
-const DEFAULT_CONFIG_TEMPLATE: &str = include_str!("../../config-templates/default.toml");
+pub(super) const DEFAULT_CONFIG_TEMPLATE: &str = include_str!("../../config-templates/default.toml");
 
 /// The version whose step removes the built-in supervisor's `[supervisor]` and
 /// `[decision]` tables.
@@ -203,7 +203,7 @@ fn plan() -> MigrationPlan {
 			VersionMigration {
 				from: 27,
 				to: 28,
-				apply: |doc, template| add_compression_switch(doc, template, "idle"),
+				apply: |doc, template| add_switch(doc, template, "compression", "idle"),
 			},
 			VersionMigration {
 				from: 28,
@@ -248,7 +248,7 @@ fn plan() -> MigrationPlan {
 			VersionMigration {
 				from: 36,
 				to: 37,
-				apply: |doc, template| add_compression_switch(doc, template, "plan"),
+				apply: |doc, template| add_switch(doc, template, "compression", "plan"),
 			},
 			VersionMigration {
 				from: 37,
@@ -259,6 +259,11 @@ fn plan() -> MigrationPlan {
 				from: 38,
 				to: 39,
 				apply: |document, template| merge_missing(document.as_table_mut(), template.as_table(), "jobs"),
+			},
+			VersionMigration {
+				from: 39,
+				to: 40,
+				apply: |doc, template| add_switch(doc, template, "skills", "activation_advice"),
 			},
 		],
 	)
@@ -852,33 +857,26 @@ fn remove_sampling_keys(table: &mut dyn toml_edit::TableLike) {
 	}
 }
 
-/// Fill a newly introduced compression switch from the template without replacing user choices.
-fn add_compression_switch(
+/// Fill a newly introduced boolean from the template without replacing user choices.
+fn add_switch(
 	document: &mut toml_edit::DocumentMut,
 	template: &toml_edit::DocumentMut,
+	section: &str,
 	key: &str,
 ) -> Result<()> {
-	let template_compression = required_table(template.as_table(), "compression", "embedded config")?;
-	if let Some(inline) = document
-		.get_mut("compression")
-		.and_then(toml_edit::Item::as_inline_table_mut)
-	{
+	let template_section = required_table(template.as_table(), section, "embedded config")?;
+	if let Some(inline) = document.get_mut(section).and_then(toml_edit::Item::as_inline_table_mut) {
 		if !inline.contains_key(key) {
-			let value = template_compression
+			let value = template_section
 				.get(key)
 				.and_then(toml_edit::Item::as_bool)
-				.with_context(|| format!("embedded config must contain a boolean 'compression.{key}'"))?;
+				.with_context(|| format!("embedded config must contain a boolean '{section}.{key}'"))?;
 			inline.insert(key, toml_edit::Value::from(value));
 		}
 		return Ok(());
 	}
-	let compression = ensure_table(
-		document.as_table_mut(),
-		template.as_table(),
-		"compression",
-		"user config",
-	)?;
-	merge_missing(compression, template_compression, key)
+	let table = ensure_table(document.as_table_mut(), template.as_table(), section, "user config")?;
+	merge_missing(table, template_section, key)
 }
 
 /// v38: the two `[mcp]` keys that switch async tool calls on. Off by default,

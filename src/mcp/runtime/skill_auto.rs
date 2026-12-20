@@ -266,22 +266,6 @@ pub fn plugin_skill_dirs() -> Vec<std::path::PathBuf> {
 		.unwrap_or_default()
 }
 
-/// A plugin-registered skill's trigger matched. True when the skill is observe-only and
-/// must stay out of the session; the match is reported to the plugin that owns the skill.
-fn observed_only(binding: &SkillBinding) -> bool {
-	let session_id = current_pool_key();
-	if let Some(plugin) = plugin_of_skill(&session_id, &binding.id) {
-		let outcome = if binding.shadow {
-			RuleOutcome::Observed
-		} else {
-			RuleOutcome::Applied
-		};
-		crate::plugins::record_rule_match(&session_id, &plugin, &binding.id, outcome);
-		return binding.shadow;
-	}
-	false
-}
-
 /// Initialize the pool with tap skills owned by the namespace of the given agent tag
 /// (e.g. "developer" for `developer:rust`), and eligible non-tap skills.
 pub fn init_pool(domain: &str) {
@@ -385,6 +369,7 @@ fn get_skills_config() -> crate::config::SkillsConfig {
 		.map(|cfg| cfg.skills.clone())
 		.unwrap_or(crate::config::SkillsConfig {
 			auto_activation: true,
+			activation_advice: crate::config::default_activation_advice(),
 			auto_validation: true,
 			activation_timeout: 3,
 			validation_timeout: 60,
@@ -456,23 +441,69 @@ pub(crate) fn strip_xml_blocks(input: &str) -> std::borrow::Cow<'_, str> {
 	std::borrow::Cow::Owned(out)
 }
 
-/// Any AND-group matching activates the skill. No process spawns.
+/// Run the turn's activation rules, then offer optional advice only if no skill loaded.
 pub async fn run_activation(
 	content: &str,
 	workdir: &std::path::Path,
 	session: &mut crate::session::chat::session::ChatSession,
 	config: &crate::config::Config,
-) {
-	let skills_config = &config.skills;
-
-	if !skills_config.auto_activation {
-		return;
+) -> Option<String> {
+	let session_id = crate::session::context::current_session_id()?;
+	finish_interrupted_setup(&session_id, session, config).await;
+	let content = activation_intent(content, config)?;
+	if activate_for_intent(&content, workdir, &session_id, session, config).await
+		|| !config.skills.activation_advice
+		|| !crate::mcp::skill_granted(config)
+	{
+		return None;
 	}
 
-	let session_id = match crate::session::context::current_session_id() {
-		Some(id) => id,
-		None => return,
-	};
+	let active = crate::session::context::get_active_skills(&session_id);
+	let catalog = advice_candidates(super::skill::find_advice_skills(), &active, &session_id);
+	if catalog.is_empty() {
+		return None;
+	}
+	let similarity = advice_similarity(&content, &catalog).await;
+	format_advice(&rank_advice(&content, &catalog, &similarity))
+}
+
+/// Load the servers of skills whose activation was cancelled after their body entered
+/// the session. The skill is active already, so this does not depend on the new message.
+async fn finish_interrupted_setup(
+	session_id: &crate::session::context::SessionId,
+	session: &mut crate::session::chat::session::ChatSession,
+	config: &crate::config::Config,
+) {
+	for name in crate::session::context::skills_pending_setup(session_id) {
+		let binding = get_pool()
+			.read()
+			.unwrap()
+			.get(session_id)
+			.and_then(|pool| pool.entries.iter().find(|entry| entry.name == name))
+			.and_then(|entry| entry.evolution.clone());
+		auto_activate_skill(&name, "setup resumed", binding.as_ref(), session, config).await;
+	}
+}
+
+/// An inline tap may activate skills for itself, but its brief is not a new parent user turn.
+pub(crate) async fn activate_for_inline_tap(
+	content: &str,
+	workdir: &std::path::Path,
+	session: &mut crate::session::chat::session::ChatSession,
+	config: &crate::config::Config,
+) {
+	if let (Some(content), Some(session_id)) = (
+		activation_intent(content, config),
+		crate::session::context::current_session_id(),
+	) {
+		activate_for_intent(&content, workdir, &session_id, session, config).await;
+	}
+}
+
+fn activation_intent<'a>(content: &'a str, config: &crate::config::Config) -> Option<std::borrow::Cow<'a, str>> {
+	if !config.skills.auto_activation {
+		return None;
+	}
 
 	// Control-plane text is never a user task: supervisor steers/recalls
 	// (`<pay-attention>`, `<recall>`), skill blocks, continuation wrappers and
@@ -482,40 +513,48 @@ pub async fn run_activation(
 	// and gate paths use, so the three can't drift apart.
 	if crate::session::is_system_managed_user_content(content) {
 		crate::log_debug!("skill_auto: skipping activation — system-managed content");
-		return;
+		return None;
 	}
 
 	// Strip XML blocks (skill injections, log pastes, system tags, etc.) so
 	// they don't trigger false-positive skill matches.
 	let stripped = strip_xml_blocks(content);
-	let content: &str = &stripped;
 
 	// Bail before any rule evaluation when the user message is too short to
 	// carry intent. Deterministic file/content checks would otherwise fire on
 	// "try"/"ok"/"hmm" in any project that happens to have a matching marker
 	// file, dragging heavy MCP servers in for what's almost always a typo.
-	if !intent_has_enough_signal(content) {
+	if !intent_has_enough_signal(&stripped) {
 		crate::log_debug!(
 			"skill_auto: skipping activation — intent below {} non-ws chars: {:?}",
 			MIN_INTENT_NON_WS_CHARS,
-			content
+			stripped
 		);
-		return;
+		return None;
 	}
+	Some(stripped)
+}
 
+async fn activate_for_intent(
+	content: &str,
+	workdir: &std::path::Path,
+	session_id: &crate::session::context::SessionId,
+	session: &mut crate::session::chat::session::ChatSession,
+	config: &crate::config::Config,
+) -> bool {
 	let entries = {
 		let pool = get_pool().read().unwrap();
-		match pool.get(&session_id).or_else(|| pool.get("__default__")) {
+		match pool.get(session_id).or_else(|| pool.get("__default__")) {
 			Some(pool) => pool.entries.clone(),
-			None => return,
+			None => return false,
 		}
 	};
 
 	if entries.is_empty() {
-		return;
+		return false;
 	}
 
-	let active_skills = crate::session::context::get_active_skills(&session_id);
+	let active_skills = crate::session::context::get_active_skills(session_id);
 
 	let session_name = session.session.info.name.clone();
 
@@ -596,12 +635,10 @@ pub async fn run_activation(
 		}
 	}
 
+	let mut activated = false;
 	for (name, trigger, evolution) in &deterministic {
-		if evolution.as_ref().is_some_and(observed_only) {
-			continue;
-		}
-		crate::log_debug!("skill_auto: activated '{}' via [{}]", name, trigger);
-		auto_activate_skill(name, trigger, session, config).await;
+		crate::log_debug!("skill_auto: rule matched '{}' via [{}]", name, trigger);
+		activated |= auto_activate_skill(name, trigger, evolution.as_ref(), session, config).await;
 	}
 
 	// The judgement runs only when the rules abstained: no deterministic group
@@ -614,15 +651,13 @@ pub async fn run_activation(
 		if top1 - top2 >= super::skill::SEMANTIC_MARGIN {
 			rules_decided = true;
 			crate::log_debug!(
-				"skill_auto: activated '{}' via [{}] (semantic top1={:.3}, top2={:.3}, margin ok)",
+				"skill_auto: rule matched '{}' via [{}] (semantic top1={:.3}, top2={:.3}, margin ok)",
 				name,
 				trigger,
 				top1,
 				top2
 			);
-			if !evolution.as_ref().is_some_and(observed_only) {
-				auto_activate_skill(&name, &trigger, session, config).await;
-			}
+			activated |= auto_activate_skill(&name, &trigger, evolution.as_ref(), session, config).await;
 		} else {
 			crate::log_debug!(
 				"skill_auto: {} semantic candidate(s) abstained — top1={:.3} top2={:.3} gap {:.3} < {} (winner: '{}')",
@@ -637,13 +672,163 @@ pub async fn run_activation(
 	}
 
 	if !rules_decided {
-		run_judgement_choice(&session_id, content, &entries, &active_skills, session, config).await;
+		activated = run_judgement_choice(session_id, content, &entries, &active_skills, session, config).await;
 	}
+	activated
+}
+
+const MAX_ADVICE_SKILLS: usize = 5;
+const MAX_ADVICE_DESCRIPTION_CHARS: usize = 240;
+
+fn advice_candidates(
+	catalog: Vec<super::skill::SkillEntry>,
+	active: &[String],
+	session_id: &str,
+) -> Vec<super::skill::SkillEntry> {
+	use std::collections::HashSet;
+
+	let shadow_dirs = PLUGIN_SKILLS
+		.read()
+		.unwrap()
+		.as_ref()
+		.and_then(|registry| registry.get(session_id))
+		.into_iter()
+		.flatten()
+		.filter(|(_, dir)| dir.mode == MODE_OBSERVE)
+		.map(|(_, dir)| std::path::PathBuf::from(&dir.path))
+		.collect::<Vec<_>>();
+	let identity = |dir: &std::path::Path| dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
+	let mut seen_dirs: HashSet<_> = shadow_dirs.iter().map(|dir| identity(dir)).collect();
+	let mut catalog: Vec<_> = catalog.into_iter().map(|entry| (identity(&entry.dir), entry)).collect();
+	for (dir, entry) in &catalog {
+		if active
+			.iter()
+			.any(|name| name == super::skill::active_key(&entry.reference))
+		{
+			seen_dirs.insert(dir.clone());
+		}
+	}
+	// Prefer the bare canonical reference to a foreign alias of the same file.
+	catalog.sort_by(|(_, a), (_, b)| {
+		a.reference
+			.contains('/')
+			.cmp(&b.reference.contains('/'))
+			.then_with(|| a.reference.cmp(&b.reference))
+	});
+	let mut seen_keys = HashSet::new();
+	catalog
+		.into_iter()
+		.filter_map(|(dir, entry)| {
+			let key = super::skill::active_key(&entry.reference);
+			(seen_dirs.insert(dir) && seen_keys.insert(key.to_owned())).then_some(entry)
+		})
+		.collect()
+}
+
+async fn advice_similarity(content: &str, catalog: &[super::skill::SkillEntry]) -> Vec<f32> {
+	use crate::embeddings;
+	use anyhow::Context;
+	if !embeddings::is_ready() {
+		return Vec::new();
+	}
+	let texts = catalog
+		.iter()
+		.map(|entry| format!("{}: {}", entry.meta.name, entry.meta.description))
+		.collect::<Vec<_>>();
+	let Some(query) = embeddings::chunk_to_token_limit(content, embeddings::EMBED_MAX_INPUT_TOKENS)
+		.into_iter()
+		.next()
+	else {
+		return Vec::new();
+	};
+	let scores = async {
+		let query = embeddings::embed_transient(&[query])
+			.await?
+			.into_iter()
+			.next()
+			.context("embedding service returned no advice query vector")?;
+		let vectors = embeddings::embed_many(&texts).await?;
+		Ok::<_, anyhow::Error>(
+			vectors
+				.iter()
+				.map(|vector| embeddings::cosine(&query, vector))
+				.collect(),
+		)
+	};
+	match scores.await {
+		Ok(scores) => scores,
+		Err(error) => {
+			crate::log_debug!("skill_auto: advice embeddings unavailable: {}", error);
+			Vec::new()
+		}
+	}
+}
+
+fn rank_advice<'a>(
+	content: &str,
+	catalog: &'a [super::skill::SkillEntry],
+	similarity: &[f32],
+) -> Vec<&'a super::skill::SkillEntry> {
+	use crate::mcp::code::catalog::search_terms;
+	use std::collections::HashSet;
+
+	let query: HashSet<_> = search_terms(content).into_iter().collect();
+	let mut ranked: Vec<_> = catalog
+		.iter()
+		.enumerate()
+		.filter_map(|(index, entry)| {
+			let name = search_terms(&entry.meta.name);
+			let exact_name = !name.is_empty() && name.iter().all(|term| query.contains(term));
+			let description: HashSet<_> = search_terms(&entry.meta.description).into_iter().collect();
+			let hits = query.intersection(&description).count();
+			let cosine = similarity.get(index).copied().unwrap_or(0.0).max(0.0);
+			// Stop an unrelated semantic tail or a single incidental description word
+			// from consuming a slot. Exact names still work before embeddings warm up.
+			if !exact_name && hits < 2 && cosine < super::skill::SEMANTIC_DEFAULT_THRESHOLD {
+				return None;
+			}
+			let lexical = hits as f32 / query.len().max(1) as f32;
+			Some((entry, cosine + lexical + f32::from(u8::from(exact_name))))
+		})
+		.collect();
+	ranked.sort_by(|(a, first), (b, second)| second.total_cmp(first).then_with(|| a.reference.cmp(&b.reference)));
+	ranked
+		.into_iter()
+		.take(MAX_ADVICE_SKILLS)
+		.map(|(entry, _)| entry)
+		.collect()
+}
+
+fn format_advice(skills: &[&super::skill::SkillEntry]) -> Option<String> {
+	use std::fmt::Write;
+	if skills.is_empty() {
+		return None;
+	}
+	let mut text = String::from(
+		"Optional skill advice for this turn. If one fits the task, load it with skill(action=\"use\", name=<reference>); otherwise proceed without a skill.",
+	);
+	for entry in skills {
+		let reference = serde_json::Value::String(entry.reference.clone());
+		let description: String = entry
+			.meta
+			.description
+			.chars()
+			.take(MAX_ADVICE_DESCRIPTION_CHARS)
+			.collect();
+		// Keep metadata inert inside the surrounding system note.
+		let description = description
+			.replace('&', "&amp;")
+			.replace('<', "&lt;")
+			.replace('>', "&gt;");
+		let reference = reference.to_string().replace('<', "\\u003c").replace('>', "\\u003e");
+		let _ = write!(text, "\n- {reference}: {description}");
+	}
+	Some(text)
 }
 
 /// Ask the plugins which inactive skill fits the request, once the rules have
 /// abstained. Activates the chosen skill only above the confidence floor; an
-/// observe-only plugin skill is left out. With no answer the turn has no skill.
+/// observe-only plugin skill is left out.
 async fn run_judgement_choice(
 	session_id: &str,
 	content: &str,
@@ -651,13 +836,13 @@ async fn run_judgement_choice(
 	active_skills: &[String],
 	session: &mut crate::session::chat::session::ChatSession,
 	config: &crate::config::Config,
-) {
+) -> bool {
 	let inactive: Vec<&PoolEntry> = entries
 		.iter()
 		.filter(|entry| !active_skills.contains(&entry.name))
 		.collect();
 	if inactive.is_empty() {
-		return;
+		return false;
 	}
 	let Some(pick) = judgement::SKILLS
 		.pick(
@@ -669,7 +854,7 @@ async fn run_judgement_choice(
 		)
 		.await
 	else {
-		return;
+		return false;
 	};
 	let probability = pick.probability(&pick.choice);
 	if pick.choice == judgement::NONE || probability < judgement::SKILL_ACTIVATE_AT {
@@ -678,22 +863,29 @@ async fn run_judgement_choice(
 			pick.choice,
 			probability
 		);
-		return;
+		return false;
 	}
 	let Some(entry) = inactive.iter().find(|entry| entry.name == pick.choice) else {
-		return;
+		return false;
 	};
-	if entry.evolution.as_ref().is_some_and(observed_only) {
-		return;
-	}
 	crate::log_debug!(
-		"skill_auto: activated '{}' via [{}] (p={:.2})",
+		"skill_auto: judgement matched '{}' via [{}] (p={:.2})",
 		entry.name,
 		judgement::SKILL_TRIGGER,
 		probability
 	);
-	auto_activate_skill(&entry.name, judgement::SKILL_TRIGGER, session, config).await;
-	pick.applied(session_id);
+	let activated = auto_activate_skill(
+		&entry.name,
+		judgement::SKILL_TRIGGER,
+		entry.evolution.as_ref(),
+		session,
+		config,
+	)
+	.await;
+	if activated {
+		pick.applied(session_id);
+	}
+	activated
 }
 
 /// Pre-compute cosine similarity for every `semantic(phrase)` rule across
@@ -767,26 +959,33 @@ async fn compute_semantic_scores(
 	Some(scores)
 }
 
-/// Auto-activate a skill: register + load capabilities + inject content into session.
+/// Auto-activate a skill: persist the body before enabling capabilities or reporting success.
 async fn auto_activate_skill(
 	name: &str,
 	trigger: &str,
+	binding: Option<&SkillBinding>,
 	session: &mut crate::session::chat::session::ChatSession,
 	config: &crate::config::Config,
-) {
+) -> bool {
+	let session_id = current_pool_key();
+	let plugin_match =
+		binding.and_then(|binding| plugin_of_skill(&session_id, &binding.id).map(|plugin| (binding, plugin)));
+	if let Some((binding, plugin)) = &plugin_match {
+		if binding.shadow {
+			crate::plugins::record_rule_match(&session_id, plugin, &binding.id, RuleOutcome::Observed);
+			return false;
+		}
+	}
 	let call = crate::mcp::McpToolCall {
 		tool_name: "skill".to_string(),
 		tool_id: format!("auto_{}", name),
-		parameters: serde_json::json!({
-			"action": "use_silent",
-			"name": name
-		}),
+		parameters: serde_json::json!({ "name": name }),
 	};
 
-	match super::skill::execute_skill_tool(&call, config).await {
+	match super::skill::execute_automatic_use(&call, session, config).await {
 		Ok(result) if !result.is_error() => {
-			if let Some(content) = super::skill::take_silent_skill_content() {
-				let _ = session.add_system_managed_user_message(&content);
+			if let Some((binding, plugin)) = plugin_match {
+				crate::plugins::record_rule_match(&session_id, &plugin, &binding.id, RuleOutcome::Applied);
 			}
 
 			// Emit structured event for JSONL/WebSocket consumers
@@ -813,6 +1012,7 @@ async fn auto_activate_skill(
 					format!("[{}]", trigger).dimmed()
 				);
 			}
+			true
 		}
 		Ok(result) => {
 			crate::log_debug!(
@@ -820,9 +1020,11 @@ async fn auto_activate_skill(
 				name,
 				result.extract_content()
 			);
+			false
 		}
 		Err(e) => {
 			crate::log_debug!("skill_auto: failed to activate '{}': {}", name, e);
+			false
 		}
 	}
 }

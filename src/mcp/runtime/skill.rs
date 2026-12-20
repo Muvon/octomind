@@ -1480,12 +1480,10 @@ async fn execute_list(call: &McpToolCall) -> Result<McpToolResult, String> {
 	))
 }
 
-/// Make the tools a capability grants on a server the role already runs
-/// routable, and return their names. The role's own filter may hide them: a
-/// role with `filesystem-read` runs `octofs` without `shell`, and a skill that
-/// names the `shell` capability must still get the tool. An authored role has
-/// a fixed set of tools and gets nothing.
-async fn grant_on_role_server(
+/// Resolve the tools a capability grants on a server the role already runs.
+/// The role's own filter may hide these tools, but an authored role has a
+/// fixed set of tools and gets nothing.
+async fn resolve_role_server_grant(
 	role_server: &crate::config::McpServerConfig,
 	allowed_tools: &[String],
 	config: &Config,
@@ -1494,27 +1492,22 @@ async fn grant_on_role_server(
 		return Vec::new();
 	}
 	let filter = super::capability::filter_for_server(allowed_tools, role_server.name());
-	let tools = super::capability::static_server_grant(role_server, filter, config).await;
-	if !tools.is_empty() {
-		crate::mcp::tool_map::register_dynamic_server_tools(role_server.name(), role_server, &tools);
-	}
-	tools
+	super::capability::static_server_grant(role_server, filter, config).await
 }
 
 /// Register + enable one dynamically-loaded server on behalf of a skill, with
 /// capability refcounting so forget offloads it when the last skill releases
 /// it. Returns the server name when the server is available (config-level
-/// servers count as available but are not skill-owned). `tool_filter` holds the
-/// bare tool names the origin allows on this server; `None` exposes them all.
+/// servers count as available but are not skill-owned), else the warning to show.
+/// `tool_filter` holds the bare tool names the origin allows on this server;
+/// `None` exposes them all.
 async fn enable_skill_server(
 	server_config: crate::config::McpServerConfig,
 	tool_filter: Option<Vec<String>>,
 	(origin, skill): (&str, &str),
-	session_id: &crate::session::context::SessionId,
 	config: &Config,
 	config_server_names: &std::collections::HashSet<String>,
-	servers_loaded_by_this_skill: &mut Vec<String>,
-) -> Option<String> {
+) -> Result<String, String> {
 	let server_name = server_config.name().to_string();
 
 	// Domain-level server (loaded at session init) — skip, not our responsibility
@@ -1524,33 +1517,27 @@ async fn enable_skill_server(
 			origin,
 			server_name
 		);
-		return Some(server_name);
+		return Ok(server_name);
 	}
 
 	// Register only when needed; enabling filtered tools merges into the
 	// session's function list without claiming another owner's functions.
-	if !crate::mcp::runtime::dynamic::is_dynamic(&server_name) {
-		if let Err(e) = crate::mcp::runtime::dynamic::register_server(server_config.clone()) {
-			crate::log_debug!("skill: {} server '{}' register: {}", origin, server_name, e);
+	let registered = if crate::mcp::runtime::dynamic::is_dynamic(&server_name) {
+		Ok(())
+	} else {
+		crate::mcp::runtime::dynamic::register_server(server_config)
+	};
+	let enabled = match registered {
+		Ok(()) => {
+			crate::mcp::runtime::dynamic::enable_server_with_owner(&server_name, tool_filter, config, Some(skill)).await
 		}
-	}
-
-	match crate::mcp::runtime::dynamic::enable_server_with_owner(&server_name, tool_filter, config, Some(skill)).await {
-		Ok(_) => {
-			crate::session::context::increment_capability_refcount(session_id, &server_name);
-			servers_loaded_by_this_skill.push(server_name.clone());
-			Some(server_name)
-		}
+		Err(e) => Err(e),
+	};
+	match enabled {
+		Ok(_) => Ok(server_name),
 		Err(e) => {
-			crate::log_debug!("skill: {} server '{}' enable failed: {}", origin, server_name, e);
-			if crate::session::context::get_dynamic_server_for_session(session_id, &server_name)
-				.is_some_and(|(_, enabled)| enabled)
-			{
-				crate::session::context::increment_capability_refcount(session_id, &server_name);
-				servers_loaded_by_this_skill.push(server_name.clone());
-				return Some(server_name);
-			}
-			None
+			crate::log_debug!("skill: {} server '{}' failed: {:#}", origin, server_name, e);
+			Err(format!("⚠️ Server '{server_name}' of {origin} failed to load: {e:#}"))
 		}
 	}
 }
@@ -1558,11 +1545,11 @@ async fn enable_skill_server(
 /// Who asked for a skill. A preload (OCTOMIND_SKILLS, auto-activation) names its
 /// skills by bare name in the owning namespace only; a model or `/skill` call may
 /// also name another namespace's tap skill explicitly, as `<namespace>/<name>`.
-#[derive(Clone, Copy)]
-enum UseRequest {
+enum UseRequest<'a> {
 	Model,
 	Command,
 	Preload,
+	Automatic(&'a mut crate::session::chat::session::ChatSession),
 }
 
 /// What a use reference names: the skill, the key it is active under (see active_key)
@@ -1573,10 +1560,10 @@ struct UseTarget {
 	foreign_owner: Option<String>,
 }
 
-fn resolve_use(reference: &str, request: UseRequest) -> Option<UseTarget> {
+fn resolve_use(reference: &str, request: &UseRequest<'_>) -> Option<UseTarget> {
 	// A preload keeps the bare lookup: it never reaches another namespace's skill.
 	let qualified = match request {
-		UseRequest::Preload => None,
+		UseRequest::Preload | UseRequest::Automatic(_) => None,
 		_ => qualified_skill_reference(reference),
 	};
 	let skill = match qualified {
@@ -1606,14 +1593,40 @@ fn resolve_use(reference: &str, request: UseRequest) -> Option<UseTarget> {
 	})
 }
 
+/// Advice uses discovery for references, but takes identity and metadata from `skill(use)`.
+pub(super) fn find_advice_skills() -> Vec<SkillEntry> {
+	find_all_skills_with_details()
+		.into_iter()
+		.filter_map(|entry| {
+			if remote::reference(&entry.reference).is_some() {
+				return None;
+			}
+			let target = resolve_use(&entry.reference, &UseRequest::Model)?;
+			Some(SkillEntry {
+				reference: entry.reference,
+				meta: target.skill.meta,
+				dir: target.skill.dir,
+			})
+		})
+		.collect()
+}
+
 /// The key the `/skill` toggle acts on for `reference`, when it names a loadable
 /// skill: a bare name, the session's own `<namespace>/<name>` alias, or another
 /// namespace's skill by its reference.
 pub(crate) fn manual_toggle_key(reference: &str) -> Option<String> {
-	resolve_use(reference, UseRequest::Command).map(|target| target.key)
+	resolve_use(reference, &UseRequest::Command).map(|target| target.key)
 }
 
-async fn execute_use(call: &McpToolCall, request: UseRequest, config: &Config) -> Result<McpToolResult, String> {
+pub(super) async fn execute_automatic_use(
+	call: &McpToolCall,
+	session: &mut crate::session::chat::session::ChatSession,
+	config: &Config,
+) -> Result<McpToolResult, String> {
+	execute_use(call, UseRequest::Automatic(session), config).await
+}
+
+async fn execute_use(call: &McpToolCall, request: UseRequest<'_>, config: &Config) -> Result<McpToolResult, String> {
 	let silent = !matches!(request, UseRequest::Model);
 	let name = match call.parameters.get("name") {
 		Some(Value::String(n)) if !n.trim().is_empty() => n.clone(),
@@ -1662,7 +1675,7 @@ async fn execute_use(call: &McpToolCall, request: UseRequest, config: &Config) -
 		},
 		key,
 		foreign_owner,
-	}) = resolve_use(&name, request)
+	}) = resolve_use(&name, &request)
 	else {
 		return Ok(McpToolResult::error(
 			call.tool_name.clone(),
@@ -1674,8 +1687,13 @@ async fn execute_use(call: &McpToolCall, request: UseRequest, config: &Config) -
 		));
 	};
 
-	// Already active — inform but don't re-inject
-	if crate::session::context::has_active_skill(&session_id, &key) {
+	// Already active — inform but don't re-inject. A skill whose setup was cancelled
+	// midway goes on: its body is in the session, its servers are not all loaded.
+	let setup_pending = crate::session::context::skills_pending_setup(&session_id).contains(&key);
+	if !setup_pending && crate::session::context::has_active_skill(&session_id, &key) {
+		if matches!(request, UseRequest::Automatic(_)) {
+			return Err(format!("skill '{key}' is already active"));
+		}
 		return Ok(McpToolResult::success(
 			call.tool_name.clone(),
 			call.tool_id.clone(),
@@ -1694,10 +1712,36 @@ async fn execute_use(call: &McpToolCall, request: UseRequest, config: &Config) -
 		build_resource_catalog(&skill_dir, tap_owned)
 	};
 
+	// Keep provenance in the envelope and active state so a role change can
+	// retire tap skills even when their names are reused by another namespace.
+	let owner = tap_owned.then(|| meta.domains[0].as_str());
+	let body = strip_frontmatter(&content);
+	let description = meta.description.replace('"', "&quot;");
+	let source = owner.map_or_else(
+		|| "source=\"local\"".to_string(),
+		|ns| format!("tap_namespace=\"{ns}\""),
+	);
+	let mut injection_content = format!("<skill name=\"{key}\" {source} description=\"{description}\">\n{body}");
+	injection_content.push_str(&resources);
+	injection_content.push_str("\n</skill>");
+	let injection_content = match request {
+		_ if setup_pending => None,
+		UseRequest::Automatic(session) => {
+			// Commit body and active state together before best-effort capability setup
+			// can yield. A failed write must not leave active state or grants behind.
+			session
+				.add_system_managed_user_message(&injection_content)
+				.map_err(|error| format!("failed to inject auto-activated skill '{key}': {error}"))?;
+			crate::session::context::register_active_skill(&session_id, &key, owner);
+			crate::session::context::set_skill_setup_pending(&session_id, &key, true);
+			None
+		}
+		_ => Some(injection_content),
+	};
+
 	// Auto-load required capabilities — resolves to MCP servers and enables them.
 	// Uses refcounting so shared capabilities are only offloaded when the last skill forgets.
 	let mut cap_messages = Vec::new();
-	let mut servers_loaded_by_this_skill = Vec::new();
 	// Collect config-level server names to avoid touching domain-owned servers
 	let config_server_names: std::collections::HashSet<String> = config
 		.mcp
@@ -1739,39 +1783,41 @@ async fn execute_use(call: &McpToolCall, request: UseRequest, config: &Config) -
 						continue;
 					}
 					let mut loaded_servers = Vec::new();
-					let mut granted_on_role_servers = std::collections::HashMap::new();
+					let mut granted_on_role_servers = Vec::new();
 					for server_config in resolved.mcp_servers {
 						if let Some(role_server) = config.mcp.servers.iter().find(|s| s.name() == server_config.name())
 						{
-							let tools = grant_on_role_server(role_server, &resolved.allowed_tools, config).await;
+							let tools = resolve_role_server_grant(role_server, &resolved.allowed_tools, config).await;
 							if !tools.is_empty() {
-								granted_on_role_servers.insert(role_server.name().to_string(), tools);
+								granted_on_role_servers.push((role_server, tools));
 							}
 						}
 						let tool_filter =
 							super::capability::filter_for_server(&resolved.allowed_tools, server_config.name());
-						if let Some(loaded) = enable_skill_server(
+						match enable_skill_server(
 							server_config,
 							tool_filter,
 							(&format!("capability '{}'", cap_name), &key),
-							&session_id,
 							config,
 							&config_server_names,
-							&mut servers_loaded_by_this_skill,
 						)
 						.await
 						{
-							loaded_servers.push(loaded);
+							Ok(loaded) => loaded_servers.push(loaded),
+							Err(warning) => cap_messages.push(warning),
 						}
 					}
 					if !granted_on_role_servers.is_empty() {
-						let granted_servers: Vec<String> = granted_on_role_servers.keys().cloned().collect();
-						crate::config::runtime_overlay::set_skill_extras(
-							&session_id,
-							&key,
-							&resolved.name,
-							granted_on_role_servers,
-						);
+						// Publish routes and their ownership together, after all awaits.
+						let grants = granted_on_role_servers
+							.into_iter()
+							.map(|(server, tools)| {
+								crate::mcp::tool_map::register_dynamic_server_tools(server.name(), server, &tools);
+								(server.name().to_string(), tools)
+							})
+							.collect::<std::collections::HashMap<_, _>>();
+						let granted_servers: Vec<String> = grants.keys().cloned().collect();
+						crate::config::runtime_overlay::set_skill_extras(&session_id, &key, &resolved.name, grants);
 						// Only after the overlay is published: a tool list fetched
 						// under the old grant must go.
 						for server_name in &granted_servers {
@@ -1807,18 +1853,17 @@ async fn execute_use(call: &McpToolCall, request: UseRequest, config: &Config) -
 	{
 		let mut loaded_servers = Vec::new();
 		for server_config in crate::mcp::runtime::plugin::load_mcp_servers(&plugin) {
-			if let Some(loaded) = enable_skill_server(
+			match enable_skill_server(
 				server_config,
 				None,
 				(&format!("plugin '{}'", plugin.name), &key),
-				&session_id,
 				config,
 				&config_server_names,
-				&mut servers_loaded_by_this_skill,
 			)
 			.await
 			{
-				loaded_servers.push(loaded);
+				Ok(loaded) => loaded_servers.push(loaded),
+				Err(warning) => cap_messages.push(warning),
 			}
 		}
 		if !loaded_servers.is_empty() {
@@ -1829,9 +1874,6 @@ async fn execute_use(call: &McpToolCall, request: UseRequest, config: &Config) -
 			));
 		}
 	}
-
-	// Record which servers this skill loaded for proper offloading on forget
-	crate::session::context::set_skill_capability_servers(&session_id, &key, servers_loaded_by_this_skill);
 
 	// Tool compatibility: warn if required tools are still missing after capability
 	// loading. Nothing is loaded for another namespace's skill, so nothing is promised.
@@ -1849,44 +1891,30 @@ async fn execute_use(call: &McpToolCall, request: UseRequest, config: &Config) -
 		)
 	};
 
-	// Register as active. A tap skill carries its real owner whatever key it is
-	// active under, so a role change still retires it as that namespace's.
-	let owner = tap_owned.then(|| meta.domains[0].as_str());
-	crate::session::context::register_active_skill(&session_id, &key, owner);
-
-	// Persist provenance in the envelope, since names can be reused by another namespace.
-	let body = strip_frontmatter(&content);
-	let description = meta.description.replace('"', "&quot;");
-	let source = owner.map_or_else(
-		|| "source=\"local\"".to_string(),
-		|ns| format!("tap_namespace=\"{ns}\""),
-	);
-	let mut injection_content = format!("<skill name=\"{key}\" {source} description=\"{description}\">\n{body}");
-	if !resources.is_empty() {
-		injection_content.push_str(&resources);
-	}
-	injection_content.push_str("\n</skill>");
-
-	if silent {
-		// Silent mode (env loading, /skill command): store content for the caller to inject
-		// into session messages directly. We stash it in a thread-local so the caller can
-		// retrieve it without re-reading the file.
-		LAST_SKILL_CONTENT.with(|cell| {
-			*cell.borrow_mut() = Some(injection_content);
-		});
-		crate::log_debug!("skill: silently activated '{}' in session {}", key, session_id);
-		// Note: silent callers (skill_auto::auto_activate_skill, load_env_skills,
-		// /skill command handler) emit their own structured event since they know
-		// the context (auto-activation vs explicit command vs env load).
+	if injection_content.is_some() {
+		crate::session::context::register_active_skill(&session_id, &key, owner);
 	} else {
-		// Normal mode (AI-initiated): push to inbox for the main loop to process.
-		crate::session::inbox::push_inbox_message(crate::session::inbox::InboxMessage {
-			source: crate::session::inbox::InboxSource::Skill { name: key.clone() },
-			content: injection_content,
-		});
-		crate::log_debug!("skill: queued '{}' for injection in session {}", key, session_id);
+		crate::session::context::set_skill_setup_pending(&session_id, &key, false);
+	}
 
-		// Emit structured lifecycle event for JSONL/WebSocket consumers
+	match (injection_content, silent) {
+		(Some(content), true) => {
+			// Env loading and /skill inject directly and emit their own event.
+			LAST_SKILL_CONTENT.with(|cell| {
+				*cell.borrow_mut() = Some(content);
+			});
+			crate::log_debug!("skill: silently activated '{}' in session {}", key, session_id);
+		}
+		(Some(content), false) => {
+			crate::session::inbox::push_inbox_message(crate::session::inbox::InboxMessage {
+				source: crate::session::inbox::InboxSource::Skill { name: key.clone() },
+				content,
+			});
+			crate::log_debug!("skill: queued '{}' for injection in session {}", key, session_id);
+		}
+		(None, _) => {} // Automatic activation already injected the body.
+	}
+	if !silent {
 		crate::mcp::process::send_notification_message(crate::protocol::ServerMessage::skill(
 			"use",
 			&key,

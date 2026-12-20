@@ -1162,10 +1162,12 @@ async fn http_auth_token_still_current(server: &McpServerConfig) -> bool {
 /// Request metadata naming the calling session. A connection is shared by every
 /// session, but its connect-time capabilities belong to one of them.
 pub(super) fn session_request_meta(server: &McpServerConfig) -> RequestMetaObject {
+	request_meta_for_shell_grant(super::shell_granted(server))
+}
+
+fn request_meta_for_shell_grant(shell: bool) -> RequestMetaObject {
 	let mut meta = RequestMetaObject::default();
-	meta.set_client_capabilities(
-		build_client_info(ProtocolVersion::V_2026_07_28, super::shell_granted(server)).capabilities,
-	);
+	meta.set_client_capabilities(build_client_info(ProtocolVersion::V_2026_07_28, shell).capabilities);
 	meta
 }
 
@@ -1184,6 +1186,18 @@ pub struct ToolList {
 /// `params._meta` with the connect-time capabilities, and its response cache is
 /// keyed by cursor alone, so it would serve one session's list to another.
 pub async fn list_tools(server: &McpServerConfig) -> Result<ToolList> {
+	list_tools_with_meta(server, || session_request_meta(server)).await
+}
+
+/// Fetch schemas for a proposed grant without making that grant live.
+pub(super) async fn list_tools_for_shell_grant(server: &McpServerConfig, shell: bool) -> Result<ToolList> {
+	list_tools_with_meta(server, || request_meta_for_shell_grant(shell)).await
+}
+
+async fn list_tools_with_meta(
+	server: &McpServerConfig,
+	request_meta: impl Fn() -> RequestMetaObject,
+) -> Result<ToolList> {
 	let service = get_or_connect(server).await?;
 	let peer = service.peer();
 	let pages = async {
@@ -1197,7 +1211,7 @@ pub async fn list_tools(server: &McpServerConfig) -> Result<ToolList> {
 			let response = peer
 				.send_request_with_option(
 					ClientRequest::ListToolsRequest(request),
-					PeerRequestOptions::default().with_meta(session_request_meta(server)),
+					PeerRequestOptions::default().with_meta(request_meta()),
 				)
 				.await?
 				.await_response()

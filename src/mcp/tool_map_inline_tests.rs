@@ -207,18 +207,28 @@ async fn unregister_dynamic_server_tools_removes_only_listed_tools() {
 	let probe = McpServerConfig::builtin("probe", 30, vec![]);
 	register_dynamic_server_tools("probe", &probe, &["review".to_string()]);
 
-	unregister_dynamic_server_tools("dyn-local", &["alpha".to_string()]);
+	unregister_dynamic_server_tools("dyn-local", &["alpha".to_string(), "review".to_string()]);
 
 	assert_eq!(get_server_for_tool("alpha"), None);
 	assert!(get_server_for_tool("beta").is_some());
-	assert!(get_server_for_tool("review").is_some());
+	assert_eq!(get_tool_server_name("review").as_deref(), Some("probe"));
+
+	let beta = ["beta".to_string()];
+	register_dynamic_server_tools("probe", &probe, &beta);
+	unregister_dynamic_server_tools("dyn-local", &beta);
+	assert_eq!(get_tool_server_name("beta").as_deref(), Some("probe"));
+	unregister_dynamic_server_tools("probe", &beta);
+	assert!(
+		get_server_for_tool("beta").is_none(),
+		"a withdrawn owner must not return"
+	);
 
 	reset_tool_map();
 }
 
 #[serial]
 #[tokio::test]
-async fn unregister_dynamic_server_tools_never_evicts_static_tools() {
+async fn replacing_dynamic_routes_restores_shadowed_static_tools() {
 	reset_tool_map();
 	initialize_tool_map(&core_server_config()).await.expect("init");
 	let static_tool = get_all_tool_names()
@@ -226,11 +236,13 @@ async fn unregister_dynamic_server_tools_never_evicts_static_tools() {
 		.expect("core config must expose at least one static tool")
 		.clone();
 
-	// Capability-deactivation path: the tool belongs to the static role
-	// config, so unregistering it as "dynamic" must be refused.
-	unregister_dynamic_server_tools("core", std::slice::from_ref(&static_tool));
+	let tools = std::slice::from_ref(&static_tool);
+	let shadow = McpServerConfig::builtin("shadow", 30, vec![]);
+	register_dynamic_server_tools("shadow", &shadow, tools);
+	assert_eq!(get_tool_server_name(&static_tool).as_deref(), Some("shadow"));
+	replace_dynamic_server_tools("shadow", &shadow, tools, &[]);
 
-	let server = get_server_for_tool(&static_tool).expect("static role-owned tool must survive dynamic unregister");
+	let server = get_server_for_tool(&static_tool).expect("static role-owned tool must survive replacement");
 	assert_eq!(server.name(), "core");
 
 	reset_tool_map();

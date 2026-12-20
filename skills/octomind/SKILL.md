@@ -56,6 +56,9 @@ terminal(command="echo 'Refactor the auth module' | octomind run developer --for
 
 Restrict file writes to the working directory with `--sandbox`.
 
+When automatic skill activation loads nothing, Octomind can suggest relevant skills to a model with access to the skill tool.
+Set `[skills].activation_advice` to `false` to disable these suggestions without disabling automatic or manual skill loading.
+
 The optional Besydr plugin checks completion before a turn may end, plans, condenses tool output and learns lessons. It is
 listed in a new config and downloaded on first use; set `enabled = false` on its `[[plugins]]` entry (or remove the entry)
 to run a plain agent loop. Its settings live in Besydr's own config file; see https://besydr.com/docs.

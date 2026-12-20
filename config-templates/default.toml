@@ -7,7 +7,7 @@
 #   • Validate config: octomind config --validate
 
 # Configuration version (DO NOT MODIFY - used for automatic upgrades)
-version = 39
+version = 40
 
 # ═══════════════════════════════════════════════════════════════════════════════
 # SYSTEM-WIDE SETTINGS
@@ -594,6 +594,9 @@ prompt = """Please help debug the issue above:
 # When enabled, skills with `domains` matching the current agent's role
 # are checked on each user message. Disable to use manual /skill only.
 auto_activation = true
+
+# Suggest relevant skills when none activated and the model can use the skill tool.
+activation_advice = true
 
 # Enable automatic validation via `validate` scripts at end of each assistant turn.
 # When enabled, active skills with a `validate` script are run automatically.

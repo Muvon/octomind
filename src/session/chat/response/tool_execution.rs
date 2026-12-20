@@ -280,7 +280,7 @@ async fn execute_tap_capability_inline(
 	let capabilities_before = crate::mcp::runtime::capability::list_active_names();
 
 	let workdir = crate::mcp::workdir::get_thread_working_directory();
-	crate::mcp::runtime::skill_auto::run_activation(&prompt, &workdir, chat_session, config).await;
+	crate::mcp::runtime::skill_auto::activate_for_inline_tap(&prompt, &workdir, chat_session, config).await;
 	let mut activated_capabilities =
 		crate::mcp::runtime::capability::auto_activate_capabilities_for_intent(&prompt, config).await;
 

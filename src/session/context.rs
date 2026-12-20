@@ -723,10 +723,12 @@ pub fn register_dynamic_server_for_session(session_id: &SessionId, server: McpSe
 /// server with disjoint tool filters — overwriting would erase the first
 /// cap's tool record when the second one activates. Dedup is by `name`:
 /// a function already present is skipped, not duplicated.
+#[cfg(test)]
 pub fn enable_dynamic_server_for_session(session_id: &SessionId, server_name: &str, funcs: Vec<McpFunction>) -> bool {
 	enable_dynamic_functions(session_id, server_name, funcs, None)
 }
 
+#[cfg(test)]
 pub(crate) fn enable_dynamic_functions(
 	session_id: &SessionId,
 	server_name: &str,
@@ -753,16 +755,47 @@ pub(crate) fn enable_dynamic_functions(
 	false
 }
 
-/// Replace schemas after a grant change without changing who owns the functions.
-pub(crate) fn replace_dynamic_functions(session_id: &SessionId, server_name: &str, funcs: Vec<McpFunction>) {
+/// Publish a staged grant while holding the registry lock. Advertised functions
+/// become visible only once their routes and ownership are in place.
+pub(crate) fn publish_dynamic_functions(
+	session_id: &SessionId,
+	server: &McpServerConfig,
+	previous: Option<&[String]>,
+	schemas: Vec<McpFunction>,
+	granted: &[String],
+	skill: Option<&str>,
+) -> bool {
+	let name = server.name();
 	let mut guard = DYNAMIC_SERVER_REGISTRIES.write().unwrap();
-	if let Some(entry) = guard
-		.as_mut()
-		.and_then(|r| r.get_mut(session_id))
-		.and_then(|(_, funcs, _)| funcs.get_mut(server_name))
-	{
-		entry.functions = funcs;
+	let Some((servers, functions, enabled)) = guard.as_mut().and_then(|registry| registry.get_mut(session_id)) else {
+		return false;
+	};
+	let current = functions
+		.get(name)
+		.map(|entry| entry.functions.iter().map(|f| f.name.clone()).collect::<Vec<_>>());
+	if servers.get(name) != Some(server) || current.as_deref() != previous {
+		return false;
 	}
+
+	let entry = functions.entry(name.to_string()).or_default();
+	let owner = match skill {
+		Some(skill) => entry.skills.entry(skill.to_string()).or_default(),
+		None => entry.independent.get_or_insert_with(Default::default),
+	};
+	owner.extend(granted.iter().cloned());
+	for schema in schemas {
+		if let Some(existing) = entry.functions.iter_mut().find(|f| f.name == schema.name) {
+			*existing = schema;
+		} else {
+			entry.functions.push(schema);
+		}
+	}
+	if let Some(skill) = skill {
+		record_skill_capability_server(session_id, skill, name);
+	}
+	crate::mcp::tool_map::register_dynamic_server_tools(name, server, granted);
+	enabled.insert(name.to_string(), true);
+	true
 }
 
 /// Return this skill's now-unowned tool names and whether another dynamic owner remains.
@@ -944,6 +977,8 @@ pub fn clear_dynamic_servers_for_session(session_id: &SessionId) {
 struct ActiveSkill {
 	name: String,
 	tap_namespace: Option<String>,
+	/// The body is in the session, but loading its servers has not finished.
+	setup_pending: bool,
 }
 
 static ACTIVE_SKILLS: RwLock<Option<HashMap<SessionId, Vec<ActiveSkill>>>> = RwLock::new(None);
@@ -1017,8 +1052,35 @@ pub(crate) fn register_active_skill(session_id: &SessionId, skill_name: &str, ta
 		skills.push(ActiveSkill {
 			name: skill_name.to_string(),
 			tap_namespace: tap_namespace.map(str::to_string),
+			setup_pending: false,
 		});
 	}
+}
+
+/// Record whether an active skill still has to load its servers. Setup can be
+/// cancelled midway, and a skill left pending is finished on a later turn.
+pub(crate) fn set_skill_setup_pending(session_id: &SessionId, skill_name: &str, pending: bool) {
+	let mut guard = ACTIVE_SKILLS.write().unwrap();
+	if let Some(skill) = guard
+		.as_mut()
+		.and_then(|sessions| sessions.get_mut(session_id))
+		.and_then(|skills| skills.iter_mut().find(|skill| skill.name == skill_name))
+	{
+		skill.setup_pending = pending;
+	}
+}
+
+/// Active skills whose server setup has not finished.
+pub(crate) fn skills_pending_setup(session_id: &SessionId) -> Vec<String> {
+	let guard = ACTIVE_SKILLS.read().unwrap();
+	guard
+		.as_ref()
+		.and_then(|sessions| sessions.get(session_id))
+		.into_iter()
+		.flatten()
+		.filter(|skill| skill.setup_pending)
+		.map(|skill| skill.name.clone())
+		.collect()
 }
 
 pub(crate) fn active_tap_skills(session_id: &SessionId) -> Vec<(String, String)> {
@@ -1166,7 +1228,20 @@ pub fn decrement_capability_refcount(session_id: &SessionId, server_name: &str) 
 	0
 }
 
-/// Record which servers a skill loaded via capabilities.
+/// Record the skill's share of a published server for later offloading.
+fn record_skill_capability_server(session_id: &SessionId, skill_name: &str, server: &str) {
+	increment_capability_refcount(session_id, server);
+	let mut guard = SKILL_CAPABILITY_SERVERS.write().unwrap();
+	let registry = guard.get_or_insert_with(HashMap::new);
+	registry
+		.entry(session_id.clone())
+		.or_default()
+		.entry(skill_name.to_string())
+		.or_default()
+		.push(server.to_string());
+}
+
+#[cfg(test)]
 pub fn set_skill_capability_servers(session_id: &SessionId, skill_name: &str, servers: Vec<String>) {
 	if servers.is_empty() {
 		return;

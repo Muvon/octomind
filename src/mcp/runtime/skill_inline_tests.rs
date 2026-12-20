@@ -254,7 +254,7 @@ async fn a_broken_taps_file_makes_every_skill_lookup_return_nothing() {
 				"nothing is listed for a namespace either, not even the workdir skill"
 			);
 			assert!(
-				resolve_use("other/thing", UseRequest::Model).is_none(),
+				resolve_use("other/thing", &UseRequest::Model).is_none(),
 				"a qualified reference resolves to nothing"
 			);
 		})

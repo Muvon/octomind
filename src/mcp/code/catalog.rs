@@ -142,7 +142,7 @@ const STOP_WORDS: &[&str] = &[
 
 /// The words of a text for search: lowercase runs of letters and digits,
 /// `find_all` and `findAll` alike split into their words, stop words left out.
-fn search_terms(text: &str) -> Vec<String> {
+pub(crate) fn search_terms(text: &str) -> Vec<String> {
 	let mut terms = Vec::new();
 	let mut current = String::new();
 	let mut previous_lowercase = false;

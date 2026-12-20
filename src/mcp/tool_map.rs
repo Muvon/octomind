@@ -96,13 +96,15 @@ pub(crate) fn isolate_session_tool_map(session_id: &str) {
 		.insert(session_id.to_string(), Arc::default());
 }
 
+type ToolRoutes = HashMap<String, McpServerConfig>;
+
 #[derive(Debug, Clone, Default)]
 struct ToolMapState {
-	/// Tool name -> Server config mapping
-	tool_to_server: HashMap<String, McpServerConfig>,
-	/// Tools that originated from the static role config. Capability deactivation
-	/// must never evict these — they belong to the role, not to any capability.
-	static_tools: HashSet<String>,
+	tool_to_server: ToolRoutes,
+	/// Routes to restore when a dynamic grant that shadowed them is withdrawn.
+	static_routes: ToolRoutes,
+	/// Global grant owners in ascending precedence, so withdrawal restores the last remaining owner.
+	global_dynamic_routes: HashMap<String, Vec<McpServerConfig>>,
 	role_servers: Vec<McpServerConfig>,
 	/// Whether the tool map has been successfully initialized
 	initialized: bool,
@@ -145,19 +147,13 @@ pub async fn initialize_tool_map(config: &Config) -> Result<()> {
 	crate::log_debug!("Building tool-to-server map...");
 
 	// Build the tool map
-	let tool_to_server = build_tool_server_map_impl(config).await?;
+	let mut state = build_tool_server_map_impl(config).await?;
+	state.role_servers.clone_from(&config.mcp.servers);
+	state.initialized = true;
+	state.config_hash = config_hash;
 
-	// Update the state
-	{
-		let mut state = tool_map_state.write().unwrap();
-		state.static_tools = tool_to_server.keys().cloned().collect();
-		state.role_servers.clone_from(&config.mcp.servers);
-		state.tool_to_server = tool_to_server;
-		state.initialized = true;
-		state.config_hash = config_hash;
-
-		crate::log_debug!("Tool map initialized with {} tools", state.tool_to_server.len());
-	}
+	crate::log_debug!("Tool map initialized with {} tools", state.tool_to_server.len());
+	*tool_map_state.write().unwrap() = state;
 
 	Ok(())
 }
@@ -325,6 +321,16 @@ pub(crate) fn role_servers() -> Vec<McpServerConfig> {
 ///
 /// Call this when a server is enabled to make its tools available.
 pub fn register_dynamic_server_tools(server_name: &str, server_config: &McpServerConfig, tool_names: &[String]) {
+	replace_dynamic_server_tools(server_name, server_config, &[], tool_names);
+}
+
+/// Publish replacement routes together so dispatch never sees a partially updated grant.
+pub(super) fn replace_dynamic_server_tools(
+	server_name: &str,
+	server_config: &McpServerConfig,
+	previous: &[String],
+	tool_names: &[String],
+) {
 	let tool_map_state = match active_tool_map() {
 		Some(state) => state,
 		None => {
@@ -333,8 +339,17 @@ pub fn register_dynamic_server_tools(server_name: &str, server_config: &McpServe
 		}
 	};
 
+	let global = crate::session::context::current_session_id().is_none();
 	let mut state = tool_map_state.write().unwrap();
+	for tool_name in previous.iter().filter(|tool| !tool_names.contains(tool)) {
+		remove_dynamic_route(&mut state, server_name, tool_name);
+	}
 	for tool_name in tool_names {
+		if global {
+			let owners = state.global_dynamic_routes.entry(tool_name.clone()).or_default();
+			owners.retain(|owner| owner.name() != server_name);
+			owners.push(server_config.clone());
+		}
 		state.tool_to_server.insert(tool_name.clone(), server_config.clone());
 		crate::log_debug!("Registered dynamic server tool: {}", tool_name);
 	}
@@ -345,9 +360,7 @@ pub fn register_dynamic_server_tools(server_name: &str, server_config: &McpServe
 	);
 }
 
-/// Unregister all tools from a dynamic MCP server from the tool map
-///
-/// Call this when a server is disabled or removed.
+/// Unregister the listed tools from a dynamic MCP server in the active tool map.
 pub fn unregister_dynamic_server_tools(server_name: &str, tool_names: &[String]) {
 	let tool_map_state = match active_tool_map() {
 		Some(state) => state,
@@ -359,20 +372,7 @@ pub fn unregister_dynamic_server_tools(server_name: &str, tool_names: &[String])
 
 	let mut state = tool_map_state.write().unwrap();
 	for tool_name in tool_names {
-		// Never evict tools owned by the static role config — they belong to the
-		// role, not to the capability being deactivated. Without this guard,
-		// disabling a capability that was enabled on a server already in the
-		// static config (e.g. octofs with tools=[]) would silently break dispatch
-		// for every tool that server exposes.
-		if state.static_tools.contains(tool_name) {
-			crate::log_debug!(
-				"Skipping unregister of static tool '{}' (capability deactivation must not evict role-owned tools)",
-				tool_name
-			);
-			continue;
-		}
-		state.tool_to_server.remove(tool_name);
-		crate::log_debug!("Unregistered dynamic server tool: {}", tool_name);
+		remove_dynamic_route(&mut state, server_name, tool_name);
 	}
 	crate::log_debug!(
 		"Unregistered {} tools from dynamic server '{}'",
@@ -380,10 +380,60 @@ pub fn unregister_dynamic_server_tools(server_name: &str, tool_names: &[String])
 		server_name
 	);
 }
-/// Build the tool-to-server mapping
-///
-/// Creates a mapping from tool names to their server configurations.
-async fn build_tool_server_map_impl(config: &Config) -> Result<HashMap<String, McpServerConfig>> {
+
+/// Withdraw every recorded grant for a global server, including shadowed ones.
+pub(super) fn unregister_global_server_tools(server_name: &str, tool_names: &[String]) {
+	let Some(tool_map_state) = TOOL_MAP.get() else {
+		return;
+	};
+	let mut state = tool_map_state.write().unwrap();
+	let mut names: HashSet<_> = tool_names.iter().cloned().collect();
+	names.extend(
+		state
+			.global_dynamic_routes
+			.iter()
+			.filter(|(_, owners)| owners.iter().any(|owner| owner.name() == server_name))
+			.map(|(tool, _)| tool.clone()),
+	);
+	for name in names {
+		remove_dynamic_route(&mut state, server_name, &name);
+	}
+}
+
+fn remove_dynamic_route(state: &mut ToolMapState, server_name: &str, tool_name: &str) {
+	let global = crate::session::context::current_session_id().is_none();
+	if global {
+		if let Some(owners) = state.global_dynamic_routes.get_mut(tool_name) {
+			// Forget shadowed owners too, so a later withdrawal can't bring them back.
+			owners.retain(|owner| owner.name() != server_name);
+			if owners.is_empty() {
+				state.global_dynamic_routes.remove(tool_name);
+			}
+		}
+	}
+	let Some(route) = state.tool_to_server.get_mut(tool_name) else {
+		return;
+	};
+	if route.name() != server_name {
+		return;
+	}
+	let dynamic_fallback = if global {
+		state
+			.global_dynamic_routes
+			.get(tool_name)
+			.and_then(|owners| owners.last())
+	} else {
+		None
+	};
+	if let Some(fallback) = dynamic_fallback.or_else(|| state.static_routes.get(tool_name)) {
+		*route = fallback.clone();
+	} else {
+		state.tool_to_server.remove(tool_name);
+	}
+}
+
+/// Build the dispatch table and retain the routes that do not depend on dynamic grants.
+async fn build_tool_server_map_impl(config: &Config) -> Result<ToolMapState> {
 	let mut tool_map = HashMap::new();
 	let enabled_servers: Vec<McpServerConfig> = config.mcp.servers.to_vec();
 	let session_id = crate::session::context::current_session_id();
@@ -461,14 +511,28 @@ async fn build_tool_server_map_impl(config: &Config) -> Result<HashMap<String, M
 		}
 	}
 
+	let mut static_routes = tool_map.clone();
+
 	// Also include dynamically added servers
-	for server in crate::mcp::runtime::dynamic::get_all_configs() {
+	let mut global_dynamic_routes: HashMap<String, Vec<McpServerConfig>> = HashMap::new();
+	let mut dynamic_servers = crate::mcp::runtime::dynamic::get_all_configs();
+	dynamic_servers.sort_unstable_by(|a, b| a.name().cmp(b.name()));
+	for server in dynamic_servers {
 		if let Some(functions) = crate::mcp::runtime::dynamic::get_functions(server.name()) {
 			for function in functions {
-				// Dynamic servers have lower priority than config servers
+				if session_id.is_none() {
+					global_dynamic_routes
+						.entry(function.name.clone())
+						.or_default()
+						.push(server.clone());
+				}
+				// Dynamic servers have lower priority than config servers during a rebuild.
 				tool_map.entry(function.name).or_insert_with(|| server.clone());
 			}
 		}
+	}
+	for owners in global_dynamic_routes.values_mut() {
+		owners.reverse(); // The first discovered owner wins until a runtime registration.
 	}
 
 	// Project-local tools — `<workdir>/.agents/tools/<name>` shebang scripts.
@@ -481,10 +545,18 @@ async fn build_tool_server_map_impl(config: &Config) -> Result<HashMap<String, M
 			tools: vec![func.name.clone()],
 			auto_bind: None,
 		};
+		static_routes
+			.entry(func.name.clone())
+			.or_insert_with(|| local_server.clone());
 		tool_map.entry(func.name).or_insert(local_server);
 	}
 
-	Ok(tool_map)
+	Ok(ToolMapState {
+		tool_to_server: tool_map,
+		static_routes,
+		global_dynamic_routes,
+		..Default::default()
+	})
 }
 
 /// Calculate a hash of the configuration to detect changes

@@ -133,3 +133,19 @@ fn reload_checks_new_and_changed_explicit_compression_models() {
 	assert_eq!(restart_required(&accepted, &candidate), None);
 	assert!(!changed_models_have_credentials(&accepted, &candidate));
 }
+
+#[test]
+fn skill_advice_can_be_disabled_by_a_live_reload() {
+	let mut accepted = test_config();
+	let sender = reload_channel(&mut accepted);
+	let mut candidate = accepted.clone();
+	candidate.reload = None;
+	candidate.skills.activation_advice = false;
+
+	assert_eq!(restart_required(&accepted, &candidate), None);
+	sender.send((1, Arc::new(candidate))).unwrap();
+	let reloaded = accepted.reloaded("assistant").unwrap();
+	assert!(!reloaded.skills.activation_advice);
+	assert!(reloaded.skills.auto_activation);
+	assert_eq!(reloaded.mcp.servers, accepted.mcp.servers);
+}

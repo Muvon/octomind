@@ -1040,7 +1040,14 @@ async fn test_skill_use_capability_enable_failures_fail_open() {
 		let text = text_of(&result);
 		// Both capabilities must RESOLVE (no "not found") so the assertions
 		// below prove the registration/enable failure branches, not a parse skip.
-		assert!(!text.contains("not found"), "capabilities failed to resolve: {text}");
+		// Match the resolution message itself: on Windows the spawn failure of
+		// the broken server reads "program not found".
+		for capability in ["skilltest-badreg", "skilltest-broken"] {
+			assert!(
+				!text.contains(&format!("Capability '{capability}' not found")),
+				"capabilities failed to resolve: {text}"
+			);
+		}
 		assert!(
 			!text.contains("Loaded capability 'skilltest-badreg'"),
 			"unregistrable server must not load: {text}"

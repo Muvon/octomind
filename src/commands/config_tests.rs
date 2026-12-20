@@ -177,6 +177,27 @@ fn test_show_configuration_renders_external_servers() {
 }
 
 #[test]
+fn test_mcp_server_detail() {
+	let core = mcp_server_detail(&McpServerConfig::builtin("core", 30, vec![]));
+	assert!(core.contains("built-in core tools"), "core: {}", core);
+
+	let other = mcp_server_detail(&McpServerConfig::builtin("custom", 30, vec![]));
+	assert!(other.contains("built-in tools"), "other builtin: {}", other);
+
+	let http = mcp_server_detail(&McpServerConfig::http("remote", "https://example.com/mcp", 30, vec![]));
+	assert!(http.contains("HTTP: https://example.com/mcp"), "http: {}", http);
+
+	let stdio = mcp_server_detail(&McpServerConfig::stdin(
+		"local",
+		"node",
+		vec!["server.js".to_string()],
+		30,
+		vec![],
+	));
+	assert!(stdio.contains("Command: node"), "stdio: {}", stdio);
+}
+
+#[test]
 fn test_validate_invalid_config_returns_error() {
 	let mut config = template_config();
 	config.model.clear();

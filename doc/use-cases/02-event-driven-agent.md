@@ -68,8 +68,10 @@ if [ "$branch" != "main" ]; then
   exit 0  # Empty stdout = nothing injected (sender gets HTTP 204)
 fi
 
-# Files changed
-files=$(echo "$payload" | jq -r '.commits[].modified[]' | sort -u | sed -n '1,20p')
+# Show up to 20 distinct paths across all commits in the payload
+files=$(printf '%s' "$payload" |
+  jq -r '.commits[] | (.added[]?, .modified[]?, .removed[]?)' |
+  sort -u | sed -n '1,20p')
 
 cat <<EOF
 Push to $repo/$branch by $pusher ($commits commits).
@@ -130,7 +132,10 @@ curl -i http://127.0.0.1:9876/ \
   -H 'Content-Type: application/json' -H 'X-GitHub-Event: push' \
   --data '{
     "repository":{"full_name":"example/project"}, "ref":"refs/heads/main",
-    "pusher":{"name":"ci"}, "commits":[{"modified":["src/main.rs"]}]
+    "pusher":{"name":"ci"},
+    "commits":[{
+      "added":["src/lib.rs"], "modified":["src/main.rs"], "removed":["src/old.rs"]
+    }]
   }'
 ```
 

@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.83.0] - 2026-12-21
+
+Skill activation advice is now gated, and account handling now matches prefixed API error codes.
+
+### ✨ New Features & Enhancements
+
+- **skill**: add gated skill activation advice `0047e77f`
+
+### 🔧 Improvements & Optimizations
+
+- **mcp**: tighten capability-not-found assertion in skill test `f15e5704`
+
+### 🐛 Bug Fixes & Stability
+
+- **account**: match prefixed api error codes `b5ac3ef0`
+
+### 📚 Documentation & Examples
+
+- **use-cases**: clarify the CI code review workflow `b996e77c`
+- **commands**: review pull requests from the merge base `8a2915d2`
+
+### 🔄 Other Changes
+
+3 maintenance, dependency, and tooling updates not listed individually.
+
 ## [0.82.0] - 2026-12-19
 
 Session pickers prioritize current-project sessions and handle cancellation, hangups, and structured-output schemas; configuration reloads notify sessions, and job timeouts are configurable.

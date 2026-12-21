@@ -338,7 +338,7 @@ async fn get_refreshes_once_on_unauthorized_and_retries() {
 	let _data = SharedDataDir::at(&dir);
 	std::env::remove_var(HUB_KEY_ENV);
 	let url = spawn_api(vec![
-		env_err("unauthorized"),
+		env_err("e_unauthorized"),
 		env_ok(serde_json::json!({"jwt": "j2"})),
 		env_ok(account_json()),
 	])
@@ -366,7 +366,7 @@ async fn get_returns_none_when_the_refresh_token_is_dead() {
 	let dir = sandbox("get-dead-refresh");
 	let _data = SharedDataDir::at(&dir);
 	std::env::remove_var(HUB_KEY_ENV);
-	let url = spawn_api(vec![env_err("token_expired"), env_err("revoked")]).await;
+	let url = spawn_api(vec![env_err("e_token_expired"), env_err("e_revoked")]).await;
 	std::env::set_var(API_URL_ENV, &url);
 	save_session(&Session {
 		jwt: "j1".into(),
@@ -387,9 +387,9 @@ async fn get_returns_none_when_still_unauthorized_after_refresh() {
 	let _data = SharedDataDir::at(&dir);
 	std::env::remove_var(HUB_KEY_ENV);
 	let url = spawn_api(vec![
-		env_err("unauthorized"),
+		env_err("e_unauthorized"),
 		env_ok(serde_json::json!({"jwt": "j2"})),
-		env_err("token_expired"),
+		env_err("e_token_expired"),
 	])
 	.await;
 	std::env::set_var(API_URL_ENV, &url);
@@ -411,7 +411,7 @@ async fn get_surfaces_api_error_codes() {
 	let dir = sandbox("get-error");
 	let _data = SharedDataDir::at(&dir);
 	std::env::remove_var(HUB_KEY_ENV);
-	let url = spawn_api(vec![env_err("forbidden")]).await;
+	let url = spawn_api(vec![env_err("e_forbidden")]).await;
 	std::env::set_var(API_URL_ENV, &url);
 	save_session(&Session {
 		jwt: "j1".into(),
@@ -452,7 +452,7 @@ async fn refresh_reports_a_dead_token_as_false() {
 	let _env = EnvGuard::new(&[API_URL_ENV]);
 	let dir = sandbox("refresh-dead");
 	let _data = SharedDataDir::at(&dir);
-	let url = spawn_api(vec![env_err("revoked")]).await;
+	let url = spawn_api(vec![env_err("e_revoked")]).await;
 	std::env::set_var(API_URL_ENV, &url);
 	let s = Session {
 		jwt: "old".into(),
@@ -559,7 +559,7 @@ async fn poll_login_waits_through_pending_then_claims() {
 	let dir = sandbox("poll-login");
 	let _data = SharedDataDir::at(&dir);
 	let url = spawn_api(vec![
-		env_err("pending"),
+		env_err("e_pending"),
 		env_ok(serde_json::json!({"api_key": "hk-1", "jwt": "j-1", "refresh_token": "r-1"})),
 	])
 	.await;
@@ -579,7 +579,7 @@ async fn poll_login_maps_expired_and_other_errors() {
 	let _env = EnvGuard::new(&[API_URL_ENV]);
 	let dir = sandbox("poll-login-err");
 	let _data = SharedDataDir::at(&dir);
-	let url = spawn_api(vec![env_err("expired"), env_err("denied")]).await;
+	let url = spawn_api(vec![env_err("e_expired"), env_err("e_denied")]).await;
 	std::env::set_var(API_URL_ENV, &url);
 
 	let e = match poll_login("dc-1", Duration::from_secs(1)).await {

@@ -195,14 +195,14 @@ pub async fn get<T: for<'de> Deserialize<'de>>(path: &str) -> Result<Option<T>> 
 
 	match envelope::<T>(send(s.jwt.clone()).await?).await? {
 		Ok(v) => Ok(Some(v)),
-		Err(e) if e == "unauthorized" || e == "token_expired" => {
+		Err(e) if e == "e_unauthorized" || e == "e_token_expired" => {
 			if !refresh(&s).await? {
 				return Ok(None); // signed out for real — `octomind login` again
 			}
 			let s = session().context("session vanished mid-refresh")?;
 			match envelope::<T>(send(s.jwt).await?).await? {
 				Ok(v) => Ok(Some(v)),
-				Err(e) if e == "unauthorized" || e == "token_expired" => Ok(None),
+				Err(e) if e == "e_unauthorized" || e == "e_token_expired" => Ok(None),
 				Err(e) => bail!("{e}"),
 			}
 		}
@@ -348,8 +348,8 @@ pub async fn poll_login(device_code: &str, interval: Duration) -> Result<LoginCl
 		tokio::time::sleep(interval).await;
 		match post_public::<LoginClaim>("/auth/cli/token", serde_json::json!({ "device_code": device_code })).await? {
 			Ok(c) => return Ok(c),
-			Err(e) if e == "pending" => continue,
-			Err(e) if e == "expired" => bail!("that code expired — start again"),
+			Err(e) if e == "e_pending" => continue,
+			Err(e) if e == "e_expired" => bail!("that code expired — start again"),
 			Err(e) => bail!("login failed: {e}"),
 		}
 	}

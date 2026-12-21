@@ -549,6 +549,7 @@ async fn test_mcp_subcommands_read_config() {
 		"/mcp health",
 		"/mcp dump",
 		"/mcp validate",
+		"/mcp LIST",
 		"/mcp bogus-subcommand",
 	] {
 		let result = dispatch_rendered(&mut session, &mut config, input)

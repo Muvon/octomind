@@ -74,6 +74,21 @@ async fn test_unknown_subcommand_is_rejected() {
 	assert_eq!(data["message"], "Invalid MCP subcommand");
 }
 
+/// The highlighter lower-cases the argument before accepting it, so dispatch
+/// must accept any case too. `/mcp LIST` used to be painted green and then
+/// rejected as an invalid subcommand.
+#[tokio::test]
+async fn test_subcommands_accept_any_case() {
+	let config = empty_servers_config();
+	for subcommand in ["list", "info", "full", "health", "dump"] {
+		let (_, expected) = run(&config, &[subcommand]).await;
+		let uppercase = subcommand.to_ascii_uppercase();
+		let (_, actual) = run(&config, &[uppercase.as_str()]).await;
+		assert_eq!(actual, expected, "/mcp {uppercase} must match /mcp {subcommand}");
+		assert_eq!(actual["subcommand"], subcommand);
+	}
+}
+
 #[tokio::test]
 async fn test_info_with_no_servers() {
 	let config = empty_servers_config();

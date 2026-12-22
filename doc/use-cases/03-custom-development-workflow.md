@@ -128,9 +128,12 @@ machine-readable output, run:
 
 ```bash
 printf 'Fix the login bug: valid credentials return 401.\n' \
-  | octomind workflow dev.toml --format jsonl > results.jsonl 2> progress.log
-jq -rs '[.[] | select(.type == "assistant")] | last | .content' results.jsonl
+  | octomind workflow dev.toml --format jsonl > results.jsonl 2> progress.log &&
+  jq -ers '.[] | select(.type == "assistant" and .step == "execute") | .content' results.jsonl
 ```
+
+If `execute` fails, `results.jsonl` can still contain the `research` response. With `&&`, `jq` runs only after the
+workflow succeeds. The filter selects the `execute` response.
 
 Workflow JSONL emits completed step responses with a `step` name, followed by an aggregate `cost` event. `--dry-run`
 validates and prints a plan without reading stdin or spawning sessions; it does not verify provider access or task

@@ -132,9 +132,12 @@ printf 'Fix the login bug: valid credentials return 401.\n' | octomind workflow 
 
 ```bash
 printf 'Fix the login bug: valid credentials return 401.\n' \
-  | octomind workflow dev.toml --format jsonl > results.jsonl 2> progress.log
-jq -rs '[.[] | select(.type == "assistant")] | last | .content' results.jsonl
+  | octomind workflow dev.toml --format jsonl > results.jsonl 2> progress.log &&
+  jq -ers '.[] | select(.type == "assistant" and .step == "execute") | .content' results.jsonl
 ```
+
+Если шаг `execute` завершится с ошибкой, в `results.jsonl` может остаться ответ шага `research`. Оператор `&&`
+запускает `jq` только после успешного завершения воркфлоу, а фильтр выбирает ответ шага `execute`.
 
 Воркфлоу в формате JSONL выдаёт завершённые ответы шагов с именем `step`, а затем итоговое событие `cost`. Режим
 `--dry-run` проверяет и печатает план, не читая stdin и не запуская сессии; он не проверяет доступ к провайдеру и

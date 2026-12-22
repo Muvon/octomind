@@ -27,7 +27,7 @@ octomind --version
 octomind login
 git --version
 bash --version
-command -v nl cat chmod
+command -v cat chmod
 ```
 
 Confirm the checkout and README before starting. `git ls-files` should print source paths:
@@ -102,7 +102,7 @@ cat > .agents/tools/read_project_file <<'EOF'
 set -euo pipefail
 path="${OCTOMIND_PARAM_PATH:?path is required}"
 git ls-files --error-unmatch -- "$path" >/dev/null
-nl -ba "$OCTOMIND_WORKDIR/$path"
+cat -n "$OCTOMIND_WORKDIR/$path"
 EOF
 chmod +x .agents/tools/read_project_file
 ```

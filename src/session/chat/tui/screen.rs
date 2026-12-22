@@ -281,6 +281,7 @@ fn usage_rows(info: &SessionInfo, compression_model: &str) -> Vec<UsageRow> {
 		input_tokens,
 		output_tokens,
 		cache_read_tokens: 0,
+		cache_write_tokens: 0,
 	};
 	let mut layers: Vec<UsageRow> = Vec::new();
 	for layer in &info.layer_stats {
@@ -311,8 +312,9 @@ fn usage_rows(info: &SessionInfo, compression_model: &str) -> Vec<UsageRow> {
 		model: Some(info.model.clone()),
 		cost: info.main_cost,
 		input_tokens: info.input_tokens.saturating_sub(layer_input),
-		output_tokens: info.output_tokens.saturating_sub(layer_output),
+		output_tokens: info.output_tokens.saturating_sub(layer_output) + info.reasoning_tokens,
 		cache_read_tokens: info.cache_read_tokens,
+		cache_write_tokens: info.cache_write_tokens,
 	}];
 	rows.extend(layers);
 
@@ -657,8 +659,9 @@ impl Screen {
 				model: run.live.model,
 				cost: Some(usage.cost),
 				input_tokens: usage.input_tokens,
-				output_tokens: usage.output_tokens,
+				output_tokens: usage.output_tokens + usage.reasoning_tokens,
 				cache_read_tokens: usage.cache_read_tokens,
+				cache_write_tokens: usage.cache_write_tokens,
 			})
 		}));
 		rows.retain(|row| row.cost.is_some_and(|cost| cost > 0.0) || row.tokens() > 0);

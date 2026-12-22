@@ -196,6 +196,7 @@ fn spender(kind: &'static str, name: &str, model: Option<&str>, cost: f64, token
 		input_tokens: tokens[0],
 		output_tokens: tokens[1],
 		cache_read_tokens: tokens[2],
+		cache_write_tokens: 0,
 	}
 }
 

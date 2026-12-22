@@ -102,6 +102,7 @@ fn usage_row(kind: &'static str, name: &str, cost: f64, input_tokens: u64, outpu
 		input_tokens,
 		output_tokens,
 		cache_read_tokens: 0,
+		cache_write_tokens: 0,
 	}
 }
 
@@ -279,6 +280,44 @@ fn the_activity_row_keeps_its_timer_while_the_message_changes() {
 	assert_eq!(started, again);
 	set_activity(None);
 	assert!(with_screen(|screen| screen.activity.is_none()).expect("a screen is installed"));
+}
+
+#[test]
+#[serial]
+fn the_spend_list_counts_cache_writes_and_reasoning() {
+	let info = SessionInfo {
+		name: "session".to_string(),
+		input_tokens: 100,
+		output_tokens: 50,
+		cache_read_tokens: 7,
+		cache_write_tokens: 1000,
+		reasoning_tokens: 200,
+		..Default::default()
+	};
+	let usage: TapLiveUsage = serde_json::from_value(serde_json::json!({
+		"input_tokens": 30,
+		"output_tokens": 12,
+		"cache_read_tokens": 3,
+		"cache_write_tokens": 40,
+		"reasoning_tokens": 5,
+		"cost": 0.25,
+	}))
+	.expect("live usage");
+
+	let mut screen = screen();
+	screen.spend_open = true;
+	install(screen);
+	let _installed = Installed;
+	set_usage(&info, &config());
+	let rows = with_screen(|screen| {
+		screen.live_runs = vec![run("r1", TapJobStatus::Running, Some(usage))];
+		screen.spenders()
+	})
+	.expect("a screen is installed");
+
+	let tokens = |kind: &str| rows.iter().find(|row| row.kind == kind).map(UsageRow::tokens);
+	assert_eq!(tokens("main"), Some(100 + 50 + 7 + 1000 + 200));
+	assert_eq!(tokens("agent"), Some(30 + 12 + 3 + 40 + 5));
 }
 
 #[test]
@@ -476,6 +515,8 @@ fn spenders_list_published_rows_and_live_runs() {
 				input_tokens: 30,
 				output_tokens: 12,
 				cache_read_tokens: 3,
+				cache_write_tokens: 0,
+				reasoning_tokens: 0,
 				cost: 0.25,
 			}),
 		),

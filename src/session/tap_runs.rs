@@ -108,6 +108,10 @@ pub struct TapLiveUsage {
 	pub input_tokens: u64,
 	pub output_tokens: u64,
 	pub cache_read_tokens: u64,
+	#[serde(default)]
+	pub cache_write_tokens: u64,
+	#[serde(default)]
+	pub reasoning_tokens: u64,
 	pub cost: f64,
 }
 
@@ -162,6 +166,8 @@ pub(crate) fn merge_history(history: &mut Vec<TapJobInfo>, runs: impl IntoIterat
 					usage.input_tokens = usage.input_tokens.max(old.input_tokens);
 					usage.output_tokens = usage.output_tokens.max(old.output_tokens);
 					usage.cache_read_tokens = usage.cache_read_tokens.max(old.cache_read_tokens);
+					usage.cache_write_tokens = usage.cache_write_tokens.max(old.cache_write_tokens);
+					usage.reasoning_tokens = usage.reasoning_tokens.max(old.reasoning_tokens);
 				}
 				(None, old) => run.live.usage = old,
 				_ => {}

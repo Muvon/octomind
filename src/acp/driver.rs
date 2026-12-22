@@ -823,6 +823,8 @@ fn record_tap_live(run_id: &str, msg: &Value) {
 				input_tokens: n("input_tokens"),
 				output_tokens: n("output_tokens"),
 				cache_read_tokens: n("cache_read_tokens"),
+				cache_write_tokens: n("cache_write_tokens"),
+				reasoning_tokens: n("reasoning_tokens"),
 				cost: usage.get("session_cost").and_then(|v| v.as_f64()).unwrap_or(0.0),
 			},
 			usage.get("model").and_then(|v| v.as_str()).map(str::to_owned),

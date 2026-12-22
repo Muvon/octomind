@@ -276,6 +276,7 @@ fn ctrl_s_opens_the_spend_list_only_once_something_was_spent() {
 		input_tokens: 10,
 		output_tokens: 5,
 		cache_read_tokens: 0,
+		cache_write_tokens: 0,
 	}];
 	press(&mut screen, KeyCode::Char('s'), KeyModifiers::CONTROL);
 	assert!(screen.spend_open);

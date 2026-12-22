@@ -198,6 +198,9 @@ async fn use_forget_and_page_range_roundtrip() {
 		);
 		assert_eq!(data["subcommand"], "forget");
 		assert_eq!(data["name"], SKILL_NAME);
+		let note = &session.session.messages.last().expect("the model is told").content;
+		assert!(note.starts_with("<system-note>"), "{note}");
+		assert!(note.contains("removed from context"), "{note}");
 
 		// Out-of-range page: at least one skill exists, so page 9999 errors.
 		let result = handle_skill(&mut session, &test_config(), &["9999"])

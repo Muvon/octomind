@@ -592,7 +592,7 @@ async fn poll_login_maps_expired_and_other_errors() {
 		Err(e) => e,
 		Ok(_) => panic!("denied code must fail the poll"),
 	};
-	assert!(e.to_string().contains("login failed: denied"), "{e}");
+	assert!(e.to_string().contains("login failed: e_denied"), "{e}");
 }
 
 #[test]

@@ -29,8 +29,6 @@ use crate::session::output::{JsonlSink, OutputMode, OutputSink, SilentSink};
 use anyhow::Result;
 use colored::*;
 
-const BACKGROUND_JOB_RECONCILE: std::time::Duration = std::time::Duration::from_secs(600);
-
 /// Reason sent with `session.end` when the session ends normally.
 pub(super) const SESSION_END_EXIT: &str = "exit";
 
@@ -547,14 +545,6 @@ pub async fn run_interactive_session_with_input(
 
 		// Keep the session alive while an asynchronous producer can still inject work.
 		// Schedules, monitors, and background agents all push to the inbox — drain it here.
-		// Status snapshots are compared across reconcile windows so a stalled job
-		// can be distinguished from one that is still making progress.
-		let mut reported_job_statuses: std::collections::HashMap<String, String> = std::collections::HashMap::new();
-		// Jobs the model has had a status check for. One still pending when the model
-		// ends its turn is checked at once: ending the turn is also how the model
-		// finishes, and a job it no longer needs would otherwise hold the run open for
-		// a whole reconcile window before the model could stop it.
-		let mut checked_jobs: std::collections::HashSet<String> = std::collections::HashSet::new();
 		'inbox_wait: while daemon || chat_session.spending_stop.is_none() {
 			refresh_and_render_reload(&mut chat_session, &mut current_config);
 			// Flush any due schedule entries into the inbox first.
@@ -732,12 +722,8 @@ pub async fn run_interactive_session_with_input(
 
 			// Wait for the next event: either a schedule timer fires or an inbox message arrives.
 			let inbox_notify = crate::session::inbox::get_inbox_notify();
-			// The completion push is the fast path, but it is only a notification: the
-			// resource itself is the authority. A caller working to a deadline of its
-			// own (a CI step, a benchmark case) would otherwise be killed mid-wait
-			// with nothing to show, so re-read the authority periodically and
-			// hand the model what it says. The job is left pending — this unblocks the
-			// turn without stealing the real completion path.
+			// A long job also wakes this wait: its status check lands in the inbox
+			// (`session::job_wakeup`), so a run with its own deadline is not left blind.
 			tokio::select! {
 				_ = crate::mcp::orchestration::next_schedule_sleep() => {}
 				_ = async {
@@ -747,9 +733,6 @@ pub async fn run_interactive_session_with_input(
 						std::future::pending::<()>().await;
 					}
 				} => {}
-				_ = tokio::time::sleep(reconcile_delay(&checked_jobs)), if has_background_jobs => {
-					reconcile_pending_background_jobs(&mut reported_job_statuses, &mut checked_jobs).await;
-				}
 			}
 		}
 
@@ -825,122 +808,6 @@ fn emit_cost_frame(chat_session: &mut ChatSession, config: &Config) {
 	if let Ok(json) = serde_json::to_string(&crate::protocol::ServerMessage::Cost(payload)) {
 		println!("{}", json);
 	}
-}
-
-/// Re-read every still-pending resource job from its resource — the authority
-/// for live status — and hand the model what is new.
-///
-/// A completion push can be lost (server restart, a resource that is never
-/// updated) and the model is told to end its turn and wait for one, so without
-/// this the turn hears nothing until the job ends, which a caller with a
-/// shorter deadline never reaches. The job stays registered: this reports
-/// status, it does not complete the job, so the real completion path still
-/// delivers the output. The model hears a first status, then only a changed
-/// one — never the same again for the clock's sake, so a job quietly at work
-/// costs no model turn however long it runs. An MCP task is its poller's: the
-/// poller delivers the outcome and ends the tracking itself, so a task is
-/// never reported from here.
-pub(crate) async fn reconcile_pending_background_jobs(
-	reported_statuses: &mut std::collections::HashMap<String, String>,
-	checked_jobs: &mut std::collections::HashSet<String>,
-) {
-	use crate::mcp::client::ResourceObservation;
-
-	let Some(session_id) = crate::session::context::current_session_id() else {
-		return;
-	};
-	let pending_jobs = crate::session::background_jobs::pending_resources_for_session(&session_id);
-	reported_statuses.retain(|uri, _| pending_jobs.iter().any(|job| job.uri == *uri));
-	checked_jobs.retain(|uri| pending_jobs.iter().any(|job| job.uri == *uri));
-	for job in pending_jobs {
-		// A delivery already in flight will produce the real completion message.
-		if job.task || job.delivering {
-			continue;
-		}
-		checked_jobs.insert(job.uri.clone());
-		// One bounded read over a live connection to the job's server, reopened
-		// if it closed since. A failed read is a failed observation, not an
-		// outcome — the job stays pending and the outage budget decides. A job
-		// its server no longer knows, or one nobody could observe for the whole
-		// budget, ends here with one result saying its outcome is unknown.
-		let status = match crate::mcp::client::observe_resource(&session_id, &job.registration, &job.uri).await {
-			ResourceObservation::Gone => continue,
-			ResourceObservation::Lost(loss) => {
-				crate::mcp::client::lose_tracking(&session_id, &job.uri, job.registration, &loss);
-				continue;
-			}
-			ResourceObservation::Seen(text) if !text.trim().is_empty() => JobStatusRead::Snapshot(text),
-			ResourceObservation::Seen(_) => JobStatusRead::Unavailable("the resource reports no status".to_string()),
-			ResourceObservation::Unavailable(error) => JobStatusRead::Unavailable(error),
-		};
-		// Elapsed time alone is not progress: the same status is reported once,
-		// however many windows it persists.
-		if reported_statuses
-			.get(&job.uri)
-			.is_some_and(|previous| previous == status.text())
-		{
-			continue;
-		}
-		reported_statuses.insert(job.uri.clone(), status.text().to_string());
-		let elapsed = job.started_at.elapsed().unwrap_or_default().as_secs();
-		crate::session::inbox::push_inbox_message_for_session(
-			&session_id,
-			crate::session::inbox::InboxMessage {
-				source: crate::session::inbox::InboxSource::BackgroundJobStatus { id: job.uri.clone() },
-				content: background_job_status_message(&job.uri, elapsed, &status),
-			},
-		);
-		log_debug!(
-			"background job {} had no completion signal; delivered its status",
-			job.uri
-		);
-	}
-}
-
-/// Zero while a pending resource job has never had a status check, so the turn
-/// that left it running gets one at once; a full reconcile window otherwise.
-/// An MCP task never hurries it: its first check waits out a window anyway.
-fn reconcile_delay(checked_jobs: &std::collections::HashSet<String>) -> std::time::Duration {
-	let Some(session_id) = crate::session::context::current_session_id() else {
-		return BACKGROUND_JOB_RECONCILE;
-	};
-	let unchecked = crate::session::background_jobs::pending_resources_for_session(&session_id)
-		.iter()
-		.any(|job| !job.delivering && !job.task && !checked_jobs.contains(&job.uri));
-	if unchecked {
-		std::time::Duration::ZERO
-	} else {
-		BACKGROUND_JOB_RECONCILE
-	}
-}
-
-/// What a background job's resource returned at a reconcile pass. Only a
-/// snapshot is evidence about the job; an unavailable read is not compared.
-enum JobStatusRead {
-	Snapshot(String),
-	Unavailable(String),
-}
-
-impl JobStatusRead {
-	/// What the model is told, and what a repeat is compared against: the same
-	/// snapshot, or the same way of being unavailable, is no news.
-	fn text(&self) -> &str {
-		match self {
-			JobStatusRead::Snapshot(snapshot) | JobStatusRead::Unavailable(snapshot) => snapshot,
-		}
-	}
-}
-
-fn background_job_status_message(uri: &str, elapsed_secs: u64, status: &JobStatusRead) -> String {
-	format!(
-		"<background_job resource=\"{uri}\" state=\"status_check\" elapsed_secs=\"{elapsed_secs}\">\n\
-		 No completion signal arrived yet; this is the job's current status, not its exit.\n\
-		 The run cannot finish while this job is pending: if you no longer need its result, stop it \
-		 using the method the tool provided when it started.\n\
-		 {}\n\
-		 </background_job>",
-		status.text()
-	)
 }
 
 #[cfg(test)]

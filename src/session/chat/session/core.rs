@@ -580,7 +580,10 @@ impl ChatSession {
 					if !params.config.has_role(role) {
 						anyhow::bail!("Cannot resume session '{}': role '{}' not found", session_name, role);
 					}
-					crate::mcp::runtime::skill::retire_tap_skill_bodies(&mut session.messages, None);
+					let skills = crate::mcp::runtime::skill::restore_skill_bodies(
+						&mut session.messages,
+						crate::agent::registry::namespace_of(role),
+					);
 
 					let mut role_profile = params.config.get_model_profile_for_role(role);
 					// A bound continuation follows the current tap selection. Otherwise
@@ -755,7 +758,7 @@ impl ChatSession {
 						.filter(|content| !content.is_empty())
 						.collect();
 
-					restored = Some((plan, schedule));
+					restored = Some((plan, schedule, skills));
 
 					// Read-only is fixed for the life of a session: a flag adds it, nothing removes it.
 					chat_session.session.info.readonly |= params.readonly;
@@ -838,16 +841,17 @@ impl ChatSession {
 				name,
 				restored
 					.as_ref()
-					.and_then(|(_, schedule)| schedule.as_deref())
+					.and_then(|(_, schedule, _)| schedule.as_deref())
 					.unwrap_or_default(),
 			)?;
 		// Publish restored state only after the last fallible part of opening the session.
-		if let Some((plan, schedule)) = restored {
+		if let Some((plan, schedule, skills)) = restored {
 			// Disk resume is a new activation lifetime, even if ACP reuses the
 			// same session ID in the same process. A memory rebind bypasses this.
 			crate::session::context::with_session_id_sync(name.clone(), || {
 				crate::mcp::runtime::skill::revoke_tap_skills_except(name, None);
 			});
+			crate::mcp::runtime::skill::reactivate_skills(name, &skills);
 			if let Some(plan) = plan {
 				crate::mcp::core::plan::core::restore_plan(name, plan);
 			}

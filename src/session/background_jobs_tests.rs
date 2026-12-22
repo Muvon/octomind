@@ -761,3 +761,108 @@ fn foreign_content_is_not_a_delivery() {
 	assert_eq!(split_delivery("job done"), None);
 	assert_eq!(split_delivery("<background_job resource=\"x\">\nno closing tag"), None);
 }
+
+#[tokio::test]
+async fn a_stopped_task_ends_when_its_server_rejects_the_cancel() {
+	check_unconfirmed_task_cancellation("rejected").await;
+}
+
+#[tokio::test]
+async fn a_stopped_task_ends_when_its_server_never_answers_the_cancel() {
+	check_unconfirmed_task_cancellation("unanswered").await;
+}
+
+async fn check_unconfirmed_task_cancellation(mode: &str) {
+	use crate::mcp::{client, McpToolCall};
+	use crate::session::{context, inbox};
+	use rmcp::model::{CreateTaskResult, Task, TaskStatus};
+
+	let sid = format!("stop-unconfirmed-{mode}");
+	let files = tempfile::tempdir().unwrap();
+	let cancel_log = files.path().join("cancels");
+	let task = CreateTaskResult::new(
+		Task::new(
+			"task",
+			TaskStatus::Working,
+			"2026-01-01T00:00:00Z",
+			"2026-01-01T00:00:00Z",
+		)
+		.with_poll_interval_ms(60_000),
+	);
+	let server = crate::config::McpServerConfig::Stdin {
+		name: sid.clone(),
+		command: "python3".into(),
+		args: vec![
+			"-u".into(),
+			"-c".into(),
+			r#"
+import json, sys
+
+for line in sys.stdin:
+    request = json.loads(line)
+    method = request["method"]
+    if "id" not in request:
+        continue
+    reply = {"jsonrpc": "2.0", "id": request["id"]}
+    if method == "server/discover":
+        reply["result"] = {"resultType": "complete", "supportedVersions": ["2026-07-28"],
+                           "capabilities": {}, "ttlMs": 0, "cacheScope": "private"}
+    elif method == "tools/call":
+        reply["result"] = json.loads(sys.argv[1])
+    elif method == "tasks/cancel":
+        with open(sys.argv[2], "a", newline="\n") as log:
+            log.write("cancel\n")
+        if sys.argv[3] == "unanswered":
+            continue
+        reply["error"] = {"code": -32601, "message": "cancel rejected"}
+    else:
+        reply["error"] = {"code": -32601, "message": "method not found"}
+    print(json.dumps(reply))
+"#
+			.into(),
+			serde_json::to_string(&task).unwrap(),
+			cancel_log.to_string_lossy().into_owned(),
+			mode.into(),
+		],
+		timeout_seconds: 1,
+		tools: Vec::new(),
+		env: Default::default(),
+		cwd: None,
+		auto_bind: None,
+	};
+
+	context::with_session_id(sid.clone(), async {
+		inbox::init_inbox_for_session();
+		let call = McpToolCall {
+			tool_name: "test".into(),
+			tool_id: "call".into(),
+			parameters: serde_json::json!({}),
+		};
+		client::call_tool(&server, &call, None).await.unwrap();
+		let jobs = pending_resources_for_session(&sid);
+		assert_eq!(jobs.len(), 1);
+		let id = &jobs[0].uri;
+		assert!(stop_task_for_session(&sid, id));
+
+		let result = tokio::time::timeout(Duration::from_secs(5), async {
+			loop {
+				if let Some(result) = take_async_result_for_session(&sid, id) {
+					break result;
+				}
+				tokio::time::sleep(Duration::from_millis(10)).await;
+			}
+		})
+		.await
+		.expect("poller should report an unconfirmed cancellation");
+		let expected = "stopped on request; the server was asked to cancel it";
+		assert_eq!(std::fs::read_to_string(&cancel_log).unwrap(), "cancel\n");
+		let messages = inbox::drain_inbox_batch();
+		assert_eq!(messages.len(), 1, "{messages:?}");
+		assert!(messages[0].content.contains(expected));
+		assert!(result.is_error());
+		assert_eq!(result.extract_content(), expected);
+	})
+	.await;
+	client::disconnect(&sid);
+	context::cleanup_session(&sid);
+}

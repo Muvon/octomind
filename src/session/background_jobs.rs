@@ -38,20 +38,20 @@
 //! same way under a unique runtime job handle: there is no resource to read, the client
 //! polls the task itself (`mcp::client::background_task`) and delivers its result.
 //!
-//! The session's job timeout may cancel a task or release a resource watch.
+//! A job that runs long is shown to the model now and then (`session::job_wakeup`), never stopped.
 //! Tracking also ends without an outcome when its server answers that it no longer knows
 //! the job — it restarted or dropped it, so nothing can observe it again — or when
 //! a continuous outage, every probe of it failing, lasts `OUTAGE_BUDGET` from the
 //! first failed probe: one terminal result says the outcome is unknown
 //! (`tracking_lost_for_session`). A successful probe clears the outage.
 
-use super::job_timeout::{self, Target};
+use super::job_wakeup;
 use crate::config::McpServerConfig;
 use rmcp::model::{CallToolResult, ContentBlock};
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
-use std::time::SystemTime;
+use std::time::{Duration, Instant, SystemTime};
 
 #[derive(Debug, Clone)]
 struct WatchedResource {
@@ -59,7 +59,15 @@ struct WatchedResource {
 	label: String,
 	call_id: Option<String>,
 	delivering: bool,
-	timed_out: bool,
+	/// When the model is next shown how the job is going, and the pause that led there.
+	next_check: Instant,
+	check_pause: Duration,
+	/// Held while the job's latest status check waits in the inbox: a newer one, or the
+	/// end of every job it covers, releases it, which withdraws that message.
+	check_receipt: Option<Arc<()>>,
+	/// A task's latest distinct status readings, oldest first, without the label.
+	recent_output: VecDeque<String>,
+	last_output_at: Option<Instant>,
 	/// Identity of this registration: what a delivery's claim names when it
 	/// delivers, so a result for a registration replaced under the same key is refused.
 	registration: u64,
@@ -109,8 +117,6 @@ pub(crate) struct PendingResource {
 	pub started_at: SystemTime,
 	pub task: bool,
 	pub status: Option<String>,
-	/// The registration this snapshot describes: what a status check presents.
-	pub registration: Claim,
 }
 
 // session id -> resources advertised but not yet delivered into the inbox.
@@ -134,6 +140,13 @@ struct DetachedCall {
 // session id -> the calls its rounds handed off. They still hold the place
 // their kind of call held in their round (see `detached_calls_for_session`).
 static DETACHED: RwLock<Option<HashMap<String, Vec<DetachedCall>>>> = RwLock::new(None);
+
+/// How long a job runs before the model is first shown how it is going. Most builds and
+/// test runs end sooner and cost no extra turn. Every later pause doubles.
+pub(crate) const FIRST_CHECK: Duration = Duration::from_secs(180);
+
+/// A task's output lines kept for its next status check.
+const MAX_RECENT_OUTPUT: usize = 5;
 
 // Source of each registration's identity.
 static REGISTRATIONS: AtomicU64 = AtomicU64::new(0);
@@ -287,13 +300,6 @@ fn register(
 		registration: REGISTRATIONS.fetch_add(1, Ordering::Relaxed),
 	};
 	let mut guard = WATCHED.write().unwrap();
-	let target = if stop.is_some() {
-		Target::BackgroundTask
-	} else {
-		Target::ResourceWatch
-	};
-	job_timeout::forget(session_id, key);
-	job_timeout::track(session_id, key, target);
 	guard
 		.get_or_insert_with(HashMap::new)
 		.entry(session_id.to_string())
@@ -305,7 +311,11 @@ fn register(
 				label: label.to_string(),
 				call_id: crate::mcp::plugin_call_id(),
 				delivering: false,
-				timed_out: false,
+				next_check: Instant::now() + FIRST_CHECK,
+				check_pause: FIRST_CHECK,
+				check_receipt: None,
+				recent_output: VecDeque::new(),
+				last_output_at: None,
 				registration: claim.registration,
 				server,
 				started_at: SystemTime::now(),
@@ -316,6 +326,8 @@ fn register(
 				typed_call,
 			},
 		);
+	drop(guard);
+	job_wakeup::ensure_ticker(session_id);
 	claim
 }
 
@@ -335,7 +347,112 @@ pub(crate) fn set_status_for_claim(session_id: &str, key: &str, claim: Claim, st
 		return false;
 	}
 	resource.status = Some(status.to_string());
+	if resource.task {
+		note_output(resource, status);
+	}
 	true
+}
+
+/// Keep what a task's status says beyond its label, which servers repeat in front of it.
+fn note_output(resource: &mut WatchedResource, status: &str) {
+	let line = status
+		.strip_prefix(resource.label.as_str())
+		.unwrap_or(status)
+		.trim_start_matches([' ', '·'])
+		.trim_end();
+	let recent = &mut resource.recent_output;
+	if line.is_empty() || recent.back().is_some_and(|last| last == line) {
+		return;
+	}
+	// A line still being written (test dots, a progress bar) replaces its shorter self.
+	if recent.back().is_some_and(|last| line.starts_with(last.as_str())) {
+		recent.pop_back();
+	} else if recent.len() == MAX_RECENT_OUTPUT {
+		recent.pop_front();
+	}
+	recent.push_back(line.to_string());
+	resource.last_output_at = Some(Instant::now());
+}
+
+/// A job whose status check is due, as it was when the check was taken.
+#[derive(Debug, Clone)]
+pub(crate) struct DueJob {
+	pub uri: String,
+	pub label: String,
+	pub task: bool,
+	pub started_at: SystemTime,
+	pub recent_output: Vec<String>,
+	pub last_output_at: Option<Instant>,
+	/// The pause until the job's next check.
+	pub next_check_in: Duration,
+	pub registration: Claim,
+}
+
+/// Take the jobs whose status check is due and schedule their next one, after a pause
+/// twice as long. A job due soon goes along, so jobs launched close together share one
+/// model turn from then on.
+pub(crate) fn take_due_for_session(session_id: &str, now: Instant) -> Vec<DueJob> {
+	let mut guard = WATCHED.write().unwrap();
+	let Some(jobs) = guard.as_mut().and_then(|registry| registry.get_mut(session_id)) else {
+		return Vec::new();
+	};
+	let ending = |job: &WatchedResource| job.delivering || job.stop.as_ref().is_some_and(|stop| *stop.borrow());
+	if !jobs.values().any(|job| !ending(job) && job.next_check <= now) {
+		return Vec::new();
+	}
+	let mut due: Vec<DueJob> = jobs
+		.iter_mut()
+		.filter(|(_, job)| !ending(job) && job.next_check <= now + job.check_pause / 2)
+		.map(|(uri, job)| {
+			job.check_pause *= 2;
+			job.next_check = now + job.check_pause;
+			DueJob {
+				uri: uri.clone(),
+				label: job.label.clone(),
+				task: job.task,
+				started_at: job.started_at,
+				recent_output: job.recent_output.iter().cloned().collect(),
+				last_output_at: job.last_output_at,
+				next_check_in: job.check_pause,
+				registration: claim_of(job),
+			}
+		})
+		.collect();
+	due.sort_by(|a, b| a.uri.cmp(&b.uri));
+	due
+}
+
+/// Queue one status check covering `due`. It replaces a check of the same jobs the
+/// model has not read yet, and is withdrawn once none of its jobs is running.
+pub(crate) fn push_status_check(session_id: &str, due: &[DueJob], body: &str) {
+	let mut guard = WATCHED.write().unwrap();
+	let Some(jobs) = guard.as_mut().and_then(|registry| registry.get_mut(session_id)) else {
+		return;
+	};
+	let receipt = Arc::new(());
+	for job in due {
+		if let Some(resource) = jobs
+			.get_mut(&job.uri)
+			.filter(|resource| resource.registration == job.registration.registration)
+		{
+			resource.check_receipt = Some(receipt.clone());
+		}
+	}
+	let ids = due.iter().map(|job| job.uri.as_str()).collect::<Vec<_>>().join(", ");
+	let elapsed = due
+		.iter()
+		.map(|job| job.started_at.elapsed().unwrap_or_default().as_secs())
+		.max()
+		.unwrap_or_default();
+	let open_tag = format!("<background_job task=\"{ids}\" state=\"status_check\" elapsed_secs=\"{elapsed}\">");
+	crate::session::inbox::push_status_check_for_session(
+		session_id,
+		crate::session::inbox::InboxMessage {
+			source: crate::session::inbox::InboxSource::BackgroundJobStatus { id: ids },
+			content: delivery_message(&open_tag, body),
+		},
+		Arc::downgrade(&receipt),
+	);
 }
 
 /// Ask a pending task's poller to stop it (it sends `tasks/cancel`). False when
@@ -352,7 +469,6 @@ pub fn stop_task_for_session(session_id: &str, key: &str) -> bool {
 	if resource.stop.is_none() {
 		return false;
 	}
-	job_timeout::forget(session_id, key);
 	request_stop(resource)
 }
 
@@ -361,38 +477,6 @@ fn request_stop(resource: &WatchedResource) -> bool {
 		stop.send_replace(true);
 		true
 	})
-}
-
-pub(crate) fn expire_job(session_id: &str, key: &str, now: std::time::Instant) {
-	{
-		let mut guard = WATCHED.write().unwrap();
-		let Some(resource) = guard
-			.as_mut()
-			.and_then(|registry| registry.get_mut(session_id))
-			.and_then(|jobs| jobs.get_mut(key))
-		else {
-			return;
-		};
-		if resource.task {
-			if job_timeout::take_expired(session_id, key, now) {
-				// Keep the registration until its poller handles the stop, so a
-				// concurrent failed poll does not mistake it for a dropped watch.
-				resource.timed_out = true;
-				request_stop(resource);
-			}
-			return;
-		}
-	}
-
-	let resource_tag = format!("<background_job resource=\"{key}\"{DELIVERY_ERROR_ATTR}>");
-	finalize_for_session(
-		session_id,
-		key,
-		|resource| !resource.task && job_timeout::take_expired(session_id, key, now),
-		job_timeout::RELEASED,
-		Some(&resource_tag),
-		Delivery::Text,
-	);
 }
 
 pub fn is_watched_for_session(session_id: &str, uri: &str) -> bool {
@@ -566,14 +650,13 @@ pub(crate) fn deliver_cancel_attempt_for_session(session_id: &str, uri: &str, cl
 		|watched| watched.registration == claim.registration,
 		"stopped on request; the server was asked to cancel it",
 		Some(&open_tag),
-		Delivery::CancelAttempted,
+		Delivery::Text,
 	)
 }
 
 enum Delivery<'a> {
 	Text,
 	Result(&'a CallToolResult),
-	CancelAttempted,
 }
 
 /// Finish one registration under the registry lock: `admit` revalidates that the
@@ -595,17 +678,12 @@ fn finalize_for_session(
 	let Some(jobs) = guard.as_mut().and_then(|registry| registry.get_mut(session_id)) else {
 		return false;
 	};
-	let Some(resource) = jobs.get(uri).filter(|resource| admit(resource)) else {
+	if !jobs.get(uri).is_some_and(admit) {
 		return false;
-	};
-	let body = if resource.timed_out && matches!(delivery, Delivery::CancelAttempted) {
-		"Octomind requested cancellation because the job's time limit passed without an extension. Octomind did not confirm that the server stopped the job."
-	} else {
-		body
-	};
+	}
 	let content = match delivery {
 		Delivery::Result(result) => Some(result),
-		_ => None,
+		Delivery::Text => None,
 	};
 	if let Some(open_tag) = open_tag {
 		crate::session::inbox::push_inbox_message_for_session(
@@ -617,7 +695,6 @@ fn finalize_for_session(
 		);
 	}
 	let watched = jobs.remove(uri).expect("admitted under the same lock");
-	job_timeout::forget(session_id, uri);
 	// A typed call's result is kept whole for the transcript to send as the
 	// call's late result. Whether it failed is the result's own flag, never
 	// read off its text; a job that ended without one (stopped, tracking lost)
@@ -890,6 +967,18 @@ pub(crate) fn age_for_tests(session_id: &str, key: &str) {
 	resource.started_at = SystemTime::now() - std::time::Duration::from_secs(4 * 3600);
 }
 
+/// Makes a registered job's first status check due.
+#[cfg(test)]
+pub(crate) fn make_check_due_for_tests(session_id: &str, key: &str) {
+	let mut guard = WATCHED.write().unwrap();
+	guard
+		.as_mut()
+		.and_then(|registry| registry.get_mut(session_id))
+		.and_then(|jobs| jobs.get_mut(key))
+		.expect("registered job")
+		.next_check = Instant::now();
+}
+
 #[cfg(test)]
 pub(crate) fn exhaust_outage_for_tests(session_id: &str, key: &str) -> bool {
 	let mut guard = WATCHED.write().unwrap();
@@ -941,7 +1030,6 @@ pub(crate) fn pending_resources_for_session(session_id: &str) -> Vec<PendingReso
 			started_at: resource.started_at,
 			task: resource.task,
 			status: resource.status.clone(),
-			registration: claim_of(resource),
 		})
 		.collect();
 	resources.sort_by(|a, b| a.uri.cmp(&b.uri));
@@ -956,9 +1044,8 @@ pub fn clear_for_session(session_id: &str) {
 	// only end the polling — which is all that completion, replacement or
 	// tracking lost may do.
 	if let Some(jobs) = &removed {
-		for (id, resource) in jobs {
+		for resource in jobs.values() {
 			request_stop(resource);
-			job_timeout::forget(session_id, id);
 		}
 	}
 	let removed = removed.is_some();

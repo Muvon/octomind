@@ -668,12 +668,15 @@ fn v38_adds_the_async_tool_keys_from_the_template_and_keeps_an_explicit_value() 
 }
 
 #[test]
-fn config_v39_adds_job_timeout_defaults_to_v38() {
-	for (jobs, timeout) in [("", 900), ("[jobs]\ntimeout_seconds = 0\n", 0)] {
-		let migrated = parse(&migrate_once(&format!("version = 38\n{jobs}")));
+fn v41_removes_the_job_time_limit() {
+	for (version, jobs) in [
+		(38, ""),
+		(40, "[jobs]\ntimeout_seconds = 0\nhold_seconds = 300\n"),
+		(40, "jobs = { timeout_seconds = 900, hold_seconds = 300 }\n"),
+	] {
+		let migrated = parse(&migrate_once(&format!("version = {version}\n{jobs}")));
 		assert_eq!(migrated["version"].as_integer(), Some(CURRENT_CONFIG_VERSION.into()));
-		assert_eq!(migrated["jobs"]["timeout_seconds"].as_integer(), Some(timeout));
-		assert_eq!(migrated["jobs"]["hold_seconds"].as_integer(), Some(300));
+		assert!(migrated.get("jobs").is_none(), "{migrated}");
 	}
 }
 
@@ -689,7 +692,7 @@ fn skill_advice_migrates_v39_and_keeps_an_explicit_opt_out() {
 		),
 	] {
 		let value = parse(&migrate_once(&format!("version = 39\n{skills}")));
-		assert_eq!(value["version"].as_integer(), Some(40));
+		assert_eq!(value["version"].as_integer(), Some(CURRENT_CONFIG_VERSION.into()));
 		assert_eq!(value["skills"]["activation_advice"].as_bool(), Some(expected));
 		assert_eq!(value["skills"]["auto_activation"].as_bool(), Some(false));
 	}

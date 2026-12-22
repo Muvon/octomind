@@ -379,6 +379,92 @@ async fn tap_env_preload_reactivates_from_disk_not_from_the_resume_message() {
 	cleanup_session(&sid);
 }
 
+/// Resuming keeps the body a rule once loaded: the next matching message adds no copy, and
+/// the history before it stays byte for byte what the provider has cached.
+#[tokio::test]
+#[serial]
+async fn a_resumed_session_keeps_its_current_skill_and_loads_no_second_copy() {
+	use crate::mcp::runtime::skill::{reactivate_skills, restore_skill_bodies};
+	use crate::session::context::{active_tap_skills, skills_pending_setup};
+
+	let _env = crate::session::chat::test_support::ENV_LOCK.lock().await;
+	let _data = SharedDataDir::new();
+	let _skills = SkillsEnvGuard::remove();
+	install_owned_skill("developer", "resumed", &["content(diagnose)"]);
+	let sid = "__skillauto_resume".to_string();
+	let _session = SessionGuard { sid: sid.clone() };
+	set_session_role(&sid, "developer:rust");
+	let config = test_config();
+	let mut session = ChatSession::for_tests(Vec::new());
+	set_pool(vec![PoolEntry {
+		name: "resumed".to_string(),
+		description: "Test skill resumed".to_string(),
+		rules: content_rule("diagnose"),
+		evolution: None,
+	}]);
+	let prompt = "please diagnose this failing build";
+	with_session_id(sid.clone(), async {
+		run_activation(prompt, &std::env::temp_dir(), &mut session, &config).await;
+		assert_eq!(session.session.messages.len(), 1);
+		let before = session.session.messages[0].content.clone();
+
+		// Another process has no active skills until the resume restores them.
+		crate::session::context::clear_active_skills(&sid);
+		let restored = restore_skill_bodies(&mut session.session.messages, "developer");
+		reactivate_skills(&sid, &restored);
+		assert_eq!(session.session.messages[0].content, before);
+		assert_eq!(
+			active_tap_skills(&sid),
+			[("resumed".to_string(), "developer".to_string())]
+		);
+
+		run_activation(prompt, &std::env::temp_dir(), &mut session, &config).await;
+		assert_eq!(session.session.messages.len(), 1, "no second copy");
+		assert!(skills_pending_setup(&sid).is_empty(), "its setup ran again");
+	})
+	.await;
+}
+
+/// Only a current body of the session's own namespace, not forgotten since, comes back.
+#[tokio::test]
+#[serial]
+async fn a_resume_retires_changed_forgotten_foreign_and_older_bodies() {
+	use crate::mcp::runtime::skill::restore_skill_bodies;
+
+	let _env = crate::session::chat::test_support::ENV_LOCK.lock().await;
+	let _data = SharedDataDir::new();
+	let body = |name: &str, owner: &str| {
+		format!("<skill name=\"{name}\" tap_namespace=\"{owner}\" description=\"Test skill {name}\">\n# {name} body\n\n</skill>")
+	};
+	let user = |content: String| Message {
+		role: "user".to_string(),
+		content,
+		..Default::default()
+	};
+	for name in ["kept", "changed", "dropped"] {
+		install_owned_skill("developer", name, &[]);
+	}
+	install_owned_skill("writer", "foreign", &[]);
+	let mut messages = vec![
+		user(body("kept", "developer")),
+		user(body("changed", "developer").replace("# changed body", "# earlier text")),
+		user(body("dropped", "developer")),
+		user("<system-note>\nSkill 'dropped' removed from context. Injected content will be cleaned up at next compression.\n</system-note>".to_string()),
+		user(body("foreign", "writer")),
+		user(body("kept", "developer")),
+	];
+	let restored = restore_skill_bodies(&mut messages, "developer");
+	assert_eq!(restored.len(), 1);
+	assert_eq!(messages[5].content, body("kept", "developer"));
+	for index in [0, 1, 2, 4] {
+		assert!(
+			messages[index].content.contains("no longer active"),
+			"{index}: {}",
+			messages[index].content
+		);
+	}
+}
+
 // ---------------------------------------------------------------------------
 // run_activation gating
 // ---------------------------------------------------------------------------

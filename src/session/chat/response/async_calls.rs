@@ -229,8 +229,8 @@ fn background_notice(key: &str) -> String {
 	format!(
 		"Still running in the background as job `{key}`. Its result arrives by itself as your next user \
 		 message. Do not call `monitor` to check on it: listing shows no progress and does not bring the \
-		 result sooner. Keep doing work that doesn't need it. If none is left, reply with a short status and \
-		 no tool call; the result wakes you."
+		 result sooner. If it runs for minutes, a status check comes by itself too. Keep doing work that \
+		 doesn't need it. If none is left, reply with a short status and no tool call; the result wakes you."
 	)
 }
 
@@ -359,7 +359,7 @@ pub(crate) enum HoldEnd {
 	Result,
 	/// The user sent a message.
 	User,
-	/// The time limit passed.
+	/// The time limit passed, or a status check of the running calls came first.
 	Limit,
 	/// The turn was cancelled.
 	Cancelled,
@@ -410,7 +410,8 @@ async fn hold(session_id: &str, limit: Duration, cancelled: Option<watch::Receiv
 			HoldEnd::User
 		} else if cancelled.as_ref().is_some_and(|rx| *rx.borrow()) {
 			HoldEnd::Cancelled
-		} else if elapsed >= limit {
+		} else if elapsed >= limit || crate::session::inbox::status_check_pending(session_id) {
+			// A status check follows the answer, so the model decides on it now.
 			HoldEnd::Limit
 		} else {
 			tokio::select! {

@@ -74,7 +74,7 @@ pub async fn handle_skill(session: &mut ChatSession, config: &Config, params: &[
 		.unwrap_or(false);
 
 	if is_active {
-		handle_forget(&key, config).await
+		handle_forget(session, &key, config).await
 	} else {
 		handle_use(session, &key, config).await
 	}
@@ -260,15 +260,24 @@ async fn handle_use(session: &mut ChatSession, name: &str, config: &Config) -> R
 	})))
 }
 
-async fn handle_forget(name: &str, config: &Config) -> Result<CommandResult> {
+async fn handle_forget(session: &mut ChatSession, name: &str, config: &Config) -> Result<CommandResult> {
 	let call = crate::mcp::McpToolCall {
 		tool_name: "skill".to_string(),
 		tool_id: format!("cmd_skill_{}", name),
 		parameters: json!({"action": "forget", "name": name}),
 	};
 
-	if let Err(e) = crate::mcp::runtime::skill::execute_skill_tool(&call, config).await {
-		let data = json!({"subcommand": "error", "message": format!("Error: {}", e)});
+	// The model reads that the instructions no longer apply, and a resume reads that the
+	// skill must not come back.
+	let forgotten = match crate::mcp::runtime::skill::execute_skill_tool(&call, config).await {
+		Ok(result) if !result.is_error() => session
+			.add_system_managed_user_message(&result.extract_content())
+			.map_err(|error| error.to_string()),
+		Ok(result) => Err(result.extract_content()),
+		Err(error) => Err(error.to_string()),
+	};
+	if let Err(error) = forgotten {
+		let data = json!({"subcommand": "error", "message": format!("Error: {error}")});
 		return Ok(CommandResult::HandledWithOutput(Box::new(CommandOutput::Skill {
 			data,
 		})));

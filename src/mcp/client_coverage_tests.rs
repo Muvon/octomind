@@ -2012,11 +2012,10 @@ async fn session_task_errors_reach_the_inbox_flagged() {
 }
 
 #[tokio::test]
-async fn job_timeout_preserves_a_failed_poll_response_that_wins_the_race() {
-	use crate::session::{background_jobs, context, inbox, job_timeout};
-	use std::time::Instant;
+async fn a_stop_preserves_a_failed_poll_response_that_wins_the_race() {
+	use crate::session::{background_jobs, context, inbox};
 
-	let name = unique_server("job-timeout-terminal");
+	let name = unique_server("job-stop-terminal");
 	let peer = serve_in_memory(&name);
 	let server = stdin_config(&name, "unused", Vec::new(), 5);
 	let cancels = StdArc::new(AtomicUsize::new(0));
@@ -2041,16 +2040,9 @@ async fn job_timeout_preserves_a_failed_poll_response_that_wins_the_race() {
 
 	let sid = name.clone();
 	context::with_session_id(sid.clone(), async {
-		let mut config: crate::config::Config =
-			toml::from_str(include_str!("../../config-templates/default.toml")).unwrap();
-		config.jobs.hold_seconds = 0;
-		context::set_session_config(&sid, &config);
 		inbox::init_inbox_for_session();
-		job_timeout::init_for_session(&sid);
 		let key = "job";
 		let (stop, claim) = background_jobs::register_async_call_for_session(&sid, &name, key, "work", "tool", "call");
-		job_timeout::check(&sid, Instant::now() + Duration::from_secs(config.jobs.timeout_seconds));
-		assert_eq!(inbox::drain_inbox_batch().len(), 1);
 
 		let mut poll_stop = Some(stop.clone());
 		let outcome = tokio::time::timeout(
@@ -2062,8 +2054,8 @@ async fn job_timeout_preserves_a_failed_poll_response_that_wins_the_race() {
 				&mut poll_stop,
 				|state| {
 					assert_eq!(state.status, TaskStatus::Failed);
-					// The reply has won select!, but expiry signals before finalization.
-					job_timeout::check(&sid, Instant::now());
+					// The reply has won select!, but the stop signals before finalization.
+					assert!(background_jobs::stop_task_for_session(&sid, key));
 					assert!(*stop.borrow());
 				},
 				|| false,
@@ -3561,14 +3553,12 @@ async fn a_watcher_retries_a_failed_listen_when_re_arming_and_delivers_the_repla
 	disconnect(&name);
 }
 
-/// The reconcile pass reports a resource's status once per distinct reading —
-/// the first, then only a changed one, never the same again for the clock's
-/// sake — over the live connection to its server, and nothing else is asked of
-/// the server.
+/// A status check shows what the job's resource says now, with one read over the live
+/// connection to its server, and nothing else is asked of the server.
 #[serial]
 #[tokio::test]
-async fn a_resource_status_reaches_the_model_once_per_distinct_reading() {
-	let name = unique_server("watch-status-dedup");
+async fn a_status_check_reads_the_resource_once_and_keeps_the_job() {
+	let name = unique_server("watch-status-check");
 	let mut peer = serve_in_memory(&name);
 	register(&name, peer.service);
 	let server = stdin_config(&name, "unused", Vec::new(), 5);
@@ -3587,15 +3577,10 @@ async fn a_resource_status_reaches_the_model_once_per_distinct_reading() {
 			while let Some(message) = peer.outgoing.next().await {
 				if let JsonRpcMessage::Request(request) = message {
 					if let ClientRequest::ReadResourceRequest(poll) = request.request {
-						// Quiet, quiet, then progress.
-						let text = if count.fetch_add(1, Ordering::SeqCst) < 2 {
-							"status: running"
-						} else {
-							"status: running, 50%"
-						};
+						count.fetch_add(1, Ordering::SeqCst);
 						peer.incoming
 							.unbounded_send(JsonRpcMessage::response(
-								text_result(&poll.params.uri, text),
+								text_result(&poll.params.uri, "status: running, 50%"),
 								request.id,
 							))
 							.expect("fake server channel must stay open");
@@ -3603,24 +3588,17 @@ async fn a_resource_status_reaches_the_model_once_per_distinct_reading() {
 				}
 			}
 		});
-		let mut reported_statuses = HashMap::new();
-		let mut checked_jobs = std::collections::HashSet::new();
-		for _ in 0..3 {
-			crate::session::chat::session::reconcile_pending_background_jobs(&mut reported_statuses, &mut checked_jobs)
-				.await;
+		let start = std::time::Instant::now();
+		for seconds in [60, 200, 260] {
+			crate::session::job_wakeup::check(&session_id, start + Duration::from_secs(seconds)).await;
 		}
-		assert_eq!(reads.load(Ordering::SeqCst), 3, "one read per window, no other request");
+		assert_eq!(reads.load(Ordering::SeqCst), 1, "one read per check, no other request");
 		let batch = crate::session::inbox::drain_inbox_batch();
-		assert_eq!(batch.len(), 2, "the first reading and the changed one only: {batch:?}");
+		assert_eq!(batch.len(), 1, "{batch:?}");
 		assert!(
-			batch[0].content.ends_with("\nstatus: running\n</background_job>"),
+			batch[0].content.contains("Latest output seen:\nstatus: running, 50%\n"),
 			"{}",
 			batch[0].content
-		);
-		assert!(
-			batch[1].content.contains("status: running, 50%"),
-			"{}",
-			batch[1].content
 		);
 		assert!(crate::session::background_jobs::is_watched_for_session(
 			&session_id,

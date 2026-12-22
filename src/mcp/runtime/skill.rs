@@ -1205,8 +1205,93 @@ fn find_non_tap_skill(name: &str) -> Option<LocalSkill> {
 	None
 }
 
+/// A skill whose instructions a resumed session still holds.
+pub(crate) struct RestoredSkill {
+	name: String,
+	tap_namespace: Option<String>,
+}
+
+/// Sort out the skill bodies of a session loaded from disk and return the skills to
+/// activate again (see [`reactivate_skills`]). A body that is exactly what its installed
+/// skill injects today stays where it is: the history keeps its text, so the provider's
+/// prompt cache still matches, and no rule loads the skill a second time. Any other body
+/// is retired (changed, forgotten, of another namespace, an older copy) and its skill has
+/// to be activated anew.
+pub(crate) fn restore_skill_bodies(messages: &mut [crate::session::Message], namespace: &str) -> Vec<RestoredSkill> {
+	let taps = crate::agent::taps::get_taps().unwrap_or_else(|error| {
+		crate::log_debug!("skill: failed to get taps: {}", error);
+		Vec::new()
+	});
+	let mut restored: Vec<RestoredSkill> = Vec::new();
+	let mut kept = std::collections::HashSet::new();
+	for index in (0..messages.len())
+		.rev()
+		.filter(|index| messages[*index].role == "user")
+	{
+		let content = &messages[index].content;
+		let Some(name) = extract_skill_name(content) else {
+			continue;
+		};
+		if restored.iter().any(|skill| skill.name == name) {
+			continue;
+		}
+		let owner = message_tap_namespace(content);
+		let installed = match owner {
+			Some(owner) if owner == namespace => tap_skills(&taps, namespace, Some(name)).next(),
+			Some(_) => None,
+			None => find_non_tap_skill(name),
+		};
+		let current = installed.is_some_and(|skill| {
+			let resources = build_resource_catalog(&skill.dir, skill.tap_owned);
+			*content == skill_message(name, &skill.meta, &skill.content, &resources, owner)
+		});
+		let forgotten = messages[index + 1..].iter().any(|message| {
+			(message.role == "tool" || message.content.starts_with("<system-note>"))
+				&& message.content.contains(&forgotten_text(name))
+		});
+		if current && !forgotten {
+			kept.insert(index);
+			restored.push(RestoredSkill {
+				name: name.to_string(),
+				tap_namespace: owner.map(str::to_string),
+			});
+		}
+	}
+	for (index, message) in messages.iter_mut().enumerate() {
+		if !kept.contains(&index) {
+			retire_tap_skill_bodies(std::slice::from_mut(message), None);
+		}
+	}
+	restored
+}
+
+/// Mark restored skills active. Their servers come with the next user turn, as after a
+/// cancelled setup: the log gives no grant, only the installed skill file does.
+pub(crate) fn reactivate_skills(session_id: &crate::session::context::SessionId, skills: &[RestoredSkill]) {
+	for skill in skills {
+		crate::session::context::register_active_skill(session_id, &skill.name, skill.tap_namespace.as_deref());
+		crate::session::context::set_skill_setup_pending(session_id, &skill.name, true);
+	}
+}
+
+/// The message that carries a skill's instructions. It names where the skill comes from,
+/// so a role change can retire tap skills even when another namespace reuses their names.
+fn skill_message(key: &str, meta: &SkillMeta, content: &str, resources: &str, owner: Option<&str>) -> String {
+	let body = strip_frontmatter(content);
+	let description = meta.description.replace('"', "&quot;");
+	let source = owner.map_or_else(
+		|| "source=\"local\"".to_string(),
+		|ns| format!("tap_namespace=\"{ns}\""),
+	);
+	format!("<skill name=\"{key}\" {source} description=\"{description}\">\n{body}{resources}\n</skill>")
+}
+
+/// How the history says that a skill was forgotten; a resume looks for it.
+fn forgotten_text(key: &str) -> String {
+	format!("Skill '{key}' removed from context")
+}
+
 /// Replace expired runtime instructions in the live context, not in the append-only log.
-/// On disk resume no TAP grants survive; a requested preload must activate the file again.
 pub(crate) fn retire_tap_skill_bodies(messages: &mut [crate::session::Message], keep_namespace: Option<&str>) {
 	for message in messages.iter_mut().filter(|message| message.role == "user") {
 		// TAP validator follow-ups are actionable instructions too. Guardrail
@@ -1712,18 +1797,8 @@ async fn execute_use(call: &McpToolCall, request: UseRequest<'_>, config: &Confi
 		build_resource_catalog(&skill_dir, tap_owned)
 	};
 
-	// Keep provenance in the envelope and active state so a role change can
-	// retire tap skills even when their names are reused by another namespace.
 	let owner = tap_owned.then(|| meta.domains[0].as_str());
-	let body = strip_frontmatter(&content);
-	let description = meta.description.replace('"', "&quot;");
-	let source = owner.map_or_else(
-		|| "source=\"local\"".to_string(),
-		|ns| format!("tap_namespace=\"{ns}\""),
-	);
-	let mut injection_content = format!("<skill name=\"{key}\" {source} description=\"{description}\">\n{body}");
-	injection_content.push_str(&resources);
-	injection_content.push_str("\n</skill>");
+	let injection_content = skill_message(&key, &meta, &content, &resources, owner);
 	let injection_content = match request {
 		_ if setup_pending => None,
 		UseRequest::Automatic(session) => {
@@ -2001,13 +2076,13 @@ fn execute_forget(call: &McpToolCall) -> Result<McpToolResult, String> {
 
 	let msg = if offloaded.is_empty() {
 		format!(
-			"Skill '{}' removed from context. Injected content will be cleaned up at next compression.",
-			key
+			"{}. Injected content will be cleaned up at next compression.",
+			forgotten_text(key)
 		)
 	} else {
 		format!(
-			"Skill '{}' removed from context (offloaded servers: {}). Injected content will be cleaned up at next compression.",
-			key,
+			"{} (offloaded servers: {}). Injected content will be cleaned up at next compression.",
+			forgotten_text(key),
 			offloaded.join(", ")
 		)
 	};

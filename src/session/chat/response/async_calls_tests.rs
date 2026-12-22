@@ -342,6 +342,21 @@ async fn a_wait_call_ends_at_its_limit() {
 }
 
 #[tokio::test]
+async fn a_wait_call_ends_when_a_status_check_of_a_running_call_arrives() {
+	let sid = session("wait-status-check").await;
+	let _claim = running_call(&sid, "job8-1");
+	let pace = ManualPace::new();
+	let mut hold = hold(&sid, json!({}), 600, None, pace.clone());
+	assert!(tokio::time::timeout(STILL, &mut hold).await.is_err());
+
+	background_jobs::make_check_due_for_tests(&sid, "job8-1");
+	crate::session::job_wakeup::check(&sid, Instant::now()).await;
+	let held = tokio::time::timeout(STILL, hold).await.unwrap().unwrap();
+	assert_eq!(held.end, HoldEnd::Limit);
+	finish(&sid);
+}
+
+#[tokio::test]
 async fn a_wait_call_ends_when_the_turn_is_cancelled() {
 	let sid = session("wait-cancel").await;
 	let _claim = running_call(&sid, "job4-1");

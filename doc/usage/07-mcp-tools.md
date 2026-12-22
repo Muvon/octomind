@@ -669,6 +669,10 @@ A call to an MCP server, a project tool or `code` may run longer than its round 
 call is neither restarted nor cut short: it goes on where it was, as a job of the session — listed by `/status`,
 stopped through `monitor` like any job — and its result reaches the model when it ends.
 
+Jobs have no time limit. While one runs, the model gets a short status check with the latest output after about 3, 9, 21
+and 45 minutes, each pause twice as long, and decides whether the job still makes sense. Jobs that are due close together
+share one check.
+
 The call keeps its place in the turn's order across that hand-off: a later write waits for a handed-off write, and a
 read does not observe one.
 

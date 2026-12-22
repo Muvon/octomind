@@ -43,136 +43,9 @@ fn sole_session_file() -> std::path::PathBuf {
 	files.pop().unwrap()
 }
 
-fn snapshot(text: &str) -> JobStatusRead {
-	JobStatusRead::Snapshot(text.to_string())
-}
-
-#[test]
-fn background_job_first_status_check_uses_normal_message() {
-	assert_eq!(
-		background_job_status_message("custommcp://tasks/9", 600, &snapshot("still working")),
-		"<background_job resource=\"custommcp://tasks/9\" state=\"status_check\" elapsed_secs=\"600\">\n\
-		 No completion signal arrived yet; this is the job's current status, not its exit.\n\
-		 The run cannot finish while this job is pending: if you no longer need its result, stop it \
-		 using the method the tool provided when it started.\n\
-		 still working\n\
-		 </background_job>"
-	);
-}
-
-#[test]
-fn background_job_changed_status_uses_normal_message() {
-	assert_eq!(
-		background_job_status_message("custommcp://tasks/9", 1200, &snapshot("phase two")),
-		"<background_job resource=\"custommcp://tasks/9\" state=\"status_check\" elapsed_secs=\"1200\">\n\
-		 No completion signal arrived yet; this is the job's current status, not its exit.\n\
-		 The run cannot finish while this job is pending: if you no longer need its result, stop it \
-		 using the method the tool provided when it started.\n\
-		 phase two\n\
-		 </background_job>"
-	);
-}
-
-#[test]
-fn background_job_unavailable_status_is_reported_as_is() {
-	let unavailable = "MCP connection 'custommcp' is not active";
-	let message = background_job_status_message(
-		"custommcp://tasks/9",
-		1200,
-		&JobStatusRead::Unavailable(unavailable.to_string()),
-	);
-	assert!(message.contains(unavailable), "{message}");
-	assert_eq!(
-		JobStatusRead::Unavailable(unavailable.to_string()).text(),
-		unavailable,
-		"compared by its text, like a snapshot"
-	);
-}
-
-#[tokio::test]
-async fn background_job_finished_status_is_forgotten() {
-	let session_id = "main-loop-finished-background-job";
-	let uri = "custommcp://tasks/finished";
-	crate::session::background_jobs::clear_for_session(session_id);
-	crate::session::background_jobs::register_for_session(session_id, "custommcp", uri, "background task");
-	assert!(crate::session::background_jobs::complete_for_session(
-		session_id, uri, "done"
-	));
-
-	let mut reported_statuses = std::collections::HashMap::from([(uri.to_string(), "still working".to_string())]);
-	let mut checked_jobs = std::collections::HashSet::from([uri.to_string()]);
-	crate::session::context::with_session_id(session_id.to_string(), async {
-		reconcile_pending_background_jobs(&mut reported_statuses, &mut checked_jobs).await;
-	})
-	.await;
-
-	assert!(reported_statuses.is_empty());
-	assert!(checked_jobs.is_empty());
-	crate::session::background_jobs::clear_for_session(session_id);
-}
-
-#[tokio::test]
-async fn background_job_left_running_at_turn_end_is_checked_at_once() {
-	let session_id = "main-loop-unchecked-background-job";
-	let uri = "custommcp://tasks/unchecked";
-	crate::session::background_jobs::clear_for_session(session_id);
-	crate::session::background_jobs::register_for_session(session_id, "custommcp", uri, "background task");
-
-	crate::session::context::with_session_id(session_id.to_string(), async {
-		let mut checked_jobs = std::collections::HashSet::new();
-		assert_eq!(reconcile_delay(&checked_jobs), std::time::Duration::ZERO);
-		checked_jobs.insert(uri.to_string());
-		assert_eq!(reconcile_delay(&checked_jobs), BACKGROUND_JOB_RECONCILE);
-	})
-	.await;
-	crate::session::background_jobs::clear_for_session(session_id);
-}
-
-/// An MCP task's poller delivers its outcome itself, so the turn that leaves a
-/// task running neither hurries a status check nor gets one, whatever the task's
-/// age: four hours old and only saying "working", it costs no model turn at any
-/// window and stays tracked.
-#[tokio::test]
-async fn background_task_left_running_at_turn_end_is_never_reported_however_long_it_runs() {
-	let session_id = "main-loop-background-task";
-	let key = "job1-2".to_string();
-	let status = "shell: cargo test · PID 42 (stop: kill -- -42) · running 30s · test a ... ok";
-	crate::session::background_jobs::clear_for_session(session_id);
-	let (_stop, claim) = crate::session::background_jobs::register_async_call_for_session(
-		session_id,
-		"custommcp",
-		&key,
-		"background task",
-		"shell",
-		"toolu_1",
-	);
-	crate::session::background_jobs::set_status_for_claim(session_id, &key, claim, status);
-	crate::session::background_jobs::age_for_tests(session_id, &key);
-
-	crate::session::context::with_session_id(session_id.to_string(), async {
-		crate::session::inbox::init_inbox_for_session();
-		let mut reported_statuses = std::collections::HashMap::new();
-		let mut checked_jobs = std::collections::HashSet::new();
-		assert_eq!(reconcile_delay(&checked_jobs), BACKGROUND_JOB_RECONCILE);
-		// Three reconcile windows pass with the task silent and working.
-		for _ in 0..3 {
-			reconcile_pending_background_jobs(&mut reported_statuses, &mut checked_jobs).await;
-			assert!(
-				crate::session::inbox::drain_inbox_batch().is_empty(),
-				"a silent task wakes nobody"
-			);
-		}
-		assert!(checked_jobs.is_empty());
-		assert!(reported_statuses.is_empty());
-	})
-	.await;
-	assert!(crate::session::background_jobs::has_pending_for_session(session_id));
-	crate::session::background_jobs::clear_for_session(session_id);
-}
-
 /// Losing track belongs to the job nobody could observe, not to the session's
 /// wait as a whole: a job whose outage budget has run out gets one terminal
-/// result through the real reconcile path — saying its outcome is unknown,
+/// result through the real status check — saying its outcome is unknown,
 /// never a completion — while a job launched in the same session keeps being
 /// tracked and its completion is still delivered. One session-wide deadline
 /// used to drop every job the moment the oldest one's window ran out, so the
@@ -185,8 +58,8 @@ async fn a_job_nobody_could_observe_is_reported_lost_while_a_younger_one_still_d
 	let session_id = "main-loop-lost-background-jobs";
 	let lost = "test-mcp://jobs/lost";
 	let young = "test-mcp://jobs/young";
-	// One answer per turn: the launch turn, the status check its end triggers
-	// for the younger job, the lost-tracking turn and the completion turn.
+	// One answer per turn: the launch turn, the lost-tracking turn and the
+	// younger job's completion.
 	// Extra turns fall back to the stub's exhausted answer, which ends them the
 	// same way.
 	let url = spawn_stub(vec![crate::session::chat::test_support::final_response("waiting"); 5]).await;
@@ -210,8 +83,10 @@ async fn a_job_nobody_could_observe_is_reported_lost_while_a_younger_one_still_d
 		session_id, lost
 	));
 
+	crate::session::background_jobs::make_check_due_for_tests(session_id, lost);
+
 	let driver = async {
-		// The reconcile pass reports the unobservable job lost...
+		// The status check, due by now, finds the unobservable job lost...
 		tokio::time::timeout(std::time::Duration::from_secs(30), async {
 			while crate::session::background_jobs::is_watched_for_session(session_id, lost) {
 				tokio::time::sleep(std::time::Duration::from_millis(10)).await;
@@ -283,55 +158,6 @@ async fn a_job_nobody_could_observe_is_reported_lost_while_a_younger_one_still_d
 			.any(|c| c.contains(&format!("<background_job resource=\"{lost}\">"))),
 		"the lost job has no completion to deliver: {contents:?}"
 	);
-	crate::session::background_jobs::clear_for_session(session_id);
-}
-
-/// A resource's status is news once: the first check reports it, and the same
-/// reading again — or the same way of being unreadable — reports nothing for as
-/// long as it persists, so a quiet job costs no model turn per window. Losing
-/// track still ends it with one result.
-#[tokio::test]
-async fn a_resource_status_is_reported_once_per_distinct_reading() {
-	let session_id = "main-loop-repeated-resource-status";
-	let uri = "test-mcp://jobs/quiet";
-	crate::session::background_jobs::clear_for_session(session_id);
-	crate::session::background_jobs::register_for_session(session_id, "test-mcp", uri, "shell: cargo build");
-
-	crate::session::context::with_session_id(session_id.to_string(), async {
-		crate::session::inbox::init_inbox_for_session();
-		let mut reported_statuses = std::collections::HashMap::new();
-		let mut checked_jobs = std::collections::HashSet::new();
-		// No server to read: the job is observable by nobody, and the way it is
-		// unavailable does not change between windows.
-		for window in 0..3 {
-			reconcile_pending_background_jobs(&mut reported_statuses, &mut checked_jobs).await;
-			let batch = crate::session::inbox::drain_inbox_batch();
-			assert_eq!(batch.len(), usize::from(window == 0), "window {window}: {batch:?}");
-			if let Some(message) = batch.first() {
-				assert!(message.content.contains("is not active"), "{}", message.content);
-			}
-		}
-		assert!(
-			crate::session::background_jobs::is_watched_for_session(session_id, uri),
-			"still tracked"
-		);
-
-		assert!(crate::session::background_jobs::exhaust_outage_for_tests(
-			session_id, uri
-		));
-		reconcile_pending_background_jobs(&mut reported_statuses, &mut checked_jobs).await;
-		let batch = crate::session::inbox::drain_inbox_batch();
-		assert_eq!(batch.len(), 1, "{batch:?}");
-		assert!(batch[0].content.contains("lost track"), "{}", batch[0].content);
-		assert!(!crate::session::background_jobs::is_watched_for_session(
-			session_id, uri
-		));
-		// Each pass forgets the statuses of jobs no longer pending before it reports.
-		reconcile_pending_background_jobs(&mut reported_statuses, &mut checked_jobs).await;
-		assert!(reported_statuses.is_empty(), "a finished job's status is forgotten");
-		assert!(checked_jobs.is_empty(), "and is not checked again");
-	})
-	.await;
 	crate::session::background_jobs::clear_for_session(session_id);
 }
 

@@ -26,8 +26,7 @@
 //!   - `PENDING_SKILL_INJECTIONS`    (static map in context.rs)
 
 use std::collections::{HashMap, VecDeque};
-use std::sync::{Arc, OnceLock, RwLock, Weak};
-use std::time::Instant;
+use std::sync::{Arc, RwLock, Weak};
 
 use tokio::sync::Notify;
 
@@ -214,17 +213,17 @@ struct InboxQueue {
 
 struct QueuedMessage {
 	message: InboxMessage,
-	delivery: Option<Weak<OnceLock<Instant>>>,
+	/// Set for a message its sender can withdraw: it is dropped once the receipt is gone.
+	receipt: Option<Weak<()>>,
 }
 
 impl QueuedMessage {
+	fn withdrawn(&self) -> bool {
+		self.receipt.as_ref().is_some_and(|receipt| receipt.strong_count() == 0)
+	}
+
 	fn deliver(self) -> Option<InboxMessage> {
-		if let Some(delivery) = self.delivery {
-			// Only the current warning owns a receipt. Recording delivery here
-			// takes no timeout or job-registry lock while the inbox is locked.
-			delivery.upgrade()?.get_or_init(Instant::now);
-		}
-		Some(self.message)
+		(!self.withdrawn()).then_some(self.message)
 	}
 }
 
@@ -287,15 +286,30 @@ pub fn push_inbox_message_for_session(session_id: &str, msg: InboxMessage) {
 	enqueue_for_session(session_id, msg, None);
 }
 
-pub(crate) fn push_timeout_warning(session_id: &str, msg: InboxMessage, delivery: Weak<OnceLock<Instant>>) {
-	enqueue_for_session(session_id, msg, Some(delivery));
+/// Push a status check of running jobs. It is withdrawn unread once `receipt` has no owner.
+pub(crate) fn push_status_check_for_session(session_id: &str, msg: InboxMessage, receipt: Weak<()>) {
+	enqueue_for_session(session_id, msg, Some(receipt));
 }
 
-fn enqueue_for_session(session_id: &str, message: InboxMessage, delivery: Option<Weak<OnceLock<Instant>>>) {
+/// Whether a status check of running jobs waits to be read.
+pub(crate) fn status_check_pending(session_id: &str) -> bool {
+	INBOX
+		.read()
+		.unwrap()
+		.as_ref()
+		.and_then(|registry| registry.get(session_id))
+		.is_some_and(|queue| {
+			queue.messages.iter().any(|queued| {
+				matches!(queued.message.source, InboxSource::BackgroundJobStatus { .. }) && !queued.withdrawn()
+			})
+		})
+}
+
+fn enqueue_for_session(session_id: &str, message: InboxMessage, receipt: Option<Weak<()>>) {
 	let mut guard = INBOX.write().unwrap();
 	if let Some(registry) = guard.as_mut() {
 		if let Some(q) = registry.get_mut(session_id) {
-			q.messages.push_back(QueuedMessage { message, delivery });
+			q.messages.push_back(QueuedMessage { message, receipt });
 			q.notify.notify_one();
 		}
 	}
@@ -359,7 +373,7 @@ pub fn push_monitor_message_for_session(
 						},
 						content,
 					},
-					delivery: None,
+					receipt: None,
 				})
 				.message
 		};

@@ -1682,8 +1682,8 @@ fn background_task(
 	let notice = format!(
 		"Still running as background task `{key}` ({label}). Its result arrives by itself as your next user \
 		 message. Do not call `monitor` to check on it: listing shows no progress and does not bring the \
-		 result sooner. Keep doing work that doesn't need it. If none is left, reply with a short status and \
-		 no tool call; the result wakes you. To stop it early, pass this ID to `monitor` with action `stop`."
+		 result sooner. If it runs for minutes, its latest output is shown to you by itself. Keep doing work that \
+		 doesn't need it. If none is left, reply with a short status and no tool call; the result wakes you. To stop it early, pass this ID to `monitor` with action `stop`."
 	);
 
 	// Task-locals do not cross `tokio::spawn`: re-enter the session so a reconnect

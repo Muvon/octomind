@@ -63,7 +63,7 @@ The optional Besydr plugin checks completion before a turn may end, plans, conde
 listed in a new config and downloaded on first use; set `enabled = false` on its `[[plugins]]` entry (or remove the entry)
 to run a plain agent loop. Its settings live in Besydr's own config file; see https://besydr.com/docs.
 
-The global `[jobs]` table warns about background jobs (such as long shell commands) after `timeout_seconds = 900` (0 disables protection). Delegated runs and workflows have no time limit. If the warning offers `monitor` with action `extend`, pass the job ID as `id` to reset the timeout. If nobody extends within `hold_seconds = 300` after the warning reaches the session, Octomind requests cancellation of MCP tasks without confirming they stopped, and releases resource-only watches without stopping the server's job. Extend only while the job is still doing work your task needs; otherwise stop it if you can, or let the hold expire.
+Background jobs (such as long shell commands) have no time limit and no settings. A job still running after about 3 minutes sends a status check with its latest output, then again at about 9, 21 and 45 minutes, each pause twice as long. The result still arrives by itself, so do not poll. Stop a job that is stuck, too broad or no longer needed with `monitor` action `stop` and its ID. Delegated runs and workflows get no status checks.
 
 Inside a session, delegation uses the orchestration `tap` tool, not config-defined agents. Run an installed tap role, or use `create` with a variant slug, description, system prompt and optional exact tool names/model. Run the returned tag. `persist` saves it to the personal tap without approval and overwrites an earlier save; `unpersist` deletes it.
 

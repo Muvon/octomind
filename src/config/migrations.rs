@@ -258,12 +258,21 @@ fn plan() -> MigrationPlan {
 			VersionMigration {
 				from: 38,
 				to: 39,
-				apply: |document, template| merge_missing(document.as_table_mut(), template.as_table(), "jobs"),
+				apply: |_document, _template| Ok(()),
 			},
 			VersionMigration {
 				from: 39,
 				to: 40,
 				apply: |doc, template| add_switch(doc, template, "skills", "activation_advice"),
+			},
+			// The time limit of background jobs is gone; status checks have no settings.
+			VersionMigration {
+				from: 40,
+				to: 41,
+				apply: |document, _template| {
+					document.remove("jobs");
+					Ok(())
+				},
 			},
 		],
 	)

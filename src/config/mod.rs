@@ -77,7 +77,7 @@ pub use roles::*;
 // Agent configuration - removed, now uses LayerConfig directly
 
 // Current config version - increment when making breaking changes
-pub const CURRENT_CONFIG_VERSION: u32 = 40;
+pub const CURRENT_CONFIG_VERSION: u32 = 41;
 
 /// Accepted only for old configs and tap manifests; remove in a later release.
 pub(crate) const DEPRECATED_SAMPLING_KEYS: [&str; 3] = ["temperature", "top_p", "top_k"];
@@ -369,12 +369,6 @@ pub struct PromptConfig {
 	pub description: Option<String>,
 }
 
-#[derive(Debug, Serialize, Deserialize, Clone, Copy)]
-pub struct JobsConfig {
-	pub timeout_seconds: u64,
-	pub hold_seconds: u64,
-}
-
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct Config {
 	// Config version for future migrations (always first field)
@@ -442,7 +436,6 @@ pub struct Config {
 	// Global MCP configuration (fallback for roles)
 	#[serde(skip_serializing_if = "McpConfig::is_default_for_serialization")]
 	pub mcp: McpConfig,
-	pub jobs: JobsConfig,
 	/// Preserve the session's outer limit when `mcp` becomes the effective role config.
 	#[serde(skip)]
 	pub(crate) global_allowed_tools: Option<Vec<String>>,

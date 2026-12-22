@@ -136,7 +136,8 @@ fn follow_up_cost_tracking_refreshes_the_spend_list() {
 
 	handle_follow_up_cost_tracking(&mut session, &exchange, &config);
 
-	assert_eq!(area.main_tokens(), Some((10, 20)));
+	// Output includes the 7 reasoning tokens.
+	assert_eq!(area.main_tokens(), Some((10, 27)));
 }
 
 #[test]

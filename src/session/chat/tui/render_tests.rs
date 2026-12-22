@@ -202,11 +202,12 @@ fn spender(kind: &'static str, name: &str, model: Option<&str>, cost: f64, token
 
 #[test]
 fn the_spend_list_ranks_spenders_and_sums_spend_by_model() {
-	let spend = [
+	let mut spend = [
 		spender("helper", "compaction", None, 0.07, [5_000, 1_000, 0]),
 		spender("main", "developer", Some("opus"), 0.52, [1_200_000, 18_000, 940_000]),
 		spender("agent", "writer", Some("sonnet"), 0.21, [310_000, 9_000, 0]),
 	];
+	spend[1].cache_write_tokens = 50_000;
 	let mut v = view("", 0, 120);
 	v.spend = &spend;
 	let rows = plain(&frame(&v));
@@ -214,7 +215,7 @@ fn the_spend_list_ranks_spenders_and_sums_spend_by_model() {
 		rows,
 		[
 			"  ◦ $0.80 spent · 2.5M tokens · Ctrl+S to hide",
-			"    main   · developer  · opus   · $0.52  65% · 1.2M in · 18K out · 940K cached",
+			"    main   · developer  · opus   · $0.52  65% · 1.2M in · 18K out · 940K cached · 50K cache write",
 			"    agent  · writer     · sonnet · $0.21  26% · 310K in · 9K out",
 			"    helper · compaction ·        · $0.07   9% · 5K in · 1K out",
 			"    by model · opus $0.52 · sonnet $0.21 · other $0.07",

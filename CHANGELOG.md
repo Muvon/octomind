@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.83.1] - 2026-12-22
+
+Skills now provide gated activation advice, and account handling recognizes API errors with prefixed codes.
+
+### ✨ New Features & Enhancements
+
+- **skill**: add gated skill activation advice `0047e77f`
+
+### 🔧 Improvements & Optimizations
+
+- **release**: 0.83.0 `77416770`
+- **mcp**: tighten capability-not-found assertion in skill test `f15e5704`
+
+### 🐛 Bug Fixes & Stability
+
+- **account**: match prefixed api error codes `555201b8`
+
+### 📚 Documentation & Examples
+
+- **acp**: decode Python client pipes as UTF-8 `840b498d`
+- **use-cases**: clarify the CI code review workflow `b996e77c`
+- **commands**: review pull requests from the merge base `8a2915d2`
+
+### 🔄 Other Changes
+
+4 maintenance, dependency, and tooling updates not listed individually.
+
 ## [0.83.0] - 2026-12-21
 
 Skill activation advice is now gated, and account handling now matches prefixed API error codes.

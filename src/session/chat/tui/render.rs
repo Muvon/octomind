@@ -103,11 +103,12 @@ pub(super) struct UsageRow {
 	pub(super) input_tokens: u64,
 	pub(super) output_tokens: u64,
 	pub(super) cache_read_tokens: u64,
+	pub(super) cache_write_tokens: u64,
 }
 
 impl UsageRow {
 	pub(super) fn tokens(&self) -> u64 {
-		self.input_tokens + self.output_tokens + self.cache_read_tokens
+		self.input_tokens + self.output_tokens + self.cache_read_tokens + self.cache_write_tokens
 	}
 }
 
@@ -360,6 +361,9 @@ fn spend_rows(spend: &[UsageRow], width: usize) -> Vec<String> {
 		));
 		if row.cache_read_tokens > 0 {
 			cells.push(format!("{} cached", format_number(row.cache_read_tokens)));
+		}
+		if row.cache_write_tokens > 0 {
+			cells.push(format!("{} cache write", format_number(row.cache_write_tokens)));
 		}
 		rows.push(dim_row(&format!("    {}", cells.join(" · "))));
 	}

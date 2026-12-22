@@ -56,6 +56,8 @@ pub fn sync_history(info: &mut SessionInfo) {
 				input_tokens: child.input_tokens,
 				output_tokens: child.output_tokens,
 				cache_read_tokens: child.cache_read_tokens,
+				cache_write_tokens: child.cache_write_tokens,
+				reasoning_tokens: child.reasoning_tokens,
 				cost: child.total_cost,
 			});
 			updates.push(update);
@@ -364,6 +366,8 @@ pub fn get_agents_stats(history: &[TapJobInfo]) -> Option<serde_json::Value> {
 				input_tokens: info.input_tokens,
 				output_tokens: info.output_tokens,
 				cache_read_tokens: info.cache_read_tokens,
+				cache_write_tokens: info.cache_write_tokens,
+				reasoning_tokens: info.reasoning_tokens,
 				cost: info.total_cost,
 			})
 		});

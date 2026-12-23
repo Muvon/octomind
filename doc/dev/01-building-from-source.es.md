@@ -1,7 +1,7 @@
 # Compilar Octomind desde el código fuente (Rust)
 
-Compila Octomind desde el código fuente en Rust y prepara las comprobaciones locales que se usan al contribuir cambios, incluidas
-las compilaciones específicas de plataforma. Esta guía es para contribuidores que necesitan un binario de desarrollo.
+Compila Octomind desde el código en Rust y prepara las comprobaciones locales para contribuir cambios, incluidas compilaciones
+por plataforma. Esta guía es para contribuidores que necesitan un binario de desarrollo.
 
 ## Requisitos previos
 

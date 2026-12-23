@@ -1,6 +1,6 @@
 # Appliquer les conventions du projet sans les répéter à chaque session
 
-Regroupez les conventions du projet en instructions permanentes, compétences réutilisables et contrôles exécutables qui s’appliquent à chaque session concernée.
+Regroupez les conventions du projet en instructions permanentes, compétences réutilisables et contrôles exécutables, pour chaque session concernée.
 
 ## Le problème
 

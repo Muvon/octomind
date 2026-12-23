@@ -1,7 +1,7 @@
 # Compression du contexte et gestion de la fenêtre de contexte
 
-Configurez et examinez la compression du contexte, qui gère la fenêtre de contexte des longues sessions Octomind avec des
-replis automatiques et des limites de tâches. Ce guide explique aussi le contexte conservé et la récupération des archives.
+Configurez et examinez la compression du contexte, qui gère la fenêtre des longues sessions Octomind par des replis
+automatiques et limites de tâches. Ce guide explique aussi le contexte conservé et la récupération des archives.
 
 ## Pour commencer
 

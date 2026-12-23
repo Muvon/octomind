@@ -1,6 +1,6 @@
 # Aplicar las convenciones del proyecto sin repetirlas en cada sesión
 
-Empaqueta las convenciones del proyecto como instrucciones permanentes, habilidades reutilizables y comprobaciones ejecutables que se apliquen en cada sesión relevante.
+Empaqueta las convenciones del proyecto como instrucciones permanentes, habilidades reutilizables y comprobaciones ejecutables en cada sesión relevante.
 
 ## El problema
 

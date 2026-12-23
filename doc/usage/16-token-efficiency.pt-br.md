@@ -1,7 +1,8 @@
 # Eficiência de tokens: reduza o uso e o custo de tokens de LLM
 
-Use este guia para reduzir o uso de tokens mantendo os schemas de ferramentas enxutos com capacidades sob demanda e inspecionando
-o contexto que a sessão envia. Ele cobre a ativação em execução, o descarte de ferramentas e os limites desses mecanismos.
+Use este guia para reduzir o uso de tokens de LLM com schemas de ferramentas enxutos, capacidades sob demanda e
+inspeção do contexto que a sessão envia. Ele cobre a ativação em execução, o descarte de ferramentas e os limites
+desses mecanismos.
 
 ## Primeiros passos
 

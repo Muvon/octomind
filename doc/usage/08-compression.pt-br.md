@@ -1,7 +1,7 @@
 # Compressão de contexto e gerenciamento da janela de contexto
 
-Configure e inspecione a compressão de contexto, que gerencia a janela de contexto de sessões longas do Octomind com
-compactações automáticas e fronteiras de tarefa. Este guia também explica o contexto retido e a recuperação do histórico arquivado.
+Configure e inspecione a compressão de contexto, que gerencia a janela de sessões longas do Octomind com compactações
+automáticas e limites de tarefa. Este guia também explica o contexto retido e a recuperação do histórico arquivado.
 
 ## Primeiros passos
 

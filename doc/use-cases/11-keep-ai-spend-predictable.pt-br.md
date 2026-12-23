@@ -1,7 +1,7 @@
 # Coloque checkpoints de gasto em cada tarefa
 
-Defina checkpoints de gasto por requisição e por sessão em torno de cada tarefa, para que toda tarefa de agente tenha um custo visível e previsível no
-Octomind.
+Defina checkpoints de gasto por requisição e por sessão em cada tarefa, para que toda tarefa de agente tenha custo
+visível e previsível no Octomind.
 
 ## O problema
 

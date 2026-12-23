@@ -1,8 +1,8 @@
 # Documentación de Octomind: CLI de agente de programación con IA de código abierto
 
-Octomind es un agente de programación con IA y un runtime de agentes de código abierto para la terminal: un solo binario en Rust, cualquier modelo y compatibilidad
-nativa con herramientas MCP. Usa estas guías para instalar, configurar y operar el runtime de agentes por CLI de Octomind, o para contribuir a su
-código en Rust. Empieza con una sesión de terminal y sigue las guías de automatización, integraciones y desarrollo.
+Octomind es un agente de programación con IA y runtime de agentes de código abierto para la terminal: un binario en Rust, cualquier modelo, MCP nativo. Usa estas
+guías para instalar, configurar y operar el runtime de agentes por CLI de Octomind, o para contribuir a su código en Rust. Empieza con una sesión de terminal y
+sigue las guías de automatización, integraciones y desarrollo.
 
 ## Empieza aquí
 

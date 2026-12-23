@@ -1,7 +1,8 @@
 # Referência de ferramentas MCP: adicione servidores MCP ao seu agente de CLI
 
-Use esta referência para adicionar servidores MCP ao Octomind, um cliente MCP, e para inspecionar as ferramentas disponíveis na sessão do seu agente
-de CLI. Ela cobre controles embutidos, capacidades de tap, servidores MCP externos e ferramentas locais de projeto.
+Use esta referência para adicionar servidores MCP ao Octomind, um cliente MCP, e inspecionar as ferramentas da sessão
+do seu agente de CLI. Ela cobre controles embutidos, capacidades de tap, servidores MCP externos e ferramentas locais
+de projeto.
 
 ## Primeiros passos
 

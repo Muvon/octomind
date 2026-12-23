@@ -1,8 +1,8 @@
 # Documentation d’Octomind : agent de code IA open source en CLI
 
-Octomind est un agent de code IA open source et un environnement d’exécution d’agents pour le terminal : un binaire Rust, n’importe quel modèle, des outils
-MCP natifs. Ces guides servent à installer, configurer et exploiter l’environnement d’agent en CLI d’Octomind, ou à contribuer à son
-code Rust. Commencez par une session dans le terminal, puis suivez les guides d’automatisation, d’intégration et de développement.
+Octomind est un agent de code IA open source et un environnement d’agents pour le terminal : un binaire Rust, tout modèle, des outils MCP natifs. Ces
+guides servent à installer, configurer et exploiter l’environnement d’agent en CLI d’Octomind, ou à contribuer à son code Rust. Commencez par une session
+dans le terminal, puis suivez les guides d’automatisation, d’intégration et de développement.
 
 ## Pour commencer
 

@@ -1,7 +1,7 @@
 # Proveedores de IA: enrutado multimodelo y modelos locales
 
-Elige y autentica modelos con `provider:model`. Esta guía es para quien configura OctoHub, proveedores directos,
-endpoints locales o un modelo respaldado por una CLI.
+Elige y autentica modelos con `provider:model`. Guía para quien configura OctoHub, proveedores directos,
+endpoints locales o modelos tras una CLI.
 
 ## Empieza con OctoHub
 

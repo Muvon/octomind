@@ -1,7 +1,7 @@
 # Sortie structurée : JSON Schema et JSONL pour les réponses de LLM
 
-Utilisez ce guide pour consommer l’activité d’une session Octomind en JSONL et demander des réponses de modèle conformes à un JSON Schema,
-lisibles par machine. Il s’adresse aux scripts et aux clients.
+Consommez l’activité d’une session Octomind en JSONL et demandez des réponses de modèle conformes à un JSON Schema, lisibles par machine.
+Ce guide s’adresse aux scripts et aux clients.
 
 Le flux d’activité et la réponse du modèle sont deux surfaces distinctes : `--format jsonl` structure les événements de session ; `--schema`
 joint un JSON Schema aux requêtes au modèle. WebSocket et ACP exposent l’activité par leurs propres protocoles.

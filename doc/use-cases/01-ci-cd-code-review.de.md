@@ -1,7 +1,7 @@
 # Automatisierte KI-Code-Reviews in CI/CD-Pipelines
 
-Mit dieser Anleitung fügst du einer CI-Pipeline Reviews durch Octomind hinzu. Sie behandelt Prompts über stdin, strukturierte Review-Ergebnisse und
-eine Shell-Schranke für Pull-Requests.
+Füge einer CI-Pipeline Reviews durch Octomind hinzu, mit Prompts über stdin, strukturierten Ergebnissen und einer Shell-Schranke für
+Pull-Requests.
 
 ## Loslegen
 

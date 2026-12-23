@@ -1,7 +1,7 @@
 # Herramientas locales: convierte scripts del proyecto en herramientas MCP
 
-Usa las herramientas locales para exponer scripts del proyecto como acciones MCP sin añadir configuración de servidores MCP, con sus cabeceras,
-entradas y salidas. Esta guía cubre además el descubrimiento y el manejo de fallos.
+Usa las herramientas locales para exponer scripts del proyecto como acciones MCP sin configurar servidores MCP: cabeceras, entradas y salidas.
+Esta guía cubre además el descubrimiento y el manejo de fallos.
 
 ## Inicio rápido
 

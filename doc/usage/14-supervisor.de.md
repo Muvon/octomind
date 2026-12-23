@@ -1,7 +1,7 @@
 # Supervisor: Fertigstellungsprüfungen, Planung und Schleifenhinweise kommen jetzt von Besydr
 
-Octomind hat keinen eingebauten Supervisor mehr: Fertigstellungsprüfungen, Prüfungen von Tool-Aufrufen, Pläne, Schleifenhinweise und Lehren kommen
-jetzt vom Plugin Besydr. Bis Konfigurationsversion 31 war diese Arbeit samt dem Verdichten langer Tool-Ausgaben Teil von Octomind. **Besydr** ist
+Octomind hat keinen eingebauten Supervisor mehr: Fertigstellungs- und Tool-Prüfungen, Pläne, Schleifenhinweise und Lehren kommen vom
+Plugin Besydr. Bis Konfigurationsversion 31 war diese Arbeit samt dem Verdichten langer Tool-Ausgaben Teil von Octomind. **Besydr** ist
 ein eigenes Programm, das Octomind als Plugin ausführt. Diese Seite sagt, wie Octomind das Plugin listet und startet, was Octomind weiter selbst
 macht und wohin die alten Einstellungen gingen.
 

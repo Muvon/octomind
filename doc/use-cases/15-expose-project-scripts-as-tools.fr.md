@@ -1,7 +1,6 @@
 # Laisser l’agent lancer correctement les vérifications de votre projet
 
-Exposez les scripts du projet comme outils locaux typés pour que les agents de code IA lancent les bonnes commandes de build, de test et de publication dans
-votre dépôt.
+Exposez les scripts du projet comme outils locaux typés pour que les agents de code IA lancent les bons builds, tests et publications de votre dépôt.
 
 ## Le problème
 

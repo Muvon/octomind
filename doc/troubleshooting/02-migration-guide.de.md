@@ -1,8 +1,7 @@
 # Migrationsanleitung: Octomind und seine Konfiguration aktualisieren
 
-Nutze diese Anleitung beim Aktualisieren einer bestehenden Octomind-Installation oder beim Übertragen einer handgeschriebenen Konfiguration auf
-das aktuelle Schema, Version 32. Sie behandelt Änderungen an Modell- und Tool-Konfiguration und die Wiederherstellung, wenn ein Upgrade nicht
-geladen werden kann.
+Aktualisiere eine bestehende Octomind-Installation oder übertrage eine handgeschriebene Konfiguration auf das aktuelle Schema, Version 32.
+Diese Anleitung behandelt Änderungen an Modell- und Tool-Konfiguration und die Wiederherstellung, wenn ein Upgrade nicht geladen werden kann.
 
 ## Sichern und aktualisieren
 

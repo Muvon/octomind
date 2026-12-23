@@ -1,8 +1,7 @@
 # Konfigurationsreferenz: TOML-Felder und Standardwerte von Octomind
 
-Nutze diese Referenz beim Bearbeiten der TOML-Konfiguration von Octomind oder beim Diagnostizieren eines Ladefehlers, mit jedem Feld und
-seinem Standardwert. Sie deckt die vollständige ausgelieferte Vorlage, optionale geparste Felder sowie Einstellungen zu Modellen, Rollen,
-Tools und Plugins ab.
+Nutze diese Referenz beim Bearbeiten der TOML-Konfiguration von Octomind oder bei Ladefehlern, mit jedem Feld und seinem Standardwert.
+Sie deckt die vollständige ausgelieferte Vorlage, optionale geparste Felder sowie Einstellungen zu Modellen, Rollen, Tools und Plugins ab.
 
 ## Loslegen
 

@@ -1,7 +1,7 @@
 # Garde-fous : politiques, hooks et validateurs pour des agents d’IA sûrs
 
-Utilisez `.agents/guardrails.toml` pour poser des garde-fous à un agent d’IA : transformer la saisie de session, refuser les appels d’outils correspondants et lancer
-des scripts de retour. Ce guide s’adresse aux auteurs de projets qui configurent ces règles et vérifient leurs limites d’exécution.
+Avec `.agents/guardrails.toml`, posez des garde-fous à un agent d’IA : transformez la saisie, refusez des appels d’outils, lancez des scripts de retour. Ce guide
+s’adresse aux auteurs de projets qui configurent ces règles et vérifient leurs limites d’exécution.
 
 Pour des contrôles sémantiques par rapport à la demande de l’utilisateur, le plugin Besydr propose un contrôle optionnel d’admission des outils (désactivé par
 défaut). Il s’exécute avant les outils ; voir [Superviseur](14-supervisor.fr.md) et

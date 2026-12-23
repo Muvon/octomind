@@ -1,7 +1,7 @@
 # Arquitetura do runtime de agentes de IA Octomind
 
-Use este guia para quem contribui para rastrear uma requisição desde a configuração da CLI, passando por sessões, ferramentas MCP e supervisão no
-runtime do Octomind. Ele mapeia as fronteiras do runtime que você precisa preservar ao mudar o código.
+Este guia para contribuidores rastreia uma requisição da configuração da CLI por sessões, ferramentas MCP e supervisão
+no runtime do Octomind. Ele mapeia as fronteiras do runtime que você precisa preservar ao mudar o código.
 
 ## Pontos de entrada e preparação da sessão
 

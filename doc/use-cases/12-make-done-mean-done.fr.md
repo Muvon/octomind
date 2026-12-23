@@ -1,7 +1,6 @@
 # Vérifier le résultat avant d’accepter « terminé »
 
-Mettez en place la revue d’achèvement et des contrôles exécutables pour que « terminé » signifie que le changement demandé fonctionne vraiment avant d’accepter le
-résultat de l’agent.
+Activez la revue d’achèvement et des contrôles exécutables, pour que « terminé » veuille dire que le changement marche avant que vous l’acceptiez.
 
 ## Le problème
 

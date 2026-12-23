@@ -1,7 +1,7 @@
 # Strukturierte Ausgabe: JSON Schema und JSONL für LLM-Antworten
 
-Nutze diese Anleitung, um die Sitzungsaktivität von Octomind als JSONL zu verarbeiten und Modellantworten nach einem JSON Schema in
-maschinenlesbarer Form anzufordern. Sie ist für Skripte und Clients.
+Verarbeite die Sitzungsaktivität von Octomind als JSONL und fordere Modellantworten nach einem JSON Schema in maschinenlesbarer Form an.
+Diese Anleitung ist für Skripte und Clients.
 
 Aktivitätsstrom und Modellantwort sind getrennte Ausgaben: `--format jsonl` strukturiert Sitzungsereignisse; `--schema` hängt ein JSON Schema an
 Modellanfragen. WebSocket und ACP zeigen Aktivität über ihre eigenen Protokolle.

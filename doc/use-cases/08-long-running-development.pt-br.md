@@ -1,7 +1,7 @@
 # Desenvolvimento de longa duração: retome sessões nomeadas de agentes de IA
 
-Use sessões nomeadas e a retomada para continuar o desenvolvimento ao longo de vários períodos de trabalho, com o trabalho salvo e o crescimento
-de contexto controlado. Este guia também explica o que uma sessão retomada consegue reconstruir.
+Use sessões nomeadas e a retomada para continuar o desenvolvimento em vários períodos de trabalho, com trabalho salvo
+e contexto sob controle. Este guia também explica o que uma sessão retomada consegue reconstruir.
 
 ## Iniciar e retomar uma tarefa
 

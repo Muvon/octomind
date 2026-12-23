@@ -1,7 +1,7 @@
 # Architecture de l’environnement d’exécution d’agents IA Octomind
 
-Utilisez ce guide pour contributeurs pour suivre une requête depuis la configuration de la CLI à travers les sessions, les outils MCP et la supervision dans
-l’environnement d’exécution d’Octomind. Il cartographie les limites d’exécution à préserver quand vous modifiez le code.
+Suivez une requête de la configuration CLI aux sessions, outils MCP et supervision dans le runtime d’Octomind, avec ce guide pour contributeurs. Il
+cartographie les limites d’exécution à préserver quand vous modifiez le code.
 
 ## Points d’entrée et mise en place des sessions
 

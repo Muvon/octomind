@@ -1,7 +1,7 @@
 # Desarrollo de servidores MCP: crea un servidor MCP integrado en Rust
 
-Añade un servidor MCP integrado en Rust cuando estés ampliando el propio Octomind, desde las definiciones de herramientas y el enrutado hasta
-la verificación. Esta guía para contribuidores cubre también la activación por rol, el manejo de errores y un ejemplo completo.
+Añade un servidor MCP integrado en Rust al ampliar el propio Octomind, desde las definiciones de herramientas y el enrutado hasta la
+verificación. Esta guía para contribuidores cubre también la activación por rol, el manejo de errores y un ejemplo completo.
 
 ## Cuándo añadir un servidor nuevo
 

@@ -1,7 +1,7 @@
 # Compétences d’agent : compétences et validateurs à activation automatique
 
-Utilisez les compétences pour charger dans une session d’agent Octomind des instructions réutilisables et des ressources associées, avec des règles d’activation
-et des validateurs optionnels. Ce guide couvre l’usage des compétences et la rédaction de leurs métadonnées.
+Les compétences chargent dans une session d’agent Octomind des instructions et ressources réutilisables, avec activation et validateurs optionnels. Ce guide
+couvre l’usage des compétences, leurs règles d’activation et la rédaction de leurs métadonnées.
 
 ## Pour commencer
 

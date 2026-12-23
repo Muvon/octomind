@@ -69,9 +69,9 @@ Octomind — open source под лицензией Apache 2.0. Установк�
   <img src="assets/how-it-works-light.svg" width="100%" alt="Две дорожки. Octomind (open source) выполняет цикл агента: запрос, сборка контекста (AGENTS.md и навыки, сжатие), модель, цикл инструментов (guards, инструменты MCP, hooks, остановка при повторах), конец хода, validators, ответ. Besydr (закрытый код, бесплатно вместе с Octomind, besydr.com) отвечает на пять событий этого цикла: при каждом запросе добавляет подходящие уроки и постоянные правила, перед инструментами может отклонить вызов, после инструментов сокращает большие результаты и добавляет заметки о зацикливании, когда модель говорит, что закончила, проверяет полноту выполнения, а по /done или при выходе извлекает уроки, которые вспоминаются в следующих сессиях">
 </picture>
 
-- **То, что видит модель,** собирается один раз на сообщение пользователя, а не на каждый раунд инструментов: `AGENTS.md`, навыки, правила которых совпали с запросом (стандартные папки с `SKILL.md`), и наборы инструментов, нужные этим навыкам (они запускают собственные MCP-серверы по требованию). Besydr добавляет несколько подходящих уроков из прошлого и ваши постоянные правила. [Навыки](doc/usage/15-skills.md) · [Обучение](doc/usage/13-learning.md)
-- **Сжатие** сворачивает старые ходы в сводку со ссылками на блоки, адресуемые по содержимому; исходные сообщения остаются в архиве сессии, а инструмент `recall` возвращает любой блок дословно как обычный результат инструмента, поэтому история не переписывается и кэш промптов сохраняется. [Сжатие](doc/usage/08-compression.md)
-- **Guards, hooks и validators** детерминированы и живут в `.agents/guardrails.toml` и скриптах; они выполняются раньше любого мнения модели. [Ограждения](doc/usage/18-guardrails.md)
+- **То, что видит модель,** собирается один раз на сообщение пользователя, а не на каждый раунд инструментов: `AGENTS.md`, навыки, правила которых совпали с запросом (стандартные папки с `SKILL.md`), и наборы инструментов, нужные этим навыкам (они запускают собственные MCP-серверы по требованию). Besydr добавляет несколько подходящих уроков из прошлого и ваши постоянные правила. [Навыки](doc/usage/15-skills.ru.md) · [Обучение](doc/usage/13-learning.ru.md)
+- **Сжатие** сворачивает старые ходы в сводку со ссылками на блоки, адресуемые по содержимому; исходные сообщения остаются в архиве сессии, а инструмент `recall` возвращает любой блок дословно как обычный результат инструмента, поэтому история не переписывается и кэш промптов сохраняется. [Сжатие](doc/usage/08-compression.ru.md)
+- **Guards, hooks и validators** детерминированы и живут в `.agents/guardrails.toml` и скриптах; они выполняются раньше любого мнения модели. [Ограждения](doc/usage/18-guardrails.ru.md)
 - **Повторяющиеся раунды инструментов** завершают ход с уведомлением, когда подряд прошло `max_identical_rounds` (по умолчанию 10) одинаковых раундов. Octomind делает это сам, с Besydr или без него.
 
 ### Besydr
@@ -88,17 +88,17 @@ Octomind запускает Besydr как плагин. В фиксирован�
 | Модель говорит, что закончила | Проверяет работу по чек-листу, составленному из вашего запроса; пробелы возвращают агента к работе |
 | `/done` или конец сессии | Извлекает уроки из сессии вашими же словами; следующие сессии вспоминают подходящие |
 
-Besydr также создаёт и продвигает план, который показывает `/plan`. В новой конфигурации Besydr уже указан, и Octomind скачивает его при первом использовании; дальше один сервер Besydr обслуживает все ваши сессии. Поставьте `enabled = false` в его записи, чтобы запускать простой цикл агента без него. [Как Octomind запускает Besydr](doc/usage/14-supervisor.md) · [Протокол плагинов](doc/integration/05-plugins.md) · [Обучение](doc/usage/13-learning.md) · [Документация Besydr](https://besydr.com/docs)
+Besydr также создаёт и продвигает план, который показывает `/plan`. В новой конфигурации Besydr уже указан, и Octomind скачивает его при первом использовании; дальше один сервер Besydr обслуживает все ваши сессии. Поставьте `enabled = false` в его записи, чтобы запускать простой цикл агента без него. [Как Octomind запускает Besydr](doc/usage/14-supervisor.ru.md) · [Протокол плагинов](doc/integration/05-plugins.ru.md) · [Обучение](doc/usage/13-learning.ru.md) · [Документация Besydr](https://besydr.com/docs)
 
 ## Почему Octomind?
 
 Для работы, которая продолжается после того, как вы отошли:
 
-- **Политика как код вместо окон подтверждения.** Детерминированные [ограждения](doc/usage/18-guardrails.md) — guards перед вызовом, hooks после результата, validators после хода — описываются в TOML и скриптах, поэтому работают в CI, демонах и запусках по расписанию.
+- **Политика как код вместо окон подтверждения.** Детерминированные [ограждения](doc/usage/18-guardrails.ru.md) — guards перед вызовом, hooks после результата, validators после хода — описываются в TOML и скриптах, поэтому работают в CI, демонах и запусках по расписанию.
 - **Опубликованные бенчмарки.** Задачи, записи по раундам и инструкция по воспроизведению доступны из раздела [бенчмарков](#бенчмарки).
-- **Готовые агенты.** `octomind run developer` загружает упакованного агента (промпт, модель, MCP-серверы, разрешения на инструменты) из [tap](doc/integration/04-tap-system.md). Агент — это один файл, `agents/<name>/default.toml`, а его специализации — навыки, которые загружаются, когда ваш запрос им соответствует; приватный tap может добавить варианты вроде `acme:reviewer`. Своих агентов можно опубликовать одним репозиторием.
-- **Длинные сессии без потери нити.** Адаптивное [сжатие](doc/usage/08-compression.md) позволяет долгим задачам идти дальше, не забывая саму задачу и ваши последние сообщения.
-- **Изучает проект по ходу работы.** Через [Besydr](https://besydr.com) ваши исправления и правила становятся уроками: они цитируют ваши слова, привязаны к проекту и роли и возвращаются в следующих сессиях. [Обучение](doc/usage/13-learning.md)
+- **Готовые агенты.** `octomind run developer` загружает упакованного агента (промпт, модель, MCP-серверы, разрешения на инструменты) из [tap](doc/integration/04-tap-system.ru.md). Агент — это один файл, `agents/<name>/default.toml`, а его специализации — навыки, которые загружаются, когда ваш запрос им соответствует; приватный tap может добавить варианты вроде `acme:reviewer`. Своих агентов можно опубликовать одним репозиторием.
+- **Длинные сессии без потери нити.** Адаптивное [сжатие](doc/usage/08-compression.ru.md) позволяет долгим задачам идти дальше, не забывая саму задачу и ваши последние сообщения.
+- **Изучает проект по ходу работы.** Через [Besydr](https://besydr.com) ваши исправления и правила становятся уроками: они цитируют ваши слова, привязаны к проекту и роли и возвращаются в следующих сессиях. [Обучение](doc/usage/13-learning.ru.md)
 - **Любая модель, любой бюджет.** Используйте Octomind Cloud или свой ключ (OpenRouter, Anthropic, OpenAI, DeepSeek, Ollama и другие), выбирайте модель для каждой роли и ограничивайте расходы на запрос и на сессию. При превышении бюджета терминальная сессия спрашивает y/N; неинтерактивный запуск останавливается с кодом выхода 75.
 - **Одна конфигурация.** Модели, инструменты, роли, ограждения, бюджеты: всё в TOML, без кода фреймворка.
 
@@ -223,7 +223,7 @@ message = "Review changes before pushing."
 
 Если вы знаете хуки Claude Code: guards — это запреты `PreToolUse`, объявленные в TOML, hooks — это `PostToolUse`, validators — это `Stop`; для типичных случаев скрипты не нужны.
 
-Примеры скриптов для hooks и validators: [руководство по ограждениям](doc/usage/18-guardrails.md).
+Примеры скриптов для hooks и validators: [руководство по ограждениям](doc/usage/18-guardrails.ru.md).
 
 ## Один харнесс, пять интерфейсов
 
@@ -231,28 +231,28 @@ message = "Review changes before pushing."
 
 | Интерфейс | Для чего | Документация |
 |---|---|---|
-| Интерактивный CLI | Повседневная работа в любой области | [Сессии](doc/usage/05-sessions.md) |
-| Неинтерактивный (`--format plain` / `jsonl`) | CI, скрипты, задания по расписанию | [Справочник CLI](doc/reference/01-cli-reference.md) |
-| Демон + `send` | Фоновые агенты, постоянный мониторинг | [Демон и hooks](doc/integration/03-daemon-and-hooks.md) |
-| WebSocket (`octomind server`) | Плагины IDE, дашборды, интеграции | [Сервер WebSocket](doc/integration/01-websocket-server.md) |
-| ACP (`octomind acp`) | Агент внутри Zed, JetBrains, VS Code, Neovim или любого редактора с ACP | [Протокол ACP](doc/integration/02-acp-protocol.md) |
+| Интерактивный CLI | Повседневная работа в любой области | [Сессии](doc/usage/05-sessions.ru.md) |
+| Неинтерактивный (`--format plain` / `jsonl`) | CI, скрипты, задания по расписанию | [Справочник CLI](doc/reference/01-cli-reference.ru.md) |
+| Демон + `send` | Фоновые агенты, постоянный мониторинг | [Демон и hooks](doc/integration/03-daemon-and-hooks.ru.md) |
+| WebSocket (`octomind server`) | Плагины IDE, дашборды, интеграции | [Сервер WebSocket](doc/integration/01-websocket-server.ru.md) |
+| ACP (`octomind acp`) | Агент внутри Zed, JetBrains, VS Code, Neovim или любого редактора с ACP | [Протокол ACP](doc/integration/02-acp-protocol.ru.md) |
 
-Нужны машиночитаемые результаты? Передайте `--schema schema.json`, чтобы ограничить финальный ответ схемой JSON Schema (нужна модель с поддержкой структурированного вывода). См. [Структурированный вывод](doc/usage/11-structured-output.md).
+Нужны машиночитаемые результаты? Передайте `--schema schema.json`, чтобы ограничить финальный ответ схемой JSON Schema (нужна модель с поддержкой структурированного вывода). См. [Структурированный вывод](doc/usage/11-structured-output.ru.md).
 
 ## Возможности
 
 | Возможность | Что вы получаете | Подробнее |
 |---|---|---|
-| **Агенты и tap** | Упакованные агенты с моделью, промптом, MCP-серверами и разрешениями; зависимости их инструментов устанавливаются при первом использовании | [Система tap](doc/integration/04-tap-system.md) |
-| **Роли** | Модель, системный промпт и инструменты для каждой роли | [Роли](doc/usage/06-roles.md) |
-| **Workflows** | Многошаговые конвейеры, у каждого шага своя модель и набор инструментов | [Workflows](doc/usage/09-workflows.md) |
-| **MCP-клиент** | Серверы stdio и Streamable HTTP с OAuth; серверы можно включать и выключать посреди сессии | [Инструменты MCP](doc/usage/07-mcp-tools.md) |
-| **Agent Skills** | Стандартные навыки `SKILL.md` из пространства имён tap текущей сессии, из `.agents/skills/` проекта и из `~/.agents/skills/`, в этом порядке. Активируются по требованию, поэтому контекст остаётся небольшим | [Навыки](doc/usage/15-skills.md) |
-| **Локальные инструменты проекта** | Исполняемые скрипты в `.agents/tools/` автоматически регистрируются как инструменты | [Локальные инструменты](doc/usage/17-local-tools.md) |
-| **Плагины и `AGENTS.md`** | Agent Plugins (`plugin.json` + навыки + `mcp.json`) из tap, `.agents/plugins/` или `~/.config/agents/plugins/`; `AGENTS.md` проекта загружается при старте сессии | [Конфигурация](doc/usage/03-configuration.md) |
-| **Besydr** | Ядро Octomind: отдельная программа с закрытым кодом, пока бесплатная вместе с Octomind, которая планирует, проверяет завершение, сжимает вывод инструментов и хранит уроки по проектам и ролям; Octomind запускает её как плагин, а `enabled = false` выключает | [besydr.com](https://besydr.com), [Как Octomind её запускает](doc/usage/14-supervisor.md), [Обучение](doc/usage/13-learning.md) |
-| **Песочница** | `--sandbox` ограничивает запись рабочим каталогом через Landlock (Linux) или Seatbelt (macOS); ограничение наследуют каждая команда оболочки, MCP-сервер и субагент | [Справочник конфигурации](doc/reference/03-config-reference.md) |
-| **Экономия токенов** | Учёт стоимости с учётом кэша и адаптивное сжатие | [Экономия токенов](doc/usage/16-token-efficiency.md) |
+| **Агенты и tap** | Упакованные агенты с моделью, промптом, MCP-серверами и разрешениями; зависимости их инструментов устанавливаются при первом использовании | [Система tap](doc/integration/04-tap-system.ru.md) |
+| **Роли** | Модель, системный промпт и инструменты для каждой роли | [Роли](doc/usage/06-roles.ru.md) |
+| **Workflows** | Многошаговые конвейеры, у каждого шага своя модель и набор инструментов | [Workflows](doc/usage/09-workflows.ru.md) |
+| **MCP-клиент** | Серверы stdio и Streamable HTTP с OAuth; серверы можно включать и выключать посреди сессии | [Инструменты MCP](doc/usage/07-mcp-tools.ru.md) |
+| **Agent Skills** | Стандартные навыки `SKILL.md` из пространства имён tap текущей сессии, из `.agents/skills/` проекта и из `~/.agents/skills/`, в этом порядке. Активируются по требованию, поэтому контекст остаётся небольшим | [Навыки](doc/usage/15-skills.ru.md) |
+| **Локальные инструменты проекта** | Исполняемые скрипты в `.agents/tools/` автоматически регистрируются как инструменты | [Локальные инструменты](doc/usage/17-local-tools.ru.md) |
+| **Плагины и `AGENTS.md`** | Agent Plugins (`plugin.json` + навыки + `mcp.json`) из tap, `.agents/plugins/` или `~/.config/agents/plugins/`; `AGENTS.md` проекта загружается при старте сессии | [Конфигурация](doc/usage/03-configuration.ru.md) |
+| **Besydr** | Ядро Octomind: отдельная программа с закрытым кодом, пока бесплатная вместе с Octomind, которая планирует, проверяет завершение, сжимает вывод инструментов и хранит уроки по проектам и ролям; Octomind запускает её как плагин, а `enabled = false` выключает | [besydr.com](https://besydr.com), [Как Octomind её запускает](doc/usage/14-supervisor.ru.md), [Обучение](doc/usage/13-learning.ru.md) |
+| **Песочница** | `--sandbox` ограничивает запись рабочим каталогом через Landlock (Linux) или Seatbelt (macOS); ограничение наследуют каждая команда оболочки, MCP-сервер и субагент | [Справочник конфигурации](doc/reference/03-config-reference.ru.md) |
+| **Экономия токенов** | Учёт стоимости с учётом кэша и адаптивное сжатие | [Экономия токенов](doc/usage/16-token-efficiency.ru.md) |
 
 ### Агенты
 
@@ -296,7 +296,7 @@ octomind tap yourteam/my-tap        # на другой машине, после
 export PATH="$HOME/.local/bin:$PATH"
 ```
 
-Для сборки из исходников нужен `protoc`; требования для каждой ОС описаны в [Сборке из исходников](doc/dev/01-building-from-source.md).
+Для сборки из исходников нужен `protoc`; требования для каждой ОС описаны в [Сборке из исходников](doc/dev/01-building-from-source.ru.md).
 
 Проверьте:
 
@@ -324,7 +324,7 @@ name = "anthropic:claude-sonnet-5-5"
 name = "anthropic:claude-haiku-5-5"
 ```
 
-О провайдерах и переопределениях для ролей: [Провайдеры и модели](doc/usage/04-providers.md).
+О провайдерах и переопределениях для ролей: [Провайдеры и модели](doc/usage/04-providers.ru.md).
 
 ## Конфигурация
 
@@ -343,9 +343,9 @@ octomind run -c max_identical_rounds=0
 
 В Unix сначала убедитесь, что запущенный процесс — это Octomind 0.80.2 или новее; старые версии могут завершиться по SIGHUP.
 Затем отправьте `kill -HUP <pid>` работающему `octomind run`, `octomind acp` или `octomind server`, чтобы
-[перечитать конфигурацию без перезапуска](doc/usage/03-configuration.md#reload-a-running-process-unix).
+[перечитать конфигурацию без перезапуска](doc/usage/03-configuration.ru.md#перезагрузка-конфигурации-работающего-процесса-unix).
 
-Полный справочник: [Справочник конфигурации](doc/reference/03-config-reference.md) · [Переменные окружения](doc/reference/04-environment-variables.md).
+Полный справочник: [Справочник конфигурации](doc/reference/03-config-reference.ru.md) · [Переменные окружения](doc/reference/04-environment-variables.ru.md).
 
 ### Команды сессии
 
@@ -359,7 +359,7 @@ octomind run -c max_identical_rounds=0
 | `/done` | Принудительно сжать контекст (с плагином Besydr также запускает извлечение уроков) |
 | `/exit` | Выйти из сессии |
 
-Полный список: [Команды сессии](doc/reference/02-session-commands.md).
+Полный список: [Команды сессии](doc/reference/02-session-commands.ru.md).
 
 ### Телеметрия
 
@@ -371,18 +371,18 @@ export OCTOMIND_TELEMETRY=0    # для следующих команд в эт�
 # или задайте `telemetry = false` в config.toml
 ```
 
-Точный список полей: [Телеметрия](doc/reference/04-environment-variables.md#telemetry).
+Точный список полей: [Телеметрия](doc/reference/04-environment-variables.ru.md#телеметрия).
 
 ## Документация
 
 | Начните здесь | Глубже | Интеграция | Справочник |
 |---|---|---|---|
-| [Установка](doc/usage/01-installation.md) | [Роли](doc/usage/06-roles.md) | [Сервер WebSocket](doc/integration/01-websocket-server.md) | [CLI](doc/reference/01-cli-reference.md) |
-| [Быстрый старт](doc/usage/02-quickstart.md) | [Workflows](doc/usage/09-workflows.md) | [Протокол ACP](doc/integration/02-acp-protocol.md) | [Конфигурация](doc/reference/03-config-reference.md) |
-| [Конфигурация](doc/usage/03-configuration.md) | [Сжатие](doc/usage/08-compression.md) | [Демон и hooks](doc/integration/03-daemon-and-hooks.md) | [Команды сессии](doc/reference/02-session-commands.md) |
-| [Провайдеры и модели](doc/usage/04-providers.md) | [Ограждения](doc/usage/18-guardrails.md) | [Интеграция с редакторами](doc/usage/12-editor-integration.md) | [Переменные окружения](doc/reference/04-environment-variables.md) |
+| [Установка](doc/usage/01-installation.ru.md) | [Роли](doc/usage/06-roles.ru.md) | [Сервер WebSocket](doc/integration/01-websocket-server.ru.md) | [CLI](doc/reference/01-cli-reference.ru.md) |
+| [Быстрый старт](doc/usage/02-quickstart.ru.md) | [Workflows](doc/usage/09-workflows.ru.md) | [Протокол ACP](doc/integration/02-acp-protocol.ru.md) | [Конфигурация](doc/reference/03-config-reference.ru.md) |
+| [Конфигурация](doc/usage/03-configuration.ru.md) | [Сжатие](doc/usage/08-compression.ru.md) | [Демон и hooks](doc/integration/03-daemon-and-hooks.ru.md) | [Команды сессии](doc/reference/02-session-commands.ru.md) |
+| [Провайдеры и модели](doc/usage/04-providers.ru.md) | [Ограждения](doc/usage/18-guardrails.ru.md) | [Интеграция с редакторами](doc/usage/12-editor-integration.ru.md) | [Переменные окружения](doc/reference/04-environment-variables.ru.md) |
 
-Полный указатель: [doc/README.md](doc/README.md) · Онлайн: [octomind.run/docs](https://octomind.run/docs/).
+Полный указатель: [doc/README.md](doc/README.ru.md) · Онлайн: [octomind.run/docs](https://octomind.run/docs/).
 
 ## Участие в разработке
 
@@ -398,7 +398,7 @@ pip install pre-commit && pre-commit install
 make dev    # проверка форматирования, check, Clippy на 4 наборах feature, отладочные тесты
 ```
 
-Коммиты следуют [Conventional Commits](https://www.conventionalcommits.org). Полное руководство, обзор архитектуры и соглашения по коду: [CONTRIBUTING.md](CONTRIBUTING.md) · внутреннее устройство: [Архитектура](doc/dev/02-architecture.md).
+Коммиты следуют [Conventional Commits](https://www.conventionalcommits.org). Полное руководство, обзор архитектуры и соглашения по коду: [CONTRIBUTING.md](CONTRIBUTING.md) · внутреннее устройство: [Архитектура](doc/dev/02-architecture.ru.md).
 
 Участие в сообществе регулируется нашим [кодексом поведения](CODE_OF_CONDUCT.md). Об уязвимостях сообщайте приватно по [политике безопасности](SECURITY.md).
 

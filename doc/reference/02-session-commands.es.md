@@ -1,7 +1,7 @@
 # Referencia de comandos de sesión: comandos de barra dentro de la sesión
 
-Maneja una sesión de CLI o crea un cliente ACP o WebSocket con esta referencia: cada comando de barra, sus argumentos y
-salida, y las diferencias entre transportes.
+Maneja sesiones de CLI o clientes ACP y WebSocket: cada comando de barra, sus argumentos y salida, y las diferencias
+entre transportes.
 
 ## Primeros pasos
 

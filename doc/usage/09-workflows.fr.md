@@ -1,7 +1,7 @@
 # Workflows : workflows d’IA multi-agents à plusieurs étapes
 
-Utilisez des workflows d’agents d’IA pour lancer des tâches répétables à plusieurs étapes depuis des fichiers TOML locaux ou des taps installés, directement depuis votre
-terminal. Ce guide couvre l’exécution séquentielle, parallèle, en boucle, conditionnelle et en graphe pour l’automatisation en CLI.
+Les workflows d’agents d’IA lancent des tâches répétables à plusieurs étapes depuis des TOML locaux ou des taps installés, dans votre terminal. Ce guide couvre
+l’exécution séquentielle, parallèle, en boucle, conditionnelle et en graphe pour l’automatisation en CLI.
 
 ## Pour commencer
 

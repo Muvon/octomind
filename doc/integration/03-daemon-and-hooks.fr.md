@@ -1,7 +1,7 @@
 # Mode démon et hooks webhook : exécuter un agent IA en arrière-plan
 
-Exécutez Octomind comme une session démon persistante qui réagit à des événements externes, avec `octomind send` ou des hooks webhook HTTP
-pour mettre du travail en file. Ce guide s’adresse aux auteurs d’automatisations.
+Exécutez Octomind en session démon persistante qui réagit aux événements externes, avec `octomind send` ou des webhooks HTTP pour mettre
+du travail en file. Ce guide s’adresse aux auteurs d’automatisations.
 
 ## Mode démon
 

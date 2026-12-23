@@ -1,7 +1,7 @@
 # Problemas habituales y solución de errores
 
-Usa estas comprobaciones cuando la instalación, la autenticación, la configuración, las herramientas MCP o las sesiones de Octomind
-no funcionen como esperas. La guía cubre también las restricciones del sandbox y los problemas de arranque de ACP/WebSocket.
+Usa estas comprobaciones cuando fallen la instalación, la autenticación, la configuración, las herramientas MCP o las sesiones de
+Octomind. La guía cubre también las restricciones del sandbox y los problemas de arranque de ACP/WebSocket.
 
 ## Instalación
 

@@ -1,9 +1,6 @@
 # Supervisor: las comprobaciones de finalización, la planificación y las notas de bucle vienen ahora de Besydr
 
-Octomind ya no tiene un supervisor integrado: las comprobaciones de finalización y de llamadas de herramientas, los planes, las notas de bucle y las lecciones vienen
-ahora del plugin Besydr. Hasta la versión 31 de la configuración, ese trabajo, junto con la condensación de salidas largas de herramientas, formaba parte de
-Octomind. **Besydr** es un programa aparte que Octomind ejecuta como plugin. Esta página explica cómo Octomind lista y arranca
-el plugin, qué sigue haciendo Octomind por sí mismo y adónde fueron a parar los ajustes antiguos.
+Octomind ya no trae supervisor: las comprobaciones de finalización y de herramientas, los planes, las notas de bucle y las lecciones vienen de Besydr. Hasta la versión 31 de la configuración, ese trabajo, junto con la condensación de salidas largas de herramientas, formaba parte de Octomind. **Besydr** es un programa aparte que Octomind ejecuta como plugin. Esta página explica cómo Octomind lista y arranca el plugin, qué sigue haciendo Octomind por sí mismo y adónde fueron a parar los ajustes antiguos.
 
 ## Qué es un plugin
 

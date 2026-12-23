@@ -1,7 +1,7 @@
 # Dê à sua equipe um agente de revisão de release reutilizável
 
-Empacote um agente de revisão de release como um tap que a equipe inteira instala, para que toda revisão de release siga uma lista de verificação, com detalhes de rollout
-e rollback incluídos.
+Empacote um agente de revisão de release como um tap que toda a equipe instala, para cada revisão seguir uma só lista,
+com rollout e rollback incluídos.
 
 ## O problema
 

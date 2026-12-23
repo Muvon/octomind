@@ -1,7 +1,7 @@
 # Servidor WebSocket para sesiones remotas de agentes de IA
 
-Usa el servidor WebSocket de Octomind para ejecutar sesiones remotas de agentes de IA desde clientes web, bots y herramientas de automatización mediante tramas
-JSON. Esta guía cubre la configuración del servidor, ejemplos de cliente y la solución de problemas.
+Usa el servidor WebSocket de Octomind para ejecutar sesiones remotas de agentes de IA desde clientes web, bots y automatizaciones con tramas JSON. Esta guía
+cubre la configuración del servidor, ejemplos de cliente y la solución de problemas.
 
 ## Inicio rápido
 

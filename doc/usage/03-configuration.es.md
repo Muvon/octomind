@@ -1,7 +1,7 @@
 # Configuración: modelos, roles y MCP en TOML
 
-Configura en TOML los modelos, roles, herramientas y límites de ejecución de Octomind, incluidas las ubicaciones de archivos, el orden de fusión y las
-anulaciones. Esta guía es para quien mantiene su propia configuración TOML.
+Configura en TOML los modelos, roles, herramientas y límites de ejecución de Octomind, con las ubicaciones de archivos, la fusión y las anulaciones.
+Esta guía es para quien mantiene su propia configuración TOML y necesita conocer el orden de fusión.
 
 ## Crear e inspeccionar la configuración
 

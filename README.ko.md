@@ -69,9 +69,9 @@ Octomind는 Apache 2.0 오픈 소스예요. 기본 설치는 [Besydr](#besydr)�
   <img src="assets/how-it-works-light.svg" width="100%" alt="두 개의 레인. Octomind(오픈 소스)는 에이전트 루프를 실행해요: 프롬프트, 컨텍스트 조립(AGENTS.md와 스킬, 압축), 모델, 도구 루프(가드, MCP 도구, 훅, 반복 중단), 턴 종료, 검증기, 응답. Besydr(비공개 소스, Octomind와 함께 무료, besydr.com)는 그 루프의 다섯 이벤트에 답해요: 프롬프트마다 맞는 교훈과 상시 규칙을 더하고, 도구 전에 호출을 거부할 수 있고, 도구 뒤에 큰 결과를 압축하고 루프 메모를 더하며, 모델이 끝났다고 하면 완료 확인을 실행하고, /done이나 종료 때 이후 세션이 떠올릴 교훈을 배워요">
 </picture>
 
-- **모델이 보는 것**은 도구 라운드마다가 아니라 사용자 메시지마다 한 번 만들어요. `AGENTS.md`, 규칙이 프롬프트와 맞는 스킬(표준 `SKILL.md` 폴더), 그 스킬에 필요한 도구 묶음(필요할 때 자체 MCP 서버를 시작해요)이에요. Besydr는 맞는 과거 교훈 몇 개와 상시 규칙을 더해요. [스킬](doc/usage/15-skills.md) · [학습](doc/usage/13-learning.md)
-- **압축**은 오래된 턴을 요약으로 접고, 요약은 내용으로 주소를 만드는 블록을 인용해요. 원본 메시지는 세션별 보관소에 남고 `recall` 도구가 어떤 블록이든 일반 도구 결과로 그대로 가져와요. 그래서 기록을 다시 쓰지 않고 프롬프트 캐시가 유지돼요. [압축](doc/usage/08-compression.md)
-- **가드, 훅, 검증기**는 결정론적이며 `.agents/guardrails.toml`과 스크립트에 있어요. 모델의 어떤 의견보다 먼저 실행돼요. [가드레일](doc/usage/18-guardrails.md)
+- **모델이 보는 것**은 도구 라운드마다가 아니라 사용자 메시지마다 한 번 만들어요. `AGENTS.md`, 규칙이 프롬프트와 맞는 스킬(표준 `SKILL.md` 폴더), 그 스킬에 필요한 도구 묶음(필요할 때 자체 MCP 서버를 시작해요)이에요. Besydr는 맞는 과거 교훈 몇 개와 상시 규칙을 더해요. [스킬](doc/usage/15-skills.ko.md) · [학습](doc/usage/13-learning.ko.md)
+- **압축**은 오래된 턴을 요약으로 접고, 요약은 내용으로 주소를 만드는 블록을 인용해요. 원본 메시지는 세션별 보관소에 남고 `recall` 도구가 어떤 블록이든 일반 도구 결과로 그대로 가져와요. 그래서 기록을 다시 쓰지 않고 프롬프트 캐시가 유지돼요. [압축](doc/usage/08-compression.ko.md)
+- **가드, 훅, 검증기**는 결정론적이며 `.agents/guardrails.toml`과 스크립트에 있어요. 모델의 어떤 의견보다 먼저 실행돼요. [가드레일](doc/usage/18-guardrails.ko.md)
 - **반복되는 도구 라운드**는 똑같은 라운드가 연속 `max_identical_rounds`번(기본 10) 실행되면 알림과 함께 턴을 끝내요. Besydr가 있든 없든 Octomind가 직접 해요.
 
 ### Besydr
@@ -88,17 +88,17 @@ Octomind는 Besydr를 플러그인으로 실행해요. 루프의 정해진 지�
 | 모델이 끝났다고 할 때 | 여러분의 요청으로 만든 체크리스트에 비추어 작업을 확인해요. 빠진 것이 있으면 에이전트를 다시 작업으로 돌려보내요 |
 | `/done` 또는 세션 종료 | 세션에서 여러분의 말 그대로 교훈을 뽑고, 이후 세션이 맞는 것을 떠올려요 |
 
-Besydr는 `/plan`이 보여 주는 계획도 만들고 진행해요. 새 설정에는 Besydr가 들어 있고 Octomind가 처음 쓸 때 내려받아요. 그 뒤에는 Besydr 서버 하나가 모든 세션을 처리해요. Besydr 없이 단순한 에이전트 루프를 돌리려면 해당 항목에 `enabled = false`를 설정하세요. [Octomind가 Besydr를 실행하는 방식](doc/usage/14-supervisor.md) · [플러그인 프로토콜](doc/integration/05-plugins.md) · [학습](doc/usage/13-learning.md) · [Besydr 문서](https://besydr.com/docs)
+Besydr는 `/plan`이 보여 주는 계획도 만들고 진행해요. 새 설정에는 Besydr가 들어 있고 Octomind가 처음 쓸 때 내려받아요. 그 뒤에는 Besydr 서버 하나가 모든 세션을 처리해요. Besydr 없이 단순한 에이전트 루프를 돌리려면 해당 항목에 `enabled = false`를 설정하세요. [Octomind가 Besydr를 실행하는 방식](doc/usage/14-supervisor.ko.md) · [플러그인 프로토콜](doc/integration/05-plugins.ko.md) · [학습](doc/usage/13-learning.ko.md) · [Besydr 문서](https://besydr.com/docs)
 
 ## Octomind를 쓰는 이유
 
 자리를 비운 뒤에도 계속되는 작업을 위해 만들었어요.
 
-- **승인 팝업이 아니라 코드로 쓰는 정책.** 결정론적 [가드레일](doc/usage/18-guardrails.md)(호출 전 가드, 결과 후 훅, 턴 후 검증기)은 TOML과 스크립트에 있어서 CI, 데몬, 예약 실행에서도 작동해요.
+- **승인 팝업이 아니라 코드로 쓰는 정책.** 결정론적 [가드레일](doc/usage/18-guardrails.ko.md)(호출 전 가드, 결과 후 훅, 턴 후 검증기)은 TOML과 스크립트에 있어서 CI, 데몬, 예약 실행에서도 작동해요.
 - **공개 벤치마크.** 작업, 라운드별 기록, 재현 안내는 [벤치마크](#벤치마크)에 링크해 뒀어요.
-- **바로 쓰는 에이전트.** `octomind run developer`는 [tap](doc/integration/04-tap-system.md)에서 패키지된 에이전트(프롬프트, 모델, MCP 서버, 도구 권한)를 가져와요. 에이전트는 파일 하나, `agents/<name>/default.toml`이고, 전문 분야는 요청이 맞을 때 로드되는 스킬이에요. 비공개 tap에는 `acme:reviewer` 같은 변형을 추가할 수 있어요. 저장소 하나로 직접 게시하세요.
-- **흐려지지 않는 세션.** 적응형 [압축](doc/usage/08-compression.md)은 작업이나 최근 메시지를 잊지 않으면서 긴 작업을 계속 이어 가요.
-- **일하면서 프로젝트를 배워요.** [Besydr](https://besydr.com)를 통해, 여러분이 바로잡은 것과 말한 규칙이 여러분의 말을 인용한 교훈이 되어 프로젝트와 역할 범위에 저장되고, 이후 세션에서 다시 나와요. [학습](doc/usage/13-learning.md)
+- **바로 쓰는 에이전트.** `octomind run developer`는 [tap](doc/integration/04-tap-system.ko.md)에서 패키지된 에이전트(프롬프트, 모델, MCP 서버, 도구 권한)를 가져와요. 에이전트는 파일 하나, `agents/<name>/default.toml`이고, 전문 분야는 요청이 맞을 때 로드되는 스킬이에요. 비공개 tap에는 `acme:reviewer` 같은 변형을 추가할 수 있어요. 저장소 하나로 직접 게시하세요.
+- **흐려지지 않는 세션.** 적응형 [압축](doc/usage/08-compression.ko.md)은 작업이나 최근 메시지를 잊지 않으면서 긴 작업을 계속 이어 가요.
+- **일하면서 프로젝트를 배워요.** [Besydr](https://besydr.com)를 통해, 여러분이 바로잡은 것과 말한 규칙이 여러분의 말을 인용한 교훈이 되어 프로젝트와 역할 범위에 저장되고, 이후 세션에서 다시 나와요. [학습](doc/usage/13-learning.ko.md)
 - **어떤 모델이든, 어떤 예산이든.** Octomind Cloud나 직접 발급한 키(OpenRouter, Anthropic, OpenAI, DeepSeek, Ollama 등)를 쓰고, 역할마다 모델을 고르고, 요청별·세션별 지출 상한을 둘 수 있어요. 예산을 넘으면 터미널 세션은 y/N을 묻고, 비대화형 실행은 종료 코드 75로 멈춰요.
 - **설정 하나.** 모델, 도구, 역할, 가드레일, 예산이 모두 TOML이며 프레임워크 코드는 없어요.
 
@@ -223,7 +223,7 @@ message = "Review changes before pushing."
 
 Claude Code 훅을 안다면, 가드는 TOML로 선언하는 `PreToolUse` 거부, 훅은 `PostToolUse`, 검증기는 `Stop`이에요. 흔한 경우에는 스크립트가 필요 없어요.
 
-훅과 검증기 스크립트 예시: [가드레일 안내](doc/usage/18-guardrails.md).
+훅과 검증기 스크립트 예시: [가드레일 안내](doc/usage/18-guardrails.ko.md).
 
 ## 하나의 하네스, 다섯 가지 인터페이스
 
@@ -231,28 +231,28 @@ Claude Code 훅을 안다면, 가드는 TOML로 선언하는 `PreToolUse` 거부
 
 | 인터페이스 | 용도 | 문서 |
 |---|---|---|
-| 대화형 CLI | 모든 분야의 일상 작업 | [세션](doc/usage/05-sessions.md) |
-| 비대화형(`--format plain` / `jsonl`) | CI, 스크립트, 예약 작업 | [CLI 레퍼런스](doc/reference/01-cli-reference.md) |
-| 데몬 + `send` | 백그라운드 에이전트, 지속 모니터링 | [데몬과 훅](doc/integration/03-daemon-and-hooks.md) |
-| WebSocket(`octomind server`) | IDE 플러그인, 대시보드, 연동 | [WebSocket 서버](doc/integration/01-websocket-server.md) |
-| ACP(`octomind acp`) | Zed, JetBrains, VS Code, Neovim 등 ACP 에디터 안의 에이전트 | [ACP 프로토콜](doc/integration/02-acp-protocol.md) |
+| 대화형 CLI | 모든 분야의 일상 작업 | [세션](doc/usage/05-sessions.ko.md) |
+| 비대화형(`--format plain` / `jsonl`) | CI, 스크립트, 예약 작업 | [CLI 레퍼런스](doc/reference/01-cli-reference.ko.md) |
+| 데몬 + `send` | 백그라운드 에이전트, 지속 모니터링 | [데몬과 훅](doc/integration/03-daemon-and-hooks.ko.md) |
+| WebSocket(`octomind server`) | IDE 플러그인, 대시보드, 연동 | [WebSocket 서버](doc/integration/01-websocket-server.ko.md) |
+| ACP(`octomind acp`) | Zed, JetBrains, VS Code, Neovim 등 ACP 에디터 안의 에이전트 | [ACP 프로토콜](doc/integration/02-acp-protocol.ko.md) |
 
-기계가 읽을 결과가 필요한가요? `--schema schema.json`을 넘기면 최종 응답을 JSON Schema로 제한해요(구조화 출력을 지원하는 모델이 필요해요). [구조화 출력](doc/usage/11-structured-output.md)을 참고하세요.
+기계가 읽을 결과가 필요한가요? `--schema schema.json`을 넘기면 최종 응답을 JSON Schema로 제한해요(구조화 출력을 지원하는 모델이 필요해요). [구조화 출력](doc/usage/11-structured-output.ko.md)을 참고하세요.
 
 ## 기능
 
 | 기능 | 얻는 것 | 더 알아보기 |
 |---|---|---|
-| **에이전트와 tap** | 모델, 프롬프트, MCP 서버, 권한이 묶인 에이전트. 도구 의존성은 처음 쓸 때 설치해요 | [tap 시스템](doc/integration/04-tap-system.md) |
-| **역할** | 역할별 모델, 시스템 프롬프트, 도구 | [역할](doc/usage/06-roles.md) |
-| **워크플로** | 여러 단계의 파이프라인. 단계마다 모델과 도구 모음이 따로 있어요 | [워크플로](doc/usage/09-workflows.md) |
-| **MCP 클라이언트** | stdio와 Streamable HTTP 서버, OAuth 지원. 세션 중에 서버를 켜고 끌 수 있어요 | [MCP 도구](doc/usage/07-mcp-tools.md) |
-| **Agent Skills** | 표준 `SKILL.md` 스킬. 세션의 tap 네임스페이스, 프로젝트 `.agents/skills/`, `~/.agents/skills/` 순서로 읽어요. 필요할 때 활성화되므로 컨텍스트가 작게 유지돼요 | [스킬](doc/usage/15-skills.md) |
-| **로컬 프로젝트 도구** | `.agents/tools/`의 실행 가능한 스크립트는 자동으로 도구로 등록돼요 | [로컬 도구](doc/usage/17-local-tools.md) |
-| **플러그인과 `AGENTS.md`** | tap, `.agents/plugins/`, `~/.config/agents/plugins/`의 Agent Plugins(`plugin.json` + 스킬 + `mcp.json`). 프로젝트 `AGENTS.md`는 세션 시작 때 로드돼요 | [설정](doc/usage/03-configuration.md) |
-| **Besydr** | Octomind의 핵심. 지금까지는 Octomind와 함께 무료인 별도의 비공개 소스 프로그램으로, 계획하고 완료를 확인하고 도구 출력을 압축하며 프로젝트와 역할별로 교훈을 보관해요. Octomind는 플러그인으로 실행하고 `enabled = false`로 끌 수 있어요 | [besydr.com](https://besydr.com), [Octomind가 Besydr를 실행하는 방식](doc/usage/14-supervisor.md), [학습](doc/usage/13-learning.md) |
-| **샌드박스** | `--sandbox`는 Landlock(Linux)이나 Seatbelt(macOS)로 쓰기를 작업 디렉터리에 제한하며, 모든 셸, MCP 서버, 하위 에이전트가 물려받아요 | [설정 레퍼런스](doc/reference/03-config-reference.md) |
-| **토큰 효율** | 캐시를 고려한 비용 계산과 적응형 압축 | [토큰 효율](doc/usage/16-token-efficiency.md) |
+| **에이전트와 tap** | 모델, 프롬프트, MCP 서버, 권한이 묶인 에이전트. 도구 의존성은 처음 쓸 때 설치해요 | [tap 시스템](doc/integration/04-tap-system.ko.md) |
+| **역할** | 역할별 모델, 시스템 프롬프트, 도구 | [역할](doc/usage/06-roles.ko.md) |
+| **워크플로** | 여러 단계의 파이프라인. 단계마다 모델과 도구 모음이 따로 있어요 | [워크플로](doc/usage/09-workflows.ko.md) |
+| **MCP 클라이언트** | stdio와 Streamable HTTP 서버, OAuth 지원. 세션 중에 서버를 켜고 끌 수 있어요 | [MCP 도구](doc/usage/07-mcp-tools.ko.md) |
+| **Agent Skills** | 표준 `SKILL.md` 스킬. 세션의 tap 네임스페이스, 프로젝트 `.agents/skills/`, `~/.agents/skills/` 순서로 읽어요. 필요할 때 활성화되므로 컨텍스트가 작게 유지돼요 | [스킬](doc/usage/15-skills.ko.md) |
+| **로컬 프로젝트 도구** | `.agents/tools/`의 실행 가능한 스크립트는 자동으로 도구로 등록돼요 | [로컬 도구](doc/usage/17-local-tools.ko.md) |
+| **플러그인과 `AGENTS.md`** | tap, `.agents/plugins/`, `~/.config/agents/plugins/`의 Agent Plugins(`plugin.json` + 스킬 + `mcp.json`). 프로젝트 `AGENTS.md`는 세션 시작 때 로드돼요 | [설정](doc/usage/03-configuration.ko.md) |
+| **Besydr** | Octomind의 핵심. 지금까지는 Octomind와 함께 무료인 별도의 비공개 소스 프로그램으로, 계획하고 완료를 확인하고 도구 출력을 압축하며 프로젝트와 역할별로 교훈을 보관해요. Octomind는 플러그인으로 실행하고 `enabled = false`로 끌 수 있어요 | [besydr.com](https://besydr.com), [Octomind가 Besydr를 실행하는 방식](doc/usage/14-supervisor.ko.md), [학습](doc/usage/13-learning.ko.md) |
+| **샌드박스** | `--sandbox`는 Landlock(Linux)이나 Seatbelt(macOS)로 쓰기를 작업 디렉터리에 제한하며, 모든 셸, MCP 서버, 하위 에이전트가 물려받아요 | [설정 레퍼런스](doc/reference/03-config-reference.ko.md) |
+| **토큰 효율** | 캐시를 고려한 비용 계산과 적응형 압축 | [토큰 효율](doc/usage/16-token-efficiency.ko.md) |
 
 ### 에이전트
 
@@ -296,7 +296,7 @@ octomind tap yourteam/my-tap        # GitHub에 게시한 뒤 다른 컴퓨터�
 export PATH="$HOME/.local/bin:$PATH"
 ```
 
-소스에서 빌드하려면 `protoc`이 필요해요. OS별 준비 사항은 [소스에서 빌드하기](doc/dev/01-building-from-source.md)를 참고하세요.
+소스에서 빌드하려면 `protoc`이 필요해요. OS별 준비 사항은 [소스에서 빌드하기](doc/dev/01-building-from-source.ko.md)를 참고하세요.
 
 확인하세요.
 
@@ -324,7 +324,7 @@ name = "anthropic:claude-sonnet-5-5"
 name = "anthropic:claude-haiku-5-5"
 ```
 
-제공업체 상세 정보와 역할별 재정의: [제공업체와 모델](doc/usage/04-providers.md).
+제공업체 상세 정보와 역할별 재정의: [제공업체와 모델](doc/usage/04-providers.ko.md).
 
 ## 설정
 
@@ -343,9 +343,9 @@ octomind run -c max_identical_rounds=0
 
 Unix에서는 실행 중인 프로세스가 Octomind 0.80.2 이상인지 확인하세요. 이전 버전은 SIGHUP에 종료될 수 있어요.
 그런 다음 실행 중인 `octomind run`, `octomind acp`, `octomind server`에 `kill -HUP <pid>`를 보내면
-[다시 시작하지 않고 설정을 다시 불러와요](doc/usage/03-configuration.md#reload-a-running-process-unix).
+[다시 시작하지 않고 설정을 다시 불러와요](doc/usage/03-configuration.ko.md#실행-중인-프로세스-다시-로드unix).
 
-전체 레퍼런스: [설정 레퍼런스](doc/reference/03-config-reference.md) · [환경 변수](doc/reference/04-environment-variables.md).
+전체 레퍼런스: [설정 레퍼런스](doc/reference/03-config-reference.ko.md) · [환경 변수](doc/reference/04-environment-variables.ko.md).
 
 ### 세션 명령
 
@@ -359,7 +359,7 @@ Unix에서는 실행 중인 프로세스가 Octomind 0.80.2 이상인지 확인�
 | `/done` | 컨텍스트 압축 강제 실행(Besydr 플러그인이 있으면 교훈 추출도 시작) |
 | `/exit` | 세션 종료 |
 
-전체 목록: [세션 명령](doc/reference/02-session-commands.md).
+전체 목록: [세션 명령](doc/reference/02-session-commands.ko.md).
 
 ### 텔레메트리
 
@@ -371,18 +371,18 @@ export OCTOMIND_TELEMETRY=0    # 이 셸의 이후 명령에 적용
 # 또는 config.toml에 `telemetry = false` 설정
 ```
 
-정확한 항목 목록: [텔레메트리](doc/reference/04-environment-variables.md#telemetry).
+정확한 항목 목록: [텔레메트리](doc/reference/04-environment-variables.ko.md#텔레메트리).
 
 ## 문서
 
 | 시작하기 | 더 깊이 | 연동 | 레퍼런스 |
 |---|---|---|---|
-| [설치](doc/usage/01-installation.md) | [역할](doc/usage/06-roles.md) | [WebSocket 서버](doc/integration/01-websocket-server.md) | [CLI](doc/reference/01-cli-reference.md) |
-| [빠른 시작](doc/usage/02-quickstart.md) | [워크플로](doc/usage/09-workflows.md) | [ACP 프로토콜](doc/integration/02-acp-protocol.md) | [설정](doc/reference/03-config-reference.md) |
-| [설정](doc/usage/03-configuration.md) | [압축](doc/usage/08-compression.md) | [데몬과 훅](doc/integration/03-daemon-and-hooks.md) | [세션 명령](doc/reference/02-session-commands.md) |
-| [제공업체와 모델](doc/usage/04-providers.md) | [가드레일](doc/usage/18-guardrails.md) | [에디터 연동](doc/usage/12-editor-integration.md) | [환경 변수](doc/reference/04-environment-variables.md) |
+| [설치](doc/usage/01-installation.ko.md) | [역할](doc/usage/06-roles.ko.md) | [WebSocket 서버](doc/integration/01-websocket-server.ko.md) | [CLI](doc/reference/01-cli-reference.ko.md) |
+| [빠른 시작](doc/usage/02-quickstart.ko.md) | [워크플로](doc/usage/09-workflows.ko.md) | [ACP 프로토콜](doc/integration/02-acp-protocol.ko.md) | [설정](doc/reference/03-config-reference.ko.md) |
+| [설정](doc/usage/03-configuration.ko.md) | [압축](doc/usage/08-compression.ko.md) | [데몬과 훅](doc/integration/03-daemon-and-hooks.ko.md) | [세션 명령](doc/reference/02-session-commands.ko.md) |
+| [제공업체와 모델](doc/usage/04-providers.ko.md) | [가드레일](doc/usage/18-guardrails.ko.md) | [에디터 연동](doc/usage/12-editor-integration.ko.md) | [환경 변수](doc/reference/04-environment-variables.ko.md) |
 
-전체 색인: [doc/README.md](doc/README.md) · 온라인: [octomind.run/docs](https://octomind.run/docs/).
+전체 색인: [doc/README.md](doc/README.ko.md) · 온라인: [octomind.run/docs](https://octomind.run/docs/).
 
 ## 기여하기
 
@@ -398,7 +398,7 @@ pip install pre-commit && pre-commit install
 make dev    # fmt 검사, check, 4가지 feature 조합의 Clippy, 디버그 테스트
 ```
 
-커밋은 [Conventional Commits](https://www.conventionalcommits.org)를 따라요. 전체 안내, 아키텍처 개요, 코드 규칙: [CONTRIBUTING.md](CONTRIBUTING.md) · 내부 구조: [아키텍처](doc/dev/02-architecture.md).
+커밋은 [Conventional Commits](https://www.conventionalcommits.org)를 따라요. 전체 안내, 아키텍처 개요, 코드 규칙: [CONTRIBUTING.md](CONTRIBUTING.md) · 내부 구조: [아키텍처](doc/dev/02-architecture.ko.md).
 
 커뮤니티 참여는 [행동 강령](CODE_OF_CONDUCT.md)을 따라요. 취약점은 [보안 정책](SECURITY.md)에 따라 비공개로 신고하세요.
 

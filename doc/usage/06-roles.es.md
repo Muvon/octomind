@@ -1,7 +1,7 @@
 # Roles y permisos de herramientas para agentes de IA
 
-Configura roles para elegir los prompts de sistema, ajustes de modelo y concesiones de herramientas de un agente de IA, y para comprobar los permisos
-efectivos. Esta guía es para quien crea roles locales o inspecciona los permisos efectivos de un agente de tap.
+Configura roles para elegir prompts de sistema, ajustes de modelo y herramientas de un agente de IA, y para comprobar los permisos efectivos. Esta
+guía es para quien crea roles locales, define concesiones de herramientas o inspecciona los permisos efectivos de un agente de tap.
 
 ## Cómo funcionan los roles
 

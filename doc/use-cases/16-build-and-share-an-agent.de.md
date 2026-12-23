@@ -1,7 +1,6 @@
 # Deinem Team einen wiederverwendbaren Release-Review-Agenten geben
 
-Verpacke einen Release-Review-Agenten als Tap, den dein ganzes Team installiert, damit jedes Release-Review dieselbe Checkliste samt Rollout- und
-Rollback-Details abarbeitet.
+Verpacke einen Release-Review-Agenten als Tap für dein ganzes Team, damit jedes Review dieselbe Checkliste samt Rollout und Rollback abarbeitet.
 
 ## Das Problem
 

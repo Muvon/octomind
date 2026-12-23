@@ -1,7 +1,7 @@
 # Tâches d’agent IA planifiées et messages programmés
 
-Utilisez l’outil intégré `schedule` ou la commande `/schedule` pour des rappels, des vérifications périodiques et du travail de suivi dans une session
-en cours. Ce guide couvre la planification interactive, le fonctionnement en démon et la reprise des planifications enregistrées.
+L’outil intégré `schedule` ou la commande `/schedule` gère rappels, vérifications périodiques et travail de suivi dans une session en cours. Ce guide
+couvre la planification interactive, le fonctionnement en démon et la reprise des planifications enregistrées.
 
 ## Pour commencer
 

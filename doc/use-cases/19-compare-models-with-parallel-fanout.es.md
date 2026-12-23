@@ -1,7 +1,7 @@
 # Pedir una segunda opinión antes de aceptar un cambio arriesgado
 
-Ejecuta en paralelo revisiones de modelos independientes y combínalas en una comparación que mantenga visibles los desacuerdos antes de un
-cambio arriesgado.
+Ejecuta revisiones de modelos independientes en paralelo y combínalas en una comparación que muestre los desacuerdos antes de un cambio
+arriesgado.
 
 ## El problema
 

@@ -1,7 +1,7 @@
 # Referenz der Sitzungsbefehle: Slash-Befehle in der Sitzung
 
-Bediene eine CLI-Sitzung oder baue einen ACP- bzw. WebSocket-Client mit dieser Referenz: jeder Slash-Befehl, seine Argumente und
-Ausgabe und die Unterschiede zwischen den Transporten.
+Bediene eine CLI-Sitzung oder baue einen ACP/WebSocket-Client mit dieser Referenz: Slash-Befehle, ihre Argumente und
+Ausgabe, Unterschiede der Transporte.
 
 ## Loslegen
 

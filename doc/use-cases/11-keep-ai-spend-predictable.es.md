@@ -1,7 +1,7 @@
 # Poner puntos de control de gasto en cada tarea
 
-Define puntos de control de gasto por petición y por sesión en cada tarea para que todas las tareas de agente tengan un costo visible y
-predecible en Octomind.
+Define puntos de control de gasto por petición y por sesión para que cada tarea de agente tenga un costo visible y predecible en
+Octomind.
 
 ## El problema
 

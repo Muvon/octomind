@@ -1,7 +1,7 @@
 # Revisión de código automática con IA en tuberías de CI/CD
 
-Usa esta guía para añadir revisiones de Octomind a una tubería de CI. Cubre prompts por stdin, resultados de revisión estructurados y un control
-en shell para las pull requests.
+Usa esta guía para añadir revisiones de Octomind a una tubería de CI. Cubre prompts por stdin, resultados estructurados y un control en shell de
+PR.
 
 ## Primeros pasos
 

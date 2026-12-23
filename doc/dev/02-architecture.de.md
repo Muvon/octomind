@@ -1,7 +1,7 @@
 # Architektur der Octomind-Laufzeit für KI-Agenten
 
-Nutze diese Anleitung für Mitwirkende, um eine Anfrage in der Octomind-Laufzeit von der CLI-Konfiguration über Sitzungen, MCP-Tools
-und Überwachung zu verfolgen. Sie zeigt die Grenzen der Laufzeit, die du beim Ändern von Code bewahren musst.
+Verfolge als Mitwirkender eine Anfrage von der CLI-Konfiguration über Sitzungen, MCP-Tools und Überwachung in der Octomind-Laufzeit.
+Diese Anleitung zeigt die Grenzen der Laufzeit, die du beim Ändern von Code bewahren musst.
 
 ## Einstiegspunkte und Sitzungsaufbau
 

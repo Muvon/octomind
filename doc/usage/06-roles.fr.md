@@ -1,7 +1,7 @@
 # Rôles et permissions d’outils pour les agents IA
 
-Configurez des rôles pour choisir les prompts système, les réglages de modèle et les attributions d’outils d’un agent IA, et pour vérifier les
-permissions effectives. Ce guide s’adresse aux utilisateurs qui créent des rôles locaux ou examinent les permissions effectives d’un agent de tap.
+Configurez des rôles pour choisir les prompts système, réglages de modèle et outils d’un agent IA, et vérifier les permissions effectives des
+outils. Ce guide s’adresse aux utilisateurs qui créent des rôles locaux ou examinent les permissions effectives d’un agent de tap.
 
 ## Comment fonctionnent les rôles
 

@@ -1,7 +1,7 @@
 # Referencia de la CLI: comandos, opciones y parámetros de Octomind
 
-Lanza sesiones, configura Octomind y automatiza flujos desde tu shell. Esta referencia cubre todos los comandos, opciones
-y argumentos, incluidos los ocultos.
+Lanza sesiones, configura Octomind y automatiza flujos desde tu shell. Esta referencia cubre cada comando, opción y
+argumento, incluidos los ocultos.
 
 ## Sinopsis
 

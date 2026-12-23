@@ -1,7 +1,7 @@
 # Deixe o agente rodar as verificações do projeto do jeito certo
 
-Exponha scripts do projeto como ferramentas locais tipadas, para que agentes de programação com IA rodem os comandos certos de build, teste e release no
-seu repositório.
+Exponha scripts do projeto como ferramentas locais tipadas: agentes de código com IA passam a rodar o build, os testes
+e o release certos no repositório.
 
 ## O problema
 

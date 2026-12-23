@@ -1,8 +1,8 @@
 # Hooks propios: scripts de webhooks para un agente de IA
 
-Usa escuchadores HTTP respaldados por scripts para convertir eventos externos en mensajes para una sesión de Octomind en marcha mediante
-hooks de webhook propios. Esta guía es para quien construye integraciones propias y cubre la preparación, los scripts ejecutables, los
-metadatos de petición y la solución de problemas.
+Usa escuchadores HTTP con scripts para convertir eventos externos en mensajes para una sesión de Octomind en marcha mediante webhooks
+propios. Esta guía es para quien construye integraciones propias con hooks de webhook y cubre la preparación, los scripts ejecutables,
+los metadatos de petición y la solución de problemas.
 
 > **`[[hooks]]` frente a `[[hook]]`: dos sistemas distintos.** Este documento trata los **hooks de webhook HTTP** (`[[hooks]]`, en plural, en
 > la configuración principal): una petición POST externa ejecuta tu script y, con **salida 0 y stdout no vacío**, la salida se

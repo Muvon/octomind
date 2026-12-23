@@ -1,7 +1,7 @@
 # Serveurs MCP dynamiques : ajouter des serveurs MCP à l’exécution
 
-Utilisez l’outil intégré `mcp` pour connecter et gérer des serveurs d’outils MCP pendant une session en cours, quand il vous faut des outils
-supplémentaires en pleine tâche. Ce guide s’adresse à ceux qui veulent décider quelles connexions garder pour les sessions futures.
+L’outil intégré `mcp` connecte et gère des serveurs d’outils MCP pendant une session en cours, quand il vous faut plus d’outils en pleine
+tâche. Ce guide s’adresse à ceux qui veulent décider quelles connexions garder pour les sessions futures.
 
 ## Pour commencer
 

@@ -1,7 +1,7 @@
 # Servidores MCP dinâmicos: adicione servidores MCP em tempo de execução
 
-Use a ferramenta embutida `mcp` para conectar e gerenciar servidores de ferramentas MCP durante uma sessão ativa, quando precisar de mais ferramentas
-no meio da tarefa. Este guia é para quem quer decidir quais conexões manter em sessões futuras.
+Use a ferramenta embutida `mcp` para conectar e gerenciar servidores de ferramentas MCP numa sessão ativa quando
+faltarem ferramentas no meio da tarefa. Este guia é para quem quer decidir quais conexões manter em sessões futuras.
 
 ## Primeiros passos
 

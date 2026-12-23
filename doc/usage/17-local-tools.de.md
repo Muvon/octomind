@@ -1,7 +1,7 @@
 # Lokale Tools: Projektskripte zu MCP-Tools machen
 
-Mit lokalen Tools bietest du Projektskripte als MCP-Aktionen an, ohne eine MCP-Serverkonfiguration. Die Anleitung behandelt Skript-Header, Ein-
-und Ausgaben, die Entdeckung und den Umgang mit Fehlern.
+Mit lokalen Tools bietest du Projektskripte als MCP-Aktionen an, ohne eine MCP-Serverkonfiguration, samt Skript-Headern, Ein- und
+Ausgaben. Die Anleitung behandelt auch die Entdeckung und den Umgang mit Fehlern.
 
 ## Schnellstart
 

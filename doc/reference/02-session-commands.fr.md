@@ -1,7 +1,7 @@
 # Référence des commandes de session : les commandes slash
 
-Pilotez une session CLI ou construisez un client ACP ou WebSocket avec cette référence : chaque commande slash, ses arguments et sa
-sortie, et les différences entre transports.
+Pilotez une session CLI ou créez un client ACP ou WebSocket : chaque commande slash, ses arguments et sa sortie, et les différences
+de transport.
 
 ## Pour commencer
 

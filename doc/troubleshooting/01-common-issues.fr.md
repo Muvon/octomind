@@ -1,7 +1,7 @@
 # Problèmes courants et dépannage
 
-Utilisez ces vérifications quand l’installation, l’authentification, la configuration, les outils MCP ou les sessions d’Octomind ne
-fonctionnent pas comme prévu. Ce guide couvre aussi les restrictions du bac à sable et les problèmes de démarrage ACP/WebSocket.
+Dépannez Octomind quand l’installation, l’authentification, la configuration, les outils MCP ou les sessions ne fonctionnent pas
+comme prévu. Ce guide couvre aussi les restrictions du bac à sable et les problèmes de démarrage ACP/WebSocket.
 
 ## Installation
 

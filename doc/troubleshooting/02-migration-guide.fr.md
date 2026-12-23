@@ -1,7 +1,7 @@
 # Guide de migration : mettre à niveau Octomind et sa configuration
 
-Utilisez ce guide pour mettre à niveau une installation Octomind existante ou porter une configuration écrite à la main vers le schéma actuel de
-configuration, la version 32. Il couvre les changements de configuration des modèles et des outils, et la récupération quand une mise à niveau ne charge pas.
+Mettez à niveau une installation Octomind ou portez une configuration écrite à la main vers le schéma actuel de configuration, la version 32. Ce guide couvre
+les changements de configuration des modèles et des outils, et la récupération quand une mise à niveau ne charge pas.
 
 ## Sauvegarder et mettre à niveau
 

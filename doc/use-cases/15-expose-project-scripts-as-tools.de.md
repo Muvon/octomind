@@ -1,6 +1,6 @@
 # Den Agenten deine Projektprüfungen richtig ausführen lassen
 
-Biete Projektskripte als typisierte lokale Tools an, damit KI-Coding-Agenten in deinem Repository die richtigen Build-, Test- und Release-Befehle
+Biete Projektskripte als typisierte lokale Tools an, damit KI-Coding-Agenten in deinem Repository die richtigen Builds, Tests und Releases
 ausführen.
 
 ## Das Problem

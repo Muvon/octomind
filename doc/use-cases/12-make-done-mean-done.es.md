@@ -1,7 +1,6 @@
 # Comprobar el resultado antes de aceptar un «hecho»
 
-Prepara una revisión de finalización y comprobaciones ejecutables para que «hecho» signifique que el cambio pedido funciona de verdad antes de aceptar el
-resultado del agente.
+Configura una revisión final y comprobaciones ejecutables para que «hecho» signifique que el cambio pedido funciona antes de aceptar el resultado.
 
 ## El problema
 

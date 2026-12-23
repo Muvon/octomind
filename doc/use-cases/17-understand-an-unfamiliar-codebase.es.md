@@ -1,6 +1,6 @@
 # Construir un mapa con fuentes de un código desconocido
 
-Construye un mapa de un código desconocido respaldado por las fuentes, desde los puntos de entrada y la propiedad del estado hasta las pruebas y una ruta de ejecución.
+Construye un mapa fiel a las fuentes de un código desconocido: puntos de entrada, propiedad del estado, pruebas y una ruta de ejecución.
 
 ## El problema
 

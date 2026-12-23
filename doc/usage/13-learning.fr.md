@@ -1,8 +1,8 @@
 # Apprentissage entre sessions : la mémoire de l’agent d’une session à l’autre
 
-L’apprentissage entre sessions conserve sous forme de leçons les corrections et règles que vous donnez à un agent, et ajoute à son contexte
-celles qui conviennent à une demande ultérieure. Octomind ne le fait plus lui-même. Le plugin Besydr
-s’en charge. Cette page explique comment l’obtenir, comment le désactiver et où sont passés les paramètres.
+L’apprentissage entre sessions garde vos corrections et règles sous forme de leçons et ajoute au contexte celles qui servent une demande
+ultérieure. Octomind ne le fait plus lui-même. Le plugin Besydr s’en charge. Cette page explique comment l’obtenir, comment le désactiver
+et où sont passés les paramètres.
 
 ## D’où il vient
 

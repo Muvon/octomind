@@ -1,7 +1,7 @@
 # Lernen über Sitzungen: Agentengedächtnis zwischen Sitzungen
 
-Das sitzungsübergreifende Lernen speichert deine Korrekturen und Regeln für einen Agenten als Lehren und fügt die passenden einer späteren Anfrage
-in den Kontext ein. Octomind macht das nicht mehr selbst. Das Plugin Besydr liefert es. Diese Seite sagt, wie du es bekommst, wie du es abschaltest
+Sitzungsübergreifendes Lernen speichert deine Korrekturen und Regeln für einen Agenten als Lehren und fügt passende dem Kontext
+späterer Anfragen hinzu. Octomind macht das nicht mehr selbst. Das Plugin Besydr liefert es. Diese Seite sagt, wie du es bekommst, wie du es abschaltest
 und wohin die Einstellungen gingen.
 
 ## Woher es kommt

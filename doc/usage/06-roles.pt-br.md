@@ -1,7 +1,8 @@
 # Papéis e permissões de ferramentas para agentes de IA
 
-Configure papéis para escolher prompts de sistema, configurações de modelo e concessões de ferramentas de um agente de IA, e confira as permissões
-efetivas. Este guia é para quem cria papéis locais ou inspeciona as permissões efetivas de um agente de tap.
+Configure papéis para escolher prompts de sistema, modelos e concessões de ferramentas de um agente de IA, e confira
+as permissões efetivas. Este guia é para quem cria papéis locais ou inspeciona as permissões efetivas de um agente de
+tap.
 
 ## Como os papéis funcionam
 

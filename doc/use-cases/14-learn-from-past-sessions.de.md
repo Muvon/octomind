@@ -1,7 +1,7 @@
 # Projektkorrekturen in die nächste Sitzung mitnehmen
 
 Speichere Projektkorrekturen als dauerhafte Lehren, die das Besydr-Plugin automatisch zu verwandter Arbeit in späteren
-Coding-Agent-Sitzungen von Octomind hinzufügt. Eine neue Konfiguration führt Besydr standardmäßig auf.
+Octomind-Coding-Sitzungen hinzufügt. Eine neue Konfiguration führt Besydr standardmäßig auf.
 
 ## Das Problem
 

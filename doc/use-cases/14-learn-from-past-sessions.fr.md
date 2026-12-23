@@ -1,7 +1,7 @@
 # Reporter les corrections d’un projet dans la session suivante
 
-Enregistrez les corrections d’un projet sous forme de leçons durables que le plugin Besydr ajoute automatiquement au travail
-connexe dans les futures sessions de l’agent de code Octomind. Une nouvelle configuration liste Besydr par défaut.
+Gardez les corrections d’un projet comme leçons durables que le plugin Besydr ajoute seul au travail connexe des futures sessions de code Octomind. Une nouvelle configuration liste Besydr par
+défaut.
 
 ## Le problème
 

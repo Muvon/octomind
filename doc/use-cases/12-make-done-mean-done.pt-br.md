@@ -1,7 +1,7 @@
 # Confira o resultado antes de aceitar o "pronto"
 
-Configure revisão de conclusão e verificações executáveis, para que "pronto" signifique que a mudança pedida de fato funciona antes de você aceitar o
-resultado do agente.
+Configure revisão de conclusão e verificações executáveis, para que "pronto" signifique que a mudança pedida funciona
+antes de você aceitar o resultado.
 
 ## O problema
 

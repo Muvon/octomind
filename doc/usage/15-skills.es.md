@@ -1,7 +1,7 @@
 # Habilidades de agente: habilidades con activación automática y validadores
 
-Usa las habilidades para cargar en una sesión de Octomind instrucciones reutilizables y recursos de apoyo, con reglas de activación
-y validadores opcionales. Esta guía explica cómo usarlas y cómo escribir sus metadatos.
+Usa las habilidades para cargar instrucciones reutilizables y recursos de apoyo en una sesión de Octomind, con activación y
+validadores opcionales. Esta guía explica cómo usarlas y cómo escribir sus reglas de activación y metadatos.
 
 ## Primeros pasos
 

@@ -1,7 +1,6 @@
 # CLI-Referenz: Octomind-Befehle, Flags und Optionen
 
-Starte Sitzungen, konfiguriere Octomind und automatisiere Workflows aus deiner Shell. Diese Referenz deckt jeden Befehl, jedes Flag
-und jedes Argument ab, auch die versteckten.
+Starte Sitzungen, konfiguriere Octomind und automatisiere Workflows aus der Shell. Diese Referenz nennt alle Befehle, Flags und Argumente, auch versteckte.
 
 ## Übersicht
 

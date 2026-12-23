@@ -1,6 +1,6 @@
 # Delegue trabalho a papéis de tap
 
-Conceda ao coordenador o servidor de orquestração e a ferramenta `orchestration:tap`, para ele poder rodar papéis instalados em
+Conceda ao coordenador o servidor de orquestração e a ferramenta `orchestration:tap` para rodar papéis instalados em
 segundo plano e ler as respostas.
 
 Para iniciar um papel instalado, chame `tap`:

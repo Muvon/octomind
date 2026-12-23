@@ -1,7 +1,7 @@
 # Desarrollo de larga duración: reanudar sesiones con nombre del agente de IA
 
-Usa las sesiones con nombre y la reanudación para continuar el desarrollo en varias sentadas, con el trabajo guardado y el crecimiento del contexto
-controlado. Esta guía explica además qué puede reconstruir una sesión reanudada.
+Usa sesiones con nombre y la reanudación para continuar el desarrollo en varias sentadas, con el trabajo guardado y el contexto bajo control. Esta
+guía explica además qué puede reconstruir una sesión reanudada.
 
 ## Iniciar y reanudar una tarea
 

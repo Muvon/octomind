@@ -69,9 +69,9 @@ OctomindはApache 2.0のオープンソースです。既定のインストー�
   <img src="assets/how-it-works-light.svg" width="100%" alt="2つのレーン。Octomind(オープンソース)はエージェントのループを実行する: プロンプト、コンテキストの組み立て(AGENTS.mdとスキル、圧縮)、モデル、ツールのループ(ガード、MCPツール、フック、繰り返しの停止)、ターンの終了、バリデーター、応答。Besydr(クローズドソース、Octomindとともに無料、besydr.com)はそのループの5つのイベントに応える: プロンプトのたびに該当する教訓と常設ルールを加え、ツールの前に呼び出しを拒否することがあり、ツールの後に大きな結果を縮めてループの注記を加え、モデルが完了と言ったら完了の確認を実行し、/doneか終了時に教訓を学び、後のセッションで呼び戻す">
 </picture>
 
-- **モデルが見るもの**は、ツールの往復ごとではなく、ユーザーのメッセージごとに1回組み立てます。`AGENTS.md`、ルールがプロンプトに一致するスキル(標準の`SKILL.md`フォルダー)、それらのスキルが必要とするツール群(必要になったら自分のMCPサーバーを起動します)です。Besydrは、一致する過去の教訓をいくつかと、常設ルールを加えます。[スキル](doc/usage/15-skills.md) · [学習](doc/usage/13-learning.md)
-- **圧縮**は古いターンを要約に折りたたみ、要約は内容から求めるアドレスを持つブロックを引用します。生のメッセージはセッションごとのアーカイブに残り、`recall`ツールがどのブロックも通常のツール結果としてそのまま呼び戻すので、履歴は書き換えられず、プロンプトキャッシュは保たれます。[圧縮](doc/usage/08-compression.md)
-- **ガード、フック、バリデーター**は決定的に動き、`.agents/guardrails.toml`とスクリプトに置きます。モデルの意見より先に実行されます。[ガードレール](doc/usage/18-guardrails.md)
+- **モデルが見るもの**は、ツールの往復ごとではなく、ユーザーのメッセージごとに1回組み立てます。`AGENTS.md`、ルールがプロンプトに一致するスキル(標準の`SKILL.md`フォルダー)、それらのスキルが必要とするツール群(必要になったら自分のMCPサーバーを起動します)です。Besydrは、一致する過去の教訓をいくつかと、常設ルールを加えます。[スキル](doc/usage/15-skills.ja.md) · [学習](doc/usage/13-learning.ja.md)
+- **圧縮**は古いターンを要約に折りたたみ、要約は内容から求めるアドレスを持つブロックを引用します。生のメッセージはセッションごとのアーカイブに残り、`recall`ツールがどのブロックも通常のツール結果としてそのまま呼び戻すので、履歴は書き換えられず、プロンプトキャッシュは保たれます。[圧縮](doc/usage/08-compression.ja.md)
+- **ガード、フック、バリデーター**は決定的に動き、`.agents/guardrails.toml`とスクリプトに置きます。モデルの意見より先に実行されます。[ガードレール](doc/usage/18-guardrails.ja.md)
 - **ツール往復の繰り返し**は、同じ往復が`max_identical_rounds`回(既定は10)続くと、通知を出してターンを終えます。これはBesydrの有無にかかわらずOctomind自身が行います。
 
 ### Besydr
@@ -88,17 +88,17 @@ OctomindはBesydrをプラグインとして実行します。ループの決ま
 | モデルが完了と言ったとき | あなたの依頼から作ったチェックリストに照らして仕事を確認する。抜けがあればエージェントを作業に戻す |
 | `/done`またはセッション終了 | セッションから、あなた自身の言葉で教訓を抽出する。後のセッションが一致するものを呼び戻す |
 
-Besydrは、`/plan`が表示する計画も作り、進めます。新しい設定にはBesydrが含まれていて、Octomindは初回の利用時にダウンロードします。その後は1つのBesydrサーバーがすべてのセッションに対応します。Besydrなしの素のエージェントループを動かすには、その項目に`enabled = false`を設定します。[OctomindがBesydrを実行する方法](doc/usage/14-supervisor.md) · [プラグインのプロトコル](doc/integration/05-plugins.md) · [学習](doc/usage/13-learning.md) · [Besydrのドキュメント](https://besydr.com/docs)
+Besydrは、`/plan`が表示する計画も作り、進めます。新しい設定にはBesydrが含まれていて、Octomindは初回の利用時にダウンロードします。その後は1つのBesydrサーバーがすべてのセッションに対応します。Besydrなしの素のエージェントループを動かすには、その項目に`enabled = false`を設定します。[OctomindがBesydrを実行する方法](doc/usage/14-supervisor.ja.md) · [プラグインのプロトコル](doc/integration/05-plugins.ja.md) · [学習](doc/usage/13-learning.ja.md) · [Besydrのドキュメント](https://besydr.com/docs)
 
 ## Octomindを選ぶ理由
 
 あなたが席を離れた後も続く仕事のために作りました。
 
-- **承認のポップアップではなく、コードで書くポリシー。**決定的な[ガードレール](doc/usage/18-guardrails.md)(呼び出し前のガード、結果後のフック、ターン後のバリデーター)はTOMLとスクリプトに置くので、CI、デーモン、定期実行でも働きます。
+- **承認のポップアップではなく、コードで書くポリシー。**決定的な[ガードレール](doc/usage/18-guardrails.ja.md)(呼び出し前のガード、結果後のフック、ターン後のバリデーター)はTOMLとスクリプトに置くので、CI、デーモン、定期実行でも働きます。
 - **公開ベンチマーク。**タスク、周ごとの記録、再現の手引きは[ベンチマーク](#ベンチマーク)からたどれます。
-- **すぐ使えるエージェント。**`octomind run developer`は、パッケージ化されたエージェント(プロンプト、モデル、MCPサーバー、ツールの権限)を[tap](doc/integration/04-tap-system.md)から取得します。エージェントは1つのファイル`agents/<name>/default.toml`で、専門分野はリクエストが一致すると読み込まれるスキルです。非公開のtapは`acme:reviewer`のような派生を追加できます。リポジトリ1つで自分のものを公開できます。
-- **鈍らないセッション。**適応型の[圧縮](doc/usage/08-compression.md)は、タスクや直近のメッセージを忘れずに、長いタスクを進め続けます。
-- **作業しながらプロジェクトを学ぶ。**[Besydr](https://besydr.com)を通じて、あなたの訂正や述べたルールは、あなた自身の言葉を引用した教訓になり、プロジェクトとロールに限定されて、後のセッションに戻ってきます。[学習](doc/usage/13-learning.md)
+- **すぐ使えるエージェント。**`octomind run developer`は、パッケージ化されたエージェント(プロンプト、モデル、MCPサーバー、ツールの権限)を[tap](doc/integration/04-tap-system.ja.md)から取得します。エージェントは1つのファイル`agents/<name>/default.toml`で、専門分野はリクエストが一致すると読み込まれるスキルです。非公開のtapは`acme:reviewer`のような派生を追加できます。リポジトリ1つで自分のものを公開できます。
+- **鈍らないセッション。**適応型の[圧縮](doc/usage/08-compression.ja.md)は、タスクや直近のメッセージを忘れずに、長いタスクを進め続けます。
+- **作業しながらプロジェクトを学ぶ。**[Besydr](https://besydr.com)を通じて、あなたの訂正や述べたルールは、あなた自身の言葉を引用した教訓になり、プロジェクトとロールに限定されて、後のセッションに戻ってきます。[学習](doc/usage/13-learning.ja.md)
 - **どのモデルでも、どの予算でも。**Octomind Cloudか自分のキー(OpenRouter、Anthropic、OpenAI、DeepSeek、Ollamaなど)を使い、ロールごとにモデルを選び、リクエストごと、セッションごとに支出の上限を設定できます。予算を超えると、ターミナルのセッションはy/Nを尋ね、非対話の実行は終了コード75で止まります。
 - **設定は1つ。**モデル、ツール、ロール、ガードレール、予算はすべてTOMLで、フレームワークのコードはありません。
 
@@ -223,7 +223,7 @@ message = "Review changes before pushing."
 
 Claude Codeのフックを知っている場合: ガードはTOMLで宣言する`PreToolUse`の拒否、フックは`PostToolUse`、バリデーターは`Stop`です。よくある場合にスクリプトは不要です。
 
-フックとバリデーターのスクリプト例: [ガードレールのガイド](doc/usage/18-guardrails.md)。
+フックとバリデーターのスクリプト例: [ガードレールのガイド](doc/usage/18-guardrails.ja.md)。
 
 ## 1つのハーネス、5つの使い方
 
@@ -231,28 +231,28 @@ Claude Codeのフックを知っている場合: ガードはTOMLで宣言する
 
 | 使い方 | 用途 | ドキュメント |
 |---|---|---|
-| 対話型CLI | 日々の仕事、分野を問わない | [セッション](doc/usage/05-sessions.md) |
-| 非対話(`--format plain` / `jsonl`) | CI、スクリプト、定期ジョブ | [CLIリファレンス](doc/reference/01-cli-reference.md) |
-| デーモン + `send` | バックグラウンドのエージェント、継続監視 | [デーモンとフック](doc/integration/03-daemon-and-hooks.md) |
-| WebSocket(`octomind server`) | IDEプラグイン、ダッシュボード、連携 | [WebSocketサーバー](doc/integration/01-websocket-server.md) |
-| ACP(`octomind acp`) | Zed、JetBrains、VS Code、NeovimなどACP対応エディタ内のエージェント | [ACPプロトコル](doc/integration/02-acp-protocol.md) |
+| 対話型CLI | 日々の仕事、分野を問わない | [セッション](doc/usage/05-sessions.ja.md) |
+| 非対話(`--format plain` / `jsonl`) | CI、スクリプト、定期ジョブ | [CLIリファレンス](doc/reference/01-cli-reference.ja.md) |
+| デーモン + `send` | バックグラウンドのエージェント、継続監視 | [デーモンとフック](doc/integration/03-daemon-and-hooks.ja.md) |
+| WebSocket(`octomind server`) | IDEプラグイン、ダッシュボード、連携 | [WebSocketサーバー](doc/integration/01-websocket-server.ja.md) |
+| ACP(`octomind acp`) | Zed、JetBrains、VS Code、NeovimなどACP対応エディタ内のエージェント | [ACPプロトコル](doc/integration/02-acp-protocol.ja.md) |
 
-機械可読の結果が必要ですか? `--schema schema.json`を渡すと、最終応答をJSON Schemaに制約します(構造化出力に対応するモデルが必要)。[構造化出力](doc/usage/11-structured-output.md)をご覧ください。
+機械可読の結果が必要ですか? `--schema schema.json`を渡すと、最終応答をJSON Schemaに制約します(構造化出力に対応するモデルが必要)。[構造化出力](doc/usage/11-structured-output.ja.md)をご覧ください。
 
 ## 機能
 
 | 機能 | 得られるもの | 詳しく |
 |---|---|---|
-| **エージェントとtap** | モデル、プロンプト、MCPサーバー、権限をまとめたエージェント。ツールの依存関係は初回の利用時にインストールします | [tapの仕組み](doc/integration/04-tap-system.md) |
-| **ロール** | ロールごとのモデル、システムプロンプト、ツール | [ロール](doc/usage/06-roles.md) |
-| **ワークフロー** | 複数ステップのパイプライン。ステップごとにモデルとツール群を持ちます | [ワークフロー](doc/usage/09-workflows.md) |
-| **MCPクライアント** | stdioとStreamable HTTPのサーバー(OAuth対応)。セッション中にサーバーの有効/無効を切り替えられます | [MCPツール](doc/usage/07-mcp-tools.md) |
-| **Agent Skills** | 標準の`SKILL.md`スキル。セッションのtap名前空間、プロジェクトの`.agents/skills/`、`~/.agents/skills/`の順で読みます。必要なときに有効になるので、コンテキストは小さいままです | [スキル](doc/usage/15-skills.md) |
-| **ローカルのプロジェクトツール** | `.agents/tools/`の実行可能スクリプトは、自動でツールとして登録されます | [ローカルツール](doc/usage/17-local-tools.md) |
-| **プラグインと`AGENTS.md`** | tap、`.agents/plugins/`、`~/.config/agents/plugins/`のAgent Plugins(`plugin.json` + スキル + `mcp.json`)。プロジェクトの`AGENTS.md`はセッション開始時に読み込みます | [設定](doc/usage/03-configuration.md) |
-| **Besydr** | Octomindの中核。今のところOctomindとともに無料の別のクローズドソースのプログラムで、計画、完了の確認、ツール出力の圧縮を行い、プロジェクトとロールごとに教訓を保持します。Octomindはプラグインとして実行し、`enabled = false`でオフになります | [besydr.com](https://besydr.com)、[OctomindがBesydrを実行する方法](doc/usage/14-supervisor.md)、[学習](doc/usage/13-learning.md) |
-| **サンドボックス** | `--sandbox`はLandlock(Linux)またはSeatbelt(macOS)で書き込みを作業ディレクトリに限定し、すべてのシェル、MCPサーバー、サブエージェントに引き継がれます | [設定リファレンス](doc/reference/03-config-reference.md) |
-| **トークン効率** | キャッシュを考慮した費用の集計と適応型の圧縮 | [トークン効率](doc/usage/16-token-efficiency.md) |
+| **エージェントとtap** | モデル、プロンプト、MCPサーバー、権限をまとめたエージェント。ツールの依存関係は初回の利用時にインストールします | [tapの仕組み](doc/integration/04-tap-system.ja.md) |
+| **ロール** | ロールごとのモデル、システムプロンプト、ツール | [ロール](doc/usage/06-roles.ja.md) |
+| **ワークフロー** | 複数ステップのパイプライン。ステップごとにモデルとツール群を持ちます | [ワークフロー](doc/usage/09-workflows.ja.md) |
+| **MCPクライアント** | stdioとStreamable HTTPのサーバー(OAuth対応)。セッション中にサーバーの有効/無効を切り替えられます | [MCPツール](doc/usage/07-mcp-tools.ja.md) |
+| **Agent Skills** | 標準の`SKILL.md`スキル。セッションのtap名前空間、プロジェクトの`.agents/skills/`、`~/.agents/skills/`の順で読みます。必要なときに有効になるので、コンテキストは小さいままです | [スキル](doc/usage/15-skills.ja.md) |
+| **ローカルのプロジェクトツール** | `.agents/tools/`の実行可能スクリプトは、自動でツールとして登録されます | [ローカルツール](doc/usage/17-local-tools.ja.md) |
+| **プラグインと`AGENTS.md`** | tap、`.agents/plugins/`、`~/.config/agents/plugins/`のAgent Plugins(`plugin.json` + スキル + `mcp.json`)。プロジェクトの`AGENTS.md`はセッション開始時に読み込みます | [設定](doc/usage/03-configuration.ja.md) |
+| **Besydr** | Octomindの中核。今のところOctomindとともに無料の別のクローズドソースのプログラムで、計画、完了の確認、ツール出力の圧縮を行い、プロジェクトとロールごとに教訓を保持します。Octomindはプラグインとして実行し、`enabled = false`でオフになります | [besydr.com](https://besydr.com)、[OctomindがBesydrを実行する方法](doc/usage/14-supervisor.ja.md)、[学習](doc/usage/13-learning.ja.md) |
+| **サンドボックス** | `--sandbox`はLandlock(Linux)またはSeatbelt(macOS)で書き込みを作業ディレクトリに限定し、すべてのシェル、MCPサーバー、サブエージェントに引き継がれます | [設定リファレンス](doc/reference/03-config-reference.ja.md) |
+| **トークン効率** | キャッシュを考慮した費用の集計と適応型の圧縮 | [トークン効率](doc/usage/16-token-efficiency.ja.md) |
 
 ### エージェント
 
@@ -296,7 +296,7 @@ octomind tap yourteam/my-tap        # GitHubに公開した後、別のマシン
 export PATH="$HOME/.local/bin:$PATH"
 ```
 
-ソースからのビルドには`protoc`が必要です。OSごとの前提条件は[ソースからのビルド](doc/dev/01-building-from-source.md)をご覧ください。
+ソースからのビルドには`protoc`が必要です。OSごとの前提条件は[ソースからのビルド](doc/dev/01-building-from-source.ja.md)をご覧ください。
 
 確認します。
 
@@ -324,7 +324,7 @@ name = "anthropic:claude-sonnet-5-5"
 name = "anthropic:claude-haiku-5-5"
 ```
 
-プロバイダーの詳細とロールごとの上書き: [プロバイダーとモデル](doc/usage/04-providers.md)。
+プロバイダーの詳細とロールごとの上書き: [プロバイダーとモデル](doc/usage/04-providers.ja.md)。
 
 ## 設定
 
@@ -343,9 +343,9 @@ octomind run -c max_identical_rounds=0
 
 Unixでは、実行中のプロセスがOctomind 0.80.2以降であることを確認してください。古い版はSIGHUPで終了することがあります。
 そのうえで、実行中の`octomind run`、`octomind acp`、`octomind server`に`kill -HUP <pid>`を送ると、
-[再起動せずに設定を再読み込み](doc/usage/03-configuration.md#reload-a-running-process-unix)します。
+[再起動せずに設定を再読み込み](doc/usage/03-configuration.ja.md#実行中のプロセスを再読み込みするunix)します。
 
-詳細: [設定リファレンス](doc/reference/03-config-reference.md) · [環境変数](doc/reference/04-environment-variables.md)。
+詳細: [設定リファレンス](doc/reference/03-config-reference.ja.md) · [環境変数](doc/reference/04-environment-variables.ja.md)。
 
 ### セッションのコマンド
 
@@ -359,7 +359,7 @@ Unixでは、実行中のプロセスがOctomind 0.80.2以降であることを�
 | `/done` | コンテキストの圧縮を強制する(Besydrプラグインがあれば、教訓の抽出も始めます) |
 | `/exit` | セッションを終了する |
 
-全一覧: [セッションのコマンド](doc/reference/02-session-commands.md)。
+全一覧: [セッションのコマンド](doc/reference/02-session-commands.ja.md)。
 
 ### テレメトリ
 
@@ -371,18 +371,18 @@ export OCTOMIND_TELEMETRY=0    # このシェルの以降のコマンド向け
 # またはconfig.tomlで`telemetry = false`を設定する
 ```
 
-項目の一覧: [テレメトリ](doc/reference/04-environment-variables.md#telemetry)。
+項目の一覧: [テレメトリ](doc/reference/04-environment-variables.ja.md#テレメトリー)。
 
 ## ドキュメント
 
 | はじめに | さらに詳しく | 連携 | リファレンス |
 |---|---|---|---|
-| [インストール](doc/usage/01-installation.md) | [ロール](doc/usage/06-roles.md) | [WebSocketサーバー](doc/integration/01-websocket-server.md) | [CLI](doc/reference/01-cli-reference.md) |
-| [クイックスタート](doc/usage/02-quickstart.md) | [ワークフロー](doc/usage/09-workflows.md) | [ACPプロトコル](doc/integration/02-acp-protocol.md) | [設定](doc/reference/03-config-reference.md) |
-| [設定](doc/usage/03-configuration.md) | [圧縮](doc/usage/08-compression.md) | [デーモンとフック](doc/integration/03-daemon-and-hooks.md) | [セッションのコマンド](doc/reference/02-session-commands.md) |
-| [プロバイダーとモデル](doc/usage/04-providers.md) | [ガードレール](doc/usage/18-guardrails.md) | [エディタ連携](doc/usage/12-editor-integration.md) | [環境変数](doc/reference/04-environment-variables.md) |
+| [インストール](doc/usage/01-installation.ja.md) | [ロール](doc/usage/06-roles.ja.md) | [WebSocketサーバー](doc/integration/01-websocket-server.ja.md) | [CLI](doc/reference/01-cli-reference.ja.md) |
+| [クイックスタート](doc/usage/02-quickstart.ja.md) | [ワークフロー](doc/usage/09-workflows.ja.md) | [ACPプロトコル](doc/integration/02-acp-protocol.ja.md) | [設定](doc/reference/03-config-reference.ja.md) |
+| [設定](doc/usage/03-configuration.ja.md) | [圧縮](doc/usage/08-compression.ja.md) | [デーモンとフック](doc/integration/03-daemon-and-hooks.ja.md) | [セッションのコマンド](doc/reference/02-session-commands.ja.md) |
+| [プロバイダーとモデル](doc/usage/04-providers.ja.md) | [ガードレール](doc/usage/18-guardrails.ja.md) | [エディタ連携](doc/usage/12-editor-integration.ja.md) | [環境変数](doc/reference/04-environment-variables.ja.md) |
 
-全索引: [doc/README.md](doc/README.md) · オンライン版: [octomind.run/docs](https://octomind.run/docs/)。
+全索引: [doc/README.md](doc/README.ja.md) · オンライン版: [octomind.run/docs](https://octomind.run/docs/)。
 
 ## コントリビューション
 
@@ -398,7 +398,7 @@ pip install pre-commit && pre-commit install
 make dev    # fmtの確認、check、4つのfeature構成のClippy、デバッグテスト
 ```
 
-コミットは[Conventional Commits](https://www.conventionalcommits.org)に従います。詳しいガイド、アーキテクチャの概要、コード規約: [CONTRIBUTING.md](CONTRIBUTING.md) · 内部構造: [アーキテクチャ](doc/dev/02-architecture.md)。
+コミットは[Conventional Commits](https://www.conventionalcommits.org)に従います。詳しいガイド、アーキテクチャの概要、コード規約: [CONTRIBUTING.md](CONTRIBUTING.md) · 内部構造: [アーキテクチャ](doc/dev/02-architecture.ja.md)。
 
 コミュニティへの参加は[行動規範](CODE_OF_CONDUCT.md)に従います。脆弱性は[セキュリティポリシー](SECURITY.md)に沿って非公開で報告してください。
 

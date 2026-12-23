@@ -1,7 +1,7 @@
 # Protocole ACP : faire tourner Octomind en agent Agent Client Protocol
 
-L’Agent Client Protocol (ACP) permet à Octomind de tourner comme sous-agent JSON-RPC par stdio, pour l’intégration dans les éditeurs et
-la délégation d’agent à agent.
+L’Agent Client Protocol (ACP) permet à Octomind d’être un sous-agent JSON-RPC par stdio, pour les éditeurs et la délégation d’agent à
+agent.
 
 ACP fournit :
 

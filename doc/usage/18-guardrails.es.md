@@ -1,7 +1,7 @@
 # Salvaguardas: políticas, hooks y validadores para agentes de IA
 
-Usa `.agents/guardrails.toml` para definir salvaguardas para agentes de IA: transformar la entrada de la sesión, denegar llamadas de herramientas que coincidan y ejecutar
-scripts que devuelven avisos. Esta guía es para autores de proyectos que configuran esas reglas y comprueban sus límites de ejecución.
+Usa `.agents/guardrails.toml` para definir salvaguardas de agentes de IA: transformar la entrada, denegar llamadas de herramientas y ejecutar avisos. Esta guía es para
+autores de proyectos que escriben scripts de aviso, deciden qué llamadas de la sesión deben coincidir y comprueban los límites de ejecución.
 
 Para comprobaciones semánticas contra la petición del usuario, el plugin Besydr ofrece una comprobación opcional de admisión de herramientas (desactivada por
 defecto). Se ejecuta antes que las herramientas; ver [Supervisor](14-supervisor.es.md) y la

@@ -1,7 +1,7 @@
 # Dynamische MCP-Server: MCP-Server zur Laufzeit hinzufügen
 
-Mit dem eingebauten Tool `mcp` verbindest und verwaltest du MCP-Toolserver während einer laufenden Sitzung, wenn du mitten in der Aufgabe weitere
-Tools brauchst. Diese Anleitung ist für alle, die entscheiden wollen, welche Verbindungen sie für künftige Sitzungen behalten.
+Verbinde und verwalte mit dem eingebauten Tool `mcp` MCP-Toolserver in laufenden Sitzungen, wenn du mitten in der Aufgabe weitere Tools
+brauchst. Diese Anleitung ist für alle, die entscheiden wollen, welche Verbindungen sie für künftige Sitzungen behalten.
 
 ## Loslegen
 

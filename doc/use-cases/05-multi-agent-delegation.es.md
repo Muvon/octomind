@@ -1,7 +1,7 @@
 # Delegar trabajo en roles de tap
 
-Concede al coordinador el servidor de orquestación y la herramienta `orchestration:tap` para que pueda ejecutar roles instalados en
-segundo plano y leer sus respuestas.
+Da al coordinador el servidor de orquestación y la herramienta `orchestration:tap` para ejecutar roles instalados en segundo plano
+y leer respuestas.
 
 Para arrancar un rol instalado, llama a `tap`:
 

@@ -1,7 +1,7 @@
 # Compiler Octomind depuis les sources (Rust)
 
-Compilez Octomind depuis les sources en Rust et préparez les contrôles locaux utilisés pour proposer des changements, y compris
-les builds propres à une plateforme. Ce guide s’adresse aux contributeurs qui ont besoin d’un binaire de développement.
+Compilez Octomind depuis les sources en Rust et préparez les contrôles locaux pour proposer des changements, y compris les
+builds par plateforme. Ce guide s’adresse aux contributeurs qui ont besoin d’un binaire de développement.
 
 ## Prérequis
 

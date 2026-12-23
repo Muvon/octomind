@@ -1,6 +1,6 @@
 # Commandes personnalisées, agents et modèles de prompts
 
-Ajoutez à Octomind des commandes personnalisées, des sous-agents ACP et des modèles de prompts : définissez-les dans un fichier TOML de votre répertoire de configuration.
+Ajoutez à Octomind des commandes, des sous-agents ACP et des modèles de prompts personnalisés, définis en TOML dans votre répertoire de configuration.
 
 ## Pour commencer
 

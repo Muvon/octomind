@@ -1,7 +1,7 @@
 # Développement de longue durée : reprendre des sessions d’agent IA nommées
 
-Utilisez des sessions nommées et la reprise pour poursuivre un développement sur plusieurs séances, avec un travail enregistré et une croissance du contexte
-maîtrisée. Ce guide explique aussi ce qu’une session reprise peut reconstruire.
+Avec des sessions nommées et la reprise, poursuivez un développement sur plusieurs séances, avec un travail enregistré et un contexte maîtrisé. Ce guide
+explique aussi la croissance du contexte et ce qu’une session reprise peut reconstruire.
 
 ## Démarrer et reprendre une tâche
 

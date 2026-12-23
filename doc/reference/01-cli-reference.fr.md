@@ -1,7 +1,6 @@
 # Référence de la CLI : commandes, options et drapeaux d’Octomind
 
-Lancez des sessions, configurez Octomind et automatisez des workflows depuis votre shell. Cette référence couvre chaque commande, option
-et argument, les cachés compris.
+Lancez des sessions, configurez Octomind et automatisez des workflows depuis votre shell. Chaque commande, option et argument, même caché, est décrit.
 
 ## Synopsis
 

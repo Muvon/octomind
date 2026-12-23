@@ -1,7 +1,7 @@
 # Servidores MCP dinámicos: añade servidores MCP en ejecución
 
-Usa la herramienta integrada `mcp` para conectar y gestionar servidores de herramientas MCP durante una sesión en vivo cuando necesites herramientas
-adicionales a mitad de tarea. Esta guía es para quien quiere decidir qué conexiones conservar para sesiones futuras.
+Usa la herramienta integrada `mcp` para conectar y gestionar servidores MCP en una sesión en vivo cuando necesites más herramientas a mitad de
+tarea. Esta guía es para quien quiere decidir qué conexiones conservar para sesiones futuras.
 
 ## Primeros pasos
 

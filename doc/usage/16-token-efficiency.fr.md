@@ -1,7 +1,7 @@
 # Efficacité en tokens : réduire la consommation de tokens et le coût des LLM
 
-Utilisez ce guide pour réduire l’utilisation de tokens d’un LLM en gardant les schémas d’outils ciblés grâce aux capacités à la demande et en examinant
-le contexte qu’envoie votre session. Il couvre l’activation à l’exécution, l’éviction d’outils et les limites de ces mécanismes.
+Réduisez les tokens d’un LLM : ciblez les schémas d’outils avec les capacités à la demande et examinez le contexte qu’envoie votre session. Ce guide
+couvre l’activation à l’exécution, l’éviction d’outils et les limites de ces mécanismes.
 
 ## Pour commencer
 

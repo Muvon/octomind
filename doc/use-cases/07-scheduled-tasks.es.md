@@ -1,7 +1,7 @@
 # Tareas de agente de IA programadas y mensajes con temporizador
 
-Usa la herramienta integrada `schedule` o el comando `/schedule` para recordatorios, comprobaciones periódicas y trabajo de seguimiento en una sesión
-en marcha. Esta guía cubre la programación interactiva, el funcionamiento como daemon y la reanudación de programaciones guardadas.
+Usa la herramienta integrada `schedule` o `/schedule` para recordatorios, comprobaciones periódicas y seguimiento en una sesión en marcha. Esta guía
+cubre la programación interactiva, el funcionamiento como daemon y la reanudación de programaciones guardadas.
 
 ## Primeros pasos
 

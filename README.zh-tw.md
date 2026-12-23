@@ -69,9 +69,9 @@ Octomind 以 Apache 2.0 授權開源。預設安裝還會下載 [Besydr](#besydr
   <img src="assets/how-it-works-light.svg" width="100%" alt="兩條泳道。Octomind（開源）執行代理迴圈：提示詞、組裝脈絡（AGENTS.md 和技能、壓縮）、模型、工具迴圈（guard、MCP 工具、hook、重複時停止）、回合結束、validator、回覆。Besydr（閉源，隨 Octomind 免費，besydr.com）回應該迴圈中的五類事件：每次收到提示詞時加入符合的經驗和常設規則；呼叫工具前可能拒絕某次呼叫；呼叫工具後壓縮過大的結果並加上迴圈提示；模型表示完成時執行完成檢查；在 /done 或離開時提煉經驗，供之後的工作階段取用">
 </picture>
 
-- **模型看到的內容**依每則使用者訊息組裝一次，而不是每輪工具呼叫都組裝：`AGENTS.md`、規則符合目前提示詞的技能（標準 `SKILL.md` 資料夾），以及這些技能需要的工具包（依需要啟動各自的 MCP 伺服器）。Besydr 再加入少量符合的過往經驗和你的常設規則。[技能](doc/usage/15-skills.md) · [學習](doc/usage/13-learning.md)
-- **壓縮**把較早的回合摺疊成摘要，摘要引用以內容定址的區塊；原始訊息保存在每個工作階段的封存中，`recall` 工具可以把任一區塊原樣取回，當作一般的工具結果，因此歷史從不被改寫，提示詞快取得以保留。[壓縮](doc/usage/08-compression.md)
-- **Guard、hook、validator** 是確定性的，寫在 `.agents/guardrails.toml` 和腳本裡；它們在任何模型判斷之前執行。[護欄](doc/usage/18-guardrails.md)
+- **模型看到的內容**依每則使用者訊息組裝一次，而不是每輪工具呼叫都組裝：`AGENTS.md`、規則符合目前提示詞的技能（標準 `SKILL.md` 資料夾），以及這些技能需要的工具包（依需要啟動各自的 MCP 伺服器）。Besydr 再加入少量符合的過往經驗和你的常設規則。[技能](doc/usage/15-skills.zh-tw.md) · [學習](doc/usage/13-learning.zh-tw.md)
+- **壓縮**把較早的回合摺疊成摘要，摘要引用以內容定址的區塊；原始訊息保存在每個工作階段的封存中，`recall` 工具可以把任一區塊原樣取回，當作一般的工具結果，因此歷史從不被改寫，提示詞快取得以保留。[壓縮](doc/usage/08-compression.zh-tw.md)
+- **Guard、hook、validator** 是確定性的，寫在 `.agents/guardrails.toml` 和腳本裡；它們在任何模型判斷之前執行。[護欄](doc/usage/18-guardrails.zh-tw.md)
 - **重複的工具呼叫輪次**：當完全相同的輪次連續出現 `max_identical_rounds` 次（預設 10）後，回合會結束並顯示提示。這是 Octomind 自己做的，有沒有 Besydr 都一樣。
 
 ### Besydr
@@ -88,17 +88,17 @@ Octomind 以外掛方式執行 Besydr。在迴圈的固定節點上，Octomind �
 | 模型表示已經完成 | 依照從你的請求建立的清單檢查工作；有缺口就讓代理回去繼續做 |
 | `/done` 或工作階段結束 | 用你自己的話從工作階段中提煉經驗；之後的工作階段會取用符合的項目 |
 
-`/plan` 顯示的計畫也由 Besydr 建立與推進。新設定會列出 Besydr，Octomind 在第一次使用時下載它；之後由一個 Besydr 伺服器服務你所有的工作階段。在它的設定項目上設 `enabled = false`，就能執行不帶它的單純代理迴圈。[Octomind 如何執行 Besydr](doc/usage/14-supervisor.md) · [外掛協定](doc/integration/05-plugins.md) · [學習](doc/usage/13-learning.md) · [Besydr 文件](https://besydr.com/docs)
+`/plan` 顯示的計畫也由 Besydr 建立與推進。新設定會列出 Besydr，Octomind 在第一次使用時下載它；之後由一個 Besydr 伺服器服務你所有的工作階段。在它的設定項目上設 `enabled = false`，就能執行不帶它的單純代理迴圈。[Octomind 如何執行 Besydr](doc/usage/14-supervisor.zh-tw.md) · [外掛協定](doc/integration/05-plugins.zh-tw.md) · [學習](doc/usage/13-learning.zh-tw.md) · [Besydr 文件](https://besydr.com/docs)
 
 ## 為什麼選 Octomind？
 
 為你離開之後仍在繼續的工作而打造：
 
-- **以程式碼定義策略，而不是核准彈窗。** 確定性的[護欄](doc/usage/18-guardrails.md)（呼叫前的 guard、取得結果後的 hook、回合結束後的 validator）寫在 TOML 和腳本裡，因此在 CI、常駐程式和排程執行中一樣有效。
+- **以程式碼定義策略，而不是核准彈窗。** 確定性的[護欄](doc/usage/18-guardrails.zh-tw.md)（呼叫前的 guard、取得結果後的 hook、回合結束後的 validator）寫在 TOML 和腳本裡，因此在 CI、常駐程式和排程執行中一樣有效。
 - **公開的基準測試。** 任務、每輪紀錄和重現指南都可以從[基準測試](#基準測試)一節找到。
-- **現成的代理。** `octomind run developer` 從 [tap](doc/integration/04-tap-system.md) 拉取打包好的代理（提示詞、模型、MCP 伺服器、工具權限）。一個代理就是一個檔案 `agents/<name>/default.toml`，它的專長是技能，在你的請求符合時載入；私有 tap 可以加入 `acme:reviewer` 這類變體。用一個儲存庫就能發布你自己的。
-- **長工作階段保持清晰。** 自適應[壓縮](doc/usage/08-compression.md)讓長任務持續推進，而不會忘掉任務本身或你最近的幾則訊息。
-- **邊工作邊認識專案。** 透過 [Besydr](https://besydr.com)，你提出的糾正和規則會變成經驗，引用你的原話，限定在對應的專案和角色內，並在之後的工作階段中再次出現。[學習](doc/usage/13-learning.md)
+- **現成的代理。** `octomind run developer` 從 [tap](doc/integration/04-tap-system.zh-tw.md) 拉取打包好的代理（提示詞、模型、MCP 伺服器、工具權限）。一個代理就是一個檔案 `agents/<name>/default.toml`，它的專長是技能，在你的請求符合時載入；私有 tap 可以加入 `acme:reviewer` 這類變體。用一個儲存庫就能發布你自己的。
+- **長工作階段保持清晰。** 自適應[壓縮](doc/usage/08-compression.zh-tw.md)讓長任務持續推進，而不會忘掉任務本身或你最近的幾則訊息。
+- **邊工作邊認識專案。** 透過 [Besydr](https://besydr.com)，你提出的糾正和規則會變成經驗，引用你的原話，限定在對應的專案和角色內，並在之後的工作階段中再次出現。[學習](doc/usage/13-learning.zh-tw.md)
 - **任何模型，任何預算。** 使用 Octomind Cloud 或你自己的金鑰（OpenRouter、Anthropic、OpenAI、DeepSeek、Ollama 等），按角色選模型，並限制每個請求和每個工作階段的花費。超出預算時，終端機工作階段會詢問 y/N；非互動執行以結束代碼 75 停止。
 - **一份設定。** 模型、工具、角色、護欄、預算：全部是 TOML，不用寫框架程式碼。
 
@@ -223,7 +223,7 @@ message = "Review changes before pushing."
 
 如果你熟悉 Claude Code 的 hook：guard 是用 TOML 宣告的 `PreToolUse` 拒絕，hook 是 `PostToolUse`，validator 是 `Stop`。常見情況不需要寫腳本。
 
-Hook 和 validator 的腳本範例：[護欄指南](doc/usage/18-guardrails.md)。
+Hook 和 validator 的腳本範例：[護欄指南](doc/usage/18-guardrails.zh-tw.md)。
 
 ## 一個框架，五種使用方式
 
@@ -231,28 +231,28 @@ Hook 和 validator 的腳本範例：[護欄指南](doc/usage/18-guardrails.md)�
 
 | 使用方式 | 用途 | 文件 |
 |---|---|---|
-| 互動式 CLI | 日常工作，任何領域 | [工作階段](doc/usage/05-sessions.md) |
-| 非互動（`--format plain` / `jsonl`） | CI、腳本、排程工作 | [CLI 參考](doc/reference/01-cli-reference.md) |
-| 常駐程式 + `send` | 背景代理、持續監控 | [常駐程式與 hook](doc/integration/03-daemon-and-hooks.md) |
-| WebSocket（`octomind server`） | IDE 外掛、儀表板、整合 | [WebSocket 伺服器](doc/integration/01-websocket-server.md) |
-| ACP（`octomind acp`） | 在 Zed、JetBrains、VS Code、Neovim 或任何 ACP 編輯器中使用代理 | [ACP 協定](doc/integration/02-acp-protocol.md) |
+| 互動式 CLI | 日常工作，任何領域 | [工作階段](doc/usage/05-sessions.zh-tw.md) |
+| 非互動（`--format plain` / `jsonl`） | CI、腳本、排程工作 | [CLI 參考](doc/reference/01-cli-reference.zh-tw.md) |
+| 常駐程式 + `send` | 背景代理、持續監控 | [常駐程式與 hook](doc/integration/03-daemon-and-hooks.zh-tw.md) |
+| WebSocket（`octomind server`） | IDE 外掛、儀表板、整合 | [WebSocket 伺服器](doc/integration/01-websocket-server.zh-tw.md) |
+| ACP（`octomind acp`） | 在 Zed、JetBrains、VS Code、Neovim 或任何 ACP 編輯器中使用代理 | [ACP 協定](doc/integration/02-acp-protocol.zh-tw.md) |
 
-需要機器可讀的結果？傳入 `--schema schema.json`，把最終回覆限制為符合某個 JSON Schema（需要模型支援結構化輸出）。參見[結構化輸出](doc/usage/11-structured-output.md)。
+需要機器可讀的結果？傳入 `--schema schema.json`，把最終回覆限制為符合某個 JSON Schema（需要模型支援結構化輸出）。參見[結構化輸出](doc/usage/11-structured-output.zh-tw.md)。
 
 ## 功能
 
 | 功能 | 你能得到什麼 | 進一步了解 |
 |---|---|---|
-| **代理與 tap** | 打包好的代理，附模型、提示詞、MCP 伺服器和權限；第一次使用時安裝其工具相依套件 | [Tap 系統](doc/integration/04-tap-system.md) |
-| **角色** | 按角色設定模型、系統提示詞和工具 | [角色](doc/usage/06-roles.md) |
-| **工作流程** | 多步驟管線，每一步有自己的模型和工具組 | [工作流程](doc/usage/09-workflows.md) |
-| **MCP 客戶端** | 支援 OAuth 的 stdio 和 Streamable HTTP 伺服器；可在工作階段中途啟用或停用 | [MCP 工具](doc/usage/07-mcp-tools.md) |
-| **Agent Skills** | 標準 `SKILL.md` 技能，依序來自工作階段的 tap 命名空間、專案的 `.agents/skills/` 和 `~/.agents/skills/`。依需要啟用，因此脈絡保持精簡 | [技能](doc/usage/15-skills.md) |
-| **專案本機工具** | `.agents/tools/` 中的可執行腳本自動註冊為工具 | [本機工具](doc/usage/17-local-tools.md) |
-| **外掛與 `AGENTS.md`** | 來自 tap、`.agents/plugins/` 或 `~/.config/agents/plugins/` 的 Agent Plugins（`plugin.json` + 技能 + `mcp.json`）；專案的 `AGENTS.md` 在工作階段開始時載入 | [設定](doc/usage/03-configuration.md) |
-| **Besydr** | Octomind 的核心：一個獨立的閉源程式，目前隨 Octomind 免費，負責規劃、檢查是否完成、精簡工具輸出，並按專案和角色保存經驗；Octomind 以外掛方式執行它，`enabled = false` 可將它關閉 | [besydr.com](https://besydr.com)、[Octomind 如何執行它](doc/usage/14-supervisor.md)、[學習](doc/usage/13-learning.md) |
-| **沙箱** | `--sandbox` 透過 Landlock（Linux）或 Seatbelt（macOS）把寫入限制在工作目錄內，所有 shell、MCP 伺服器和子代理都繼承此限制 | [設定參考](doc/reference/03-config-reference.md) |
-| **Token 效率** | 計入快取的成本核算和自適應壓縮 | [Token 效率](doc/usage/16-token-efficiency.md) |
+| **代理與 tap** | 打包好的代理，附模型、提示詞、MCP 伺服器和權限；第一次使用時安裝其工具相依套件 | [Tap 系統](doc/integration/04-tap-system.zh-tw.md) |
+| **角色** | 按角色設定模型、系統提示詞和工具 | [角色](doc/usage/06-roles.zh-tw.md) |
+| **工作流程** | 多步驟管線，每一步有自己的模型和工具組 | [工作流程](doc/usage/09-workflows.zh-tw.md) |
+| **MCP 客戶端** | 支援 OAuth 的 stdio 和 Streamable HTTP 伺服器；可在工作階段中途啟用或停用 | [MCP 工具](doc/usage/07-mcp-tools.zh-tw.md) |
+| **Agent Skills** | 標準 `SKILL.md` 技能，依序來自工作階段的 tap 命名空間、專案的 `.agents/skills/` 和 `~/.agents/skills/`。依需要啟用，因此脈絡保持精簡 | [技能](doc/usage/15-skills.zh-tw.md) |
+| **專案本機工具** | `.agents/tools/` 中的可執行腳本自動註冊為工具 | [本機工具](doc/usage/17-local-tools.zh-tw.md) |
+| **外掛與 `AGENTS.md`** | 來自 tap、`.agents/plugins/` 或 `~/.config/agents/plugins/` 的 Agent Plugins（`plugin.json` + 技能 + `mcp.json`）；專案的 `AGENTS.md` 在工作階段開始時載入 | [設定](doc/usage/03-configuration.zh-tw.md) |
+| **Besydr** | Octomind 的核心：一個獨立的閉源程式，目前隨 Octomind 免費，負責規劃、檢查是否完成、精簡工具輸出，並按專案和角色保存經驗；Octomind 以外掛方式執行它，`enabled = false` 可將它關閉 | [besydr.com](https://besydr.com)、[Octomind 如何執行它](doc/usage/14-supervisor.zh-tw.md)、[學習](doc/usage/13-learning.zh-tw.md) |
+| **沙箱** | `--sandbox` 透過 Landlock（Linux）或 Seatbelt（macOS）把寫入限制在工作目錄內，所有 shell、MCP 伺服器和子代理都繼承此限制 | [設定參考](doc/reference/03-config-reference.zh-tw.md) |
+| **Token 效率** | 計入快取的成本核算和自適應壓縮 | [Token 效率](doc/usage/16-token-efficiency.zh-tw.md) |
 
 ### 代理
 
@@ -296,7 +296,7 @@ octomind tap yourteam/my-tap        # 發布到 GitHub 後，在另一台機器�
 export PATH="$HOME/.local/bin:$PATH"
 ```
 
-從原始碼建置需要 `protoc`；各作業系統的先決條件見[從原始碼建置](doc/dev/01-building-from-source.md)。
+從原始碼建置需要 `protoc`；各作業系統的先決條件見[從原始碼建置](doc/dev/01-building-from-source.zh-tw.md)。
 
 驗證：
 
@@ -324,7 +324,7 @@ name = "anthropic:claude-sonnet-5-5"
 name = "anthropic:claude-haiku-5-5"
 ```
 
-供應商細節與按角色覆寫：[供應商與模型](doc/usage/04-providers.md)。
+供應商細節與按角色覆寫：[供應商與模型](doc/usage/04-providers.zh-tw.md)。
 
 ## 設定
 
@@ -343,9 +343,9 @@ octomind run -c max_identical_rounds=0
 
 在 Unix 上，請先確認正在執行的程序是 Octomind 0.80.2 或更新版本；較舊版本收到 SIGHUP 時可能直接終止。
 接著對正在執行的 `octomind run`、`octomind acp` 或 `octomind server` 送出 `kill -HUP <pid>`，即可
-[不重新啟動而重新載入設定](doc/usage/03-configuration.md#reload-a-running-process-unix)。
+[不重新啟動而重新載入設定](doc/usage/03-configuration.zh-tw.md#重新載入執行中的行程unix)。
 
-完整參考：[設定參考](doc/reference/03-config-reference.md) · [環境變數](doc/reference/04-environment-variables.md)。
+完整參考：[設定參考](doc/reference/03-config-reference.zh-tw.md) · [環境變數](doc/reference/04-environment-variables.zh-tw.md)。
 
 ### 工作階段指令
 
@@ -359,7 +359,7 @@ octomind run -c max_identical_rounds=0
 | `/done` | 強制壓縮脈絡（裝有 Besydr 外掛時，同時開始提煉經驗） |
 | `/exit` | 離開工作階段 |
 
-完整清單：[工作階段指令](doc/reference/02-session-commands.md)。
+完整清單：[工作階段指令](doc/reference/02-session-commands.zh-tw.md)。
 
 ### 遙測
 
@@ -371,18 +371,18 @@ export OCTOMIND_TELEMETRY=0    # 對此 shell 之後的指令生效
 # 或在 config.toml 中設定 `telemetry = false`
 ```
 
-確切的欄位清單：[遙測](doc/reference/04-environment-variables.md#telemetry)。
+確切的欄位清單：[遙測](doc/reference/04-environment-variables.zh-tw.md#遙測)。
 
 ## 文件
 
 | 從這裡開始 | 深入了解 | 整合 | 參考 |
 |---|---|---|---|
-| [安裝](doc/usage/01-installation.md) | [角色](doc/usage/06-roles.md) | [WebSocket 伺服器](doc/integration/01-websocket-server.md) | [CLI](doc/reference/01-cli-reference.md) |
-| [快速開始](doc/usage/02-quickstart.md) | [工作流程](doc/usage/09-workflows.md) | [ACP 協定](doc/integration/02-acp-protocol.md) | [設定](doc/reference/03-config-reference.md) |
-| [設定](doc/usage/03-configuration.md) | [壓縮](doc/usage/08-compression.md) | [常駐程式與 hook](doc/integration/03-daemon-and-hooks.md) | [工作階段指令](doc/reference/02-session-commands.md) |
-| [供應商與模型](doc/usage/04-providers.md) | [護欄](doc/usage/18-guardrails.md) | [編輯器整合](doc/usage/12-editor-integration.md) | [環境變數](doc/reference/04-environment-variables.md) |
+| [安裝](doc/usage/01-installation.zh-tw.md) | [角色](doc/usage/06-roles.zh-tw.md) | [WebSocket 伺服器](doc/integration/01-websocket-server.zh-tw.md) | [CLI](doc/reference/01-cli-reference.zh-tw.md) |
+| [快速開始](doc/usage/02-quickstart.zh-tw.md) | [工作流程](doc/usage/09-workflows.zh-tw.md) | [ACP 協定](doc/integration/02-acp-protocol.zh-tw.md) | [設定](doc/reference/03-config-reference.zh-tw.md) |
+| [設定](doc/usage/03-configuration.zh-tw.md) | [壓縮](doc/usage/08-compression.zh-tw.md) | [常駐程式與 hook](doc/integration/03-daemon-and-hooks.zh-tw.md) | [工作階段指令](doc/reference/02-session-commands.zh-tw.md) |
+| [供應商與模型](doc/usage/04-providers.zh-tw.md) | [護欄](doc/usage/18-guardrails.zh-tw.md) | [編輯器整合](doc/usage/12-editor-integration.zh-tw.md) | [環境變數](doc/reference/04-environment-variables.zh-tw.md) |
 
-完整索引：[doc/README.md](doc/README.md) · 線上版：[octomind.run/docs](https://octomind.run/docs/)。
+完整索引：[doc/README.md](doc/README.zh-tw.md) · 線上版：[octomind.run/docs](https://octomind.run/docs/)。
 
 ## 參與貢獻
 
@@ -398,7 +398,7 @@ pip install pre-commit && pre-commit install
 make dev    # 格式檢查、check、在 4 組 feature 上執行 Clippy、除錯版測試
 ```
 
-提交訊息遵循 [Conventional Commits](https://www.conventionalcommits.org)。完整指南、架構總覽和程式碼慣例：[CONTRIBUTING.md](CONTRIBUTING.md) · 內部實作：[架構](doc/dev/02-architecture.md)。
+提交訊息遵循 [Conventional Commits](https://www.conventionalcommits.org)。完整指南、架構總覽和程式碼慣例：[CONTRIBUTING.md](CONTRIBUTING.md) · 內部實作：[架構](doc/dev/02-architecture.zh-tw.md)。
 
 社群參與遵循我們的[行為準則](CODE_OF_CONDUCT.md)。請依照[安全政策](SECURITY.md)私下回報漏洞。
 

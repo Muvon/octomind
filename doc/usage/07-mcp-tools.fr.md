@@ -1,7 +1,7 @@
 # Référence des outils MCP : ajoutez des serveurs MCP à votre agent en CLI
 
-Utilisez cette référence pour ajouter des serveurs MCP à Octomind, un client MCP, et pour examiner les outils disponibles dans la session de votre agent
-en CLI. Elle couvre les contrôles intégrés, les capacités des taps, les serveurs MCP externes et les outils locaux au projet.
+Ajoutez des serveurs MCP à Octomind, un client MCP, et examinez les outils disponibles dans la session de votre agent en CLI grâce à cette référence.
+Elle couvre les contrôles intégrés, les capacités des taps, les serveurs MCP externes et les outils locaux au projet.
 
 ## Pour commencer
 

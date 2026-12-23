@@ -1,7 +1,6 @@
 # Revue de code IA automatisée dans les pipelines CI/CD
 
-Utilisez ce guide pour ajouter des revues Octomind à un pipeline CI. Il couvre les prompts sur stdin, les résultats de revue structurés et une
-barrière shell pour les pull requests.
+Ajoutez des revues Octomind à un pipeline CI avec des prompts sur stdin, des résultats structurés et une barrière shell pour les pull requests.
 
 ## Pour commencer
 

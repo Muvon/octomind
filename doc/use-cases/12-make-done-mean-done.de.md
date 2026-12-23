@@ -1,7 +1,6 @@
 # Das Ergebnis prüfen, bevor du „fertig“ akzeptierst
 
-Richte eine Abschlussprüfung und ausführbare Checks ein, damit „fertig“ heißt, dass die verlangte Änderung wirklich funktioniert, bevor du das
-Ergebnis des Agenten akzeptierst.
+Richte Abschlussprüfung und ausführbare Checks ein, damit „fertig“ heißt, dass die Änderung wirklich funktioniert, bevor du das Ergebnis akzeptierst.
 
 ## Das Problem
 

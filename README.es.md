@@ -69,9 +69,9 @@ Un diagrama con el turno completo: lo que se ensambla antes de que el modelo vea
   <img src="assets/how-it-works-light.svg" width="100%" alt="Dos carriles. Octomind (código abierto) ejecuta el bucle del agente: prompt, ensamblado del contexto (AGENTS.md y habilidades, compresión), modelo, bucle de herramientas (guardas, herramientas MCP, hooks, parada por repetición), fin del turno, validadores, respuesta. Besydr (código cerrado, gratis con Octomind, besydr.com) responde a cinco eventos de ese bucle: en cada prompt añade las lecciones que coinciden y las reglas permanentes, antes de las herramientas puede rechazar una llamada, después de las herramientas condensa resultados grandes y añade notas sobre el bucle, cuando el modelo dice que ha terminado ejecuta la comprobación de finalización, y con /done o al salir aprende lecciones que las sesiones posteriores recuerdan">
 </picture>
 
-- **Lo que ve el modelo** se construye una vez por cada mensaje del usuario, no en cada ronda de herramientas: `AGENTS.md`, las habilidades cuyas reglas coinciden con el prompt (carpetas `SKILL.md` estándar) y los paquetes de herramientas que esas habilidades necesitan (arrancan sus propios servidores MCP bajo demanda). Besydr añade las pocas lecciones pasadas que coinciden y tus reglas permanentes. [Habilidades](doc/usage/15-skills.md) · [Aprendizaje](doc/usage/13-learning.md)
-- **La compresión** pliega los turnos antiguos en un resumen que cita bloques direccionados por contenido; los mensajes originales se quedan en un archivo por sesión y la herramienta `recall` devuelve cualquier bloque tal cual como un resultado de herramienta normal, así que el historial nunca se reescribe y la caché de prompts sobrevive. [Compresión](doc/usage/08-compression.md)
-- **Las guardas, los hooks y los validadores** son deterministas y viven en `.agents/guardrails.toml` más scripts; se ejecutan antes de cualquier opinión del modelo. [Guardrails](doc/usage/18-guardrails.md)
+- **Lo que ve el modelo** se construye una vez por cada mensaje del usuario, no en cada ronda de herramientas: `AGENTS.md`, las habilidades cuyas reglas coinciden con el prompt (carpetas `SKILL.md` estándar) y los paquetes de herramientas que esas habilidades necesitan (arrancan sus propios servidores MCP bajo demanda). Besydr añade las pocas lecciones pasadas que coinciden y tus reglas permanentes. [Habilidades](doc/usage/15-skills.es.md) · [Aprendizaje](doc/usage/13-learning.es.md)
+- **La compresión** pliega los turnos antiguos en un resumen que cita bloques direccionados por contenido; los mensajes originales se quedan en un archivo por sesión y la herramienta `recall` devuelve cualquier bloque tal cual como un resultado de herramienta normal, así que el historial nunca se reescribe y la caché de prompts sobrevive. [Compresión](doc/usage/08-compression.es.md)
+- **Las guardas, los hooks y los validadores** son deterministas y viven en `.agents/guardrails.toml` más scripts; se ejecutan antes de cualquier opinión del modelo. [Guardrails](doc/usage/18-guardrails.es.md)
 - **Las rondas de herramientas repetidas** terminan el turno con un aviso cuando se han ejecutado `max_identical_rounds` (por defecto 10) rondas idénticas seguidas. Octomind lo hace por sí mismo, con o sin Besydr.
 
 ### Besydr
@@ -88,17 +88,17 @@ Octomind ejecuta Besydr como plugin. En puntos fijos del bucle, Octomind le env�
 | El modelo dice que ha terminado | Comprueba el trabajo contra una lista creada a partir de tu petición; si faltan cosas, devuelve al agente al trabajo |
 | `/done` o fin de sesión | Extrae lecciones de la sesión con tus propias palabras; las sesiones posteriores recuerdan las que coinciden |
 
-Besydr también crea y avanza el plan que muestra `/plan`. Una configuración nueva incluye Besydr, y Octomind lo descarga en el primer uso; un solo servidor Besydr atiende después todas tus sesiones. Pon `enabled = false` en su entrada para ejecutar un bucle de agente simple sin él. [Cómo ejecuta Octomind Besydr](doc/usage/14-supervisor.md) · [Protocolo de plugins](doc/integration/05-plugins.md) · [Aprendizaje](doc/usage/13-learning.md) · [Documentación de Besydr](https://besydr.com/docs)
+Besydr también crea y avanza el plan que muestra `/plan`. Una configuración nueva incluye Besydr, y Octomind lo descarga en el primer uso; un solo servidor Besydr atiende después todas tus sesiones. Pon `enabled = false` en su entrada para ejecutar un bucle de agente simple sin él. [Cómo ejecuta Octomind Besydr](doc/usage/14-supervisor.es.md) · [Protocolo de plugins](doc/integration/05-plugins.es.md) · [Aprendizaje](doc/usage/13-learning.es.md) · [Documentación de Besydr](https://besydr.com/docs)
 
 ## Por qué Octomind
 
 Hecho para el trabajo que sigue cuando te vas:
 
-- **Políticas como código, no ventanas de aprobación.** Los [guardrails](doc/usage/18-guardrails.md) deterministas (guardas antes de cada llamada, hooks después del resultado, validadores después del turno) viven en TOML y scripts, así que funcionan en CI, en daemons y en ejecuciones programadas.
+- **Políticas como código, no ventanas de aprobación.** Los [guardrails](doc/usage/18-guardrails.es.md) deterministas (guardas antes de cada llamada, hooks después del resultado, validadores después del turno) viven en TOML y scripts, así que funcionan en CI, en daemons y en ejecuciones programadas.
 - **Benchmarks publicados.** Las tareas, los registros por ronda y una guía de reproducción están enlazados desde los [benchmarks](#benchmarks).
-- **Agentes listos para usar.** `octomind run developer` descarga un agente empaquetado (prompt, modelo, servidores MCP, permisos de herramientas) desde un [tap](doc/integration/04-tap-system.md). Un agente es un archivo, `agents/<name>/default.toml`, y sus especialidades son habilidades que se cargan cuando tu petición coincide con ellas; un tap privado puede añadir variantes como `acme:reviewer`. Publica los tuyos con un solo repositorio.
-- **Sesiones que no pierden el hilo.** La [compresión](doc/usage/08-compression.md) adaptativa mantiene en marcha las tareas largas sin olvidar la tarea ni tus últimos mensajes.
-- **Aprende el proyecto mientras trabajas.** A través de [Besydr](https://besydr.com), las correcciones y reglas que expresas se convierten en lecciones, citadas con tus propias palabras y limitadas al proyecto y al rol, y vuelven en sesiones posteriores. [Aprendizaje](doc/usage/13-learning.md)
+- **Agentes listos para usar.** `octomind run developer` descarga un agente empaquetado (prompt, modelo, servidores MCP, permisos de herramientas) desde un [tap](doc/integration/04-tap-system.es.md). Un agente es un archivo, `agents/<name>/default.toml`, y sus especialidades son habilidades que se cargan cuando tu petición coincide con ellas; un tap privado puede añadir variantes como `acme:reviewer`. Publica los tuyos con un solo repositorio.
+- **Sesiones que no pierden el hilo.** La [compresión](doc/usage/08-compression.es.md) adaptativa mantiene en marcha las tareas largas sin olvidar la tarea ni tus últimos mensajes.
+- **Aprende el proyecto mientras trabajas.** A través de [Besydr](https://besydr.com), las correcciones y reglas que expresas se convierten en lecciones, citadas con tus propias palabras y limitadas al proyecto y al rol, y vuelven en sesiones posteriores. [Aprendizaje](doc/usage/13-learning.es.md)
 - **Cualquier modelo, cualquier presupuesto.** Usa Octomind Cloud o tu propia clave (OpenRouter, Anthropic, OpenAI, DeepSeek, Ollama y más), elige un modelo por rol y limita el gasto por petición y por sesión. Si se supera el presupuesto, una sesión de terminal pregunta y/N; una ejecución no interactiva se detiene con el código de salida 75.
 - **Una sola configuración.** Modelos, herramientas, roles, guardrails, presupuestos: todo en TOML, sin código de framework.
 
@@ -222,7 +222,7 @@ message = "Review changes before pushing."
 
 Si conoces los hooks de Claude Code: las guardas son denegaciones `PreToolUse` declaradas en TOML, los hooks son `PostToolUse`, los validadores son `Stop`; no hacen falta scripts para los casos comunes.
 
-Ejemplos de scripts de hooks y validadores: [guía de guardrails](doc/usage/18-guardrails.md).
+Ejemplos de scripts de hooks y validadores: [guía de guardrails](doc/usage/18-guardrails.es.md).
 
 ## Un arnés, cinco interfaces
 
@@ -230,28 +230,28 @@ El mismo arnés, disponible donde tu flujo de trabajo lo necesite.
 
 | Interfaz | Úsala para | Documentación |
 |---|---|---|
-| CLI interactiva | Trabajo diario, cualquier ámbito | [Sesiones](doc/usage/05-sessions.md) |
-| No interactiva (`--format plain` / `jsonl`) | CI, scripts, tareas programadas | [Referencia de la CLI](doc/reference/01-cli-reference.md) |
-| Daemon + `send` | Agentes en segundo plano, monitorización continua | [Daemon y hooks](doc/integration/03-daemon-and-hooks.md) |
-| WebSocket (`octomind server`) | Plugins de IDE, paneles, integraciones | [Servidor WebSocket](doc/integration/01-websocket-server.md) |
-| ACP (`octomind acp`) | El agente dentro de Zed, JetBrains, VS Code, Neovim o cualquier editor con ACP | [Protocolo ACP](doc/integration/02-acp-protocol.md) |
+| CLI interactiva | Trabajo diario, cualquier ámbito | [Sesiones](doc/usage/05-sessions.es.md) |
+| No interactiva (`--format plain` / `jsonl`) | CI, scripts, tareas programadas | [Referencia de la CLI](doc/reference/01-cli-reference.es.md) |
+| Daemon + `send` | Agentes en segundo plano, monitorización continua | [Daemon y hooks](doc/integration/03-daemon-and-hooks.es.md) |
+| WebSocket (`octomind server`) | Plugins de IDE, paneles, integraciones | [Servidor WebSocket](doc/integration/01-websocket-server.es.md) |
+| ACP (`octomind acp`) | El agente dentro de Zed, JetBrains, VS Code, Neovim o cualquier editor con ACP | [Protocolo ACP](doc/integration/02-acp-protocol.es.md) |
 
-¿Necesitas resultados legibles por máquina? Pasa `--schema schema.json` para restringir la respuesta final a un JSON Schema (requiere un modelo con soporte de salida estructurada). Consulta [Salida estructurada](doc/usage/11-structured-output.md).
+¿Necesitas resultados legibles por máquina? Pasa `--schema schema.json` para restringir la respuesta final a un JSON Schema (requiere un modelo con soporte de salida estructurada). Consulta [Salida estructurada](doc/usage/11-structured-output.es.md).
 
 ## Funciones
 
 | Función | Qué obtienes | Más información |
 |---|---|---|
-| **Agentes y taps** | Agentes empaquetados con modelo, prompt, servidores MCP y permisos; instalan las dependencias de sus herramientas en el primer uso | [Sistema de taps](doc/integration/04-tap-system.md) |
-| **Roles** | Modelo, prompt de sistema y herramientas por rol | [Roles](doc/usage/06-roles.md) |
-| **Workflows** | Flujos de varios pasos, cada uno con su modelo y conjunto de herramientas | [Workflows](doc/usage/09-workflows.md) |
-| **Cliente MCP** | Servidores stdio y Streamable HTTP, con OAuth; activa o desactiva servidores a mitad de sesión | [Herramientas MCP](doc/usage/07-mcp-tools.md) |
-| **Agent Skills** | Habilidades `SKILL.md` estándar del espacio de nombres del tap de la sesión, del `.agents/skills/` del proyecto y de `~/.agents/skills/`, en ese orden. Se activan bajo demanda, así que tu contexto se mantiene pequeño | [Habilidades](doc/usage/15-skills.md) |
-| **Herramientas locales del proyecto** | Los scripts ejecutables en `.agents/tools/` se registran automáticamente como herramientas | [Herramientas locales](doc/usage/17-local-tools.md) |
-| **Plugins y `AGENTS.md`** | Plugins de agente (`plugin.json` + habilidades + `mcp.json`) desde taps, `.agents/plugins/` o `~/.config/agents/plugins/`; el `AGENTS.md` del proyecto se carga al iniciar la sesión | [Configuración](doc/usage/03-configuration.md) |
-| **Besydr** | El núcleo de Octomind: un programa aparte de código cerrado, por ahora gratis con Octomind, que planifica, comprueba la finalización, condensa la salida de las herramientas y guarda lecciones por proyecto y rol; Octomind lo ejecuta como plugin, y `enabled = false` lo desactiva | [besydr.com](https://besydr.com), [Cómo lo ejecuta Octomind](doc/usage/14-supervisor.md), [Aprendizaje](doc/usage/13-learning.md) |
-| **Sandbox** | `--sandbox` limita las escrituras al directorio de trabajo mediante Landlock (Linux) o Seatbelt (macOS), heredado por cada shell, servidor MCP y subagente | [Referencia de configuración](doc/reference/03-config-reference.md) |
-| **Eficiencia de tokens** | Contabilidad de costos que tiene en cuenta la caché y compresión adaptativa | [Eficiencia de tokens](doc/usage/16-token-efficiency.md) |
+| **Agentes y taps** | Agentes empaquetados con modelo, prompt, servidores MCP y permisos; instalan las dependencias de sus herramientas en el primer uso | [Sistema de taps](doc/integration/04-tap-system.es.md) |
+| **Roles** | Modelo, prompt de sistema y herramientas por rol | [Roles](doc/usage/06-roles.es.md) |
+| **Workflows** | Flujos de varios pasos, cada uno con su modelo y conjunto de herramientas | [Workflows](doc/usage/09-workflows.es.md) |
+| **Cliente MCP** | Servidores stdio y Streamable HTTP, con OAuth; activa o desactiva servidores a mitad de sesión | [Herramientas MCP](doc/usage/07-mcp-tools.es.md) |
+| **Agent Skills** | Habilidades `SKILL.md` estándar del espacio de nombres del tap de la sesión, del `.agents/skills/` del proyecto y de `~/.agents/skills/`, en ese orden. Se activan bajo demanda, así que tu contexto se mantiene pequeño | [Habilidades](doc/usage/15-skills.es.md) |
+| **Herramientas locales del proyecto** | Los scripts ejecutables en `.agents/tools/` se registran automáticamente como herramientas | [Herramientas locales](doc/usage/17-local-tools.es.md) |
+| **Plugins y `AGENTS.md`** | Plugins de agente (`plugin.json` + habilidades + `mcp.json`) desde taps, `.agents/plugins/` o `~/.config/agents/plugins/`; el `AGENTS.md` del proyecto se carga al iniciar la sesión | [Configuración](doc/usage/03-configuration.es.md) |
+| **Besydr** | El núcleo de Octomind: un programa aparte de código cerrado, por ahora gratis con Octomind, que planifica, comprueba la finalización, condensa la salida de las herramientas y guarda lecciones por proyecto y rol; Octomind lo ejecuta como plugin, y `enabled = false` lo desactiva | [besydr.com](https://besydr.com), [Cómo lo ejecuta Octomind](doc/usage/14-supervisor.es.md), [Aprendizaje](doc/usage/13-learning.es.md) |
+| **Sandbox** | `--sandbox` limita las escrituras al directorio de trabajo mediante Landlock (Linux) o Seatbelt (macOS), heredado por cada shell, servidor MCP y subagente | [Referencia de configuración](doc/reference/03-config-reference.es.md) |
+| **Eficiencia de tokens** | Contabilidad de costos que tiene en cuenta la caché y compresión adaptativa | [Eficiencia de tokens](doc/usage/16-token-efficiency.es.md) |
 
 ### Agentes
 
@@ -295,7 +295,7 @@ El script de instalación detecta tu sistema operativo y arquitectura (Linux en 
 export PATH="$HOME/.local/bin:$PATH"
 ```
 
-Compilar desde el código fuente requiere `protoc`; consulta [Compilar desde el código fuente](doc/dev/01-building-from-source.md) para los requisitos de cada sistema operativo.
+Compilar desde el código fuente requiere `protoc`; consulta [Compilar desde el código fuente](doc/dev/01-building-from-source.es.md) para los requisitos de cada sistema operativo.
 
 Verifica:
 
@@ -323,7 +323,7 @@ name = "anthropic:claude-sonnet-5-5"
 name = "anthropic:claude-haiku-5-5"
 ```
 
-Detalles de proveedores y ajustes por rol: [Proveedores y modelos](doc/usage/04-providers.md).
+Detalles de proveedores y ajustes por rol: [Proveedores y modelos](doc/usage/04-providers.es.md).
 
 ## Configuración
 
@@ -342,9 +342,9 @@ octomind run -c max_identical_rounds=0
 
 En Unix, confirma que el proceso en ejecución es Octomind 0.80.2 o posterior; las versiones anteriores pueden terminar al recibir SIGHUP.
 Después envía `kill -HUP <pid>` a un `octomind run`, `octomind acp` u `octomind server` en ejecución para
-[recargar la configuración sin reiniciar](doc/usage/03-configuration.md#reload-a-running-process-unix).
+[recargar la configuración sin reiniciar](doc/usage/03-configuration.es.md#recargar-un-proceso-en-marcha-unix).
 
-Referencia completa: [Referencia de configuración](doc/reference/03-config-reference.md) · [Variables de entorno](doc/reference/04-environment-variables.md).
+Referencia completa: [Referencia de configuración](doc/reference/03-config-reference.es.md) · [Variables de entorno](doc/reference/04-environment-variables.es.md).
 
 ### Comandos de sesión
 
@@ -358,7 +358,7 @@ Referencia completa: [Referencia de configuración](doc/reference/03-config-refe
 | `/done` | Fuerza la compresión del contexto (con el plugin Besydr, también inicia la extracción de lecciones) |
 | `/exit` | Sale de la sesión |
 
-Lista completa: [Comandos de sesión](doc/reference/02-session-commands.md).
+Lista completa: [Comandos de sesión](doc/reference/02-session-commands.es.md).
 
 ### Telemetría
 
@@ -370,18 +370,18 @@ export OCTOMIND_TELEMETRY=0    # para los siguientes comandos en este shell
 # o define `telemetry = false` en config.toml
 ```
 
-Lista exacta de campos: [Telemetría](doc/reference/04-environment-variables.md#telemetry).
+Lista exacta de campos: [Telemetría](doc/reference/04-environment-variables.es.md#telemetría).
 
 ## Documentación
 
 | Empieza aquí | Profundiza | Integra | Referencia |
 |---|---|---|---|
-| [Instalación](doc/usage/01-installation.md) | [Roles](doc/usage/06-roles.md) | [Servidor WebSocket](doc/integration/01-websocket-server.md) | [CLI](doc/reference/01-cli-reference.md) |
-| [Inicio rápido](doc/usage/02-quickstart.md) | [Workflows](doc/usage/09-workflows.md) | [Protocolo ACP](doc/integration/02-acp-protocol.md) | [Configuración](doc/reference/03-config-reference.md) |
-| [Configuración](doc/usage/03-configuration.md) | [Compresión](doc/usage/08-compression.md) | [Daemon y hooks](doc/integration/03-daemon-and-hooks.md) | [Comandos de sesión](doc/reference/02-session-commands.md) |
-| [Proveedores y modelos](doc/usage/04-providers.md) | [Guardrails](doc/usage/18-guardrails.md) | [Integración con editores](doc/usage/12-editor-integration.md) | [Variables de entorno](doc/reference/04-environment-variables.md) |
+| [Instalación](doc/usage/01-installation.es.md) | [Roles](doc/usage/06-roles.es.md) | [Servidor WebSocket](doc/integration/01-websocket-server.es.md) | [CLI](doc/reference/01-cli-reference.es.md) |
+| [Inicio rápido](doc/usage/02-quickstart.es.md) | [Workflows](doc/usage/09-workflows.es.md) | [Protocolo ACP](doc/integration/02-acp-protocol.es.md) | [Configuración](doc/reference/03-config-reference.es.md) |
+| [Configuración](doc/usage/03-configuration.es.md) | [Compresión](doc/usage/08-compression.es.md) | [Daemon y hooks](doc/integration/03-daemon-and-hooks.es.md) | [Comandos de sesión](doc/reference/02-session-commands.es.md) |
+| [Proveedores y modelos](doc/usage/04-providers.es.md) | [Guardrails](doc/usage/18-guardrails.es.md) | [Integración con editores](doc/usage/12-editor-integration.es.md) | [Variables de entorno](doc/reference/04-environment-variables.es.md) |
 
-Índice completo: [doc/README.md](doc/README.md) · En línea: [octomind.run/docs](https://octomind.run/docs/).
+Índice completo: [doc/README.md](doc/README.es.md) · En línea: [octomind.run/docs](https://octomind.run/docs/).
 
 ## Cómo contribuir
 
@@ -397,7 +397,7 @@ pip install pre-commit && pre-commit install
 make dev    # comprobación de formato, check, Clippy con 4 conjuntos de features, pruebas de depuración
 ```
 
-Los commits siguen [Conventional Commits](https://www.conventionalcommits.org). Guía completa, visión de la arquitectura y convenciones de código: [CONTRIBUTING.md](CONTRIBUTING.md) · detalles internos: [Arquitectura](doc/dev/02-architecture.md).
+Los commits siguen [Conventional Commits](https://www.conventionalcommits.org). Guía completa, visión de la arquitectura y convenciones de código: [CONTRIBUTING.md](CONTRIBUTING.md) · detalles internos: [Arquitectura](doc/dev/02-architecture.es.md).
 
 La participación en la comunidad sigue nuestro [Código de conducta](CODE_OF_CONDUCT.md). Informa de vulnerabilidades en privado siguiendo la [política de seguridad](SECURITY.md).
 

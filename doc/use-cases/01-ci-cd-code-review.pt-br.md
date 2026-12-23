@@ -1,7 +1,7 @@
 # Revisão de código por IA automatizada em pipelines de CI/CD
 
-Use este guia para adicionar revisões do Octomind a um pipeline de CI. Ele cobre prompts via stdin, resultados de revisão estruturados e um
-barreira em shell para pull requests.
+Use este guia para adicionar revisões do Octomind a um pipeline de CI. Cobre prompts via stdin, resultados
+estruturados e um gate em shell para PRs.
 
 ## Primeiros passos
 

@@ -1,8 +1,8 @@
 # Referência de variáveis de ambiente
 
-Use esta referência para configurar credenciais, mover o estado de lugar ou diagnosticar o comportamento de inicialização e de scripts com
-variáveis de ambiente. Ela inventaria as leituras diretas de ambiente em `src/`, as configurações delegadas aos provedores e as
-variáveis só de build/teste.
+Use esta referência para configurar credenciais, mover o estado ou diagnosticar a inicialização e os scripts com
+variáveis de ambiente. Ela inventaria as leituras diretas de ambiente em `src/`, as configurações delegadas aos
+provedores e as variáveis só de build/teste.
 
 ## Primeiros passos
 

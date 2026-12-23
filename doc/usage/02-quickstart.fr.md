@@ -1,7 +1,6 @@
 # Démarrage rapide : prendre en main l’agent CLI Octomind
 
-Installez Octomind, choisissez d’où viennent ses modèles et démarrez une session interactive. Apprenez ensuite les commandes dont vous avez besoin
-au quotidien.
+Installez Octomind, choisissez d’où viennent ses modèles et démarrez une session interactive. Apprenez ensuite les commandes du quotidien.
 
 ## Démarrer en deux commandes
 

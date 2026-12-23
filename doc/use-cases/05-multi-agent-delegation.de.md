@@ -1,7 +1,6 @@
 # Arbeit an Tap-Rollen delegieren
 
-Gib dem Koordinator den Orchestrierungs-Server und das Tool `orchestration:tap`, damit er installierte Rollen im Hintergrund ausführen und ihre
-Antworten lesen kann.
+Gib dem Koordinator den Orchestrierungs-Server und das Tool `orchestration:tap`, damit er installierte Rollen im Hintergrund ausführt und Antworten liest.
 
 Um eine installierte Rolle zu starten, rufe `tap` auf:
 

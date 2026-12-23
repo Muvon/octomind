@@ -1,7 +1,6 @@
 # Donner à votre équipe un agent de revue de version réutilisable
 
-Empaquetez un agent de revue de version dans un tap que toute l’équipe installe, pour que chaque revue suive la même liste de contrôle, détails de déploiement
-et de retour arrière compris.
+Empaquetez un agent de revue de version dans un tap pour toute l’équipe : chaque revue suit la même liste, déploiement et retour arrière compris.
 
 ## Le problème
 

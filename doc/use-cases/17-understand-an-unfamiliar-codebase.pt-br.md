@@ -1,6 +1,7 @@
 # Monte, a partir do código, um mapa de uma base de código desconhecida
 
-Construa, a partir do próprio código, um mapa de uma base de código desconhecida, dos pontos de entrada e da posse de estado até os testes e um caminho de execução.
+Construa, a partir do código, um mapa de uma base desconhecida, dos pontos de entrada e da posse de estado aos testes
+e a um caminho de execução.
 
 ## O problema
 

@@ -1,7 +1,7 @@
 # Ferramentas locais: transforme scripts do projeto em ferramentas MCP
 
-Use ferramentas locais para expor scripts do projeto como ações MCP sem adicionar configuração de servidor MCP, cobrindo cabeçalhos
-de script, entradas e saídas. Este guia também cobre a descoberta e o tratamento de falhas.
+Use ferramentas locais para expor scripts do projeto como ações MCP sem configurar servidor MCP, com cabeçalhos de
+script, entradas e saídas. Este guia também cobre a descoberta e o tratamento de falhas.
 
 ## Início rápido
 

@@ -1,7 +1,6 @@
 # Llevar las correcciones del proyecto a la siguiente sesión
 
-Guarda las correcciones del proyecto como lecciones duraderas que el plugin Besydr añade automáticamente al trabajo relacionado en futuras sesiones del agente
-de programación de Octomind. Una configuración nueva incluye Besydr por defecto.
+Guarda las correcciones del proyecto como lecciones duraderas que el plugin Besydr añade al trabajo relacionado en futuras sesiones de Octomind. Una configuración nueva incluye Besydr por defecto.
 
 ## El problema
 

@@ -1,7 +1,8 @@
 # Guardrails: políticas, hooks e validadores seguros para agentes de IA
 
-Use `.agents/guardrails.toml` para definir os guardrails de um agente de IA: transformar a entrada da sessão, negar chamadas de ferramenta correspondentes e rodar
-scripts de feedback. Este guia é para autores de projetos que configuram essas regras e conferem os limites de execução delas.
+Use `.agents/guardrails.toml` para criar guardrails de agentes de IA: transformar a entrada, negar chamadas de
+ferramenta e rodar scripts de feedback. Este guia é para autores de projetos que configuram essas regras, incluindo
+quais chamadas correspondentes negar, e conferem os limites de execução delas.
 
 Para verificações semânticas contra o pedido do usuário, o plugin Besydr oferece uma checagem opcional de admissão de ferramentas (desativada por
 padrão). Ela roda antes de as ferramentas executarem; veja [Supervisor](14-supervisor.pt-br.md) e

@@ -1,8 +1,6 @@
 # Système de taps : partager et installer des agents IA réutilisables
 
-Installez et rédigez des agents, compétences, capacités, workflows et plugins Octomind réutilisables avec les taps, le système de paquets d’agents
-partageables. Ce guide couvre la gestion des taps, la configuration des manifestes et le comportement du cache qu’il faut connaître quand
-on développe un tap.
+Installez et créez des agents, compétences, capacités, workflows et plugins Octomind réutilisables avec les taps, des paquets d’agents partageables. Ce guide couvre la gestion des taps, la configuration des manifestes et le comportement du cache qu’il faut connaître quand on développe un tap.
 
 ## Gérer les taps
 

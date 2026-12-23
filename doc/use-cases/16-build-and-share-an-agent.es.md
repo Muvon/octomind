@@ -1,7 +1,6 @@
 # Dar a tu equipo un agente reutilizable de revisión de publicaciones
 
-Empaqueta un agente de revisión de publicaciones como un tap que instala todo tu equipo, para que cada revisión siga una misma lista, con los detalles de despliegue
-y reversión incluidos.
+Empaqueta un agente de revisión de publicaciones como un tap que instala tu equipo: cada revisión sigue una lista, con despliegue y reversión.
 
 ## El problema
 

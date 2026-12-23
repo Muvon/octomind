@@ -1,7 +1,7 @@
 # KI-Anbieter: Modell-Routing über mehrere LLMs und lokale Modelle
 
-Wähle und authentifiziere Modelle mit `provider:model`. Diese Anleitung ist für Nutzer, die OctoHub, direkte Anbieter, lokale Endpunkte oder ein
-CLI-gestütztes Modell konfigurieren.
+Wähle und authentifiziere Modelle mit `provider:model`, ob du nun OctoHub, direkte Anbieter, lokale Endpunkte oder ein CLI-gestütztes Modell
+konfigurierst.
 
 ## Mit OctoHub starten
 

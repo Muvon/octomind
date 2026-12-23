@@ -1,7 +1,7 @@
 # Déléguer du travail à des rôles de tap
 
-Accordez au coordinateur le serveur d’orchestration et l’outil `orchestration:tap` : il peut alors lancer en arrière-plan des rôles
-installés et lire leurs réponses.
+Donnez au coordinateur le serveur d’orchestration et l’outil `orchestration:tap` : il lance des rôles installés en arrière-plan et
+lit leurs réponses.
 
 Pour démarrer un rôle installé, appelez `tap` :
 

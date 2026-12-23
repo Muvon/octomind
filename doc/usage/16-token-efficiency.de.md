@@ -1,7 +1,7 @@
 # Token-Effizienz: LLM-Token-Verbrauch und Kosten senken
 
-Mit dieser Anleitung senkst du den LLM-Token-Verbrauch, indem du Tool-Schemata mit Fähigkeiten auf Abruf schlank hältst und den Kontext prüfst, den
-deine Sitzung sendet. Sie behandelt die Aktivierung zur Laufzeit, die Verdrängung von Tools und die Grenzen dieser Mechanismen.
+Senke den LLM-Token-Verbrauch, indem du Tool-Schemata mit Fähigkeiten auf Abruf schlank hältst und den Kontext prüfst, den deine Sitzung
+sendet. Diese Anleitung behandelt die Aktivierung zur Laufzeit, die Verdrängung von Tools und die Grenzen dieser Mechanismen.
 
 ## Loslegen
 

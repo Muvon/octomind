@@ -1,7 +1,6 @@
 # Dejar que el agente ejecute bien las comprobaciones de tu proyecto
 
-Expón los scripts del proyecto como herramientas locales tipadas para que los agentes de código con IA ejecuten las compilaciones, pruebas y comandos de publicación correctos en
-tu repositorio.
+Expón los scripts del proyecto como herramientas locales tipadas para que los agentes de código usen las compilaciones, pruebas y publicaciones correctas.
 
 ## El problema
 

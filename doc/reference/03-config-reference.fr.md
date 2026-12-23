@@ -1,8 +1,7 @@
 # Référence de configuration : champs TOML et valeurs par défaut d’Octomind
 
-Utilisez cette référence pour modifier la configuration TOML d’Octomind ou diagnostiquer une erreur de chargement, avec chaque champ et sa
-valeur par défaut. Elle couvre le modèle livré complet, les champs analysés optionnels et les réglages de modèle, de rôle, d’outil et de
-plugin.
+Modifiez la configuration TOML d’Octomind ou diagnostiquez une erreur de chargement avec cette référence : chaque champ et sa valeur par
+défaut. Elle couvre le modèle livré complet, les champs analysés optionnels et les réglages de modèle, de rôle, d’outil et de plugin.
 
 ## Pour commencer
 

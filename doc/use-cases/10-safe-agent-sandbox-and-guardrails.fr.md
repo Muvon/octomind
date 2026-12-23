@@ -1,6 +1,6 @@
 # Bloquer les commandes destructrices et vérifier le travail de l’agent
 
-Mettez en place des limites de bac à sable, des garde-fous sur les commandes et une vérification pour qu’un agent autonome ne puisse ni endommager des fichiers ni sauter des contrôles.
+Posez un bac à sable, des garde-fous de commandes et une vérification pour qu’un agent autonome ne puisse ni abîmer des fichiers ni sauter des contrôles.
 
 ## Le problème
 

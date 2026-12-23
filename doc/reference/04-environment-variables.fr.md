@@ -1,8 +1,8 @@
 # Référence des variables d’environnement
 
-Utilisez cette référence pour configurer des identifiants, déplacer l’état ou diagnostiquer le comportement au démarrage et des scripts avec les
-variables d’environnement. Elle recense les lectures directes d’environnement dans `src/`, les réglages délégués aux fournisseurs et les
-variables de build et de test seulement.
+Configurez des identifiants, déplacez l’état ou diagnostiquez le démarrage et les scripts avec les variables d’environnement de cette référence.
+Elle recense les lectures directes d’environnement dans `src/`, les réglages délégués aux fournisseurs et les variables de build et de test
+seulement.
 
 ## Pour commencer
 

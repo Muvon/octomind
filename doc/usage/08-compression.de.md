@@ -1,7 +1,6 @@
 # Kontextkomprimierung und Verwaltung des Kontextfensters
 
-Konfiguriere und untersuche die Kontextkomprimierung, die das Kontextfenster langer Octomind-Sitzungen mit automatischen Komprimierungen und
-Aufgabengrenzen verwaltet. Die Anleitung erklärt auch den behaltenen Kontext und die Wiederherstellung aus dem Archiv.
+Konfiguriere und prüfe die Kontextkomprimierung, die das Kontextfenster langer Octomind-Sitzungen automatisch und an Aufgabengrenzen verdichtet. Diese Anleitung erklärt auch den behaltenen Kontext und die Wiederherstellung aus dem Archiv.
 
 ## Loslegen
 

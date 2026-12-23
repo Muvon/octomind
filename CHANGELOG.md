@@ -1,5 +1,43 @@
 # Changelog
 
+## [0.84.0] - 2026-12-23
+
+Session monitoring now uses adaptive status checks instead of job timeouts; setup supports local model servers, and MCP subcommands ignore case.
+
+### 🚨 Breaking Changes
+
+- **session**: replace job timeouts with adaptive status checks `c1d44958`
+
+### ✨ New Features & Enhancements
+
+- **providers**: support local model servers in setup `c6272bc7`
+- **mcp**: allow subcommands to be case-insensitive `0cb6feb0`
+
+### 🔧 Improvements & Optimizations
+
+- **tui**: update spend list expectations for cache writes and reasoning `fd9ee7cc`
+- **config**: extract mcp_server_detail helper `6a108668`
+
+### 🐛 Bug Fixes & Stability
+
+- **session**: fix idle activity context reporting `105ba65f`
+- **protocol**: reject path-like session IDs `04949a52`
+- **tui**: count cache writes and reasoning in the spend list `15cb3479`
+
+### 📚 Documentation & Examples
+
+- **docs**: align translated docs with localized links and wording `1927f859`
+- **readme**: add localized README translations `512e4a51`
+- **readme**: add README language navigation `83a401f8`
+- **readme**: rewrite the README introduction and onboarding `489a2ae0`
+- preserve workflow failures in the JSONL example `d06bd846`
+- preserve source line numbers in the onboarding reader `849f68f6`
+- **hooks**: include added and removed files in the push example `ee6f9a0e`
+
+### 🔄 Other Changes
+
+5 maintenance, dependency, and tooling updates not listed individually.
+
 ## [0.83.1] - 2026-12-22
 
 Skills now provide gated activation advice, and account handling recognizes API errors with prefixed codes.

@@ -132,7 +132,8 @@ octomind
 Before it writes a config, the first interactive run asks where to get models:
 
 - **Octomind hub** (recommended): one browser sign-in, `auto` picks a model for each job, paid with credits you buy.
-- **Your own provider**: OpenRouter, OpenAI, Anthropic, DeepSeek, Ollama, and every other provider octomind supports. Octomind asks for the key with hidden input, saves it to its own `.env` (readable only by you), and lists the provider's models to pick from. One model can serve both the main agent and compression, or you can pick each.
+- **Your own provider**: OpenRouter, OpenAI, Anthropic, DeepSeek, Ollama Cloud, and every other provider octomind supports. Octomind asks for the key with hidden input, saves it to its own `.env` (readable only by you), and lists the provider's models to pick from. One model can serve both the main agent and compression, or you can pick each.
+- **On this computer**: choose `local` for any model server you run. It needs no key and lists the models that server has. The default address is `localhost:11434`, the one Ollama uses; set `LOCAL_API_URL` for another server. Besydr has its own model settings.
 - **Skip**: keep the shipped defaults (`octohub:auto`).
 
 Run `octomind configure` to change this later. Scripts, piped input, and `--format` runs never see the screen; they use the default config.

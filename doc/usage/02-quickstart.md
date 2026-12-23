@@ -20,6 +20,7 @@ before any config exists, it asks where to get models:
 |--------|--------------|
 | Octomind hub (recommended) | Runs the browser sign-in from `octomind login` and keeps `octohub:auto` for all three models. |
 | A provider from the list | Asks for any missing key with hidden input, saves it to the user `.env`, and lets you pick models. |
+| `local` | Uses a model server on this computer, at `localhost:11434` unless `LOCAL_API_URL` is set. Asks for no key and lists the models that server has. |
 | Skip for now | Writes the default config unchanged (`octohub:auto`). |
 
 Providers whose key is already in your environment are listed first. After you pick the main model, setup asks whether

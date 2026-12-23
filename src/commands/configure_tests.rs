@@ -132,6 +132,7 @@ fn configure_orders_key_found_providers_first_and_excludes_hub() {
 			provider("octohub", Some("FOUND_KEY")),
 			provider("first-with-key", Some("FOUND_KEY")),
 			provider("no-key-needed", None),
+			provider("local", Some("MISSING_KEY")),
 			provider("second-with-key", Some("FOUND_KEY")),
 		],
 		|name| Ok((name == "FOUND_KEY").then_some(KeySource::Shell)),
@@ -143,6 +144,7 @@ fn configure_orders_key_found_providers_first_and_excludes_hub() {
 		[
 			("first-with-key", Some(KeySource::Shell)),
 			("second-with-key", Some(KeySource::Shell)),
+			("local", None),
 			("without-key", None),
 			("no-key-needed", None),
 		]
@@ -188,7 +190,7 @@ fn configure_lists_hub_first_providers_then_skip() {
 		(provider("anthropic", Some("ANTHROPIC_API_KEY")), None),
 		(provider("local", Some("LOCAL_API_KEY")), None),
 		(provider("chatgpt", None), None),
-		(provider("ollama", None), None),
+		(provider("ollama", Some("OLLAMA_API_KEY")), None),
 	];
 	let plain = |labels: Vec<String>| -> Vec<String> {
 		labels
@@ -204,9 +206,9 @@ fn configure_lists_hub_first_providers_then_skip() {
 			"openai — key in octomind's .env",
 			"deepseek — key in ./.env",
 			"anthropic — needs ANTHROPIC_API_KEY",
-			"local",
+			"local — a model server on this computer, no key",
 			"chatgpt — sign in with your ChatGPT plan",
-			"ollama",
+			"ollama — Ollama Cloud, needs OLLAMA_API_KEY",
 			"Skip for now — keep the current models",
 		]
 	);
@@ -249,6 +251,10 @@ fn setup_title_lists_both_routes_and_the_picker_keys() {
 	);
 	assert!(
 		title.contains("Your own provider: use a key you already have."),
+		"{title}"
+	);
+	assert!(
+		title.contains("On this computer: choose `local` for a model server you run."),
 		"{title}"
 	);
 	assert!(title.contains(KEY_SOURCES_HINT), "{title}");
@@ -347,21 +353,49 @@ fn env_file_keys_reports_a_line_it_cannot_parse() {
 
 #[tokio::test]
 async fn provider_models_uses_the_bundled_list_without_a_catalog_url() {
-	let provider = setup_info("local", None, &["llama-3", "qwen-2"]);
+	let provider = setup_info("bundled", None, &["llama-3", "qwen-2"]);
 	assert_eq!(
-		provider_models(&provider).await.expect("bundled list"),
+		provider_models(&provider, None).await.expect("bundled list"),
 		["llama-3", "qwen-2"],
 		"a provider that ships its ids needs no request"
 	);
 }
 
+#[test]
+fn local_models_url_follows_the_chat_url() {
+	for unset in [None, Some(""), Some(" ")] {
+		assert_eq!(local_models_url(unset).as_deref(), Some(LOCAL_MODELS_URL), "{unset:?}");
+	}
+	assert_eq!(
+		local_models_url(Some("http://192.168.1.5:1234/v1/chat/completions")).as_deref(),
+		Some("http://192.168.1.5:1234/v1/models")
+	);
+	// A Messages endpoint does not say where its models are: the id is typed.
+	assert_eq!(local_models_url(Some("http://localhost:8080/v1/messages")), None);
+}
+
+#[tokio::test]
+async fn provider_models_lists_what_a_local_server_has() {
+	let url = spawn_catalog(
+		"200 OK",
+		serde_json::json!({"object": "list", "data": [
+			{"id": "qwen3.5:latest", "object": "model", "created": 10, "owned_by": "library"},
+		]}),
+	)
+	.await;
+	let provider = setup_info("local", Some("LOCAL_API_KEY"), &[]);
+	assert_eq!(
+		provider_models(&provider, Some(&url)).await.expect("local list"),
+		["qwen3.5:latest"]
+	);
+}
+
 #[tokio::test]
 async fn provider_models_survives_an_unreachable_catalog() {
-	let mut provider = setup_info("openrouter", Some("OPENROUTER_API_KEY"), &[]);
-	// Nothing listens on port 1: the request fails at connect, offline and at once.
-	provider.models_url = Some("http://127.0.0.1:1/v1/models");
+	let provider = setup_info("openrouter", Some("OPENROUTER_API_KEY"), &[]);
 	assert!(
-		provider_models(&provider)
+		// Nothing listens on port 1: the request fails at connect, offline and at once.
+		provider_models(&provider, Some("http://127.0.0.1:1/v1/models"))
 			.await
 			.expect("a failed list is not a failed setup")
 			.is_empty(),

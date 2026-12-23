@@ -31,6 +31,11 @@ use super::login::{self, LoginArgs, LoginTarget};
 const MODEL_SLOTS: [&[&str]; 2] = [&["model"], &["compression", "model"]];
 const SLOT_NAMES: [&str; 2] = ["main", "compression"];
 const HUB_MODEL: &str = "octohub:auto";
+/// The provider for a server on this computer.
+const LOCAL_PROVIDER: &str = "local";
+const LOCAL_URL_ENV: &str = "LOCAL_API_URL";
+/// Model list at the default address of the `local` provider, used unless LOCAL_API_URL is set.
+const LOCAL_MODELS_URL: &str = "http://localhost:11434/v1/models";
 const MODELS_URL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 const OTHER_MODEL_LABEL: &str = "other — type a model id that is not in this list";
 const KEYS_HINT: &str = "Keys you enter are saved to octomind's own .env file, readable only by you.";
@@ -211,6 +216,10 @@ fn setup_title() -> String {
 			"Octomind hub:".bold()
 		),
 		format!("{} use a key you already have.", "Your own provider:".bold()),
+		format!(
+			"{} choose `{LOCAL_PROVIDER}` for a model server you run. No key needed.",
+			"On this computer:".bold()
+		),
 		KEY_SOURCES_HINT.dimmed().to_string(),
 		KEYS_HINT.dimmed().to_string(),
 		String::new(),
@@ -223,7 +232,7 @@ fn setup_title() -> String {
 
 /// A local server works without its key, so setup must not demand one; every other provider needs it.
 fn key_required(provider: &ProviderSetupInfo) -> bool {
-	provider.name != "local"
+	provider.name != LOCAL_PROVIDER
 }
 
 fn providers_for_setup(
@@ -241,7 +250,8 @@ fn providers_for_setup(
 			Ok((provider, key))
 		})
 		.collect::<Result<Vec<_>>>()?;
-	providers.sort_by_key(|(_, key)| key.is_none());
+	// Of the providers without a key, the one that needs none comes first.
+	providers.sort_by_key(|(provider, key)| (key.is_none(), key_required(provider)));
 	Ok(providers)
 }
 
@@ -300,6 +310,16 @@ fn setup_labels(providers: &[(ProviderSetupInfo, Option<KeySource>)], hub_signed
 		let name = provider.name.bold();
 		match (provider.api_key_env, key) {
 			(Some(_), Some(source)) => format!("{name} — {}", format!("key in {}", source.label()).green()),
+			// `ollama` calls ollama.com; a server on this computer is `local`.
+			(Some(env), None) if provider.name == "ollama" => {
+				format!("{name} — {}", format!("Ollama Cloud, needs {env}").dimmed())
+			}
+			(_, None) if provider.name == LOCAL_PROVIDER => {
+				format!(
+					"{name} — {}",
+					"a model server on this computer, no key".cyan()
+				)
+			}
 			(Some(env), None) if key_required(provider) => format!("{name} — {}", format!("needs {env}").dimmed()),
 			(None, _) if provider.name == "chatgpt" => {
 				format!("{name} — {}", "sign in with your ChatGPT plan".cyan())
@@ -320,10 +340,20 @@ fn setup_choice(index: usize, provider_count: usize) -> SetupChoice {
 	}
 }
 
+/// Where the `local` server lists its models. `None` when its chat URL does not tell.
+fn local_models_url(chat_url: Option<&str>) -> Option<String> {
+	match chat_url.map(str::trim).filter(|url| !url.is_empty()) {
+		Some(url) => url
+			.strip_suffix("/chat/completions")
+			.map(|base| format!("{base}/models")),
+		None => Some(LOCAL_MODELS_URL.to_string()),
+	}
+}
+
 /// Carriage return plus ANSI erase-line.
 const CLEAR_LINE: &str = "\r\x1b[2K";
-async fn provider_models(provider: &ProviderSetupInfo) -> Result<Vec<String>> {
-	let Some(url) = provider.models_url else {
+async fn provider_models(provider: &ProviderSetupInfo, url: Option<&str>) -> Result<Vec<String>> {
+	let Some(url) = url else {
 		return Ok(provider.models.clone());
 	};
 	eprint!("Loading {}'s model list…", provider.name);
@@ -403,7 +433,12 @@ async fn configure_provider(provider: &ProviderSetupInfo) -> Result<Option<[Stri
 			std::env::set_var(name, value);
 		}
 	}
-	let catalog = provider_models(provider).await?;
+	let models_url = if provider.name == LOCAL_PROVIDER {
+		local_models_url(std::env::var(LOCAL_URL_ENV).ok().as_deref())
+	} else {
+		provider.models_url.map(str::to_string)
+	};
+	let catalog = provider_models(provider, models_url.as_deref()).await?;
 	let models = choose_models(provider.name, &catalog)?;
 	Ok(models.map(|models| models.map(|model| format!("{}:{model}", provider.name))))
 }

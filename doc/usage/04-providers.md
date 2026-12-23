@@ -125,6 +125,8 @@ credential directory.
 
 ## Local Endpoint URLs
 
+In `octomind configure`, choose `local` for any model server on this computer. The `ollama` row is Ollama Cloud.
+
 `local:` defaults to `http://localhost:11434/v1/chat/completions`. `ollama:` defaults to
 `https://ollama.com/v1/chat/completions`, so set an explicit endpoint to use a local Ollama server:
 

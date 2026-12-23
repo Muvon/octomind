@@ -3,8 +3,7 @@
     <img src="assets/logo.svg" width="560" alt="Octomind — open-source coding agent harness" />
   </a>
 
-  <h3>Open-source coding agent harness. One Rust binary, any model, every surface.</h3>
-  <p>Interactive, stdin, daemon, WebSocket, or ACP — one binary, one config.<br /><a href="https://besydr.com">Besydr</a> plans the work, checks it and learns from it.<br />Policy lives in TOML guardrails, not approval prompts.</p>
+  <h3>An open-source coding agent for your terminal. Use it with the model you choose.</h3>
 
   [![CI](https://github.com/Muvon/octomind/actions/workflows/ci.yml/badge.svg)](https://github.com/Muvon/octomind/actions/workflows/ci.yml)
   [![Crates.io](https://img.shields.io/crates/v/octomind?style=flat-square&color=7c3aed)](https://crates.io/crates/octomind)
@@ -17,9 +16,25 @@
 
 ---
 
-Octomind gives any LLM the tools to work in a repository — read and edit files, run shells, search code, delegate to sub-agents — through [MCP](https://modelcontextprotocol.io). The same binary runs as an interactive CLI, a stdin pipe, a daemon, a WebSocket server, or an ACP agent in your editor. Most agents stop and ask a human before each risky step, which works at a keyboard and blocks everything in CI. Octomind keeps that policy in a TOML file, so the same session runs with nobody watching.
+Octomind reads and edits your code, runs commands and searches your repository. It works with OpenAI, Anthropic, OpenRouter, DeepSeek, Ollama and other providers. It does not ask you to approve each tool call: you write [rules](#guardrails-policy-as-code) for what it must not do in a file, so the same agent can run in CI with nobody watching. By default there is no such file, and it can use every tool its role allows.
 
-On 25 tasks taken from merged pull requests Octomind solved 24; OpenCode solved 19 with the same model at about twice the cost ([25-task run](#four-agents-on-25-tasks)). Against Codex CLI on the same model it used about a third fewer tokens per solve on gpt-6.1-sol and half as many on gpt-6.2-astra:
+Install it on macOS (Apple Silicon) or Linux, then start it in your project. The first run asks which model provider to use. [Windows, Homebrew and other options](#installation).
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/muvon/octomind/master/install.sh | bash
+cd ~/your/project
+octomind run developer
+```
+
+<p align="center">
+  <a href="examples/fix-a-bug">
+    <img src="examples/fix-a-bug/demo.gif" width="720" alt="Octomind fixes the nested-range bug, passes all seven tests, and leaves the test file unchanged">
+  </a>
+</p>
+
+The [recorded bug-fix demo](examples/fix-a-bug): two failing tests, an agent fix, and an independent test rerun.
+
+On the same model as Codex CLI, Octomind used about a third fewer tokens per solved task on gpt-6.1-sol and half as many on gpt-6.2-astra:
 
 <p align="center">
   <a href="https://github.com/Muvon/octobench/blob/50a541822f8fe0f1cdddf4c8fdb037e8c8958979/BENCHMARK.md#gold--13-one-shots--2-long-run-sequences">
@@ -30,7 +45,9 @@ On 25 tasks taken from merged pull requests Octomind solved 24; OpenCode solved 
   </a>
 </p>
 
-Solve rates were equal on gpt-6.1-sol and showed no clear difference on gpt-6.2-astra. [Numbers and per-round records](#octomind-vs-codex-cli-on-the-same-model).
+Solve rates were equal on gpt-6.1-sol and showed no clear difference on gpt-6.2-astra (56 of 65 for Codex CLI, 53 of 65 for Octomind). [Numbers and per-round records](#octomind-vs-codex-cli-on-the-same-model).
+
+Octomind is open source under Apache 2.0. The default install also downloads [Besydr](#besydr), a free, closed-source plugin that plans the work, checks it and learns from it. One config line turns it off.
 
 ## How It Works
 
@@ -48,7 +65,7 @@ One diagram, the whole turn: what is assembled before the model sees the request
 
 ### Besydr
 
-[Besydr](https://besydr.com) is the core and the heart of Octomind: the part that plans the work, checks it and learns from it. It is a separate, closed-source program, and so far it is free with Octomind. Octomind itself is open source (Apache 2.0) and runs the agent loop, the tools and the guardrails.
+[Besydr](https://besydr.com) plans the work, checks it and learns from it. It is a separate, closed-source program, and so far it is free with Octomind. Octomind itself is open source (Apache 2.0) and runs the agent loop, the tools and the guardrails.
 
 Octomind runs Besydr as a plugin. At fixed points of the loop Octomind sends it an event, waits for the answer and applies it:
 
@@ -67,7 +84,7 @@ Besydr also creates and advances the plan that `/plan` shows. A new config lists
 Built for the work that keeps going after you leave:
 
 - **Policy as code, not approval popups.** Deterministic [guardrails](doc/usage/18-guardrails.md) — pre-call guards, post-result hooks, post-turn validators — live in TOML and scripts, so they work in CI, daemons, and scheduled runs.
-- **Measured, not claimed.** All four agents ran stock on the same tasks with the same judge. Per-case table, artifacts, and a reproduction guide are in the [benchmarks](#benchmarks).
+- **Published benchmarks.** The tasks, per-round records and a reproduction guide are linked from the [benchmarks](#benchmarks).
 - **Ready-made agents.** `octomind run developer` pulls a packaged agent (prompt, model, MCP servers, tool permissions) from a [tap](doc/integration/04-tap-system.md). An agent is one file, `agents/<name>/default.toml`, and its specialties are skills that load when your request matches them; a private tap can add variants such as `acme:reviewer`. Publish your own with one repo.
 - **Sessions that stay sharp.** Adaptive [compression](doc/usage/08-compression.md) keeps long tasks moving without forgetting the task or your last few messages.
 - **Learns the project as you work.** Through [Besydr](https://besydr.com), corrections and rules you state become lessons, quoted from your own words and scoped to the project and role, and come back in later sessions. [Learning](doc/usage/13-learning.md)
@@ -130,14 +147,6 @@ octomind run developer
 You're now in a session with the `developer` agent. It reads your code and runs commands itself. The interface is a plain line prompt with markdown rendering — no TUI to learn, so it works over SSH, in `tmux`, and in CI logs. The first time you run an agent, it may install its tools and ask for credentials.
 
 > `developer` comes from the default tap [`muvon/tap`](https://github.com/muvon/octomind-tap), not your local config. Plain `octomind run` starts the config's `default`, `assistant`, the global assistant. A role in your config with the same name as a tap agent takes priority over the tap agent.
-
-<p align="center">
-  <a href="examples/fix-a-bug">
-    <img src="examples/fix-a-bug/demo.gif" width="720" alt="Octomind fixes the nested-range bug, passes all seven tests, and leaves the test file unchanged">
-  </a>
-</p>
-
-The [recorded bug-fix demo](examples/fix-a-bug): two failing tests, an agent fix, and an independent test rerun.
 
 ## Benchmarks
 

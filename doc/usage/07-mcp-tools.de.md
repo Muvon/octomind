@@ -26,7 +26,7 @@ Projektskripte:
 
 | Server | Typ | Beschreibung |
 |--------|------|-------------|
-| `core` | builtin | Abruf aus dem Sitzungsgedächtnis (`recall`, wenn attention oder governance an ist, `context` in berechtigten Tap-Kindern) und `code` (Skripte, die externe Tools aufrufen; siehe [unten](#calling-external-tools-from-scripts-code-tool)) |
+| `core` | builtin | Abruf aus dem Sitzungsgedächtnis (`recall`, wenn attention oder governance an ist, `context` in berechtigten Tap-Kindern) und `code` (Skripte, die externe Tools aufrufen; siehe [unten](#externe-tools-aus-skripten-aufrufen-tool-code)) |
 | `orchestration` | builtin | Delegation (`tap`), geplante Nachrichten bzw. Tool-Aufrufe (`schedule`) und Ereignisströme (`monitor`) |
 | `runtime` | builtin | Neukonfiguration des Harness: MCP-Server registrieren, Skills laden, Fähigkeiten |
 | `local` | builtin | Projektlokale Shebang-Skript-Tools, automatisch aus `<workdir>/.agents/tools/` entdeckt. Siehe [Lokale Tools](17-local-tools.de.md). |
@@ -87,7 +87,7 @@ tools = []
 
 Bei Tool-Aufrufen ist `timeout_seconds` eine Leerlauf-Frist, keine Grenze der Gesamtlaufzeit: jede MCP-Fortschrittsmeldung setzt sie zurück. Aufrufe
 sind zusätzlich absolut auf das 20-Fache dieses Werts gedeckelt. Während du eine Frage des Servers zum Aufruf beantwortest (siehe
-[Fragen des Servers](#server-questions-elicitation)), ruhen beide Fristen: die Leerlauf-Frist beginnt neu, wenn die Frage schließt, und der absolute
+[Fragen des Servers](#fragen-des-servers-elicitation)), ruhen beide Fristen: die Leerlauf-Frist beginnt neu, wenn die Frage schließt, und der absolute
 Deckel rückt um die Dauer ihrer Offenheit hinaus. Nach einem Timeout können Abschluss und Nebenwirkungen unbekannt sein, prüfe also den Zustand vor
 einer Wiederholung; wähle für von Natur aus lange Arbeit lieber eine engere Operation, einen Hintergrund- bzw. Monitor-Workflow oder eine
 MCP-Task.
@@ -245,7 +245,7 @@ einen Fehler, der sie anweist, ihren Teil selbst zu erledigen.
 | `create` | Einen privaten Spezialisten für die Sitzung definieren und sein Tag `<namespace>:<name>` zurückgeben. Eine Basis-Tap-Rolle erzeugt im eigenen Namensraum, eine lokale Konfigurationsrolle im Namensraum `personal`. Varianten, Kopien und Nur-Lese-Läufe können keine Rollen erzeugen, speichern oder löschen. Gleicher Name in der Sitzung ersetzt die Definition. |
 | `persist` | Eine in der Sitzung erzeugte Rolle ohne Rückfrage im persönlichen Tap speichern (wie `mcp persist`). Übergib das Tag von `create` als `role`. Erneutes Speichern überschreibt. Spätere Sitzungen finden die Rolle: `run` kann sie zuordnen, `role` sie nennen. Abgelehnt, wenn ein anderer Tap das Tag liefert, es ein Alias ist oder eine von dir von Hand im persönlichen Tap abgelegte Datei so heißt. |
 | `unpersist` | Eine mit `persist` gespeicherte Rolle aus dem persönlichen Tap löschen. Übergib ihr Tag als `role`. Nur Rollen im Namensraum des Aufrufers lassen sich löschen; von Hand abgelegte Dateien bleiben. |
-| `run` | `prompt` einem Agenten zuordnen und im Hintergrund starten (oder per `session` einen Lauf fortsetzen, der die ursprüngliche Rolle ohne Zuordnung nutzt). Mit `role` wird dieser Agent ohne Zuordnung gestartet. Liefert sofort `{id, role, title, workdir, message}` und fügt die Antwort später ein. Passt kein Agent, startet nichts, und ein Fehler listet die nächstliegenden. Siehe [Agentenzuordnung](#agent-matching). Das Fortsetzen eines Laufs mit noch laufendem Zug wird mit einem Beschäftigt-Fehler abgelehnt; reihe mit `send` eine Folgenachricht ein, während er läuft. |
+| `run` | `prompt` einem Agenten zuordnen und im Hintergrund starten (oder per `session` einen Lauf fortsetzen, der die ursprüngliche Rolle ohne Zuordnung nutzt). Mit `role` wird dieser Agent ohne Zuordnung gestartet. Liefert sofort `{id, role, title, workdir, message}` und fügt die Antwort später ein. Passt kein Agent, startet nichts, und ein Fehler listet die nächstliegenden. Siehe [Agentenzuordnung](#agentenzuordnung). Das Fortsetzen eines Laufs mit noch laufendem Zug wird mit einem Beschäftigt-Fehler abgelehnt; reihe mit `send` eine Folgenachricht ein, während er läuft. |
 | `send` | Einen Nutzerprompt für einen laufenden Agenten dieser Sitzung einreihen. Kehrt sofort zurück; das Kind verarbeitet Prompts der Reihe nach in folgenden Zügen und behält Gespräch und Arbeit. Verlangt nicht leere `session` und `prompt`. Beendete Läufe setzt du mit `run` fort; Workflows nehmen keine Prompts an. Volle Warteschlange oder ein schließender Eingang ergeben einen Fehler. |
 | `list` | Alle Läufe der Sitzung zeigen: ID, Rolle, Arbeitsverzeichnis, Status (`running` / `done` / `failed` / `cancelled`), Startzeit. |
 | `stop` | Eine laufende Rolle per ID abbrechen. Sendet ein Watch-Channel-Signal; der Lauf bricht am nächsten Kontrollpunkt ab. |
@@ -293,7 +293,7 @@ einen strukturierten Fehler. Löse interaktive Platzhalter auf und liefere erfor
 octomind run developer
 ```
 
-Die anderen Orchestrierungs-Tools sind [`schedule`](#schedule-tool-scheduled-messages-and-tool-calls) und `monitor`. `monitor` führt einen
+Die anderen Orchestrierungs-Tools sind [`schedule`](#tool-schedule-geplante-nachrichten-und-tool-aufrufe) und `monitor`. `monitor` führt einen
 Ereignisstrom-Befehl aus, begrenzt und bündelt Ausgabe-Einfügungen und wird über `/status monitors` angesehen.
 
 Zeitpläne (`schedule1-2`), Monitore (`monitor2`) und genehmigte Skill-Manifeste (`manifest3`) sind innerhalb ihrer Sitzung benannt. Eine
@@ -535,7 +535,7 @@ Verweis war und keine statische Rollenkonfiguration ihn besitzt.
 geschriebenen Auslösern passt (semantischer Abgleich mit lokalem Embedding, kein LLM in der Schleife). Die Aktivierung nutzt eine
 Ähnlichkeitsschwelle von 0.68 mit 0.05 Enthaltungsabstand bei Gleichstand und betrachtet die 3 besten Auslöserwerte; die aktive Menge begrenzt eine
 LRU-Verdrängung (weiche Obergrenze 4) nur bei `mcp.code_mode = false`. Den vollen Algorithmus beschreibt
-[Token-Effizienz](16-token-efficiency.de.md#deterministic-auto-activation). Im Code-Modus überspringt die Laufzeit die Aktivierung, wenn die Tools einer
+[Token-Effizienz](16-token-efficiency.de.md#deterministische-automatische-aktivierung). Im Code-Modus überspringt die Laufzeit die Aktivierung, wenn die Tools einer
 passenden Fähigkeit schon auf den konfigurierten externen Servern der Rolle aufrufbar sind. Rufe sie in einem Skript auf; ein inaktiver Marker
 heißt nicht, dass die Tools fehlen.
 
@@ -593,7 +593,7 @@ zweiten für Text.
 **Skriptregeln.**
 - TypeScript; schlichtes JavaScript ist gültig. `await` und `return` auf oberster Ebene funktionieren.
 - Alles, was das Skript braucht, steht darin. Langer oder mehrzeiliger Text (Dateiinhalt, Patches) ist ein Template-Literal, `` `...` ``, mit maskiertem Backtick und `${` wie in jedem TypeScript-Literal.
-- `await server.tool({...})` ergibt die Textausgabe des Tools. Ein Tool mit MCP-`outputSchema` ergibt stattdessen sein strukturiertes Ergebnis, aus dem Schema getypt; die Liste zeigt den Typ nach `->`. Ein gescheitertes Tool wirft einen `Error`, ebenso ein Tool, das ein Ausgabeschema deklariert, aber kein strukturiertes Ergebnis liefert. Ruft ein Skript ein solches Tool auf, das der Server noch im Hintergrund ausführt, wirft der Aufruf einen Fehler mit dem Jobnamen, weil es noch keinen Wert hat (siehe [Lang laufende Tool-Aufrufe](#long-running-tool-calls)). `help` listet die Felder eines Ergebnisses, dessen Schema sie beschreibt.
+- `await server.tool({...})` ergibt die Textausgabe des Tools. Ein Tool mit MCP-`outputSchema` ergibt stattdessen sein strukturiertes Ergebnis, aus dem Schema getypt; die Liste zeigt den Typ nach `->`. Ein gescheitertes Tool wirft einen `Error`, ebenso ein Tool, das ein Ausgabeschema deklariert, aber kein strukturiertes Ergebnis liefert. Ruft ein Skript ein solches Tool auf, das der Server noch im Hintergrund ausführt, wirft der Aufruf einen Fehler mit dem Jobnamen, weil es noch keinen Wert hat (siehe [Lang laufende Tool-Aufrufe](#lang-laufende-tool-aufrufe)). `help` listet die Felder eines Ergebnisses, dessen Schema sie beschreibt.
 - Der Wert des letzten Ausdrucks oder von `return` ist das Ergebnis. `print(...)` fügt Zeilen hinzu. Text erscheint wie er ist, andere Werte als JSON, mit einer Ausnahme: eine Liste von Texten, von denen mindestens einer mehrere Zeilen hat (die Dateien, die ein `Promise.all` las), wird Text für Text gezeigt, jeder unter einer Zeile mit seiner Position, wie `── 2 of 5 ──`.
 - `Promise.all` führt Aufrufe gleichzeitig aus. `sleep(ms)` wartet.
 - Keine Imports, Dateien, Netzwerk- oder Prozesszugriffe. Tools sind der einzige Ausgang.

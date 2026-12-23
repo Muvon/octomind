@@ -91,7 +91,7 @@ principale et la compression ; un rôle peut remplacer le profil principal :
 
 La migration de version `12` renomme `[compression.decision]` en `[compression.model]` et sa clé `model` en `name`.
 Les réglages de modèle du superviseur qu’elle imbriquait dans `[supervisor.model]` ont disparu avec le superviseur à la version 32 ;
-voir la [référence de la version 32](#version-32-supervisor-moved-to-a-plugin). Le bloc de compression migré remplit les paramètres
+voir la [référence de la version 32](#version-32--le-superviseur-est-passé-dans-un-plugin). Le bloc de compression migré remplit les paramètres
 manquants à partir du modèle ; vérifiez ces valeurs explicites si vous vouliez qu’elles suivent les changements du profil principal.
 
 Pour partager les réglages principaux en ne remplaçant que le nom du modèle de compression, remplacez le bloc existant par :
@@ -129,7 +129,7 @@ export OPENROUTER_API_KEY="your-provider-issued-key"
 ```
 
 Les valeurs du `.env` de projet l’emportent sur celles du `.env` de portée utilisateur, qui l’emportent sur l’environnement du processus. Voir
-[Problèmes courants](01-common-issues.fr.md#key-not-found) si une ancienne clé continue de gagner.
+[Problèmes courants](01-common-issues.fr.md#clé-introuvable) si une ancienne clé continue de gagner.
 
 ## Configuration des rôles
 
@@ -247,7 +247,7 @@ Utilisez le nom de rôle exact dans `auto_bind` ; pour le rôle local ci-dessus,
 Les serveurs liés automatiquement reçoivent aussi une autorisation générique quand la liste d’autorisation du rôle n’est pas vide.
 
 Le type de serveur en TOML est `"stdio"`, jamais `"stdin"`. La chaîne de mise à niveau ne réécrit pas les types de serveurs et ne remplace pas
-les déclarations de système de fichiers intégré. Voir [Problèmes courants](01-common-issues.fr.md#tool-not-found) pour le câblage statique des rôles.
+les déclarations de système de fichiers intégré. Voir [Problèmes courants](01-common-issues.fr.md#outil-introuvable) pour le câblage statique des rôles.
 
 ## Configuration des commandes
 

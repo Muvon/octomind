@@ -11,7 +11,7 @@
 /run reduce
 ```
 
-在 Unix 上，你可以[重新載入設定](03-configuration.zh-tw.md#reload-a-running-process-unix)，藉此載入指向既有角色的指令。如果這次變更新增了 `[[roles]]` 項目（例如下面的 `analysis`），整次重新載入都會被拒絕，這時請改為重新啟動 Octomind。全新啟動的方式如下：
+在 Unix 上，你可以[重新載入設定](03-configuration.zh-tw.md#重新載入執行中的行程unix)，藉此載入指向既有角色的指令。如果這次變更新增了 `[[roles]]` 項目（例如下面的 `analysis`），整次重新載入都會被拒絕，這時請改為重新啟動 Octomind。全新啟動的方式如下：
 
 ```bash
 octomind run assistant
@@ -31,7 +31,7 @@ octomind run assistant
 
 指令用 `/run <name> [input]` 執行，並透過 ACP（Agent Client Protocol）運作。模型、系統提示詞和 MCP 工具的存取權都寫在 `[[roles]]` 設定裡，指令則透過 `command` 欄位引用角色。
 
-寫成 `octomind acp <role>` 的指令會在工作階段本身的行程內執行，因此不會另外啟動任何程式。其他程式則會以子行程啟動，而且必須透過 stdio 使用 ACP 通訊。哪些情況下 `octomind acp` 仍會有自己的獨立行程，請參閱[代理委派](../integration/02-acp-protocol.zh-tw.md#agent-delegation)。
+寫成 `octomind acp <role>` 的指令會在工作階段本身的行程內執行，因此不會另外啟動任何程式。其他程式則會以子行程啟動，而且必須透過 stdio 使用 ACP 通訊。哪些情況下 `octomind acp` 仍會有自己的獨立行程，請參閱[代理委派](../integration/02-acp-protocol.zh-tw.md#代理委派)。
 
 ### 設定
 

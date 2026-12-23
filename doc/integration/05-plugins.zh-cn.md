@@ -26,10 +26,10 @@ flowchart LR
 
 - Octomind 把 `stdio` 类型的插件作为子进程启动，并通过它的标准输入和标准输出与它通信，每行一个 JSON 对象。Octomind 发送请求，插件发送响应。
 - 新配置里的那个条目 `besydr connect` 就是这样一个子进程。它本身并不解读协议。它通过本地套接字连接到共享的 Besydr 服务器，如果没有人在监听就启动那个服务器，然后在 Octomind 和服务器之间双向复制每一行。这个服务器在当前 Octomind 进程结束后继续运行，也为其他 Octomind 进程服务。
-- `socket` 类型的插件通过本地套接字访问，只有当那里没有任何应答时 Octomind 才会启动它。`http` 类型的插件以 POST 方式把每条消息发送到某个 URL。这两种在图里都没有画出。参见[连接类型](#connection-types)。
+- `socket` 类型的插件通过本地套接字访问，只有当那里没有任何应答时 Octomind 才会启动它。`http` 类型的插件以 POST 方式把每条消息发送到某个 URL。这两种在图里都没有画出。参见[连接类型](#连接类型)。
 - 当有多个插件时，宿主按照 `plugins` 列表中的顺序，一个接一个地询问它们。
 
-下一张图跟踪一个回合，从用户的提示词一直到最终回答。每一个指向插件的箭头是一个事件，每一个返回的虚线箭头是插件的回答，其中携带效果。每个回答旁的文字只列出示例；各事件允许的完整清单见[事件](#events)。
+下一张图跟踪一个回合，从用户的提示词一直到最终回答。每一个指向插件的箭头是一个事件，每一个返回的虚线箭头是插件的回答，其中携带效果。每个回答旁的文字只列出示例；各事件允许的完整清单见[事件](#事件)。
 
 ```mermaid
 sequenceDiagram
@@ -97,8 +97,8 @@ args = []
 | `headers` | 表 | `{}` | `http` 类型的额外请求头。值里可以包含 `{{ENV:KEY}}`。 |
 | `enabled` | 布尔 | `true` | `false` 会保留文件里的条目，但不启动它。 |
 | `roles` | 字符串列表 | `[]` | 插件适用的角色。为空表示所有角色。一个条目要么与正在运行的智能体标签完全匹配，要么写出它的命名空间，所以 `developer` 也涵盖 `developer:acme`。 |
-| `timeout_seconds` | 整数 | 无 | 秒数，范围 1 到 3600。它是 `initialize` 可以用的时间，也是其他任何事件最多能用的时间。参见[时间限制](#time-limits)。 |
-| `install_manifest` | 字符串 | 无 | 一个已签名发布版本的 `https://` 地址。参见[首次使用时下载](#first-use-download)。 |
+| `timeout_seconds` | 整数 | 无 | 秒数，范围 1 到 3600。它是 `initialize` 可以用的时间，也是其他任何事件最多能用的时间。参见[时间限制](#时间限制)。 |
+| `install_manifest` | 字符串 | 无 | 一个已签名发布版本的 `https://` 地址。参见[首次使用时下载](#首次使用时下载)。 |
 | `install_key` | 字符串 | 无 | 该发布版本必须用来签名的 32 字节 Ed25519 公钥的 Base64 编码。与 `install_manifest` 一起时必填，并且只有和它一起才有效。 |
 
 `command`、`args` 和请求头值里的 `{{ENV:KEY}}` 会替换成对应的环境变量。如果某个变量未设置或为空，插件就不会启动，用户会看到一条通知。
@@ -123,7 +123,7 @@ args = []
 
 ### 新配置里的条目
 
-新配置把 Besydr 列为一个 `stdio` 条目，其中 `command = "besydr"`、`args = ["connect"]`，再加上用于首次使用下载的 `install_manifest` 和 `install_key`。并不存在名为 `connect` 的连接类型：`besydr connect` 是一个程序，Octomind 像启动任何其他 `stdio` 插件一样启动它。参见[工作原理](#how-it-works)。
+新配置把 Besydr 列为一个 `stdio` 条目，其中 `command = "besydr"`、`args = ["connect"]`，再加上用于首次使用下载的 `install_manifest` 和 `install_key`。并不存在名为 `connect` 的连接类型：`besydr connect` 是一个程序，Octomind 像启动任何其他 `stdio` 插件一样启动它。参见[工作原理](#工作原理)。
 
 ### 首次使用时下载
 
@@ -179,7 +179,7 @@ Octomind 挑选与本机匹配的 target：`x86_64-unknown-linux-musl`、`aarch6
 | `options` | 对象 | 可选。插件想要多少数据。见下面的表格。 |
 | `status_fields` | 列表 | 可选。插件添加到智能体状态行的字段：`name`、`instruction`（加到状态行提示词里）、`default`（显示在模板中），以及可选的 `example`（显示在示例行里，缺省时用 `default`）。解析出的值以 `name` 为键出现在 `status.fields` 里。 |
 | `commands` | 列表 | 可选。插件提供的斜杠命令：`name`（不带斜杠）、`hint` 和 `description`。它们以 `command` 事件的形式到达。 |
-| `timeouts` | 表 | 可选。按事件名给出 Octomind 在没有收到插件任何消息时等待回答的秒数。参见[时间限制](#time-limits)。 |
+| `timeouts` | 表 | 可选。按事件名给出 Octomind 在没有收到插件任何消息时等待回答的秒数。参见[时间限制](#时间限制)。 |
 
 请求的字段有：`protocol`（整数）、`host`（`name` 和 `version`）以及 `events`（事件名到效果名列表）。
 
@@ -217,7 +217,7 @@ Octomind 挑选与本机匹配的 target：`x86_64-unknown-linux-musl`、`aarch6
 | `plan_error` | 字符串，可选 | 宿主没能应用上一个 `plan` 效果，这里是原因。 |
 | `tools` | 列表，可选 | 会话的工具。在 `session.start` 上总是存在；之后只有当列表相对于本插件上一次回答过的事件发生变化时才发送。每个工具有 `name`、`server`、`description`、`parameters`（JSON schema）和可选的 `read_only`。 |
 | `active_skills` | 字符串列表 | 当前激活的技能名称。非空时发送。 |
-| `files` | 列表 | 插件用 `read` 要求读取的文件的文本。参见[文件读取](#file-reads)。 |
+| `files` | 列表 | 插件用 `read` 要求读取的文件的文本。参见[文件读取](#文件读取)。 |
 | `judged` | 表 | 自上一个事件以来，本插件的判断中有多少改变了宿主的行为，按 `purpose` 分类。非空时发送。参见 [judge](#judge)。 |
 
 一条消息有 `role`（`system`、`user`、`assistant` 或 `tool`）、`content`、`timestamp`（自 Unix 纪元起的秒数）和 `managed`。对于由宿主或插件而不是人写入的 `user` 消息，`managed` 为 true。这样的消息永远不算用户的请求。消息还可能带有 `id`、`name`、`tool_call_id`，助手消息还可能带 `tool_calls` 和 `thinking`。
@@ -505,7 +505,7 @@ Octomind 按固定规则决定少数几件事，同时向插件征求判断，�
 
 有三个方法不是事件。`session.history` 是一个携带完整消息列表的通知，在某个回答用 `history` 请求它之后发送一次。它带有通用字段、值为 true 的 `messages_reset`，没有载荷。`cancel` 是一个 `params` 为 `{"id": <n>}` 的通知。它告诉插件 Octomind 不再等待请求 `n` 的回答，原因是超时或用户按了 Ctrl+C。插件应停止那项工作，并且不保留该回答本会提交的任何状态。在 `http` 上没有可通知的连接，所以 `cancel` 以一次尽力而为的 POST 发出。
 
-`progress` 方向相反：它是插件在仍在处理请求 `n` 时发送的通知，`params` 为 `{"id": <n>}`。参见[时间限制](#time-limits)。在 `http` 上没有传递它的通道。
+`progress` 方向相反：它是插件在仍在处理请求 `n` 时发送的通知，`params` 为 `{"id": <n>}`。参见[时间限制](#时间限制)。在 `http` 上没有传递它的通道。
 
 ## 效果
 
@@ -522,7 +522,7 @@ Octomind 按固定规则决定少数几件事，同时向插件征求判断，�
 | `notice` | 字符串列表 | 把每一项作为暗色通知显示给用户。一项可以包含多行。 |
 | `register` | `{rules, skill_dirs}` | `rules` 是 `.agents/guardrails.toml` 格式的 TOML 文本；每条规则有 `id` 和 `mode`，即 `apply` 或 `observe`（匹配只记录、什么都不做）。`skill_dirs` 是 `{id, path, mode}` 列表。再次发送 `register` 会替换插件之前注册的内容。 |
 | `history` | `true` | 把完整消息列表作为 `session.history` 通知发送一次。适用于丢失了状态的插件。 |
-| `read` | 路径或 glob 列表 | 为下一个事件读取文件。参见[文件读取](#file-reads)。 |
+| `read` | 路径或 glob 列表 | 为下一个事件读取文件。参见[文件读取](#文件读取)。 |
 | `plan` | `{action, ...}` | 修改宿主的计划。`start` 接受 `title` 和 `tasks`；`advance` 接受 `summary`；`revise` 接受 `reason` 和 `tasks`；`finish` 接受 `summary`。任务是 `{title, done_when}`。如果多个插件在同一事件里发送计划变更，以第一个为准，其余忽略。如果宿主无法应用变更，插件会在下一个事件的 `plan_error` 里得知原因。 |
 | `note` | 字符串列表 | 把每一项排队作为由系统管理的给模型的反馈，并在下一次模型请求之前写进历史。在与 `plan` 一起发送的备注里，`{plan_checklist}` 会变成变更后宿主的检查清单。 |
 | `result_note` | 字符串列表 | 类似 `note`，但紧接在本轮结果之后写入，早于宿主压缩历史或添加它自己的提醒。适用于属于这些结果的反馈。 |
@@ -535,7 +535,7 @@ Octomind 按固定规则决定少数几件事，同时向插件征求判断，�
 | `continue` | 字符串 | 以这段文本作为下一个输入让回合继续。 |
 | `verified` | 布尔 | 插件检查了本回合的工作并认为它完整。宿主把它作为子智能体的裁决传给父会话。 |
 | `inherit` | 任意 JSON | 传给子智能体 `session.start` 的值。 |
-| `output` | `{text, data, view}` | 命令的结果。`text` 显示给用户；`data` 是供自行渲染的客户端使用的结构化结果；`view` 描述回答，让 Octomind 按自己的风格绘制。参见[命令回答的视图](#the-view-of-a-commands-answer)。 |
+| `output` | `{text, data, view}` | 命令的结果。`text` 显示给用户；`data` 是供自行渲染的客户端使用的结构化结果；`view` 描述回答，让 Octomind 按自己的风格绘制。参见[命令回答的视图](#命令回答的视图)。 |
 | `rows` | `{label, value}` 列表 | 供 `/info` 使用的标签与值对。 |
 | `judgements` | id 到 `{type, ...}` 的表 | 对 `judge` 事件的回答。参见 [judge](#judge)。 |
 
@@ -606,13 +606,13 @@ Octomind 在没有收到插件任何消息的情况下，只等待请求回答�
 
 本教程构建一个 Python 程序 `plugin.py`，每一步增加一种行为。第 5 步之后，这个插件会拒绝危险的 shell 命令，给模型一条常驻指令，缩短冗长的工具结果，并在一个改动过文件的回合之后让智能体回去再干一次。它只使用 Python 标准库。完整程序列在最后。
 
-每一步之后请重启 Octomind。`stdio` 插件在每个 Octomind 进程中只启动一次，代码一直保持到进程结束。请用 `octomind run` 在终端里启动会话；通知只在交互式终端上显示（见[失败](#failures)）。
+每一步之后请重启 Octomind。`stdio` 插件在每个 Octomind 进程中只启动一次，代码一直保持到进程结束。请用 `octomind run` 在终端里启动会话；通知只在交互式终端上显示（见[失败](#失败)）。
 
 ### 什么都没发生时看哪里
 
 每一步末尾都有针对该步的检查。下面几条适用于所有步骤：
 
-- 插件的标准错误写入调试日志，每行一条，形如 `Plugin 'tutorial' stderr: ...`。在 `config.toml` 里用 `log_level = "debug"` 打开调试日志（查看握手需要它），或在运行中的会话里用 `/loglevel debug`。参见[调试模式](../troubleshooting/01-common-issues.zh-cn.md#debug-mode)。
+- 插件的标准错误写入调试日志，每行一条，形如 `Plugin 'tutorial' stderr: ...`。在 `config.toml` 里用 `log_level = "debug"` 打开调试日志（查看握手需要它），或在运行中的会话里用 `/loglevel debug`。参见[调试模式](../troubleshooting/01-common-issues.zh-cn.md#调试模式)。
 - 失败的事件会以 `Plugin 'tutorial' did not answer EVENT: reason` 写入调试日志，并在交互式终端上以通知显示。
 - 本程序为每个事件声明 5 秒。更慢的回答算失败，Octomind 会为该请求发送 `cancel`。
 - Octomind 只发送 `subscribe` 里的事件。`subscribe` 里不是事件名的值会被丢掉，并且只有调试日志会说明。

@@ -143,7 +143,7 @@ de la tarea.
 > marcadores integrados (`{{DATE}}`, `{{CWD}}`, `{{GIT_STATUS}}`, …). La validación previa (`src/workflow/validate.rs`,
 > también con `--dry-run`) rechaza **cualquier otra** `{{var}}` antes de ejecutar el flujo. También puedes incluir un archivo con
 > un bloque `<context>path</context>` / `<context>path:start:end</context>`. Consulta [Flujos → Sustitución
-> de variables](../usage/09-workflows.es.md#variable-substitution).
+> de variables](../usage/09-workflows.es.md#sustitución-de-variables).
 
 ## Añadir un bucle de validación acotado
 
@@ -212,10 +212,10 @@ Las sesiones continuas se comportan así:
 
 La reutilización del nombre de sesión continua se **limita a una invocación de `octomind workflow`**: sus nombres
 (`wf-<workflow>-<step>-<uuid>`) se generan de nuevo en cada ejecución; su historial guardado no se borra automáticamente.
-Para la referencia completa de este comportamiento, consulta [Flujos → Modos de sesión](../usage/09-workflows.es.md#session-modes).
+Para la referencia completa de este comportamiento, consulta [Flujos → Modos de sesión](../usage/09-workflows.es.md#modos-de-sesión).
 
 Alcanzar `max_iterations` sin coincidencia muestra un aviso y pasa a `execute` con las últimas salidas. Es un bucle de refinado acotado,
-no un control de aprobación obligatorio. Usa [enrutado condicional o por grafo](../usage/09-workflows.es.md#step-types)
+no un control de aprobación obligatorio. Usa [enrutado condicional o por grafo](../usage/09-workflows.es.md#tipos-de-paso)
 cuando la implementación deba depender de un veredicto.
 
 ## Preguntas frecuentes

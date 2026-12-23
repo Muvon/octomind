@@ -161,7 +161,7 @@ octomind run -m 'anthropic:claude-sonnet-4-6'
 /model octohub:auto
 ```
 
-または、永続の既定として`[model].name`を編集します。ロールと圧縮のプロファイルは、[設定](03-configuration.ja.md#model-profiles-and-purposes)のとおりメインのプロファイルを上書きできます。
+または、永続の既定として`[model].name`を編集します。ロールと圧縮のプロファイルは、[設定](03-configuration.ja.md#モデルのプロファイルと用途)のとおりメインのプロファイルを上書きできます。
 
 ## プロバイダー設定を診断する
 

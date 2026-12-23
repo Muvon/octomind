@@ -71,7 +71,7 @@ pub fn get_all_functions() -> Vec<McpFunction> {
 }
 ```
 
-関数の一覧が設定に依存する場合は、[設定依存の関数](#config-dependent-functions)に示すとおり`&Config`を直接受け取ります。
+関数の一覧が設定に依存する場合は、[設定依存の関数](#設定依存の関数)に示すとおり`&Config`を直接受け取ります。
 
 ### 3. 一覧、ルーティング、ツールの対応表を登録する
 

@@ -29,7 +29,7 @@ octomind config --validate
 OCTOMIND_DATA_DIR="$PWD/.octomind-data" octomind config --show
 ```
 
-ファイルのマージと上書きは[設定](usage/03-configuration.ja.md)、プロバイダーの認証情報を自分で指定する場合は[AIプロバイダー](usage/04-providers.ja.md#bring-your-own-keys)を参照してください。
+ファイルのマージと上書きは[設定](usage/03-configuration.ja.md)、プロバイダーの認証情報を自分で指定する場合は[AIプロバイダー](usage/04-providers.ja.md#自分のキーを使う)を参照してください。
 
 ## 運用
 

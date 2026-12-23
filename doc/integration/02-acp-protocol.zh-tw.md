@@ -6,10 +6,10 @@ ACP 提供下列功能：
 
 - 透過標準輸入輸出的 JSON-RPC 通訊
 - 工具執行與串流結果
-- 斜線指令支援（公告的指令集），以及程式化呼叫用的[擴充指令](#extension-commands)方法
+- 斜線指令支援（公告的指令集），以及程式化呼叫用的[擴充指令](#擴充指令)方法
 - 由宿主端注入 MCP 伺服器（Stdio／HTTP）
 - 工作階段生命週期管理
-- 透過 `_meta` 在頻道外回報[費用與 token 用量](#cost-and-token-usage-side-channel)
+- 透過 `_meta` 在頻道外回報[費用與 token 用量](#費用與-token-用量側頻道)
 
 ## 啟動 ACP 代理
 
@@ -41,7 +41,7 @@ octomind acp --name editor-session
 RUST_LOG=debug octomind acp --name editor-session 2>acp-startup.log
 ```
 
-在 Unix 上，請先確認執行中的行程是 Octomind 0.80.2 或更新版本；舊版本收到 SIGHUP 可能會直接結束。然後在儲存設定之後，對 ACP 行程送出 `kill -HUP <pid>`。標準輸入輸出連線保持開啟，進行中的工作會繼續。新工作階段和下一個回合會使用已接受的變更。既有工作階段在套用[重新載入](../usage/03-configuration.zh-tw.md#reload-a-running-process-unix)時會收到一則代理思考更新；被拒絕的重新載入請查看 ACP 記錄。
+在 Unix 上，請先確認執行中的行程是 Octomind 0.80.2 或更新版本；舊版本收到 SIGHUP 可能會直接結束。然後在儲存設定之後，對 ACP 行程送出 `kill -HUP <pid>`。標準輸入輸出連線保持開啟，進行中的工作會繼續。新工作階段和下一個回合會使用已接受的變更。既有工作階段在套用[重新載入](../usage/03-configuration.zh-tw.md#重新載入執行中的行程unix)時會收到一則代理思考更新；被拒絕的重新載入請查看 ACP 記錄。
 
 > ACP 輸出重複使用和 WebSocket 伺服器相同的內部 `ServerMessage` 流程，`ToolCall`／`ToolCallUpdate` 的轉換對應 WebSocket 的訊息類型。共用的訊息結構請參閱 [WebSocket 伺服器](01-websocket-server.zh-tw.md)。
 
@@ -81,7 +81,7 @@ octomind acp --resume-recent --sandbox
 每個步驟都標明由誰執行：**（host）** 是編輯器或父用戶端，**（agent）** 是 Octomind。
 
 1. **（host）** 以子行程啟動 `octomind acp [TAG]`。
-2. **（host → agent）** `initialize`：宿主傳送它的能力；代理回覆 `ProtocolVersion::LATEST`、自己的能力、代理身分，以及一個 `octomind.dev` 擴充標記（見[代理能力](#agent-capabilities)）。
+2. **（host → agent）** `initialize`：宿主傳送它的能力；代理回覆 `ProtocolVersion::LATEST`、自己的能力、代理身分，以及一個 `octomind.dev` 擴充標記（見[代理能力](#代理能力)）。
 
 3. **（host → agent）** `authenticate`：只有在提示詞以 `auth_required`（`-32000`）失敗時才需要。這發生在工作階段模型是 `octohub:*`、`OCTOHUB_API_KEY` 未設定，而且 `OCTOHUB_API_URL` 沒有指向自架 hub 的時候。未登入時仍然可以開啟工作階段、執行斜線指令，只有需要模型的提示詞會被拒絕。`initialize` 公告一個方法 `octomind-login`；用它執行 `authenticate` 會開啟瀏覽器進行 `octomind login` 裝置流程，確認代碼之後返回。其他供應商的憑證取自代理的環境或設定。
 
@@ -178,7 +178,7 @@ Octomind 不使用標準 ACP 的 `UsageUpdate` 變體。token 和費用用量改
 
 ### 建立工作階段：`new_session` 與 `load_session`
 
-兩種呼叫都以 `websocket` 輸出模式執行工作階段、合併用戶端注入的 MCP 伺服器（見[注入 MCP 伺服器](#mcp-server-injection)），並啟動一個[背景收件匣監控器](#background-inbox-monitor)。差別在於挑選工作階段的方式：
+兩種呼叫都以 `websocket` 輸出模式執行工作階段、合併用戶端注入的 MCP 伺服器（見[注入 MCP 伺服器](#注入-mcp-伺服器)），並啟動一個[背景收件匣監控器](#背景收件匣監控器)。差別在於挑選工作階段的方式：
 
 - **`session/new`** 建立全新工作階段，而且在**第一次**呼叫時會用掉一次性的 CLI 覆寫 `--name`／`--resume`／`--resume-recent`。第一次呼叫之後這些覆寫就回到預設值，之後的 `session/new` 呼叫會忽略它們。
 
@@ -360,12 +360,12 @@ ACP 工作階段會自動啟動一個背景任務，監控排程以及工作階�
 - **代理身分**：`agentInfo` = `{ name: "octomind", version: <crate version> }`。
 - **工作階段管理**：`loadSession: true`，支援 `session/new` 和 `session/load`（依工作階段 ID 續接）。
 
-- **提示詞**：`image: true`（內嵌 base64 影像）和 `embeddedContext: true`（內嵌文字資源和影片，詳見[提示詞內容](#prompt-content)）。
+- **提示詞**：`image: true`（內嵌 base64 影像）和 `embeddedContext: true`（內嵌文字資源和影片，詳見[提示詞內容](#提示詞內容)）。
 
 - **MCP**：`http: true`，公告 HTTP 傳輸，讓用戶端提供 HTTP MCP 伺服器。**不支援** SSE，這類伺服器會默默略過。
 
 - **取消**：可以取消進行中的提示詞。
-- **擴充指令**：`_meta["octomind.dev"] = { commands: true }` 表示支援 `octomind/command` 擴充方法（見[擴充指令](#extension-commands)）。
+- **擴充指令**：`_meta["octomind.dev"] = { commands: true }` 表示支援 `octomind/command` 擴充方法（見[擴充指令](#擴充指令)）。
 
 ## 公告的斜線指令
 
@@ -433,7 +433,7 @@ ACP 工作階段會自動啟動一個背景任務，監控排程以及工作階�
 }
 ```
 
-`project` 是 `workdir` 經過雜湊的 `octolib::utils::path_to_id`，`workdir` 是工作階段的定錨目錄，`git` 表示 `workdir` 本身是否為 git 儲存庫根目錄，`shell` 表示工作階段能否呼叫該伺服器的 `shell` 工具，而 `context_epoch`（僅現代請求）會在模型失去先前收到的工具結果時改變。欄位細節和伺服器應遵循的規則，請參閱 [MCP 伺服器開發](../dev/03-mcp-server-development.zh-tw.md#session-context-for-external-servers)。
+`project` 是 `workdir` 經過雜湊的 `octolib::utils::path_to_id`，`workdir` 是工作階段的定錨目錄，`git` 表示 `workdir` 本身是否為 git 儲存庫根目錄，`shell` 表示工作階段能否呼叫該伺服器的 `shell` 工具，而 `context_epoch`（僅現代請求）會在模型失去先前收到的工具結果時改變。欄位細節和伺服器應遵循的規則，請參閱 [MCP 伺服器開發](../dev/03-mcp-server-development.zh-tw.md#提供給外部伺服器的工作階段資訊)。
 
 ## 另請參閱
 

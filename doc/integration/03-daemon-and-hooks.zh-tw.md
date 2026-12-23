@@ -47,7 +47,7 @@ kill -TERM "$ci_watcher_pid"
 
 所有進入點共用同一內部 inbox 抽象，但只有 `octomind run` 綁定下述的外部 `octomind send` 和 `--hook` webhook 監聽器。
 
-在 Unix 上，確認執行中的行程是 Octomind 0.80.2 以上；舊版可能在 SIGHUP 時終止。儲存設定後，對常駐行程送出 `kill -HUP <pid>`。常駐程式和進行中的回合會繼續執行；下一個 inbox 回合使用已接受的變更。被拒的重新載入保留上次接受的設定，webhook 定義（`[[hooks]]`）的變更需要重啟。見[重新載入設定](../usage/03-configuration.zh-tw.md#reload-a-running-process-unix)。
+在 Unix 上，確認執行中的行程是 Octomind 0.80.2 以上；舊版可能在 SIGHUP 時終止。儲存設定後，對常駐行程送出 `kill -HUP <pid>`。常駐程式和進行中的回合會繼續執行；下一個 inbox 回合使用已接受的變更。被拒的重新載入保留上次接受的設定，webhook 定義（`[[hooks]]`）的變更需要重啟。見[重新載入設定](../usage/03-configuration.zh-tw.md#重新載入執行中的行程unix)。
 
 ### 傳送訊息
 

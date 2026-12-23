@@ -22,7 +22,7 @@ rg --version
 ast-grep --version
 ```
 
-原生測試函式庫的設定見[常見建置問題](#common-build-problems)。
+原生測試函式庫的設定見[常見建置問題](#常見建置問題)。
 
 ## 建置
 

@@ -46,7 +46,7 @@ octomind server --host 127.0.0.1 --port 8080 --sandbox
 | `OCTOMIND_MEDIA_ROOT` | `message`の添付の読み込み元(既定`/home/octo/.octomind/media`) |
 
 Unixでは、実行中のプロセスがOctomind 0.80.2以降であることを確認してください。古いバージョンはSIGHUPで終了することがあります。
-設定を保存した後、サーバープロセスに`kill -HUP <pid>`を送ります。接続は開いたままで、実行中のターンは設定を保ち、新しいセッションと以降のターンは受け付けた変更を使います。待ち受けアドレス、許可origin、接続トークンは再起動が必要です。[設定の再読み込み](../usage/03-configuration.ja.md#reload-a-running-process-unix)を参照してください。
+設定を保存した後、サーバープロセスに`kill -HUP <pid>`を送ります。接続は開いたままで、実行中のターンは設定を保ち、新しいセッションと以降のターンは受け付けた変更を使います。待ち受けアドレス、許可origin、接続トークンは再起動が必要です。[設定の再読み込み](../usage/03-configuration.ja.md#実行中のプロセスを再読み込みするunix)を参照してください。
 
 ## 認証
 
@@ -134,11 +134,11 @@ log_level = "debug"
 
 `role`は任意で、このバインドで**作成**するセッションが、サーバーのロールの代わりに使うエージェントのタグかロール名です。タグはこのセッションのためだけに解決(MCPサーバーも起動)して固定し、後の再開でも保ちます。再開するセッションは、バインドの指定に関係なくすでに使うロールを保ちます。切り替えるには`role`コマンドを使います。解決に失敗したロールは`error`を返し、何も作りません。
 
-`resume`は任意で、このセッションの出力を読んでいて接続を失ったクライアントからの`{"stream": "<id>", "after": <stream_seq>}`です。[ストリームの位置と再開](#stream-position-and-resume)を参照してください。
+`resume`は任意で、このセッションの出力を読んでいて接続を失ったクライアントからの`{"stream": "<id>", "after": <stream_seq>}`です。[ストリームの位置と再開](#ストリームの位置と再開)を参照してください。
 
 `capabilities`は任意で、このクライアントが実装する機能です。バインドのたびに送ってください。
 
-- `elicitation_v1`：クライアントがMCPサーバーの質問に答えます(下の[MCPのelicitation](#mcp-elicitation)を参照)。ない場合、セッションは断ります。セッションの出力を持つ接続のものです。
+- `elicitation_v1`：クライアントがMCPサーバーの質問に答えます(下の[MCPのelicitation](#mcpのelicitation)を参照)。ない場合、セッションは断ります。セッションの出力を持つ接続のものです。
 - `commands_v1`：バインドのackが、セッションで実行できるスラッシュコマンドを`commands`に列挙します(下を参照)。
 
 `resume`つきのバインドはセッションの出力を引き継ぎます。以降、セッションが出すすべてのフレームは、別の接続が始めたターンの残りを含め、この接続に届きます。`resume`のないバインドは、稼働中の接続が持っていない(持ち主が切断した)場合にだけ引き継ぎます。そうでなければ、この接続が`message`か`command`を送ってそのターンを読むまで、出力はそのままです。
@@ -157,7 +157,7 @@ log_level = "debug"
 {"type": "close", "request_id": "req-006", "session_id": "my-session"}
 ```
 
-**elicitationの応答** — MCPサーバーの質問に答えます([MCPのelicitation](#mcp-elicitation)を参照)：
+**elicitationの応答** — MCPサーバーの質問に答えます([MCPのelicitation](#mcpのelicitation)を参照)：
 
 ```json
 {"type": "elicitation_response", "request_id": "req-007", "session_id": "my-session", "id": "e1", "result": {"action": "accept", "content": {"size": "L"}}}
@@ -232,7 +232,7 @@ OCTOMIND_MEDIA_ROOT="$HOME/.octomind-media" octomind server
 {"type":"command","session_id":"my-session","command":"done","args":["Summarize the remaining work"]}
 ```
 
-**観察** — 接続をサーバーの全セッションの読み取り専用の観察者にします([観察者の接続](#observer-connections)を参照)：
+**観察** — 接続をサーバーの全セッションの読み取り専用の観察者にします([観察者の接続](#観察者の接続)を参照)：
 
 ```json
 {"type": "observe", "sessions": [{"session_id": "my-session", "stream": "3f9a0c6e2b7d41e8a5c09d6f1b2e7a34", "after": 41}]}
@@ -258,7 +258,7 @@ busyのエラーは拒否したフレームの`request_id`を返します(フレ
 
 次のリクエストを送る前に完了を待ってください。AIのターンは`cost`で終わり、失敗した場合(先に`error`フレーム)や停止した場合も同じです。コマンドは`data`を持つ`status`か`error`で終わります。引数つきの`done`は後続のAIターンの前にコマンドの状態を送るので、そのターンの`cost`も待ってください。ターンの開始前に拒否した`message`(未知や使用中のセッション、読めない添付)は、`request_id`を持つ`error`で終わり、costフレームはありません。別のセッションの並行作業には別の接続を使ってください。
 
-ターンは開始した接続に依存しません。そのクライアントが切断しても、ターンは動き続け、フレームはセッションの次のバインドのために保持します([ストリームの位置と再開](#stream-position-and-resume)を参照)。終わるまで、そのセッションの他のフレームはbusyエラーになります。セッションの出力を持つ接続は一度に1つです。現在のターンを始めた`message`や`command`の接続で、後のバインドが引き継いだ場合を除きます(上の`resume`を参照)。バックグラウンドのターン(予約、委任の結果)はその持ち主にストリームし、持ち主がなければ保持するだけです。
+ターンは開始した接続に依存しません。そのクライアントが切断しても、ターンは動き続け、フレームはセッションの次のバインドのために保持します([ストリームの位置と再開](#ストリームの位置と再開)を参照)。終わるまで、そのセッションの他のフレームはbusyエラーになります。セッションの出力を持つ接続は一度に1つです。現在のターンを始めた`message`や`command`の接続で、後のバインドが引き継いだ場合を除きます(上の`resume`を参照)。バックグラウンドのターン(予約、委任の結果)はその持ち主にストリームし、持ち主がなければ保持するだけです。
 
 ### サーバーからクライアントへ
 
@@ -284,7 +284,7 @@ busyのエラーは拒否したフレームの`request_id`を返します(フレ
 - `stream_resume_v1` — セッションの出力は`stream_seq`を持ち、バインドは`resume`できる(下)。
 - `elicitation_v1` — MCPサーバーはツール呼び出しの途中でユーザーに入力を求められる(下)。クライアントは`session`バインドで`"capabilities": ["elicitation_v1"]`を列挙して参加する。ない場合、セッションはすべてのelicitationを断る。
 - `commands_v1` — `session`バインドで列挙するクライアントは、そのバインドのackで`commands`を受け取る。セッションが実行できるスラッシュコマンドを`/help`の順に、各々`{"name", "description", "hint"?}`で。`name`は先頭の`/`がなく`command`フレームが運ぶもの(独自コマンドは`run <name>`と列挙)。`hint`は`[provider:model]`のような引数の形で、引数を取らない場合にだけない。CLI自身のターミナルに作用するコマンド(`copy`、`reply`、`clear`、`new`、`image`、`video`、`analyze`、`exit`)は除く。一覧はセッションが使う設定に従うので、バインドのたびにackから読む。この機能がなければackに`commands`はない。
-- `observe_v1` — サーバーは`observe`フレームを受け付け、その接続を読み取り専用の観察者にする([観察者の接続](#observer-connections)を参照)。`observing`フレームにも列挙する。
+- `observe_v1` — サーバーは`observe`フレームを受け付け、その接続を読み取り専用の観察者にする([観察者の接続](#観察者の接続)を参照)。`observing`フレームにも列挙する。
 
 ```json
 {"type":"ack","message_type":"session","session_id":"my-session","status":"received","capabilities":["…","commands_v1"],"commands":[{"name":"help","description":"Show this help message"},{"name":"model","description":"View or change current AI model","hint":"[provider:model]"}],"stream":"3f9a0c6e2b7d41e8a5c09d6f1b2e7a34","stream_seq":0}
@@ -318,7 +318,7 @@ busyのエラーは拒否したフレームの`request_id`を返します(フレ
 
 成功したAIのターンはフレームの**ストリーム**として届きます。0個以上の`thinking`、`tool_use`、`tool_result`、`assistant`フレームで、ターンの終わりを示す最後の`cost`フレームで終わります。
 
-`code`呼び出し(コードモード。[MCPツール](../usage/07-mcp-tools.ja.md#calling-external-tools-from-scripts-code-tool)を参照)には、スクリプトの各ツール呼び出しの`tool_use`と`tool_result`フレームが続き、呼び出しの開始と終了のたびに送ります。`tool_id`は`<code tool_id>:<n>`で、`n`はスクリプトが開始した順の番号です。
+`code`呼び出し(コードモード。[MCPツール](../usage/07-mcp-tools.ja.md#スクリプトから外部ツールを呼ぶcodeツール)を参照)には、スクリプトの各ツール呼び出しの`tool_use`と`tool_result`フレームが続き、呼び出しの開始と終了のたびに送ります。`tool_id`は`<code tool_id>:<n>`で、`n`はスクリプトが開始した順の番号です。
 
 **アシスタントの応答：**
 
@@ -526,7 +526,7 @@ Usageは子の累積の`octomind.usage`メタデータを反映します。実�
 
 `source_kind`は次のいずれかです：`schedule`、`monitor`、`background_agent`、`background_job`、`tap_run`、`skill`、`skill_validator`、`inject`、`webhook`、`guardrail_hook`、`guardrail_validator`。
 
-セッションを読み込むと(バインドか、ディスク上のセッションへの`message`や`command`で)、サーバーはセッションを降ろすまで(`close`、`/exit`)、そのセッションのバックグラウンド監視を1つ実行します。セッションのinbox(予約、バックグラウンドのエージェント、webhook、委任の結果)を監視します。これらは**ユーザーのプロンプトなしに非同期で**発火し、`injected`フレームの後に通常の`thinking`/`tool_use`/`tool_result`/`assistant`/`cost`のストリームが続きます。監視は接続ではなくセッションに属します。時刻指定やアイドルの予約、全クライアントが切断した後に届いた委任の結果も実行し、フレームはセッションのストリームに載ります。後で`resume`でバインドするクライアントはそれを読み、[観察者](#observer-connections)は即時に受け取ります。クライアントは、`message`への直接の応答だけでなく、いつ届くサーバーフレームも扱ってください。
+セッションを読み込むと(バインドか、ディスク上のセッションへの`message`や`command`で)、サーバーはセッションを降ろすまで(`close`、`/exit`)、そのセッションのバックグラウンド監視を1つ実行します。セッションのinbox(予約、バックグラウンドのエージェント、webhook、委任の結果)を監視します。これらは**ユーザーのプロンプトなしに非同期で**発火し、`injected`フレームの後に通常の`thinking`/`tool_use`/`tool_result`/`assistant`/`cost`のストリームが続きます。監視は接続ではなくセッションに属します。時刻指定やアイドルの予約、全クライアントが切断した後に届いた委任の結果も実行し、フレームはセッションのストリームに載ります。後で`resume`でバインドするクライアントはそれを読み、[観察者](#観察者の接続)は即時に受け取ります。クライアントは、`message`への直接の応答だけでなく、いつ届くサーバーフレームも扱ってください。
 
 #### MCPのelicitation
 

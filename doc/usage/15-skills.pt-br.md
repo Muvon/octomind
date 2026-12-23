@@ -54,9 +54,9 @@ Em nomes simples, o Octomind descobre skills nesta ordem, com deduplicação em 
 
 Na primeira vez que o Octomind inicia, ele move as skills de `~/.config/agents/skills/` para `~/.agents/skills/`, deixando na pasta antiga qualquer skill cujo nome já exista ali e registrando o conflito em log.
 
-Uma especialidade de um agente é uma skill, não um agente novo; uma variante é a exceção (veja [Skill ou variante](../integration/04-tap-system.pt-br.md#skill-or-variant)).
+Uma especialidade de um agente é uma skill, não um agente novo; uma variante é a exceção (veja [Skill ou variante](../integration/04-tap-system.pt-br.md#skill-ou-variante)).
 Um namespace é um diretório `agents/<namespace>/` de um tap. O agente base dele tem a tag `<namespace>` e as variantes
-têm `<namespace>:<variant>`; veja [Sistema de taps](../integration/04-tap-system.pt-br.md#tap-layout). Listas manuais mostram skills
+têm `<namespace>:<variant>`; veja [Sistema de taps](../integration/04-tap-system.pt-br.md#estrutura-de-um-tap). Listas manuais mostram skills
 de tap de todos os namespaces de agentes instalados. Use um nome simples para uma skill do namespace atual e
 `namespace/name` para uma de outro. Um carregamento entre namespaces injeta só as instruções: não
 ativa as capacidades da skill, não expõe recursos empacotados nem roda o validador dela. Rode ou delegue ao dono
@@ -65,7 +65,7 @@ se a tarefa exigir as ferramentas dele. Carregamentos entre namespaces são limp
 
 Um pacote de skills em qualquer diretório universal funciona sem tap. Skills de plugin suportam listagem e carregamento manual/por ambiente,
 mas o conjunto de ativação automática hoje varre só taps, diretórios universais e vínculos gerados.
-[Skills over MCP](07-mcp-tools.pt-br.md#skill--skill-management-from-taps) são descobertas à parte pela ferramenta `skill`
+[Skills over MCP](07-mcp-tools.pt-br.md#skill--gerenciamento-de-skills-de-taps) são descobertas à parte pela ferramenta `skill`
 e exigem aprovação interativa para carregar. A posse por namespace de tap não se aplica a skills locais, de plugin ou MCP.
 
 ## Configuração
@@ -174,7 +174,7 @@ concretas e coloque material de apoio mais longo em `references/` para o agente 
 ## Regras declarativas de ativação
 
 O campo `rules:` no frontmatter do SKILL.md define quando uma skill deve se ativar. As regras são avaliadas no próprio processo (sem
-iniciar scripts) a cada mensagem nova do usuário que carregue intenção suficiente (veja [Filtro de ativação](#activation-gating)
+iniciar scripts) a cada mensagem nova do usuário que carregue intenção suficiente (veja [Filtro de ativação](#filtro-de-ativação)
 abaixo).
 
 ### Lógica

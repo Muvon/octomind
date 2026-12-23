@@ -55,7 +55,7 @@ No Unix, confirme que o processo em execução é o Octomind 0.80.2 ou mais novo
 Depois de salvar a configuração, use `kill -HUP <pid>` num `octomind run`, `octomind acp` ou `octomind server` em execução.
 O mesmo processo continua e os turnos em andamento mantêm a configuração. Mudanças aceitas valem para sessões novas e o próximo
 turno; mudanças rejeitadas deixam ativa a última configuração aceita. O Windows não suporta esse sinal. Veja
-[recarregar a configuração](../usage/03-configuration.pt-br.md#reload-a-running-process-unix) para as configurações que exigem reinício.
+[recarregar a configuração](../usage/03-configuration.pt-br.md#recarregar-um-processo-em-execução-unix) para as configurações que exigem reinício.
 
 ### Resolução de TAG
 
@@ -63,7 +63,7 @@ turno; mudanças rejeitadas deixam ativa a última configuração aceita. O Wind
 
 - Um **nome de papel** — comparado com os `[[roles]]` da sua configuração. Um papel com o mesmo nome de um agente de tap tem prioridade sobre ele.
 - Um **nome de agente de tap** (por exemplo, `developer`) — resolvido pelos seus [taps](../integration/04-tap-system.pt-br.md) instalados; o agente base de um namespace `<name>` é o arquivo `agents/<name>/default.toml` de um tap. O mesmo vale para `acp` e o comando `/role`. O parâmetro `role` da ferramenta `tap` alcança só agentes de tap, então um papel da configuração nunca tem precedência ali.
-- Uma **variante** `<namespace>:<variant>` (por exemplo, `acme:reviewer`) — o arquivo `agents/<namespace>/<variant>.toml` de um tap privado. `<namespace>:default` é o agente base `<namespace>`. Uma variante que nenhum tap tem é um erro que lista os agentes do namespace. Uma variante é a exceção; uma especialidade é uma skill ([Skill ou variante](../integration/04-tap-system.pt-br.md#skill-or-variant)).
+- Uma **variante** `<namespace>:<variant>` (por exemplo, `acme:reviewer`) — o arquivo `agents/<namespace>/<variant>.toml` de um tap privado. `<namespace>:default` é o agente base `<namespace>`. Uma variante que nenhum tap tem é um erro que lista os agentes do namespace. Uma variante é a exceção; uma especialidade é uma skill ([Skill ou variante](../integration/04-tap-system.pt-br.md#skill-ou-variante)).
 - Omitido — usa a tag `default` da configuração.
 
 Prioridade de resolução do modelo, da maior à menor: sobrescrita explícita em execução > perfil de papel > mapeamento de nome do tap > o
@@ -120,7 +120,7 @@ octomind run -m 'chatgpt:<model>'
 ```
 
 Adicione `--force` para entrar de novo ou `--no-browser` para imprimir a URL de autorização em vez de abri-la. Veja a
-[referência de provedores](../usage/04-providers.pt-br.md#provider-reference) para o prefixo `chatgpt:`.
+[referência de provedores](../usage/04-providers.pt-br.md#referência-de-provedores) para o prefixo `chatgpt:`.
 
 ## `octomind config [OPTIONS]`
 

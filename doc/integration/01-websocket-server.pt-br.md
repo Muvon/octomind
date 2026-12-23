@@ -51,7 +51,7 @@ octomind server --host 127.0.0.1 --port 8080 --sandbox
 No Unix, confirme que o processo em execução é o Octomind 0.80.2 ou mais novo; versões antigas podem encerrar com SIGHUP.
 Depois envie `kill -HUP <pid>` ao processo do servidor após salvar a configuração. As conexões ficam abertas e turnos em andamento
 mantêm a configuração; sessões novas e turnos seguintes usam as mudanças aceitas. O endereço de escuta, as origens permitidas e o
-token de conexão ainda exigem reinício. Veja [recarregar a configuração](../usage/03-configuration.pt-br.md#reload-a-running-process-unix).
+token de conexão ainda exigem reinício. Veja [recarregar a configuração](../usage/03-configuration.pt-br.md#recarregar-um-processo-em-execução-unix).
 
 ## Autenticação
 
@@ -165,11 +165,11 @@ mantém. Uma sessão retomada mantém o papel em que já roda, diga o bind o que
 Um papel que não resolve retorna um `error` e não cria nada.
 
 `resume` é opcional: `{"stream": "<id>", "after": <stream_seq>}` de um cliente que estava lendo a saída desta sessão
-e perdeu a conexão. Veja [Posição e retomada do stream](#stream-position-and-resume).
+e perdeu a conexão. Veja [Posição e retomada do stream](#posição-e-retomada-do-stream).
 
 `capabilities` é opcional: o que este cliente implementa. Envie em todo bind.
 
-- `elicitation_v1`: o cliente responde às perguntas de servidores MCP (veja [elicitação MCP](#mcp-elicitation) abaixo). Sem
+- `elicitation_v1`: o cliente responde às perguntas de servidores MCP (veja [elicitação MCP](#elicitação-mcp) abaixo). Sem
   isso, a sessão as recusa. Pertence à conexão que for dona da saída da sessão.
 - `commands_v1`: o ack do bind lista em `commands` os comandos com barra que a sessão pode rodar (veja abaixo).
 
@@ -195,7 +195,7 @@ resposta.
 {"type": "close", "request_id": "req-006", "session_id": "my-session"}
 ```
 
-**Resposta de elicitação** — responda à pergunta de um servidor MCP (veja [elicitação MCP](#mcp-elicitation)):
+**Resposta de elicitação** — responda à pergunta de um servidor MCP (veja [elicitação MCP](#elicitação-mcp)):
 
 ```json
 {"type": "elicitation_response", "request_id": "req-007", "session_id": "my-session", "id": "e1", "result": {"action": "accept", "content": {"size": "L"}}}
@@ -289,7 +289,7 @@ de acompanhamento:
 {"type":"command","session_id":"my-session","command":"done","args":["Summarize the remaining work"]}
 ```
 
-**Observar** — torna a conexão um observador somente leitura de todas as sessões do servidor (veja [Conexões observadoras](#observer-connections)):
+**Observar** — torna a conexão um observador somente leitura de todas as sessões do servidor (veja [Conexões observadoras](#conexões-observadoras)):
 
 ```json
 {"type": "observe", "sessions": [{"session_id": "my-session", "stream": "3f9a0c6e2b7d41e8a5c09d6f1b2e7a34", "after": 41}]}
@@ -324,7 +324,7 @@ turno começar (sessão desconhecida ou ocupada, anexo ilegível) termina com um
 quadro de custo. Use conexões separadas para trabalho simultâneo em sessões diferentes.
 
 Um turno não depende da conexão que o iniciou. Se esse cliente desconectar, o turno continua rodando e os
-quadros são guardados para o próximo bind da sessão (veja [Posição e retomada do stream](#stream-position-and-resume)); até ele
+quadros são guardados para o próximo bind da sessão (veja [Posição e retomada do stream](#posição-e-retomada-do-stream)); até ele
 terminar, outros quadros para a sessão recebem o erro de ocupado. Uma conexão por vez é dona da saída de uma sessão: aquela cujo
 `message` ou `command` iniciou o turno atual, a menos que um bind posterior a tenha assumido (veja `resume` acima). Turnos em segundo plano
 (agendamentos, resultados delegados) são transmitidos a esse dono, ou só guardados quando nenhuma conexão é dona da saída.
@@ -366,7 +366,7 @@ O `ack` de um quadro `session` leva também `capabilities`, omitido em outros ac
   (`copy`, `reply`, `clear`, `new`, `image`, `video`, `analyze`, `exit`) ficam de fora. A lista segue a configuração sob a
   qual a sessão roda, então leia-a no ack de todo bind. Sem a capacidade, o ack não tem `commands`.
 - `observe_v1` — o servidor aceita um quadro `observe` e transforma essa conexão em um observador somente leitura (veja
-  [Conexões observadoras](#observer-connections)). Também aparece no quadro `observing`.
+  [Conexões observadoras](#conexões-observadoras)). Também aparece no quadro `observing`.
 
 ```json
 {"type":"ack","message_type":"session","session_id":"my-session","status":"received","capabilities":["…","commands_v1"],"commands":[{"name":"help","description":"Show this help message"},{"name":"model","description":"View or change current AI model","hint":"[provider:model]"}],"stream":"3f9a0c6e2b7d41e8a5c09d6f1b2e7a34","stream_seq":0}
@@ -418,7 +418,7 @@ cliente recarrega o estado do próprio armazenamento. `resumed` só aparece quan
 Um turno de IA bem-sucedido chega como um **stream** de quadros: zero ou mais `thinking`, `tool_use`, `tool_result` e
 `assistant`, encerrados por um quadro `cost` final que marca o fim do turno.
 
-Uma chamada `code` (code mode, veja [ferramentas MCP](../usage/07-mcp-tools.pt-br.md#calling-external-tools-from-scripts-code-tool)) é
+Uma chamada `code` (code mode, veja [ferramentas MCP](../usage/07-mcp-tools.pt-br.md#chamar-ferramentas-externas-a-partir-de-scripts-ferramenta-code)) é
 seguida por um quadro `tool_use` e um `tool_result` para cada chamada de ferramenta que o script faz, enviados conforme cada chamada começa e
 termina. O `tool_id` deles é `<code tool_id>:<n>`, com `n` contando as chamadas na ordem em que o script as iniciou.
 
@@ -667,7 +667,7 @@ agentes em segundo plano, webhooks, resultados delegados). Eles disparam **de fo
 quadros `injected` seguidos pelo stream normal de `thinking`/`tool_use`/`tool_result`/`assistant`/`cost`. O monitor
 pertence à sessão, não a uma conexão: um agendamento programado ou por ociosidade, ou um resultado delegado que chegue depois de todos
 os clientes desconectarem, ainda roda, e os quadros vão para o stream da sessão. Um cliente que vincular depois com `resume`
-os lê; um [observador](#observer-connections) os recebe ao vivo. Os clientes devem tratar quadros do servidor que cheguem a
+os lê; um [observador](#conexões-observadoras) os recebe ao vivo. Os clientes devem tratar quadros do servidor que cheguem a
 qualquer momento, não só em resposta direta a um `message`.
 
 #### Elicitação MCP

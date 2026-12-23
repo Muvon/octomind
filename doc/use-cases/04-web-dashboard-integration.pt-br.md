@@ -27,7 +27,7 @@ que traga um cabeçalho `Origin` não listado:
 octomind server -p 8080 --allow-origin http://localhost:3000
 ```
 
-Passe `--allow-origin` uma vez por origem. Veja [Origens de navegador](../integration/01-websocket-server.pt-br.md#browser-origins) para
+Passe `--allow-origin` uma vez por origem. Veja [Origens de navegador](../integration/01-websocket-server.pt-br.md#origens-de-navegador) para
 o porquê de isso não ser opcional.
 
 Num proxy de produção no mesmo host servindo `https://ai.yourcompany.com`, mantenha o backend em loopback:
@@ -191,7 +191,7 @@ Depois de estabelecer `dev-session`, envie este frame, trocando `size` pela cont
 
 O ID precisa ter exatamente 24 letras/dígitos ASCII e corresponder exatamente a um único arquivo regular, não symlink, chamado `ID.extension`. O
 modelo precisa suportar visão para imagens ou vídeo para vídeos. Referências de áudio são verificadas quanto à legibilidade, mas não são
-repassadas ao modelo. Veja o [contrato de anexos](../integration/01-websocket-server.pt-br.md#client-to-server) para os
+repassadas ao modelo. Veja o [contrato de anexos](../integration/01-websocket-server.pt-br.md#do-cliente-para-o-servidor) para os
 detalhes completos do payload.
 
 ## Operar várias sessões

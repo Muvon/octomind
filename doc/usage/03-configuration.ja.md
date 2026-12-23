@@ -118,7 +118,7 @@ runtime override > active role profile > tap model mapping > main [model]
 octomind run -m 'openai:gpt-5.6-sol'
 ```
 
-これはセッションのモデル名を変えます。圧縮は独自のモデルプロファイルを保つので、OctoHubから移る場合はそちらも設定してください。[AIプロバイダー](04-providers.ja.md#bring-your-own-keys)を参照してください。
+これはセッションのモデル名を変えます。圧縮は独自のモデルプロファイルを保つので、OctoHubから移る場合はそちらも設定してください。[AIプロバイダー](04-providers.ja.md#自分のキーを使う)を参照してください。
 
 ## ロールとタグ
 
@@ -282,7 +282,7 @@ octomind config --validate
 octomind config --show
 ```
 
-**exportした認証情報が別の値に負けるのはなぜですか。** 読み込み順は、シェルの環境、ユーザーの`<data-dir>/config/.env`、作業ディレクトリの`.env`で、後のファイルが前の値を上書きします。例は[AIプロバイダー](04-providers.ja.md#environment-file-precedence)を参照してください。
+**exportした認証情報が別の値に負けるのはなぜですか。** 読み込み順は、シェルの環境、ユーザーの`<data-dir>/config/.env`、作業ディレクトリの`.env`で、後のファイルが前の値を上書きします。例は[AIプロバイダー](04-providers.ja.md#環境ファイルの優先順位)を参照してください。
 
 ## 関連項目
 

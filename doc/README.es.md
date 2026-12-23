@@ -36,7 +36,7 @@ OCTOMIND_DATA_DIR="$PWD/.octomind-data" octomind config --show
 ```
 
 Usa [Configuración](usage/03-configuration.es.md) para la fusión y anulación de archivos, o [Proveedores de
-IA](usage/04-providers.es.md#bring-your-own-keys) para aportar tus propias credenciales de proveedor.
+IA](usage/04-providers.es.md#usa-tus-propias-claves) para aportar tus propias credenciales de proveedor.
 
 ## Operar
 

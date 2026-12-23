@@ -190,7 +190,7 @@ Mude a sessão ativa:
 ```
 
 Ou edite `[model].name` para o padrão persistente. Perfis de papel e de compressão podem sobrescrever o perfil principal,
-como descrito em [Configuração](03-configuration.pt-br.md#model-profiles-and-purposes).
+como descrito em [Configuração](03-configuration.pt-br.md#perfis-de-modelo-e-finalidades).
 
 ## Diagnosticar a configuração de provedor
 

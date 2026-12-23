@@ -97,7 +97,7 @@ model must be in provider:model format
 octomind config --model octohub:auto
 ```
 
-目前 TOML 中模型設定檔的結構和繼承規則，請見[模型設定檔與供應商格式](02-migration-guide.zh-tw.md#model-profile-and-provider-format)。
+目前 TOML 中模型設定檔的結構和繼承規則，請見[模型設定檔與供應商格式](02-migration-guide.zh-tw.md#模型設定段落與供應商格式)。
 
 ## 設定
 
@@ -124,7 +124,7 @@ octomind config --validate
 octomind config --show
 ```
 
-在 Linux 和 macOS 上，預設的設定檔是 `~/.local/share/octomind/config/config.toml`。Windows 的位置和資料根目錄的覆寫方式，請見[路徑與紀錄](#paths-and-logs)。`config --show` 的路徑標題一律顯示資料根目錄下的預設路徑，因此不能用它確認自訂的 `OCTOMIND_CONFIG_PATH` 是否生效。要驗證自訂路徑，請在驗證時像下面那樣明確指定。
+在 Linux 和 macOS 上，預設的設定檔是 `~/.local/share/octomind/config/config.toml`。Windows 的位置和資料根目錄的覆寫方式，請見[路徑與紀錄](#路徑與紀錄)。`config --show` 的路徑標題一律顯示資料根目錄下的預設路徑，因此不能用它確認自訂的 `OCTOMIND_CONFIG_PATH` 是否生效。要驗證自訂路徑，請在驗證時像下面那樣明確指定。
 
 Octomind 會把 `config.toml` 和同一目錄中其他所有 `*.toml` 檔案合併，順序是先讀 `config.toml`，接著按字母順序讀其他檔案，最後按字母順序讀 `mcp-*.toml` 覆寫檔。因此，一個不小心留下的 `.toml` 備份檔可能就會改變載入的設定。角色、伺服器這類陣列中如果有同名項目，後面的項目會整個取代前面的，不會逐欄合併。
 
@@ -198,7 +198,7 @@ octomind run octocode-reviewer
 /mcp validate
 ```
 
-如果是啟動或握手（handshake）時出錯，請先開啟[除錯紀錄](#debug-mode)，再重新啟動工作階段。
+如果是啟動或握手（handshake）時出錯，請先開啟[除錯紀錄](#除錯模式)，再重新啟動工作階段。
 
 使用 stdio 伺服器時，請確認它的指令在 PATH 上（把下面的名稱換成你的伺服器執行檔）：
 

@@ -68,7 +68,7 @@ octomind config --validate
 | `log_level` | string | `"info"` | 로깅 상세도: `"none"`, `"info"`, `"debug"` |
 | `default` | string | `"assistant"` | 인수 없는 `run`, `acp`, `server`의 기본 에이전트. 아래 참고. |
 | `sandbox` | bool | `false` | `run`, `acp`, `server`의 쓰기 제한. 이 명령은 `--sandbox`도 받습니다. |
-| `telemetry` | bool | `true` | 익명 사용 텔레메트리. 실행마다 `OCTOMIND_TELEMETRY`로, 그보다 먼저 `DO_NOT_TRACK=1`로 재정의됩니다. 정확한 필드 목록은 [텔레메트리](04-environment-variables.ko.md#telemetry) 참고. |
+| `telemetry` | bool | `true` | 익명 사용 텔레메트리. 실행마다 `OCTOMIND_TELEMETRY`로, 그보다 먼저 `DO_NOT_TRACK=1`로 재정의됩니다. 정확한 필드 목록은 [텔레메트리](04-environment-variables.ko.md#텔레메트리) 참고. |
 | `commit_attribution` | string | `"Co-Authored-By: Octomind <345424151+octomindat3am@users.noreply.github.com>"` | 사용자가 귀속에 대해 달리 말하지 않는 한 에이전트가 작성하는 커밋에 붙이는 Git 트레일러. `""`이면 트레일러도 시스템 프롬프트 지시도 없음. |
 
 > **`default` 값에 대해:** `"assistant"`는 내장 기본 tap `muvon/tap`(GitHub 저장소 `github.com/muvon/octomind-tap`으로 해석)이 제공하는 **tap 에이전트**이며 이 설정 파일의 역할이 *아닙니다*. 전역 어시스턴트입니다. 이름은 먼저 로컬 `[[roles]]`에서 해석하므로 tap 에이전트와 같은 이름의 로컬 역할이 우선하며, 아니면 그 이름의 tap 에이전트를 시작합니다. 값은 태그입니다. 네임스페이스의 기본 에이전트는 `<namespace>`, 비공개 tap의 변형은 `<namespace>:<variant>`이고, `<namespace>:default`는 기본 에이전트입니다.
@@ -161,7 +161,7 @@ plugins = [
 
 항목의 알 수 없는 키는 거부합니다. 플러그인을 시작할 수 없거나 답하지 않으면 octomind는 없이 계속하고 알림을 표시합니다.
 연속 3번 답 없는 이벤트 뒤에는 플러그인을 30초 일시중지한 뒤 다시 시도합니다
-([실패](../integration/05-plugins.ko.md#failures) 참고). Besydr 자체 설정은 여기가 아니라 Besydr의 설정 파일에
+([실패](../integration/05-plugins.ko.md#실패) 참고). Besydr 자체 설정은 여기가 아니라 Besydr의 설정 파일에
 있습니다. [Besydr 설정](https://besydr.com/docs/configuration)을 참고하십시오.
 
 ## `[model]`
@@ -293,7 +293,7 @@ allowed_tools = ["core:*", "orchestration:*", "runtime:*", "filesystem:*"]
 |-------|------|---------|-------------|
 | `allowed_tools` | string[] | `[]` | 전역 도구 필터. 역할 병합이 그 역할의 `allowed_tools`(빈 목록 포함)로 대체합니다. |
 | `code_mode` | bool | `true` | 켜면 외부 MCP 도구(stdio/http)를 도구 정의로 모델에 보내지 않고, 내장 `code` 도구가 시그니처로 나열하며 모델이 스크립트에서 호출합니다(역할 허용과 관계없이 모든 세션). 끄면 모든 도구를 도구 정의로 보내고 `code` 도구가 없습니다. |
-| `async_yield_seconds` | integer | `0` | MCP 서버, 프로젝트 도구, `code` 호출이 이 시간(초)을 넘겨 실행되면, 해당 라운드는 그 호출 없이 응답합니다. 호출은 세션의 작업으로 계속되며 끝나면 결과가 모델에 도달합니다. `0` = 끔: 호출은 반환할 때까지 턴을 잡고, 세션의 호출이 반환한 서버 태스크는 어느 쪽이든 백그라운드 작업으로 실행됩니다. [장시간 도구 호출](../usage/07-mcp-tools.ko.md#long-running-tool-calls) 참고. |
+| `async_yield_seconds` | integer | `0` | MCP 서버, 프로젝트 도구, `code` 호출이 이 시간(초)을 넘겨 실행되면, 해당 라운드는 그 호출 없이 응답합니다. 호출은 세션의 작업으로 계속되며 끝나면 결과가 모델에 도달합니다. `0` = 끔: 호출은 반환할 때까지 턴을 잡고, 세션의 호출이 반환한 서버 태스크는 어느 쪽이든 백그라운드 작업으로 실행됩니다. [장시간 도구 호출](../usage/07-mcp-tools.ko.md#장시간-도구-호출) 참고. |
 | `async_max_wait_seconds` | integer | `600` | `wait` 호출 하나가 실행 중 호출의 결과를 기다리는 최장 초(1~86400). `async_yield_seconds`가 `0`이 아닐 때만 읽습니다. |
 
 ### `[[mcp.servers]]`
@@ -500,7 +500,7 @@ max_retries = 3
 ## `[timing]`
 
 `/report`의 인간 시간·에너지 추정을 사람별로 보정합니다. 기본값은 출발점이 되는 추측입니다. 모델, 출처, 보정 절차는
-[인간 시간과 에너지](../usage/05-sessions.ko.md#human-time-and-energy)를 참고하십시오. 읽기·리뷰·타이핑 속도와 플래그
+[인간 시간과 에너지](../usage/05-sessions.ko.md#인간-시간과-에너지)를 참고하십시오. 읽기·리뷰·타이핑 속도와 플래그
 임계값은 설정이 아니라 [timing.rs](../../src/session/timing.rs)의 고정 연구값입니다.
 
 | 필드 | 타입 | 기본값 | 설명 |

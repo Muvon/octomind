@@ -45,7 +45,7 @@ octomind run -c max_identical_rounds=0 -c log_level=debug
 ### 設定の再読み込み(Unix)
 
 Unixでは、実行中のプロセスがOctomind 0.80.2以降であることを確認してください。古いバージョンはSIGHUPで終了することがあります。
-設定を保存した後、実行中の`octomind run`、`octomind acp`、`octomind server`に`kill -HUP <pid>`を使います。同じプロセスが継続し、実行中のターンは設定を保ちます。受け付けた変更は新しいセッションと次のターンに適用し、拒否した変更は最後に受け付けた設定を有効なまま残します。Windowsはこのシグナルに対応しません。再起動が必要な設定は[設定の再読み込み](../usage/03-configuration.ja.md#reload-a-running-process-unix)を参照してください。
+設定を保存した後、実行中の`octomind run`、`octomind acp`、`octomind server`に`kill -HUP <pid>`を使います。同じプロセスが継続し、実行中のターンは設定を保ちます。受け付けた変更は新しいセッションと次のターンに適用し、拒否した変更は最後に受け付けた設定を有効なまま残します。Windowsはこのシグナルに対応しません。再起動が必要な設定は[設定の再読み込み](../usage/03-configuration.ja.md#実行中のプロセスを再読み込みするunix)を参照してください。
 
 ### TAGの解決
 
@@ -53,7 +53,7 @@ Unixでは、実行中のプロセスがOctomind 0.80.2以降であることを�
 
 - **ロール名** — 設定の`[[roles]]`と照合します。tapエージェントと同名のロールはtapエージェントより優先します。
 - **tapエージェント名**(例：`developer`) — インストール済みの[tap](../integration/04-tap-system.ja.md)で解決します。namespace `<name>`の基本エージェントはtapの`agents/<name>/default.toml`ファイルです。`acp`と`/role`コマンドも同じです。`tap`ツールの`role`パラメーターはtapエージェントにだけ届くので、設定のロールが優先することはありません。
-- **バリアント** `<namespace>:<variant>`(例：`acme:reviewer`) — 非公開tapの`agents/<namespace>/<variant>.toml`ファイル。`<namespace>:default`は基本エージェント`<namespace>`です。どのtapにもないバリアントは、そのnamespaceのエージェントを列挙するエラーになります。バリアントは例外で、専門性はスキルです([スキルかバリアントか](../integration/04-tap-system.ja.md#skill-or-variant))。
+- **バリアント** `<namespace>:<variant>`(例：`acme:reviewer`) — 非公開tapの`agents/<namespace>/<variant>.toml`ファイル。`<namespace>:default`は基本エージェント`<namespace>`です。どのtapにもないバリアントは、そのnamespaceのエージェントを列挙するエラーになります。バリアントは例外で、専門性はスキルです([スキルかバリアントか](../integration/04-tap-system.ja.md#スキルかバリアントか))。
 - 省略 — 設定の`default`タグを使います。
 
 モデル解決の優先順位は高い順に、明示的な実行時の上書き > ロールのプロファイル > tap名の対応 > 必須のメイン`[model]`です。
@@ -95,7 +95,7 @@ octomind login chatgpt
 octomind run -m 'chatgpt:<model>'
 ```
 
-再度サインインするには`--force`を、認可URLを開かず表示するには`--no-browser`を付けます。`chatgpt:`接頭辞は[プロバイダーのリファレンス](../usage/04-providers.ja.md#provider-reference)を参照してください。
+再度サインインするには`--force`を、認可URLを開かず表示するには`--no-browser`を付けます。`chatgpt:`接頭辞は[プロバイダーのリファレンス](../usage/04-providers.ja.md#プロバイダー一覧)を参照してください。
 
 ## `octomind config [OPTIONS]`
 
@@ -191,7 +191,7 @@ octomind config --list-themes
 | `--model MODEL` | `-m` | モデルを上書き(`provider:model`形式) |
 | `--readonly` | | 読み取り専用セッションを開始。MCPの`readOnlyHint`注釈がtrueのツールだけが提供され実行できる。hintのないツールは変更可能と扱い、シェル実行は`readOnlyHint: false`を宣言するのでシェルはない。委任できず、`/run`と`/workflow`は拒否。モードはセッション全体で続き、フラグの有無に関係なく再開で復元する。書き込み可能なセッションを`--readonly`で再開すると、それ以降は読み取り専用。コードモードではツールカタログは読み取り専用ツールだけ。モデルが呼べるツールを制限するもので、自分で設定したスクリプト(スキルの`validate`スクリプト、ガードレールのスクリプト、フック)は実行される。 |
 | `--daemon` | | 注入メッセージのためにセッションを生かす。画面なしで使うには`--format jsonl`と併用する。TTYでは対話も可能。 |
-| `--sandbox` | | ファイルシステムの書き込みを作業ディレクトリに制限。[サンドボックス](#sandbox)を参照。 |
+| `--sandbox` | | ファイルシステムの書き込みを作業ディレクトリに制限。[サンドボックス](#サンドボックス)を参照。 |
 | `--hook NAME` | | 名前でwebhookフックを有効化(`[[hooks]]`設定で定義)。繰り返し可。[デーモンとフック](../integration/03-daemon-and-hooks.ja.md)を参照。 |
 | `--schema PATH` | | JSON Schemaの**オブジェクト**ファイルのパス。モデルの出力をそれに合わせる(構造化出力)。解決したモデルが構造化出力に対応していないと、実行はすぐ失敗する。下の注記を参照。 |
 
@@ -244,7 +244,7 @@ echo "List the top 3 TODOs" | octomind run developer --format jsonl --schema con
 | `TAG` | | ロール名かtapエージェント名 |
 | `--host HOST` | | バインドアドレス(既定`127.0.0.1`) |
 | `--port PORT` | `-p` | ポート(既定`8080`) |
-| `--sandbox` | | ファイルシステムの書き込みを作業ディレクトリに制限。[サンドボックス](#sandbox)を参照。 |
+| `--sandbox` | | ファイルシステムの書き込みを作業ディレクトリに制限。[サンドボックス](#サンドボックス)を参照。 |
 | `--allow-origin ORIGIN` | | ブラウザの`Origin`ヘッダーを許可。繰り返し可。列挙しないoriginは拒否し、`Origin`のないネイティブクライアントには不要。 |
 
 **例：**
@@ -269,7 +269,7 @@ stdioでAgent Client Protocolのエージェントとして実行します(エ�
 | `--resume-recent` | | 直近のセッションを再開 |
 | `--model MODEL` | `-m` | モデルを上書き(`provider:model`形式) |
 | `--effort LEVEL` | | 推論の強さを上書き：`none`、`low`、`medium`、`high`、`xhigh`、`max`。指定しないとロールの設定レベルを使う。フラグなしで再開したセッションは開始時のレベルを保つ。 |
-| `--sandbox` | | ファイルシステムの書き込みを作業ディレクトリに制限。[サンドボックス](#sandbox)を参照。 |
+| `--sandbox` | | ファイルシステムの書き込みを作業ディレクトリに制限。[サンドボックス](#サンドボックス)を参照。 |
 
 **例：**
 

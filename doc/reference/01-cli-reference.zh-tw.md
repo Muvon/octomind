@@ -43,7 +43,7 @@ octomind run -c max_identical_rounds=0 -c log_level=debug
 
 ### 設定重新載入（Unix）
 
-在 Unix 上，請先確認執行中的行程是 Octomind 0.80.2 或更新版本，因為舊版本收到 SIGHUP 時可能會直接結束。儲存設定之後，對正在執行的 `octomind run`、`octomind acp` 或 `octomind server` 行程使用 `kill -HUP <pid>`。同一個行程會繼續執行，進行中的回合沿用原本的設定。通過檢查的變更會套用到新的工作階段和下一個回合；沒有通過的變更會被拒絕，系統繼續使用最後一次接受的設定。Windows 不支援這個訊號。哪些設定需要重新啟動才會生效，請見[重新載入設定](../usage/03-configuration.zh-tw.md#reload-a-running-process-unix)。
+在 Unix 上，請先確認執行中的行程是 Octomind 0.80.2 或更新版本，因為舊版本收到 SIGHUP 時可能會直接結束。儲存設定之後，對正在執行的 `octomind run`、`octomind acp` 或 `octomind server` 行程使用 `kill -HUP <pid>`。同一個行程會繼續執行，進行中的回合沿用原本的設定。通過檢查的變更會套用到新的工作階段和下一個回合；沒有通過的變更會被拒絕，系統繼續使用最後一次接受的設定。Windows 不支援這個訊號。哪些設定需要重新啟動才會生效，請見[重新載入設定](../usage/03-configuration.zh-tw.md#重新載入執行中的行程unix)。
 
 ### TAG 解析
 
@@ -51,7 +51,7 @@ octomind run -c max_identical_rounds=0 -c log_level=debug
 
 - **角色名稱**：比對你設定中的 `[[roles]]`。如果角色和某個 tap 代理同名，角色優先。
 - **tap 代理名稱**（例如 `developer`）：透過你已安裝的 [tap](../integration/04-tap-system.zh-tw.md) 解析；命名空間 `<name>` 的基礎代理是某個 tap 中的 `agents/<name>/default.toml` 檔案。`acp` 和 `/role` 指令也是如此。`tap` 工具的 `role` 參數只能指向 tap 代理，因此設定中的角色在那裡永遠不會獲選。
-- **變體** `<namespace>:<variant>`（例如 `acme:reviewer`）：私有 tap 中的 `agents/<namespace>/<variant>.toml` 檔案。`<namespace>:default` 就是基礎代理 `<namespace>`。如果沒有任何 tap 提供該變體，系統會回報錯誤，並列出該命名空間下的代理。變體屬於例外做法；專長應該寫成技能（見 [技能或變體](../integration/04-tap-system.zh-tw.md#skill-or-variant)）。
+- **變體** `<namespace>:<variant>`（例如 `acme:reviewer`）：私有 tap 中的 `agents/<namespace>/<variant>.toml` 檔案。`<namespace>:default` 就是基礎代理 `<namespace>`。如果沒有任何 tap 提供該變體，系統會回報錯誤，並列出該命名空間下的代理。變體屬於例外做法；專長應該寫成技能（見 [技能或變體](../integration/04-tap-system.zh-tw.md#技能還是變體)）。
 - 省略時：使用設定中的 `default` 標籤。
 
 模型的解析優先順序由高到低依序是：明確指定的執行期覆寫 > 角色設定檔 > tap 名稱對應 > 必填的主模型 `[model]`。
@@ -92,7 +92,7 @@ octomind login chatgpt
 octomind run -m 'chatgpt:<model>'
 ```
 
-加上 `--force` 可以重新登入；加上 `--no-browser` 則只印出授權網址，不開啟瀏覽器。`chatgpt:` 前綴的說明請見[供應商參考](../usage/04-providers.zh-tw.md#provider-reference)。
+加上 `--force` 可以重新登入；加上 `--no-browser` 則只印出授權網址，不開啟瀏覽器。`chatgpt:` 前綴的說明請見[供應商參考](../usage/04-providers.zh-tw.md#供應商參考)。
 
 ## `octomind config [OPTIONS]`
 

@@ -80,7 +80,7 @@ pub fn get_all_functions() -> Vec<McpFunction> {
 }
 ```
 
-如果你的函数列表取决于配置，就像[依赖配置的函数](#config-dependent-functions)中那样直接接收
+如果你的函数列表取决于配置，就像[依赖配置的函数](#依赖配置的函数)中那样直接接收
 `&Config`。
 
 ### 3. 注册列举、路由和工具映射

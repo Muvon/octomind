@@ -98,7 +98,7 @@ model must be in provider:model format
 octomind config --model octohub:auto
 ```
 
-現在のTOMLプロファイルの形と継承のルールは[モデルプロファイルとプロバイダーの形式](02-migration-guide.ja.md#model-profile-and-provider-format)を参照してください。
+現在のTOMLプロファイルの形と継承のルールは[モデルプロファイルとプロバイダーの形式](02-migration-guide.ja.md#モデルプロファイルとプロバイダーの形式)を参照してください。
 
 ## 設定
 
@@ -125,7 +125,7 @@ octomind config --validate
 octomind config --show
 ```
 
-Linux/macOSの既定は`~/.local/share/octomind/config/config.toml`です。Windowsとデータルートの上書きは[パスとログ](#paths-and-logs)を参照してください。
+Linux/macOSの既定は`~/.local/share/octomind/config/config.toml`です。Windowsとデータルートの上書きは[パスとログ](#パスとログ)を参照してください。
 `config --show`のパスの見出しは常にデータルートの既定を示すもので、独自の`OCTOMIND_CONFIG_PATH`を確認するものではありません。独自の指定を確認するには、下のように検証時にパスを明示してください。
 
 Octomindは`config.toml`と同じディレクトリの他のすべての`*.toml`ファイルをマージします。まず`config.toml`、次に他のファイルをアルファベット順、その後`mcp-*.toml`の上書きをアルファベット順です。そのため、紛れ込んだ`.toml`のバックアップが読み込まれる設定を変えることがあります。ロールやサーバーなど同名の配列の項目は、項目ごとのマージではなく最後の項目に置き換わります。
@@ -202,7 +202,7 @@ MCP層を確認します：
 /mcp validate
 ```
 
-起動やハンドシェイクのエラーには、セッションを再起動する前に[debugログ](#debug-mode)を有効にします。
+起動やハンドシェイクのエラーには、セッションを再起動する前に[debugログ](#デバッグモード)を有効にします。
 
 stdioサーバーでは、コマンドがPATHにあることを確認します(あなたのサーバーのバイナリに置き換えます)：
 

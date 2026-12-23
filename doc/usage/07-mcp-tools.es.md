@@ -26,7 +26,7 @@ autodescubierto para scripts del proyecto:
 
 | Servidor | Tipo | Descripción |
 |--------|------|-------------|
-| `core` | builtin | Recuperación de memoria de sesión (`recall` cuando la atención o el gobierno están activados, `context` en hijos de tap autorizados) y `code` (scripts que llaman herramientas externas; ver [abajo](#calling-external-tools-from-scripts-code-tool)) |
+| `core` | builtin | Recuperación de memoria de sesión (`recall` cuando la atención o el gobierno están activados, `context` en hijos de tap autorizados) y `code` (scripts que llaman herramientas externas; ver [abajo](#llamar-herramientas-externas-desde-scripts-herramienta-code)) |
 | `orchestration` | builtin | Delegación (`tap`), mensajes o llamadas programadas (`schedule`) y flujos de eventos (`monitor`) |
 | `runtime` | builtin | Reconfiguración del arnés: registrar servidores MCP, cargar habilidades, capacidades |
 | `local` | builtin | Herramientas de scripts con shebang locales del proyecto, autodescubiertas en `<workdir>/.agents/tools/`. Ver [Herramientas locales](17-local-tools.es.md). |
@@ -87,7 +87,7 @@ tools = []
 
 En las llamadas de herramientas, `timeout_seconds` es un plazo de inactividad y no un límite de duración total: cada notificación de progreso MCP
 lo reinicia. Las llamadas siguen acotadas por un tope absoluto de 20 veces este valor. Mientras respondes una pregunta del servidor sobre
-la llamada (ver [Preguntas del servidor](#server-questions-elicitation)), ambos plazos se detienen: el plazo de inactividad se reinicia cuando
+la llamada (ver [Preguntas del servidor](#preguntas-del-servidor-elicitación)), ambos plazos se detienen: el plazo de inactividad se reinicia cuando
 se cierra la pregunta y el tope absoluto se aplaza por el tiempo que estuvo abierta. Tras agotarse el tiempo, la finalización y los efectos
 secundarios pueden ser desconocidos, así que inspecciona el estado antes de reintentar; para trabajos de larga duración, prefiere una operación más acotada, un flujo en segundo plano con monitor o
 una tarea MCP.
@@ -247,7 +247,7 @@ Un agente que declara la capacidad `orchestration` puede además arrancar copias
 | `create` | Define un especialista privado de la sesión actual y devuelve su etiqueta, `<namespace>:<name>`. Un rol de tap base crea en su espacio de nombres; un rol local de configuración crea en el espacio `personal`. Las variantes, copias y ejecuciones de solo lectura no pueden crear, guardar ni borrar roles. Volver a crear el mismo nombre en la sesión sustituye la definición. |
 | `persist` | Guarda en el tap personal un rol creado en esta sesión, sin pedir aprobación (igual que `mcp persist`). Pasa la etiqueta que devolvió `create` como `role`. Guardar de nuevo sobrescribe la anterior. Las sesiones posteriores encuentran el rol guardado: `run` puede emparejarlo y `role` nombrarlo. Se rechaza cuando otro tap aporta esa etiqueta, cuando la etiqueta es un alias o cuando un archivo que pusiste a mano en el tap personal tiene ese nombre. |
 | `unpersist` | Borra del tap personal un rol guardado con `persist`. Pasa su etiqueta como `role`. Solo se pueden borrar roles del espacio de nombres propio de quien llama; los archivos puestos a mano se dejan. |
-| `run` | Empareja `prompt` con un agente y lo lanza en segundo plano (o reanuda una ejecución con `session`, que reutiliza el rol original sin emparejar). Con `role`, arranca ese agente sin emparejar. Devuelve `{id, role, title, workdir, message}` de inmediato e inyecta la respuesta más tarde. Si ningún agente coincide, no arranca nada y devuelve un error que lista los más cercanos. Ver [Emparejado de agentes](#agent-matching). Reanudar una ejecución que aún procesa un turno anterior se rechaza con un error de ocupado; usa `send` para encolar un seguimiento mientras corre. |
+| `run` | Empareja `prompt` con un agente y lo lanza en segundo plano (o reanuda una ejecución con `session`, que reutiliza el rol original sin emparejar). Con `role`, arranca ese agente sin emparejar. Devuelve `{id, role, title, workdir, message}` de inmediato e inyecta la respuesta más tarde. Si ningún agente coincide, no arranca nada y devuelve un error que lista los más cercanos. Ver [Emparejado de agentes](#emparejado-de-agentes). Reanudar una ejecución que aún procesa un turno anterior se rechaza con un error de ocupado; usa `send` para encolar un seguimiento mientras corre. |
 | `send` | Encola un prompt de usuario para un agente en marcha que pertenezca a esta sesión. Vuelve de inmediato; el hijo procesa los prompts en orden en turnos posteriores, conservando conversación y trabajo actual. Requiere `session` y `prompt` no vacíos. Las ejecuciones terminadas se reanudan con `run`; los flujos no aceptan prompts. Una cola llena o una ejecución que está cerrando su entrada devuelven un error. |
 | `list` | Muestra cada ejecución de la sesión: id, rol, workdir, estado (`running` / `done` / `failed` / `cancelled`) y hora de inicio. |
 | `stop` | Cancela un rol en marcha por id. Envía una señal por canal watch; la ejecución aborta en su siguiente punto de control. |
@@ -289,7 +289,7 @@ antes de delegar:
 octomind run developer
 ```
 
-Las otras herramientas de orquestación son [`schedule`](#schedule-tool-scheduled-messages-and-tool-calls) y `monitor`. `monitor` ejecuta un
+Las otras herramientas de orquestación son [`schedule`](#herramienta-schedule-mensajes-y-llamadas-de-herramientas-programados) y `monitor`. `monitor` ejecuta un
 comando de flujo de eventos, acota y agrupa las inyecciones de salida y se inspecciona con `/status monitors`.
 
 Las programaciones (`schedule1-2`), monitores (`monitor2`) y manifiestos de habilidades aprobados (`manifest3`) se nombran dentro de su
@@ -536,7 +536,7 @@ lo posee.
 con los disparadores escritos de una capacidad (coincidencia semántica con embedding local, sin LLM en el bucle). La activación usa un
 umbral de similitud de 0.68 con un margen de abstención por empate de 0.05 y considera las 3 puntuaciones de disparador más altas; el conjunto activo
 se acota con desalojo LRU (tope blando de 4) solo cuando `mcp.code_mode = false`. Consulta [Eficiencia de
-tokens](16-token-efficiency.es.md#deterministic-auto-activation) para el algoritmo completo. En modo código, cuando las herramientas de una capacidad
+tokens](16-token-efficiency.es.md#activación-automática-determinista) para el algoritmo completo. En modo código, cuando las herramientas de una capacidad
 coincidente ya se pueden llamar en los servidores externos configurados del rol, el runtime omite la activación.
 Llama a esas herramientas en un script; una marca de capacidad inactiva no significa que sus herramientas no estén disponibles.
 
@@ -605,7 +605,7 @@ no hay un segundo parámetro para texto.
   su resultado estructurado, tipado según ese esquema; la lista muestra el tipo tras `->`. Una herramienta fallida lanza un
   `Error`, igual que una que declara esquema de salida pero no devuelve resultado estructurado. Una llamada de ese tipo
   que su servidor aún ejecuta en segundo plano lanza un error que nombra el trabajo, ya que todavía no tiene valor (ver
-  [Llamadas de larga duración](#long-running-tool-calls)). `help` lista los campos de un resultado cuyo esquema los describe.
+  [Llamadas de larga duración](#llamadas-de-herramientas-de-larga-duración)). `help` lista los campos de un resultado cuyo esquema los describe.
 - El valor de la última expresión, o de `return`, es el resultado. `print(...)` le añade líneas. El texto se muestra tal cual,
   y cualquier otro valor como JSON, con una excepción: una lista de textos donde al menos uno ocupe varias líneas (los archivos que leyó un
   `Promise.all`) se muestra texto a texto, cada uno bajo una línea que indica su lugar, como `── 2 of 5 ──`.

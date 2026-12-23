@@ -11,7 +11,7 @@ Octomindに独自コマンド、ACPサブエージェント、プロンプトテ
 /run reduce
 ```
 
-Unixでは、[設定を再読み込み](03-configuration.ja.md#reload-a-running-process-unix)して、既存のロールを対象にするコマンドを読み込めます。下の`analysis`のような`[[roles]]`の項目を追加する変更は、再読み込み全体が拒否されるため、代わりにOctomindを再起動してください。新規起動の例：
+Unixでは、[設定を再読み込み](03-configuration.ja.md#実行中のプロセスを再読み込みするunix)して、既存のロールを対象にするコマンドを読み込めます。下の`analysis`のような`[[roles]]`の項目を追加する変更は、再読み込み全体が拒否されるため、代わりにOctomindを再起動してください。新規起動の例：
 
 ```bash
 octomind run assistant
@@ -31,7 +31,7 @@ octomind run assistant
 
 コマンドは`/run <name> [input]`で実行し、ACP(Agent Client Protocol)で動きます。モデル、システムプロンプト、MCPツールのアクセスは`[[roles]]`の設定にあり、コマンドは`command`項目でロールを参照します。
 
-`octomind acp <role>`と書いたコマンドはセッション自身のプロセス内で動くため、何も起動しません。他のプログラムは子プロセスとして起動し、stdioでACPを話す必要があります。`octomind acp`でも独自のプロセスになる場合は[エージェントへの委任](../integration/02-acp-protocol.ja.md#agent-delegation)にまとめています。
+`octomind acp <role>`と書いたコマンドはセッション自身のプロセス内で動くため、何も起動しません。他のプログラムは子プロセスとして起動し、stdioでACPを話す必要があります。`octomind acp`でも独自のプロセスになる場合は[エージェントへの委任](../integration/02-acp-protocol.ja.md#エージェントの委任)にまとめています。
 
 ### 設定
 

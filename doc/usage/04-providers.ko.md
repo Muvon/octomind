@@ -189,7 +189,7 @@ octomind run -m 'anthropic:claude-sonnet-4-6'
 ```
 
 또는 영속 기본값은 `[model].name`을 편집하십시오. 역할과 압축 프로필은
-[설정](03-configuration.ko.md#model-profiles-and-purposes)에 설명한 대로 메인 프로필을 재정의할 수 있습니다.
+[설정](03-configuration.ko.md#모델-프로필과-용도)에 설명한 대로 메인 프로필을 재정의할 수 있습니다.
 
 ## 제공업체 설정 진단
 

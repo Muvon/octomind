@@ -51,7 +51,7 @@ octomind server --host 127.0.0.1 --port 8080 --sandbox
 En Unix, confirma que el proceso en ejecución es Octomind 0.80.2 o posterior; las versiones antiguas pueden terminar con SIGHUP.
 Después envía `kill -HUP <pid>` al proceso del servidor tras guardar la configuración. Las conexiones siguen abiertas y los turnos en curso
 conservan su configuración; las sesiones nuevas y los turnos siguientes usan los cambios aceptados. La dirección de escucha, los orígenes permitidos y
-el token de conexión siguen requiriendo un reinicio. Consulta [recarga de configuración](../usage/03-configuration.es.md#reload-a-running-process-unix).
+el token de conexión siguen requiriendo un reinicio. Consulta [recarga de configuración](../usage/03-configuration.es.md#recargar-un-proceso-en-marcha-unix).
 
 ## Autenticación
 
@@ -165,11 +165,11 @@ conserva. Una sesión reanudada mantiene el rol con el que ya corre diga lo que 
 Un rol que no se resuelve devuelve un `error` y no crea nada.
 
 `resume` es opcional: `{"stream": "<id>", "after": <stream_seq>}` de un cliente que leía la salida de esta sesión
-y perdió la conexión. Consulta [Posición del flujo y reanudación](#stream-position-and-resume).
+y perdió la conexión. Consulta [Posición del flujo y reanudación](#posición-del-flujo-y-reanudación).
 
 `capabilities` es opcional: lo que este cliente implementa. Envíalo en cada enlace.
 
-- `elicitation_v1`: el cliente responde a las preguntas de los servidores MCP (ver [Elicitación MCP](#mcp-elicitation) abajo). Sin
+- `elicitation_v1`: el cliente responde a las preguntas de los servidores MCP (ver [Elicitación MCP](#elicitación-mcp) abajo). Sin
   ella la sesión las declina. Pertenece a la conexión que posee la salida de la sesión.
 - `commands_v1`: el ack del enlace lista en `commands` los comandos de barra que la sesión puede ejecutar (ver abajo).
 
@@ -195,7 +195,7 @@ respuesta.
 {"type": "close", "request_id": "req-006", "session_id": "my-session"}
 ```
 
-**Respuesta de elicitación**: responde a la pregunta de un servidor MCP (ver [Elicitación MCP](#mcp-elicitation)):
+**Respuesta de elicitación**: responde a la pregunta de un servidor MCP (ver [Elicitación MCP](#elicitación-mcp)):
 
 ```json
 {"type": "elicitation_response", "request_id": "req-007", "session_id": "my-session", "id": "e1", "result": {"action": "accept", "content": {"size": "L"}}}
@@ -289,7 +289,7 @@ posterior:
 {"type":"command","session_id":"my-session","command":"done","args":["Summarize the remaining work"]}
 ```
 
-**Observar**: convierte la conexión en observadora de solo lectura de todas las sesiones del servidor (ver [Conexiones observadoras](#observer-connections)):
+**Observar**: convierte la conexión en observadora de solo lectura de todas las sesiones del servidor (ver [Conexiones observadoras](#conexiones-observadoras)):
 
 ```json
 {"type": "observe", "sessions": [{"session_id": "my-session", "stream": "3f9a0c6e2b7d41e8a5c09d6f1b2e7a34", "after": 41}]}
@@ -324,7 +324,7 @@ su turno (sesión desconocida u ocupada, adjunto ilegible) termina con un `error
 de costo. Usa conexiones separadas para trabajo concurrente en distintas sesiones.
 
 Un turno no depende de la conexión que lo inició. Si ese cliente se desconecta, el turno sigue y sus
-tramas se retienen para el siguiente enlace de la sesión (ver [Posición del flujo y reanudación](#stream-position-and-resume)); hasta que
+tramas se retienen para el siguiente enlace de la sesión (ver [Posición del flujo y reanudación](#posición-del-flujo-y-reanudación)); hasta que
 termine, las demás tramas de la sesión reciben el error de ocupado. Una conexión posee la salida de una sesión a la vez: aquella cuyo
 `message` o `command` inició el turno actual, salvo que un enlace posterior la haya tomado (ver `resume` arriba). Los turnos en segundo plano
 (programaciones, resultados delegados) se emiten a ese propietario, o solo se retienen cuando ninguna conexión posee la salida.
@@ -366,7 +366,7 @@ El `ack` de una trama `session` lleva además `capabilities`, omitido en los dem
   (`copy`, `reply`, `clear`, `new`, `image`, `video`, `analyze`, `exit`) se dejan fuera. La lista sigue la configuración con la que corre
   la sesión, así que léela en el ack de cada enlace. Sin la capacidad el ack no lleva `commands`.
 - `observe_v1`: el servidor acepta una trama `observe` y convierte esa conexión en observadora de solo lectura (ver
-  [Conexiones observadoras](#observer-connections)). También se lista en la trama `observing`.
+  [Conexiones observadoras](#conexiones-observadoras)). También se lista en la trama `observing`.
 
 ```json
 {"type":"ack","message_type":"session","session_id":"my-session","status":"received","capabilities":["…","commands_v1"],"commands":[{"name":"help","description":"Show this help message"},{"name":"model","description":"View or change current AI model","hint":"[provider:model]"}],"stream":"3f9a0c6e2b7d41e8a5c09d6f1b2e7a34","stream_seq":0}
@@ -418,7 +418,7 @@ cliente recarga su estado desde su propio almacén. `resumed` solo está present
 Un turno de IA correcto llega como un **flujo** de tramas: cero o más tramas `thinking`, `tool_use`, `tool_result` y
 `assistant`, terminado por una trama `cost` final que marca el fin del turno.
 
-Una llamada `code` (modo código, ver [herramientas MCP](../usage/07-mcp-tools.es.md#calling-external-tools-from-scripts-code-tool)) va
+Una llamada `code` (modo código, ver [herramientas MCP](../usage/07-mcp-tools.es.md#llamar-herramientas-externas-desde-scripts-herramienta-code)) va
 seguida de una trama `tool_use` y una `tool_result` por cada llamada de herramienta que haga su script, enviadas cuando cada llamada empieza y
 termina. Su `tool_id` es `<code tool_id>:<n>`, donde `n` cuenta las llamadas en el orden en que el script las inició.
 
@@ -668,7 +668,7 @@ agentes en segundo plano, webhooks, resultados delegados). Se disparan **de form
 tramas `injected` seguidas del flujo normal `thinking`/`tool_use`/`tool_result`/`assistant`/`cost`. El monitor
 pertenece a la sesión, no a una conexión: una programación temporizada o por inactividad, o un resultado delegado que llega después de que todos
 los clientes se desconectaran, se ejecuta igual y sus tramas van al flujo de la sesión. Un cliente que enlace después con `resume`
-las lee; un [observador](#observer-connections) las recibe en vivo. Los clientes deben atender tramas del servidor en
+las lee; un [observador](#conexiones-observadoras) las recibe en vivo. Los clientes deben atender tramas del servidor en
 cualquier momento, no solo como respuesta directa a un `message`.
 
 #### Elicitación MCP

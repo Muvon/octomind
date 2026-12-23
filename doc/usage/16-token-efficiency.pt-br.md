@@ -137,7 +137,7 @@ usam um caminho à parte de carga de servidores/contagem de referências; não s
 da tag do papel ativo sem o `:<variant>` (por exemplo, `developer` em `developer:acme`). Uma capacidade com lista `domains` não vazia só
 é visível a papéis nesses domínios; uma lista vazia significa universal. `list` e `discover` omitem em silêncio as capacidades fora
 do domínio, e `enable` **falha** para uma delas (retornando um erro que cita o papel que você precisaria rodar). Veja [Filtro por
-domínio](#domain-gating) abaixo.
+domínio](#filtro-por-domínio) abaixo.
 
 ### O que "ativar" faz de fato
 
@@ -343,7 +343,7 @@ o mesmo passo de descarte. Desativar ferramentas não desinstala pacotes de depe
   gatilhos, descarta pontuações no piso de ruído 0.2 ou abaixo e retorna até 5. `discover` usa só embeddings — não há
   fallback por palavra-chave, então dá erro se o modelo de embedding ainda estiver baixando.
 - **Skills podem puxar capacidades.** Capacidades declaradas por skills carregam servidores por um caminho próprio de contagem de referências,
-  fora do LRU de runtime. Veja [Skills](15-skills.pt-br.md#capabilities-auto-loading).
+  fora do LRU de runtime. Veja [Skills](15-skills.pt-br.md#carregamento-automático-de-capacidades).
 - **Forçar na inicialização.** `OCTOMIND_CAPABILITIES=project-read octomind run developer` força a ativação das
   capacidades listadas no início da sessão. Cada item separado por vírgula precisa ser um nome de capacidade instalada ou uma
   referência qualificada por tap; não há resolução aproximada, por nome de ferramenta nem de provider. A ativação ainda passa pelas

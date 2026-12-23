@@ -75,7 +75,7 @@ curl -fsSL https://octomind.run/install.sh | bash
 
 ## Apporter votre propre clé d’API
 
-La connexion est optionnelle. Voir [Fournisseurs d’IA](04-providers.fr.md#bring-your-own-keys) pour configurer les identifiants d’un fournisseur direct
+La connexion est optionnelle. Voir [Fournisseurs d’IA](04-providers.fr.md#apporter-vos-propres-clés) pour configurer les identifiants d’un fournisseur direct
 et les modèles principal et de compression.
 
 ## Autres méthodes d’installation

@@ -24,7 +24,7 @@ printf '%s\n' 'The deployment succeeded. Two checks remain.' | octomind workflow
 실제 실행은 stderr에 진행과 응답을 보여 줍니다. stdout으로 구조화된 출력을 받으려면 `--format jsonl`을 쓰십시오. 없으면 stdout은
 비어 있습니다. `--dry-run`은 stdin을 읽거나 단계를 생성하지 않고 계획을 출력합니다.
 
-세션 안의 입력 전처리는 [가드레일](18-guardrails.ko.md#pipe-guardrail-pre-model-input-transform)을 참고하십시오.
+세션 안의 입력 전처리는 [가드레일](18-guardrails.ko.md#pipe-가드레일-모델-전-입력-변환)을 참고하십시오.
 
 ## 개념
 
@@ -65,7 +65,7 @@ octomind workflow myflow.toml --dry-run
   같은 오류 `workflow requires input via stdin`으로 실패합니다.
 - stderr는 각 단계의 assistant 메시지(`enable_markdown_rendering`이 켜지면 마크다운 렌더), 진행 줄, 단계별 통계, 경고,
   최종 합계를 받습니다. 사람용 보기입니다. **stdout은 기본적으로 비어** 있으며, 기계 판독 결과는 `--format jsonl`(단계별
-  `assistant` + 최종 `cost` 이벤트 — [기계 판독 출력](#machine-readable-output-jsonl-format) 참고), 계획 출력은
+  `assistant` + 최종 `cost` 이벤트 — [기계 판독 출력](#기계-판독-출력-jsonl-형식) 참고), 계획 출력은
   `--dry-run`을 넘기십시오.
 
 ## 파일 형식
@@ -231,7 +231,7 @@ to   = "review"
 |--------------------|------------------------------------------------------------------------|
 | `{{input}}`        | 원시 stdin 내용(공백 제거)                                        |
 | `{{step_name}}`    | 이전에 완료한 단계의 전체 텍스트 출력(이름으로)          |
-| `{{parallel_step}}`| 병렬 **블록** 이름 → 모든 하위 단계 출력 결합. 확장한 하위 단계 이름 → 모든 복제 출력 결합([병렬](#parallel-mode-true-enables-concurrency) 참고). **동적 병렬 블록**(`match` 있음)에서 블록 이름은 템플릿 안의 항목별 루프 변수이며, 팬아웃 완료 후 결합 블록 출력이 됨([동적 팬아웃](#dynamic-fan-out-match) 참고). |
+| `{{parallel_step}}`| 병렬 **블록** 이름 → 모든 하위 단계 출력 결합. 확장한 하위 단계 이름 → 모든 복제 출력 결합([병렬](#parallel-모드-true가-동시-실행을-켭니다) 참고). **동적 병렬 블록**(`match` 있음)에서 블록 이름은 템플릿 안의 항목별 루프 변수이며, 팬아웃 완료 후 결합 블록 출력이 됨([동적 팬아웃](#동적-팬아웃match) 참고). |
 
 알 수 없는 `{{var}}`는 다음 패스가 내장으로 처리하도록 이 패스에서 **그대로** 둡니다.
 
@@ -282,7 +282,7 @@ prompt = "Review in {{CWD}}:\n{{spec}}\n<context>src/main.rs:1:40</context>"
 
 | 필드 | 기본값 | 설명 |
 |-------|---------|-------------|
-| `session` | `"fresh"` | 세션 재사용 정책([세션 모드](#session-modes) 참고) |
+| `session` | `"fresh"` | 세션 재사용 정책([세션 모드](#세션-모드) 참고) |
 | `timeout` | `0` | 하위 프로세스를 종료하기 전 초. 0 = 제한 없음 |
 | `retries` | `0` | 0이 아닌 종료나 빈 출력 시 추가 시도 |
 | `model` | _(역할 기본)_ | 이 단계의 메인 용도 모델 재정의. `provider:model` 형식(예: `anthropic:claude-sonnet-4-6`). 하위 프로세스에 `--model`로 전달. 지정하면 비면 안 됨. |
@@ -653,7 +653,7 @@ echo "build a JSON-to-CSV CLI in Rust" | octomind workflow myflow.toml --format 
   경로를 막습니다. 이름 뒤의 모든 것이 그대로 입력입니다.
 - `tap` 도구: `tap(action="workflow", name="<name>", input="…")`은 백그라운드 tap 실행으로 돌리고 결과를 에이전트
   답처럼 세션 inbox에 주입합니다. 이름 없는 `tap(action="workflow")`는 나열하고, `tap(action="stop", session=<id>)`는
-  실행 중인 것을 종료합니다. [MCP 도구](07-mcp-tools.ko.md#tap-tool-run-agents-from-taps)를 참고하십시오.
+  실행 중인 것을 종료합니다. [MCP 도구](07-mcp-tools.ko.md#tap-도구-tap의-에이전트-실행)를 참고하십시오.
 
 여기서는 tap 워크플로만 이름으로 해석합니다. 로컬 TOML 경로는 CLI 전용 기능입니다.
 

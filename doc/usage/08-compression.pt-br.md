@@ -30,9 +30,9 @@ Conforme as sessões crescem, o custo de tokens aumenta e as janelas de contexto
 Duas redes de segurança relacionadas ficam sobre o motor adaptativo:
 
 - **O teto de contexto** — o menor entre `max_session_tokens_threshold` (configuração raiz, padrão `300000`) e a janela
-  utilizável do modelo da sessão; atingir a margem de segurança pede uma compactação forçada (veja [O teto rígido](#the-hard-ceiling)).
+  utilizável do modelo da sessão; atingir a margem de segurança pede uma compactação forçada (veja [O teto rígido](#o-teto-rígido)).
 - **Keepalive de cache** — um subsistema opcional que mantém o cache de prompt aquecido em tempo ocioso (veja [Cache
-  keepalive](#configure-cache-keepalive)).
+  keepalive](#configurar-o-keepalive-de-cache)).
 
 ## Configuração
 
@@ -228,7 +228,7 @@ tranquilo; uma sessão que está terminando pode receber uma compactação mais 
 
 (A compressão forçada por `/done` pula o controlador e usa a razão fixa mais suave, 2,0x — é uma fronteira de tarefa, então não há
 dinâmica de sessão para projetar na próxima; veja [Compressão forçada e
-automática](#forced-vs-automatic-compression).)
+automática](#compressão-forçada-e-automática).)
 
 ### O teto rígido
 
@@ -294,7 +294,7 @@ mudado descarta o resumo). Só uma compactação fica em andamento por vez.
 - **Fim do turno**: uma compactação concluída é aplicada antes de a sessão ser salva — só substitui, nunca continua sozinha. Uma compactação ainda
   rodando fica estacionada e é coletada na próxima rodada; o fim do turno nunca espera por ela.
 - **Margem do teto**: uma compactação pendente é aguardada, e o resultado aplicado sem o veto; sem compactação pendente, o
-  gatilho roda inline e forçado (veja [O teto rígido](#the-hard-ceiling)).
+  gatilho roda inline e forçado (veja [O teto rígido](#o-teto-rígido)).
 - **Cooldown de falha**: uma compactação que falha, é cancelada ou descartada retém tentativas não forçadas por uma pista de chamadas
   (5, 10, 20… na escada) em vez de tentar de novo na rodada seguinte. Um modelo de compressão lento ou quebrado, portanto, ganha
   uma tentativa por pista, nunca uma por chamada.

@@ -51,15 +51,15 @@ octomind run developer
 
 Octomind 首次启动时把 `~/.config/agents/skills/` 中的技能移到 `~/.agents/skills/`；如果新目录中已经存在同名技能，该技能会保留在旧目录中，并记录这一冲突。
 
-智能体的专长是技能，而不是新智能体；变体是例外（见[技能还是变体](../integration/04-tap-system.zh-cn.md#skill-or-variant)）。
+智能体的专长是技能，而不是新智能体；变体是例外（见[技能还是变体](../integration/04-tap-system.zh-cn.md#技能还是变体)）。
 命名空间是 tap 中的目录 `agents/<namespace>/`。其基础智能体标签为 `<namespace>`，变体为 `<namespace>:<variant>`；见
-[Tap 系统](../integration/04-tap-system.zh-cn.md#tap-layout)。手动列表显示所有已安装智能体命名空间的 tap 技能。
+[Tap 系统](../integration/04-tap-system.zh-cn.md#tap-布局)。手动列表显示所有已安装智能体命名空间的 tap 技能。
 当前命名空间的技能用裸名称，其他命名空间的用 `namespace/name`。跨命名空间加载只注入指令：不会激活该技能的能力，
 也不会暴露打包资源或运行其验证器。如果任务需要它的工具，请运行或委派给所属智能体。切换命名空间时清除跨命名空间加载。
 旧的顶层 `<tap>/skills/` 目录不再搜索；把这些技能移到所属命名空间下并删除 `domains:`。
 
 任一通用目录中的技能包无需 tap 即可使用。插件技能支持列出和手动/环境变量加载，但自动激活池目前只扫描 tap、通用目录和生成的绑定。
-[MCP 上的技能](07-mcp-tools.zh-cn.md#skill--skill-management-from-taps)由 `skill` 工具单独发现，加载时需要交互确认。
+[MCP 上的技能](07-mcp-tools.zh-cn.md#skill--来自-tap-的技能管理)由 `skill` 工具单独发现，加载时需要交互确认。
 tap 命名空间归属不适用于本地、插件或 MCP 技能。
 
 ## 配置
@@ -161,7 +161,7 @@ frontmatter 之后的正文包含指令，如上面完整的 `project-review` �
 ## 声明式激活规则
 
 SKILL.md frontmatter 中的 `rules:` 字段定义技能何时应自动激活。规则在进程内求值（不启动脚本），
-对每条带足够意图的新用户消息进行（见下面的[激活门槛](#activation-gating)）。
+对每条带足够意图的新用户消息进行（见下面的[激活门槛](#激活门槛)）。
 
 ### 逻辑
 

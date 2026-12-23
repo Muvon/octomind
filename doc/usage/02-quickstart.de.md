@@ -34,7 +34,7 @@ Projekt in deinem Startverzeichnis zu untersuchen, zu erklären, zu ändern oder
 ## Eigenen Schlüssel mitbringen
 
 Der Hub ist optional. Führe `octomind configure` aus, wähle deinen Anbieter, gib den Schlüssel ein und wähle die Modelle. Unter
-[KI-Anbieter](04-providers.de.md#bring-your-own-keys) setzt du Schlüssel und Modelle von Hand.
+[KI-Anbieter](04-providers.de.md#eigene-schlüssel-mitbringen) setzt du Schlüssel und Modelle von Hand.
 
 ## Eine erste Aufgabe probieren
 
@@ -83,7 +83,7 @@ Beispiele zum Modellwechsel und zum Anhängen von Bildern stehen unter [Sitzunge
 Das optionale Positionsargument von `octomind run` ist ein Tag:
 
 - Ein Name wie `developer` startet den gleichnamigen Tap-Agenten aus den konfigurierten Taps, außer ein lokaler `[[roles]]`-Eintrag trägt denselben Namen; die lokale Rolle hat Vorrang.
-- Ein Tag `<namespace>:<variant>` startet eine Variante eines privaten Taps, etwa `acme:reviewer`. Taps gruppieren Agenten in Namensräume: `developer` ist der Basis-Agent des Namensraums `developer`, und `acme:default` ist der Basis-Agent `acme`. Eine nicht vorhandene Variante ergibt einen Fehler, der die Varianten des Namensraums listet. Ein Spezialgebiet ist ein Skill, und eine Variante ist die Ausnahme: [Skill oder Variante](../integration/04-tap-system.de.md#skill-or-variant).
+- Ein Tag `<namespace>:<variant>` startet eine Variante eines privaten Taps, etwa `acme:reviewer`. Taps gruppieren Agenten in Namensräume: `developer` ist der Basis-Agent des Namensraums `developer`, und `acme:default` ist der Basis-Agent `acme`. Eine nicht vorhandene Variante ergibt einen Fehler, der die Varianten des Namensraums listet. Ein Spezialgebiet ist ein Skill, und eine Variante ist die Ausnahme: [Skill oder Variante](../integration/04-tap-system.de.md#skill-oder-variante).
 
 ```bash
 # Configured default tag

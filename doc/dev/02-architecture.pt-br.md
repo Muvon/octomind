@@ -21,7 +21,7 @@ Todos os transportes passam o papel e um `SessionMode` a `init_session_services`
 libere-o em `cleanup_session`, não num único transporte. Trabalho de sessão iniciado em outra task também precisa entrar em `with_session_id`.
 
 A elicitação MCP é a exceção: cada transporte define quem responde com base em como o usuário pode responder. A
-CLI interativa a define de novo nas trocas de sessão. Veja [elicitação MCP](03-mcp-server-development.pt-br.md#elicitation)
+CLI interativa a define de novo nas trocas de sessão. Veja [elicitação MCP](03-mcp-server-development.pt-br.md#elicitação)
 para a posse, o roteamento e a limpeza do respondente.
 
 O caminho `run` da CLI é dono do ouvinte IPC do `octomind send` e dos ouvintes de webhook configurados. ACP e WebSocket

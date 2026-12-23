@@ -406,7 +406,7 @@ Summarize the actions in this video.
 
 ## 项目指令
 
-`AGENTS.md` 加载器和项目指令示例见[配置](03-configuration.zh-cn.md#project-instructions-and-template-variables)。
+`AGENTS.md` 加载器和项目指令示例见[配置](03-configuration.zh-cn.md#项目指令与模板变量)。
 
 ## 连接 ACP 或 WebSocket 客户端
 

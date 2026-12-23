@@ -91,7 +91,7 @@ conversa principal e a compressão; um papel pode sobrescrever o perfil principa
 
 A migração da versão `12` renomeia `[compression.decision]` para `[compression.model]` e a chave `model` para `name`.
 As configurações de modelo do supervisor que ela aninhava em `[supervisor.model]` sumiram junto com o supervisor na versão 32;
-veja [Referência da versão 32](#version-32-supervisor-moved-to-a-plugin). O bloco de compressão migrado preenche os
+veja [Referência da versão 32](#versão-32-supervisor-virou-um-plugin). O bloco de compressão migrado preenche os
 parâmetros ausentes a partir do template; revise esses valores explícitos se você queria que eles acompanhassem mudanças no perfil principal.
 
 Para compartilhar as configurações principais sobrescrevendo só o nome do modelo de compressão, substitua o bloco existente por:
@@ -129,7 +129,7 @@ export OPENROUTER_API_KEY="your-provider-issued-key"
 ```
 
 Os valores do `.env` do projeto sobrescrevem os do `.env` do usuário, que sobrescrevem o ambiente do processo. Veja
-[Problemas comuns](01-common-issues.pt-br.md#key-not-found) se uma chave antiga continuar tendo precedência.
+[Problemas comuns](01-common-issues.pt-br.md#chave-não-encontrada) se uma chave antiga continuar tendo precedência.
 
 ## Configuração de papéis
 
@@ -247,7 +247,7 @@ Use o nome exato do papel em `auto_bind`; no papel local acima, mude para `["dev
 Servidores ligados automaticamente também recebem uma concessão curinga quando a lista de permissões do papel não está vazia.
 
 O tipo de servidor em TOML é `"stdio"`, nunca `"stdin"`. A cadeia de atualização não reescreve tipos de servidor nem substitui
-declarações embutidas de filesystem. Veja [Problemas comuns](01-common-issues.pt-br.md#tool-not-found) para a ligação estática de papéis.
+declarações embutidas de filesystem. Veja [Problemas comuns](01-common-issues.pt-br.md#ferramenta-não-encontrada) para a ligação estática de papéis.
 
 ## Configuração de comandos
 

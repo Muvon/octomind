@@ -136,7 +136,7 @@ déclarées par des compétences suivent une autre voie de chargement de serveur
 du tag du rôle actif sans son `:<variant>` (par exemple `developer` pour `developer:acme`). Une capacité avec une liste `domains` non vide n’est
 visible que des rôles de ces domaines ; une liste vide signifie universelle. `list` et `discover` omettent en silence les capacités
 hors domaine, et `enable` **échoue net** pour elles (avec une erreur qui nomme le rôle à lancer). Voir [Filtrage
-par domaine](#domain-gating) ci-dessous.
+par domaine](#filtrage-par-domaine) ci-dessous.
 
 ### Ce que fait réellement « activer »
 
@@ -342,7 +342,7 @@ la même étape d’éviction. Désactiver des outils ne désinstalle pas les pa
   déclencheurs, écarte les scores au niveau ou sous le plancher de bruit de 0,2 et en renvoie jusqu’à 5. `discover` repose uniquement sur les embeddings : il n’y a
   pas de repli par mots-clés, il échoue donc si le modèle d’embeddings est encore en téléchargement.
 - **Les compétences peuvent tirer des capacités.** Les capacités déclarées par des compétences chargent leurs serveurs par leur propre voie de compte de références, hors
-  de la LRU d’exécution. Voir [Compétences](15-skills.fr.md#capabilities-auto-loading).
+  de la LRU d’exécution. Voir [Compétences](15-skills.fr.md#chargement-automatique-des-capacités).
 - **Chargement forcé au démarrage.** `OCTOMIND_CAPABILITIES=project-read octomind run developer` active de force les
   capacités listées au début de la session. Chaque élément séparé par des virgules doit être un nom de capacité installée ou une référence
   qualifiée par tap prise en charge ; aucune résolution floue, par nom d’outil ou de fournisseur. L’activation passe toujours par les

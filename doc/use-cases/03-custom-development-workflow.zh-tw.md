@@ -121,7 +121,7 @@ printf 'Fix the login bug: valid credentials return 401.\n' \
 
 工作流程的 JSONL 會輸出完成步驟的回應（附 `step` 名稱），最後是一個彙總的 `cost` 事件。`--dry-run` 會驗證並印出計畫，不讀取 stdin，也不建立工作階段；它不驗證供應商存取權，也不保證任務會成功。
 
-> **工作流程步驟的提示詞會解析三種 `{{var}}`：** `{{input}}`（stdin）、任何先前的 `{{step_name}}` 輸出，以及內建預留位置（`{{DATE}}`、`{{CWD}}`、`{{GIT_STATUS}}`、……）。預檢驗證（`src/workflow/validate.rs`，即使在 `--dry-run` 下也會執行）會在工作流程開始前拒絕**任何其他** `{{var}}`。你也可以用 `<context>path</context>` / `<context>path:start:end</context>` 區塊內嵌檔案。請參閱[工作流程 → 變數代換](../usage/09-workflows.zh-tw.md#variable-substitution)。
+> **工作流程步驟的提示詞會解析三種 `{{var}}`：** `{{input}}`（stdin）、任何先前的 `{{step_name}}` 輸出，以及內建預留位置（`{{DATE}}`、`{{CWD}}`、`{{GIT_STATUS}}`、……）。預檢驗證（`src/workflow/validate.rs`，即使在 `--dry-run` 下也會執行）會在工作流程開始前拒絕**任何其他** `{{var}}`。你也可以用 `<context>path</context>` / `<context>path:start:end</context>` 區塊內嵌檔案。請參閱[工作流程 → 變數代換](../usage/09-workflows.zh-tw.md#變數替換)。
 
 ## 加入有上限的驗證迴圈
 
@@ -181,9 +181,9 @@ continue 工作階段的行為如下：
 - **第 2 次以後**：對每個 continue 工作階段步驟，`octomind` 會先嘗試 `/done`（盡力而為）壓縮先前的脈絡，然後**把範本提示詞換成最近一個前置步驟的原始輸出**。因此第 2 輪中 `research` 不會再收到 `Gather context for: …`，而是收到 `tester` 最後的判定並做出回應。同樣地，`tester` 回應最新的 `research` 輸出。工作階段已經持有完整任務，所以每一輪只需餵給它最新的訊號。
 - 每次疊代後都會檢查 `exit_when`。只要 `tester` 的輸出是 `READY`（允許前後空白），迴圈就停止。錨定的正規表示式可避免比對到 `NOT READY`。
 
-continue 工作階段的名稱重用**僅限於單一次 `octomind workflow` 呼叫**：它們產生的工作階段名稱（`wf-<workflow>-<step>-<uuid>`）每次執行都會重新產生；保存下來的歷史紀錄不會自動刪除。此行為的完整參考請見[工作流程 → 工作階段模式](../usage/09-workflows.zh-tw.md#session-modes)。
+continue 工作階段的名稱重用**僅限於單一次 `octomind workflow` 呼叫**：它們產生的工作階段名稱（`wf-<workflow>-<step>-<uuid>`）每次執行都會重新產生；保存下來的歷史紀錄不會自動刪除。此行為的完整參考請見[工作流程 → 工作階段模式](../usage/09-workflows.zh-tw.md#工作階段模式)。
 
-到達 `max_iterations` 仍未比對成功時，會發出警告並以最後的輸出繼續執行 `execute`。這是有上限的精煉迴圈，不是強制的核准關卡。當實作必須取決於判定結果時，請使用[條件或圖路由](../usage/09-workflows.zh-tw.md#step-types)。
+到達 `max_iterations` 仍未比對成功時，會發出警告並以最後的輸出繼續執行 `execute`。這是有上限的精煉迴圈，不是強制的核准關卡。當實作必須取決於判定結果時，請使用[條件或圖路由](../usage/09-workflows.zh-tw.md#步驟類型)。
 
 ## 常見問題
 

@@ -105,7 +105,7 @@ octomind config --model octohub:auto
 ```
 
 Pour la forme actuelle des profils TOML et les règles d’héritage, voir
-[Profil de modèle et format du fournisseur](02-migration-guide.fr.md#model-profile-and-provider-format).
+[Profil de modèle et format du fournisseur](02-migration-guide.fr.md#format-des-profils-de-modèle-et-des-fournisseurs).
 
 ## Configuration
 
@@ -134,7 +134,7 @@ octomind config --show
 ```
 
 Sous Linux/macOS, le défaut est `~/.local/share/octomind/config/config.toml`.
-Voir [Chemins et journaux](#paths-and-logs) pour Windows et les surcharges de la racine des données.
+Voir [Chemins et journaux](#chemins-et-journaux) pour Windows et les surcharges de la racine des données.
 L’en-tête de chemin de `config --show` affiche toujours le défaut de la racine des données ; il ne confirme pas un
 `OCTOMIND_CONFIG_PATH` personnalisé. Pour vérifier une sélection personnalisée, définissez explicitement le chemin lors de la validation comme ci-dessous.
 
@@ -222,7 +222,7 @@ Examinez la couche MCP :
 /mcp validate
 ```
 
-Pour les erreurs de démarrage ou de poignée de main, activez la [journalisation de débogage](#debug-mode) avant de redémarrer la session.
+Pour les erreurs de démarrage ou de poignée de main, activez la [journalisation de débogage](#mode-débogage) avant de redémarrer la session.
 
 Pour les serveurs stdio, vérifiez que la commande est dans le PATH (remplacez par le binaire de
 votre serveur) :

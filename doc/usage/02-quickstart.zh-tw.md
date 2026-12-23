@@ -29,7 +29,7 @@ octomind
 
 ## 使用自己的金鑰
 
-不一定要使用 hub。執行 `octomind configure`，選擇供應商、輸入金鑰，再挑選模型即可。如果想手動設定金鑰和模型，請參閱 [ai 供應商](04-providers.zh-tw.md#bring-your-own-keys)。
+不一定要使用 hub。執行 `octomind configure`，選擇供應商、輸入金鑰，再挑選模型即可。如果想手動設定金鑰和模型，請參閱 [ai 供應商](04-providers.zh-tw.md#使用你自己的金鑰)。
 
 ## 試試第一個任務
 
@@ -77,7 +77,7 @@ Octomind 可以使用目前角色啟用的工具。在要求它編輯檔案、�
 `octomind run` 的位置引數是選用的，它代表一個標籤：
 
 - 像 `developer` 這樣的名稱，會啟動已設定的 tap 中同名的 tap 代理；但如果本機有同名的 `[[roles]]` 項目，就會優先使用本機角色。
-- `<namespace>:<variant>` 形式的標籤會啟動私有 tap 中的某個變體，例如 `acme:reviewer`。tap 以命名空間來分組代理：`developer` 是命名空間 `developer` 的基礎代理，`acme:default` 則是基礎代理 `acme`。如果指定的變體不存在，就會發生錯誤，錯誤訊息會列出該命名空間中的變體。一般來說，專長應該做成技能，變體只是例外情況，詳見[技能或變體](../integration/04-tap-system.zh-tw.md#skill-or-variant)。
+- `<namespace>:<variant>` 形式的標籤會啟動私有 tap 中的某個變體，例如 `acme:reviewer`。tap 以命名空間來分組代理：`developer` 是命名空間 `developer` 的基礎代理，`acme:default` 則是基礎代理 `acme`。如果指定的變體不存在，就會發生錯誤，錯誤訊息會列出該命名空間中的變體。一般來說，專長應該做成技能，變體只是例外情況，詳見[技能或變體](../integration/04-tap-system.zh-tw.md#技能還是變體)。
 
 ```bash
 # Configured default tag

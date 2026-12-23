@@ -143,7 +143,7 @@ de la tâche.
 > espaces réservés intégrés (`{{DATE}}`, `{{CWD}}`, `{{GIT_STATUS}}`, …). La validation préalable (`src/workflow/validate.rs`,
 > exécutée même avec `--dry-run`) refuse **tout autre** `{{var}}` avant le lancement du workflow. Vous pouvez aussi insérer un fichier avec
 > un bloc `<context>path</context>` / `<context>path:start:end</context>`. Voir [Workflows → Substitution de
-> variables](../usage/09-workflows.fr.md#variable-substitution).
+> variables](../usage/09-workflows.fr.md#substitution-de-variables).
 
 ## Ajouter une boucle de validation bornée
 
@@ -212,10 +212,10 @@ Les sessions continues se comportent ainsi :
 
 La réutilisation du nom de session continue est **limitée à une seule invocation de `octomind workflow`** : les noms de sessions générés
 (`wf-<workflow>-<step>-<uuid>`) sont recréés à chaque exécution ; leur historique persisté n’est pas supprimé automatiquement.
-Pour la référence complète de ce comportement, voir [Workflows → Modes de session](../usage/09-workflows.fr.md#session-modes).
+Pour la référence complète de ce comportement, voir [Workflows → Modes de session](../usage/09-workflows.fr.md#modes-de-session).
 
 Atteindre `max_iterations` sans correspondance donne un avertissement et la suite passe à `execute` avec les dernières sorties. C’est une
-boucle d’affinage bornée, pas une barrière d’approbation obligatoire. Utilisez le [routage conditionnel ou en graphe](../usage/09-workflows.fr.md#step-types)
+boucle d’affinage bornée, pas une barrière d’approbation obligatoire. Utilisez le [routage conditionnel ou en graphe](../usage/09-workflows.fr.md#types-détapes)
 quand l’implémentation doit dépendre d’un verdict.
 
 ## Questions fréquentes

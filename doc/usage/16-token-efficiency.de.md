@@ -133,7 +133,7 @@ Fähigkeiten nutzen einen eigenen Weg zum Serverladen mit Referenzzählung; sie 
 **Domänen.** Auflisten, Suchen und neues Aktivieren per Name sind auf die *Domäne* der aktuellen Sitzung beschränkt — den Namen des Tags der aktiven
 Rolle ohne `:<variant>` (etwa `developer` bei `developer:acme`). Eine Fähigkeit mit nicht leerer `domains`-Liste ist nur für Rollen dieser Domänen
 sichtbar; eine leere Liste heißt universell. `list` und `discover` lassen Fähigkeiten anderer Domänen stillschweigend weg, und `enable` **scheitert hart** (mit einem Fehler, der die
-nötige Rolle nennt). Siehe [Domänenschranke](#domain-gating) unten.
+nötige Rolle nennt). Siehe [Domänenschranke](#domänenschranke) unten.
 
 ### Was „Aktivieren“ tatsächlich tut
 
@@ -329,7 +329,7 @@ denselben Verdrängungsschritt. Das Deaktivieren deinstalliert keine Abhängigke
   0.2 und liefert bis zu 5. `discover` nutzt nur Embeddings — kein Schlüsselwort-Fallback, es gibt also einen Fehler, solange das Embedding-Modell
   lädt.
 - **Skills können Fähigkeiten ziehen.** Von Skills deklarierte Fähigkeiten laden Server über ihren eigenen Referenzzähl-Weg außerhalb der
-  Laufzeit-LRU. Siehe [Skills](15-skills.de.md#capabilities-auto-loading).
+  Laufzeit-LRU. Siehe [Skills](15-skills.de.md#automatisches-laden-von-fähigkeiten).
 - **Erzwingen beim Start.** `OCTOMIND_CAPABILITIES=project-read octomind run developer` aktiviert die genannten Fähigkeiten beim Sitzungsstart. Jeder
   kommagetrennte Eintrag muss ein installierter Fähigkeitsname oder ein unterstützter Tap-qualifizierter Verweis sein; es gibt keine unscharfe,
   Tool- oder Anbieternamen-Auflösung. Die Aktivierung durchläuft weiter Umgebungs- und Domänenprüfungen und im Direktmodus die LRU; Fehler werden

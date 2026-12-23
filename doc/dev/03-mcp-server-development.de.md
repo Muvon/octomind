@@ -82,7 +82,7 @@ pub fn get_all_functions() -> Vec<McpFunction> {
 ```
 
 Hängt deine Funktionsliste von der Konfiguration ab, nimm `&Config` direkt, wie unter [Konfigurationsabhängige
-Funktionen](#config-dependent-functions) gezeigt.
+Funktionen](#konfigurationsabhängige-funktionen) gezeigt.
 
 ### 3. Auflistung, Routing und Tool-Map registrieren
 

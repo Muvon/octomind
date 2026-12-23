@@ -114,7 +114,7 @@ project-read = "default"
 
 `enable` 和 `disable` 都是冪等的（重複呼叫不會改變結果）。自動啟用器和環境變數預先載入都使用這個執行階段登錄表。由技能宣告的能力走另一條伺服器載入與參照計數的路徑，不受直接模式的 LRU（最久未使用淘汰）管理。
 
-**領域。** 列出、探索和新的具名啟用，都限定在目前工作階段的*領域*內，也就是作用中角色標籤去掉 `:<variant>` 之後的名稱（例如 `developer:acme` 的領域是 `developer`）。如果能力的 `domains` 清單非空，只有屬於那些領域的角色看得到它；空清單代表通用。`list` 和 `discover` 會默默略過不在領域內的能力，而對它們執行 `enable` 會**直接失敗**，錯誤訊息會指出你需要執行哪個角色。詳見下面的[領域限制](#domain-gating)。
+**領域。** 列出、探索和新的具名啟用，都限定在目前工作階段的*領域*內，也就是作用中角色標籤去掉 `:<variant>` 之後的名稱（例如 `developer:acme` 的領域是 `developer`）。如果能力的 `domains` 清單非空，只有屬於那些領域的角色看得到它；空清單代表通用。`list` 和 `discover` 會默默略過不在領域內的能力，而對它們執行 `enable` 會**直接失敗**，錯誤訊息會指出你需要執行哪個角色。詳見下面的[領域限制](#領域限制)。
 
 ### 「啟用」實際做了什麼
 
@@ -265,7 +265,7 @@ capability 工具在下面這些路徑上套用領域過濾；技能宣告的伺
 
 - **記錄。** 自動啟用以 `info` 層級記錄（`· capability auto-activated: 'X' (score 0.NN) — servers: [...]`）。淘汰也以 `info` 記錄（`capability LRU evicted: 'X' (N server-tool-group(s) processed)`）。向量嵌入模型的暖機和默默略過的情況（包括意圖太短和領域不符）則記在 `debug`。
 - **查看安裝了什麼。** `capability(action="list")` 會顯示目前領域裡所有可用的能力，並標示啟用中的項目。`capability(action="discover", intent="read project files")` 依觸發語句相似度為領域內的能力排名，捨棄分數在 0.2 雜訊底線以下（含）的結果，最多回傳 5 項。`discover` 完全依靠向量嵌入，沒有關鍵字備援，所以嵌入模型還在下載時會回報錯誤。
-- **技能可以帶入能力。** 技能宣告的能力透過自己的參照計數路徑載入伺服器，不在執行階段 LRU 之內。詳見[技能](15-skills.zh-tw.md#capabilities-auto-loading)。
+- **技能可以帶入能力。** 技能宣告的能力透過自己的參照計數路徑載入伺服器，不在執行階段 LRU 之內。詳見[技能](15-skills.zh-tw.md#能力自動載入)。
 - **啟動時強制載入。** `OCTOMIND_CAPABILITIES=project-read octomind run developer` 會在工作階段開始時強制啟用列出的能力。每個以逗號分隔的項目都必須是已安裝的能力名稱或支援的 tap 限定參照，不會做模糊比對，也不會用工具名稱或供應商名稱解析。啟用時仍然要通過環境變數和領域檢查，在直接模式下還要經過 LRU；失敗會記錄下來並略過。
 - **總開關。** `auto_capabilities = true`（`default.toml` 的預設值）控制整條自動啟用路徑；設成 `false` 就停用請求前的那條路徑。
 - **`MAX_ACTIVE_CAPS = 4`** 是 `src/mcp/runtime/capability.rs` 裡的編譯期常數。它只限制直接模式下在執行階段啟用的能力；實際公開的工具數量仍然取決於每個運作中伺服器的結構描述。

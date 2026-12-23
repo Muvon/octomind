@@ -26,10 +26,10 @@ flowchart LR
 
 - Octomind 把 `stdio` 外掛當成子行程啟動，透過它的標準輸入和輸出與它溝通，每行一個 JSON 物件。Octomind 送出請求，外掛送出回應。
 - 全新設定裡的項目 `besydr connect` 就是這樣一個子行程。它不解讀通訊協定，而是透過本機 socket 連到共享的 Besydr 伺服器（沒有人在監聽時就啟動那個伺服器），並在 Octomind 和伺服器之間雙向轉送每一行。這個伺服器在本次 Octomind 行程結束後仍繼續執行，也服務其他 Octomind 行程。
-- `socket` 外掛是透過本機 socket 連接的，而且只有當那裡沒有任何回應時，Octomind 才會啟動它。`http` 外掛則是把每則訊息以 POST 的方式送到一個網址。這兩種類型都沒有畫在圖裡，見[連線類型](#connection-types)。
+- `socket` 外掛是透過本機 socket 連接的，而且只有當那裡沒有任何回應時，Octomind 才會啟動它。`http` 外掛則是把每則訊息以 POST 的方式送到一個網址。這兩種類型都沒有畫在圖裡，見[連線類型](#連線類型)。
 - 有多個外掛時，宿主依 `plugins` 清單的順序一個接一個詢問。
 
-下一張圖追蹤一個回合，從使用者送出提示詞一直到最後的回答。每一個指向外掛的箭頭代表一個事件，每一個指回來的虛線箭頭代表外掛的回應，回應裡帶有效果。圖上每個回應的文字只是舉例，各事件完整的效果清單請見[事件](#events)。
+下一張圖追蹤一個回合，從使用者送出提示詞一直到最後的回答。每一個指向外掛的箭頭代表一個事件，每一個指回來的虛線箭頭代表外掛的回應，回應裡帶有效果。圖上每個回應的文字只是舉例，各事件完整的效果清單請見[事件](#事件)。
 
 ```mermaid
 sequenceDiagram
@@ -97,8 +97,8 @@ args = []
 | `headers` | 表格 | `{}` | `http` 的額外請求標頭。值可以包含 `{{ENV:KEY}}`。 |
 | `enabled` | 布林 | `true` | 設成 `false` 時，這個項目仍然留在檔案裡，但不會啟動它。 |
 | `roles` | 字串清單 | `[]` | 這個外掛適用的角色，清單留空表示適用所有角色。清單裡的項目要和執行中代理的標籤完全相符，或是寫出它的命名空間，所以 `developer` 也涵蓋 `developer:acme`。 |
-| `timeout_seconds` | 整數 | 無 | 介於 1 到 3600 的秒數。它是 `initialize` 能得到的時間，也是任何其他事件最多能得到的時間。見[時間限制](#time-limits)。 |
-| `install_manifest` | 字串 | 無 | 已簽署發行版的 `https://` 網址。見[首次使用下載](#first-use-download)。 |
+| `timeout_seconds` | 整數 | 無 | 介於 1 到 3600 的秒數。它是 `initialize` 能得到的時間，也是任何其他事件最多能得到的時間。見[時間限制](#時間限制)。 |
+| `install_manifest` | 字串 | 無 | 已簽署發行版的 `https://` 網址。見[首次使用下載](#首次使用下載)。 |
 | `install_key` | 字串 | 無 | 一把 32 位元組 Ed25519 公鑰的 Base64 編碼，發行版必須用它對應的金鑰簽署。設了 `install_manifest` 就必須填它，而且它只能和 `install_manifest` 一起使用。 |
 
 `command`、`args` 和標頭值裡的 `{{ENV:KEY}}` 會換成環境變數。只要有一個未設定或為空，外掛就不啟動，使用者看到一則通知。
@@ -123,7 +123,7 @@ args = []
 
 ### 全新設定裡的項目
 
-全新設定把 Besydr 列為一個 `stdio` 項目，其中 `command = "besydr"`、`args = ["connect"]`，另外還有首次使用時下載所需的 `install_manifest` 和 `install_key`。並沒有名為 `connect` 的連線類型：`besydr connect` 只是一個程式，Octomind 啟動它的方式和其他 `stdio` 外掛完全相同。詳見[運作方式](#how-it-works)。
+全新設定把 Besydr 列為一個 `stdio` 項目，其中 `command = "besydr"`、`args = ["connect"]`，另外還有首次使用時下載所需的 `install_manifest` 和 `install_key`。並沒有名為 `connect` 的連線類型：`besydr connect` 只是一個程式，Octomind 啟動它的方式和其他 `stdio` 外掛完全相同。詳見[運作方式](#運作方式)。
 
 ### 首次使用下載
 
@@ -179,7 +179,7 @@ Octomind 挑選本機的 target：`x86_64-unknown-linux-musl`、`aarch64-unknown
 | `options` | 物件 | 選填。外掛想要多少資料，見下表。 |
 | `status_fields` | 清單 | 選填。外掛加到代理狀態行的欄位：`name`、`instruction`（加到狀態行提示詞）、`default`（顯示在樣板中），選填 `example`（顯示在範例行，缺少時用 `default`）。解析出的值以 `name` 放在 `status.fields` 回傳。 |
 | `commands` | 清單 | 選填。外掛提供的斜線指令：`name`（不帶斜線）、`hint` 和 `description`。它們以 `command` 事件到達。 |
-| `timeouts` | 表格 | 選填。Octomind 在沒收到外掛消息時等待回應的秒數，依事件名稱。見[時間限制](#time-limits)。 |
+| `timeouts` | 表格 | 選填。Octomind 在沒收到外掛消息時等待回應的秒數，依事件名稱。見[時間限制](#時間限制)。 |
 
 請求的欄位：`protocol`（整數）、`host`（`name` 和 `version`）和 `events`（事件名稱到效果名稱清單）。
 
@@ -217,7 +217,7 @@ Octomind 挑選本機的 target：`x86_64-unknown-linux-musl`、`aarch64-unknown
 | `plan_error` | 字串，選填 | 宿主無法套用上一個 `plan` 效果時，這裡會說明原因。 |
 | `tools` | 清單，選填 | 工作階段的工具。`session.start` 一定有；之後只有清單自外掛上次回應後改變時才有。每個工具有 `name`、`server`、`description`、`parameters`（JSON 結構描述），選填 `read_only`。 |
 | `active_skills` | 字串清單 | 目前啟用的技能名稱。非空時送出。 |
-| `files` | 清單 | 外掛用 `read` 要求的檔案文字。見[讀取檔案](#file-reads)。 |
+| `files` | 清單 | 外掛用 `read` 要求的檔案文字。見[讀取檔案](#讀取檔案)。 |
 | `judged` | 表格 | 自上一個事件以來，本外掛的判斷中有多少個改變了宿主的行為，依 `purpose` 分類。只有在不是空的時候才送出。請見 [judge](#judge)。 |
 
 每則訊息有 `role`（`system`、`user`、`assistant` 或 `tool`）、`content`、`timestamp`（自 Unix 紀元起的秒數）和 `managed`。如果一則 `user` 訊息是由宿主或外掛寫的，而不是本人輸入的，`managed` 就是 true，這種訊息絕對不代表使用者的請求。訊息也可能帶有 `id`、`name`、`tool_call_id`，助理訊息另外可能有 `tool_calls` 和 `thinking`。
@@ -505,7 +505,7 @@ Octomind 挑選本機的 target：`x86_64-unknown-linux-musl`、`aarch64-unknown
 
 另外還有三個方法不屬於事件。`session.history` 是帶有完整訊息清單的通知，在外掛回覆中以 `history` 要求之後送出一次；它包含共通欄位，`messages_reset` 為 true，沒有其他內容。`cancel` 是一個通知，`params` 是 `{"id": <n>}`，用來告訴外掛 Octomind 已經不再等待請求 `n` 的回覆（可能是逾時，或使用者按下了 Ctrl+C）。外掛應停止該項工作，也不要保留那次回覆原本會提交的狀態。`http` 沒有持續的連線可以通知，所以 `cancel` 是盡力送出一次 POST。
 
-`progress` 的方向相反：它是外掛在仍在處理請求 `n` 時送出的通知，`params` 是 `{"id": <n>}`。詳見[時間限制](#time-limits)。`http` 沒有可以傳送它的通道。
+`progress` 的方向相反：它是外掛在仍在處理請求 `n` 時送出的通知，`params` 是 `{"id": <n>}`。詳見[時間限制](#時間限制)。`http` 沒有可以傳送它的通道。
 
 ## 效果
 
@@ -522,7 +522,7 @@ Octomind 挑選本機的 target：`x86_64-unknown-linux-musl`、`aarch64-unknown
 | `notice` | 字串清單 | 把每個項目以淡色通知顯示給使用者，一個項目可以有多行。 |
 | `register` | `{rules, skill_dirs}` | `rules` 是 `.agents/guardrails.toml` 格式的 TOML 文字，每條規則有 `id` 和 `mode`，`mode` 是 `apply` 或 `observe`（只記錄比對結果，不做任何事）。`skill_dirs` 是 `{id, path, mode}` 清單。再次送出 `register` 會取代外掛先前註冊的內容。 |
 | `history` | `true` | 以一次 `session.history` 通知傳送完整訊息清單，供遺失狀態的外掛使用。 |
-| `read` | 路徑或 glob 清單 | 讀取這些檔案，供下一個事件使用。見[讀取檔案](#file-reads)。 |
+| `read` | 路徑或 glob 清單 | 讀取這些檔案，供下一個事件使用。見[讀取檔案](#讀取檔案)。 |
 | `plan` | `{action, ...}` | 變更宿主的計畫。`start` 需要 `title` 和 `tasks`；`advance` 需要 `summary`；`revise` 需要 `reason` 和 `tasks`；`finish` 需要 `summary`。任務的格式是 `{title, done_when}`。同一個事件中如果有多個外掛送出計畫變更，只採用第一個，其餘忽略。如果宿主無法套用變更，外掛會在下一個事件的 `plan_error` 中得知原因。 |
 | `note` | 字串清單 | 把每個項目排入佇列，作為系統管理的回饋給模型，並在下一次模型請求之前寫入歷史。和 `plan` 一起送出的備註中，`{plan_checklist}` 會換成變更後宿主的核對清單。 |
 | `result_note` | 字串清單 | 類似 `note`，但會緊接在本輪結果之後寫入，早於宿主摺疊歷史或加入自己的提醒。適合用於針對這些結果的回饋。 |
@@ -535,7 +535,7 @@ Octomind 挑選本機的 target：`x86_64-unknown-linux-musl`、`aarch64-unknown
 | `continue` | 字串 | 以這段文字作為下一次輸入，讓回合繼續進行。 |
 | `verified` | 布林 | 表示外掛已經檢查過這個回合的工作，並認為它已經完成。宿主會把它當成子代理的判定，傳給父工作階段。 |
 | `inherit` | 任意 JSON | 交給子代理 `session.start` 的值。 |
-| `output` | `{text, data, view}` | 指令的結果。`text` 會顯示給使用者；`data` 是提供給自行呈現畫面的用戶端的結構化結果；`view` 描述回覆內容，讓 Octomind 以自己的風格繪製。見[指令回覆的檢視](#the-view-of-a-commands-answer)。 |
+| `output` | `{text, data, view}` | 指令的結果。`text` 會顯示給使用者；`data` 是提供給自行呈現畫面的用戶端的結構化結果；`view` 描述回覆內容，讓 Octomind 以自己的風格繪製。見[指令回覆的檢視](#指令回覆的檢視)。 |
 | `rows` | `{label, value}` 清單 | 供 `/info` 顯示的標籤和值。 |
 | `judgements` | ID 到 `{type, ...}` 的表格 | `judge` 事件的答案。請見 [judge](#judge)。 |
 
@@ -606,13 +606,13 @@ Octomind 挑選本機的 target：`x86_64-unknown-linux-musl`、`aarch64-unknown
 
 本教學會建立一個 Python 程式 `plugin.py`，每個步驟加入一種行為。完成第 5 步後，這個外掛會拒絕危險的 shell 指令、給模型一條常駐指示、縮短過長的工具結果，並在某個回合改過檔案後讓代理回頭再做一次。它只使用 Python 標準函式庫。完整程式列在最後。
 
-每完成一個步驟後請重新啟動 Octomind。`stdio` 外掛在每個 Octomind 行程中只啟動一次，程式碼會沿用到行程結束。請在終端機中用 `octomind run` 開啟工作階段；通知只會顯示在互動式終端機上（見[失敗](#failures)）。
+每完成一個步驟後請重新啟動 Octomind。`stdio` 外掛在每個 Octomind 行程中只啟動一次，程式碼會沿用到行程結束。請在終端機中用 `octomind run` 開啟工作階段；通知只會顯示在互動式終端機上（見[失敗](#失敗)）。
 
 ### 什麼都沒發生時看哪裡
 
 每個步驟的結尾都列有該步驟的檢查方法。以下幾點適用於所有步驟：
 
-- 外掛的標準錯誤會逐行寫入除錯紀錄，格式是 `Plugin 'tutorial' stderr: ...`。請在 `config.toml` 中設定 `log_level = "debug"`（要看握手過程就必須用這種方式），或在工作階段中執行 `/loglevel debug` 開啟除錯紀錄。見[除錯模式](../troubleshooting/01-common-issues.zh-tw.md#debug-mode)。
+- 外掛的標準錯誤會逐行寫入除錯紀錄，格式是 `Plugin 'tutorial' stderr: ...`。請在 `config.toml` 中設定 `log_level = "debug"`（要看握手過程就必須用這種方式），或在工作階段中執行 `/loglevel debug` 開啟除錯紀錄。見[除錯模式](../troubleshooting/01-common-issues.zh-tw.md#除錯模式)。
 - 失敗的事件會以 `Plugin 'tutorial' did not answer EVENT: reason` 寫入除錯紀錄，在互動式終端機上還會顯示通知。
 - 這個程式為每個事件宣告 5 秒的時限。回覆超過時限就算失敗，Octomind 會針對該請求送出 `cancel`。
 - Octomind 只會傳送 `subscribe` 中列出的事件。`subscribe` 裡如果有不是事件的名稱會被丟棄，而且只有除錯紀錄會提到。

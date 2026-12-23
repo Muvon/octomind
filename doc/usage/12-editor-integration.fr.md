@@ -9,7 +9,7 @@ Il couvre la commande de lancement, la mise en place d’une session, l’inject
 |--------|----------------------------|---------|
 | Neovim | Sous-processus configuré par un plugin | [Neovim](#neovim) |
 | Zed | Agent ACP externe natif | [Zed](#zed) |
-| IDE JetBrains | Agent ACP externe d’AI Assistant | [IDE JetBrains](#jetbrains-ides) |
+| IDE JetBrains | Agent ACP externe d’AI Assistant | [IDE JetBrains](#ide-jetbrains) |
 
 Octomind tourne comme agent ACP par stdio en JSON-RPC :
 
@@ -306,7 +306,7 @@ Le bloc d’utilisation a cette forme (valeurs illustratives) :
 
 Le rôle choisi règle les serveurs MCP demandés et les filtres d’outils ; c’est de la configuration, pas une limite de sécurité
 à elle seule. Définissez les rôles locaux avec `[[roles]]` et des valeurs `name` exactes. Voir [Rôles](06-roles.fr.md) pour la configuration et la
-[référence de configuration](../reference/03-config-reference.fr.md#root-level-settings) pour les restrictions de processus.
+[référence de configuration](../reference/03-config-reference.fr.md#réglages-à-la-racine) pour les restrictions de processus.
 
 ## Dépannage
 

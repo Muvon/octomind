@@ -349,7 +349,7 @@ Summarize the actions in this video.
 
 ## 專案指示
 
-`AGENTS.md` 的載入機制和專案指示範例請見[設定](03-configuration.zh-tw.md#project-instructions-and-template-variables)。
+`AGENTS.md` 的載入機制和專案指示範例請見[設定](03-configuration.zh-tw.md#專案指示和範本變數)。
 
 ## 連接 ACP 或 WebSocket 用戶端
 

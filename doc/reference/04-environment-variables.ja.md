@@ -179,7 +179,7 @@ octomind run --model cli:codex/gpt-5
 | `OCTOMIND_PANEL_URL` | ログインリンクの組み立て時に読む。`/app`より前の接頭辞を設定したパネルURLに置き換える。未設定や`/app`のないURLは変わらない。 |
 | `OCTOMIND_MEDIA_ROOT` | 添付の解決ごとに読む。WebSocketサーバーが、名前が`<id>.`で始まる添付ファイル1つを探すディレクトリ。既定`/home/octo/.octomind/media`。[WebSocketサーバー](../integration/01-websocket-server.ja.md)を参照。 |
 | `OCTOMIND_SHARE_URL` | 共有と解析の時に読む。`/share`(アップロード先)と`/analyze`(ビューアーのリンク)が使うWebビューアーのベースURL。既定`https://octomind.run`。セルフホストのインスタンスかローカル開発サーバーを指すときだけ上書き。 |
-| `OCTOMIND_TELEMETRY` | テレメトリー初期化時に読む。`0`/`false`/`off`/`no`はこの実行の匿名の利用テレメトリーを無効化、`log`は送らずペイロードをstderrに表示、他の値は設定に関係なく強制オン。未設定は設定の`telemetry`に従う(既定オン)。[テレメトリー](#telemetry)を参照。 |
+| `OCTOMIND_TELEMETRY` | テレメトリー初期化時に読む。`0`/`false`/`off`/`no`はこの実行の匿名の利用テレメトリーを無効化、`log`は送らずペイロードをstderrに表示、他の値は設定に関係なく強制オン。未設定は設定の`telemetry`に従う(既定オン)。[テレメトリー](#テレメトリー)を参照。 |
 | `DO_NOT_TRACK` | ツール横断のオプトアウト標準([consoledonottrack.com](https://consoledonottrack.com))。テレメトリー初期化時に読む。空、`0`、`false`(`false`は大文字小文字を区別しない)以外の値(前後の空白を除く)はテレメトリーを無効化し、`OCTOMIND_TELEMETRY`と設定より**先に**尊重する。 |
 | `RUST_LOG` | トレースのフィルター(標準の`tracing`/`env_logger`構文。例：`RUST_LOG=debug`や`RUST_LOG=octomind=debug`)。CLIモード(`run --daemon`を含む)のログ初期化時に設定すると、stderrのtracing subscriberをオンにする(未設定は色付きのログマクロだけで、tracingは出さない)。ACP/WebSocketモードでは、モードごとのdebugログファイルの`log_level`由来のフィルターを上書き。 |
 
@@ -288,7 +288,7 @@ OPENROUTER_APP_TITLE="My Octomind setup" OPENROUTER_HTTP_REFERER="https://exampl
 
 ## テンプレート変数
 
-ロールのプロンプトのプレースホルダーと`octomind vars`は[設定リファレンス](03-config-reference.ja.md#template-variables)にあります。プロセスの環境変数ではありません。
+ロールのプロンプトのプレースホルダーと`octomind vars`は[設定リファレンス](03-config-reference.ja.md#テンプレート変数)にあります。プロセスの環境変数ではありません。
 
 ## webhookフックの環境変数
 

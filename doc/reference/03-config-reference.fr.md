@@ -70,7 +70,7 @@ octomind config --validate
 | `log_level` | chaîne | `"info"` | Verbosité de la journalisation : `"none"`, `"info"`, `"debug"` |
 | `default` | chaîne | `"assistant"` | Agent par défaut pour un `run`, `acp` ou `server` sans argument. Voir la note ci-dessous. |
 | `sandbox` | bool | `false` | Restreint les écritures pour `run`, `acp` et `server` ; ces commandes acceptent aussi `--sandbox`. |
-| `telemetry` | bool | `true` | Télémétrie d’utilisation anonyme. Remplacée à l’exécution par `OCTOMIND_TELEMETRY`, et par `DO_NOT_TRACK=1` avant l’une et l’autre. Voir [Télémétrie](04-environment-variables.fr.md#telemetry) pour la liste exacte des champs. |
+| `telemetry` | bool | `true` | Télémétrie d’utilisation anonyme. Remplacée à l’exécution par `OCTOMIND_TELEMETRY`, et par `DO_NOT_TRACK=1` avant l’une et l’autre. Voir [Télémétrie](04-environment-variables.fr.md#télémétrie) pour la liste exacte des champs. |
 | `commit_attribution` | chaîne | `"Co-Authored-By: Octomind <345424151+octomindat3am@users.noreply.github.com>"` | Ligne de fin Git que l’agent ajoute aux commits qu’il écrit, sauf avis contraire de l’utilisateur sur l’attribution. `""` = aucune ligne et aucune instruction dans le prompt système. |
 
 > **À propos de la valeur de `default` :** `"assistant"` est un **agent de tap** livré par le tap intégré par défaut `muvon/tap` (qui se résout vers le dépôt GitHub `github.com/muvon/octomind-tap`), *pas* un rôle défini dans ce fichier. C’est l’assistant global. Un nom est d’abord recherché parmi vos `[[roles]]` locaux, un rôle local du même nom qu’un agent de tap a donc priorité ; sinon il démarre l’agent de tap de ce nom. La valeur est un tag : `<namespace>` pour l’agent de base d’un espace de noms, ou `<namespace>:<variant>` pour une variante d’un tap privé ; `<namespace>:default` est l’agent de base.
@@ -164,7 +164,7 @@ s’écrire en tables `[[plugins]]`, par exemple dans un fichier de configuratio
 
 Les clés inconnues d’une entrée sont refusées. Quand un plugin ne peut pas démarrer ou ne répond pas, octomind continue sans lui
 et affiche un avis ; après 3 événements sans réponse d’affilée, le plugin est mis en pause 30 secondes puis réessayé (voir
-[Échecs](../integration/05-plugins.fr.md#failures)). Les réglages propres à Besydr sont dans son fichier de configuration, pas ici : voir
+[Échecs](../integration/05-plugins.fr.md#échecs)). Les réglages propres à Besydr sont dans son fichier de configuration, pas ici : voir
 [la configuration de Besydr](https://besydr.com/docs/configuration).
 
 ## `[model]`
@@ -297,7 +297,7 @@ Configuration MCP (Model Context Protocol) globale.
 |-------|------|---------|-------------|
 | `allowed_tools` | string[] | `[]` | Filtre d’outils global ; la fusion du rôle le remplace par le `allowed_tools` du rôle, liste vide comprise. |
 | `code_mode` | bool | `true` | Activé : les outils MCP externes (stdio/http) ne sont pas envoyés au modèle comme définitions d’outils ; l’outil intégré `code` les liste par signature et le modèle les appelle depuis des scripts, dans chaque session quelles que soient les autorisations accordées au rôle. Désactivé : chaque outil est envoyé comme définition et il n’y a pas d’outil `code`. |
-| `async_yield_seconds` | entier | `0` | Combien de secondes un appel à un serveur MCP, un outil de projet ou `code` peut durer avant que son tour reçoive une réponse sans lui. L’appel continue comme job de la session et son résultat atteint le modèle à la fin. `0` = désactivé : un appel retient son tour jusqu’à son retour, et une tâche serveur que renvoie l’appel d’une session tourne de toute façon en job d’arrière-plan. Voir [Appels d’outils de longue durée](../usage/07-mcp-tools.fr.md#long-running-tool-calls). |
+| `async_yield_seconds` | entier | `0` | Combien de secondes un appel à un serveur MCP, un outil de projet ou `code` peut durer avant que son tour reçoive une réponse sans lui. L’appel continue comme job de la session et son résultat atteint le modèle à la fin. `0` = désactivé : un appel retient son tour jusqu’à son retour, et une tâche serveur que renvoie l’appel d’une session tourne de toute façon en job d’arrière-plan. Voir [Appels d’outils de longue durée](../usage/07-mcp-tools.fr.md#appels-doutils-de-longue-durée). |
 | `async_max_wait_seconds` | entier | `600` | La plus longue durée, en secondes (1 à 86400), qu’un appel `wait` retient pour le résultat d’un appel en cours. Lu seulement quand `async_yield_seconds` n’est pas `0`. |
 
 ### `[[mcp.servers]]`
@@ -507,7 +507,7 @@ max_retries = 3
 ## `[timing]`
 
 Calibration par personne de l’estimation du temps humain et de l’énergie dans `/report`. Les défauts sont des hypothèses de départ ; voir
-[Temps humain et énergie](../usage/05-sessions.fr.md#human-time-and-energy) pour le modèle, ses sources et la procédure
+[Temps humain et énergie](../usage/05-sessions.fr.md#temps-humain-et-énergie) pour le modèle, ses sources et la procédure
 de calibration. Les vitesses de lecture, de revue et de frappe et les seuils des avertissements sont des valeurs de recherche fixées dans
 [timing.rs](../../src/session/timing.rs), pas dans la configuration.
 

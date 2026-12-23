@@ -188,7 +188,7 @@ Sende nach dem Aufbau von `dev-session` dieses Frame und ersetze `size` durch di
 
 Die ID muss genau 24 ASCII-Buchstaben bzw. -Ziffern sein und genau eine reguläre Datei (kein Symlink) namens `ID.extension` treffen. Das Modell muss
 Vision für Bilder bzw. Video für Videos unterstützen. Audioverweise werden auf Lesbarkeit geprüft, aber nicht ans Modell weitergegeben. Alle Details
-zur Nutzlast stehen im [Anhangsvertrag](../integration/01-websocket-server.de.md#client-to-server).
+zur Nutzlast stehen im [Anhangsvertrag](../integration/01-websocket-server.de.md#client-an-server).
 
 ## Mehrere Sitzungen betreiben
 

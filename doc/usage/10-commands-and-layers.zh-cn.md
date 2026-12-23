@@ -11,7 +11,7 @@
 /run reduce
 ```
 
-在 Unix 上可以[重新加载配置](03-configuration.zh-cn.md#reload-a-running-process-unix)来加载指向现有角色的命令。如果改动添加了 `[[roles]]` 条目（如下面的 `analysis`），整个重载会被拒绝，请改为重启 Octomind。全新启动如下：
+在 Unix 上可以[重新加载配置](03-configuration.zh-cn.md#重新加载正在运行的进程unix)来加载指向现有角色的命令。如果改动添加了 `[[roles]]` 条目（如下面的 `analysis`），整个重载会被拒绝，请改为重启 Octomind。全新启动如下：
 
 ```bash
 octomind run assistant
@@ -31,7 +31,7 @@ octomind run assistant
 
 命令用 `/run <name> [input]` 运行，经 ACP（Agent Client Protocol）执行。模型、系统提示词和 MCP 工具访问放在 `[[roles]]` 配置中——命令经 `command` 字段引用角色。
 
-写成 `octomind acp <role>` 的命令在会话自身进程内运行，因此不为它启动任何东西。其他程序作为子进程启动，并且必须通过 stdio 使用 ACP 通信。某些情况下 `octomind acp` 仍会单独启动一个进程，具体见 [智能体委派](../integration/02-acp-protocol.zh-cn.md#agent-delegation)。
+写成 `octomind acp <role>` 的命令在会话自身进程内运行，因此不为它启动任何东西。其他程序作为子进程启动，并且必须通过 stdio 使用 ACP 通信。某些情况下 `octomind acp` 仍会单独启动一个进程，具体见 [智能体委派](../integration/02-acp-protocol.zh-cn.md#智能体委派)。
 
 ### 配置
 

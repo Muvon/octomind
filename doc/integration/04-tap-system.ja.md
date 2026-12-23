@@ -111,7 +111,7 @@ plugins/
   plugin-name/           # Agent Plugin package discovered from the tap
 ```
 
-`agents/`下の各ディレクトリは**namespace**です。その`default.toml`はnamespaceの**基本エージェント**で、タグは`<namespace>`です。他の`<variant>.toml`はすべて**バリアント**で、タグは`<namespace>:<variant>`です。タグ`<namespace>:default`は基本エージェントで、正規形は`<namespace>`です。namespaceはバリアントだけで`default.toml`がなくてもかまいません。`agents/<namespace>/skills/`下のスキルはそのnamespaceに属します。[スキル](#skills)を参照してください。
+`agents/`下の各ディレクトリは**namespace**です。その`default.toml`はnamespaceの**基本エージェント**で、タグは`<namespace>`です。他の`<variant>.toml`はすべて**バリアント**で、タグは`<namespace>:<variant>`です。タグ`<namespace>:default`は基本エージェントで、正規形は`<namespace>`です。namespaceはバリアントだけで`default.toml`がなくてもかまいません。`agents/<namespace>/skills/`下のスキルはそのnamespaceに属します。[スキル](#スキル)を参照してください。
 
 > tapを扱うときは2つの別のファイルが関わります。**ディスク上のtapリポジトリ**(上のツリー。`agents/`、`deps/`、`capabilities/`、`workflows/`、`plugins/`)と、**あなたの`config.toml`**(`[taps]`、`[capabilities]`、`[registry]`がある)です。下の各TOMLの断片は、どのファイルに属するかを示します。
 
@@ -137,7 +137,7 @@ allowed_tools = ["core:*", "runtime:*", "orchestration:*"]
 
 ロールの`name`は**常にタグから強制的に注入**します。エージェント名は最初の`[[roles]]`項目の`name`に書き込まれ、そこで宣言した値は上書きします。読みやすさのため`name`を宣言しますが、ファイル名のタグが正本です。マニフェストには、ロール、コマンド、MCPサーバーなど任意の設定の節を含められます。
 
-`octomind run <tag>`はそのエージェントを起動します。`octomind run developer`は`agents/developer/default.toml`を、`octomind run acme:reviewer`は非公開tapの`agents/acme/reviewer.toml`を起動します。未知のバリアントは、そのnamespaceのエージェントを列挙するエラーになります。エージェントの専門性はスキルで、バリアントは例外です。[スキルかバリアントか](#skill-or-variant)を参照してください。
+`octomind run <tag>`はそのエージェントを起動します。`octomind run developer`は`agents/developer/default.toml`を、`octomind run acme:reviewer`は非公開tapの`agents/acme/reviewer.toml`を起動します。未知のバリアントは、そのnamespaceのエージェントを列挙するエラーになります。エージェントの専門性はスキルで、バリアントは例外です。[スキルかバリアントか](#スキルかバリアントか)を参照してください。
 
 ロールが設定を管理するツール(`mcp` / `skill` / `capability`)を必要とする場合は、`server_refs`に`"runtime"`を含めます。`tap`、`schedule`、`monitor`には`"orchestration"`を含めます。計画はツールではなくプラグインが行い、`core`は圧縮のattentionかガバナンスが有効な場合の条件付きの`recall`にだけ必要です。
 
@@ -159,7 +159,7 @@ allowed_tools = ["core:*", "runtime:*", "orchestration:*"]
 
 ルール、ワークフローのステップ、`OCTOMIND_SKILLS`、名前だけの読み込みは、所有者のnamespaceでだけtapスキルを有効にできます。手動の一覧はインストール済みの全tapのnamespaceを含みます。別のnamespaceから指示を借りるには、`/skill <namespace>/<name>`か同じ参照の`skill`ツールを使い、機能や検証器は有効にしません。そのツールが必要な作業は、専門エージェントを実行するか委任してください。[スキル](../usage/15-skills.ja.md)を参照してください。
 
-スキルは**tap専用ではありません**。次の順で解決します(先勝ちで名前の重複を除く)。tap、次に`<workdir>/.agents/skills/`、次に`~/.agents/skills/`。次にAgent Pluginのスキル、続いてBesydrなどのプラグインが生成するスキルを検索します。後の供給元は、名前で見つかった作成済みのスキルを隠せません。tapの所有ルールは、これらの供給元を変えません。[Skills over MCP](../usage/07-mcp-tools.ja.md#skill--skill-management-from-taps)は別の仕組みで、`skill`ツールがtapのディレクトリではなく接続したサーバーから読み込みます。
+スキルは**tap専用ではありません**。次の順で解決します(先勝ちで名前の重複を除く)。tap、次に`<workdir>/.agents/skills/`、次に`~/.agents/skills/`。次にAgent Pluginのスキル、続いてBesydrなどのプラグインが生成するスキルを検索します。後の供給元は、名前で見つかった作成済みのスキルを隠せません。tapの所有ルールは、これらの供給元を変えません。[Skills over MCP](../usage/07-mcp-tools.ja.md#skill--tapのスキル管理)は別の仕組みで、`skill`ツールがtapのディレクトリではなく接続したサーバーから読み込みます。
 
 スキルはfrontmatterで`capabilities: [...]`を宣言できます。完全な有効化はそのサーバーを読み込み、別namespaceからの手動の読み込みは読み込みません。スキルを忘れると、持っていたサーバー参照を解放します。注入済みの古い内容は次の圧縮で片付きます。
 
@@ -201,7 +201,7 @@ MCPの`skill`呼び出しは次のJSON引数を使います。まずスキルを
 
 ## マニフェストのプレースホルダー
 
-INPUTとENVのプレースホルダーは、依存スクリプトとMCPの初期化の前の[解決の処理](#from-the-cli)で解決します。CWDは後でプロンプトの描画時に解決します。置換したくない文字は波括弧を二重にしてエスケープします(`{{{{INPUT:KEY}}}}`)。
+INPUTとENVのプレースホルダーは、依存スクリプトとMCPの初期化の前の[解決の処理](#cliから)で解決します。CWDは後でプロンプトの描画時に解決します。置換したくない文字は波括弧を二重にしてエスケープします(`{{{{INPUT:KEY}}}}`)。
 
 - **`{{INPUT:KEY}}`** — 永続の値の保管庫。ユーザーに**一度だけ**尋ね、データルート下の`inputs.toml`に保存して、以降の実行で再利用します。一度だけ入力したい認証情報やIDに使います。(非対話の解決の範囲は、値がないと失敗します。セッションのプロセス内で提供するtap実行はその範囲で、単独で起動した`octomind acp`プロセスは違います。無人で実行する前に入力を用意してください。)
 
@@ -221,7 +221,7 @@ INPUTとENVのプレースホルダーは、依存スクリプトとMCPの初期
 # Uses: *
 ```
 
-コミュニティtapで`# Uses: *`を持つエージェントは`assistant`だけです。`orchestration`を持つ他のエージェントは、自分の仕事の一部を引き受けるエージェントを列挙します。現在の引き継ぎ先は、tapのチェックアウトで`grep -H '^# Uses:' agents/*/default.toml`を実行して確認してください。他のエージェントに到達しないエージェントも、`tap`で自分のコピーを起動できます([セッション内から](#from-within-a-session--the-tap-orchestration-tool)を参照)。
+コミュニティtapで`# Uses: *`を持つエージェントは`assistant`だけです。`orchestration`を持つ他のエージェントは、自分の仕事の一部を引き受けるエージェントを列挙します。現在の引き継ぎ先は、tapのチェックアウトで`grep -H '^# Uses:' agents/*/default.toml`を実行して確認してください。他のエージェントに到達しないエージェントも、`tap`で自分のコピーを起動できます([セッション内から](#セッション内から--tapオーケストレーションツール)を参照)。
 
 たとえば、保存したプロジェクトのラベルと、環境で与えるサービスURLをマニフェストで使います：
 
@@ -409,17 +409,17 @@ octomind complete run
 
 セッション内非公開の専門エージェントを定義するには`tap(action="create")`を呼び、返されたロールのタグを実行します。専門エージェントは明示的に付与しない限りツールを持ちません。`tap(action="persist")`は承認プロンプトなしで個人tapに保存し、`tap(action="unpersist")`は削除します。[委任の例](../use-cases/05-multi-agent-delegation.ja.md)を参照してください。
 
-読み取り専用セッションでエージェントを起動するには(ガードレールのhookなどユーザー設定のスクリプトは実行し、`/run`と`/workflow`は拒否する)、`--readonly`を追加します。[読み取り専用セッション](../usage/05-sessions.ja.md#read-only-sessions)を参照してください。
+読み取り専用セッションでエージェントを起動するには(ガードレールのhookなどユーザー設定のスクリプトは実行し、`/run`と`/workflow`は拒否する)、`--readonly`を追加します。[読み取り専用セッション](../usage/05-sessions.ja.md#読み取り専用セッション)を参照してください。
 
 名前がtapエージェントに解決されると、Octomindは解決の処理全体を実行します：
 
-1. tapから一致するエージェントマニフェストを**取得**する(先勝ち、ローカルにキャッシュ。[マニフェストのキャッシュ](#manifest-caching)を参照)
+1. tapから一致するエージェントマニフェストを**取得**する(先勝ち、ローカルにキャッシュ。[マニフェストのキャッシュ](#マニフェストのキャッシュ)を参照)
 
-2. **機能を展開** — マニフェストで宣言した`capabilities = [...]`を解決してマージする([機能を参照する](#referencing-capabilities)を参照)。配線が未設定か空の`{{ENV:KEY}}`を参照する機能は、依存とサーバーごと飛ばす。自動有効化と同じ制限なので、エージェントはキーを尋ねずにそのツールなしで起動する。
+2. **機能を展開** — マニフェストで宣言した`capabilities = [...]`を解決してマージする([機能を参照する](#機能を参照する)を参照)。配線が未設定か空の`{{ENV:KEY}}`を参照する機能は、依存とサーバーごと飛ばす。自動有効化と同じ制限なので、エージェントはキーを尋ねずにそのツールなしで起動する。
 
-3. **プレースホルダーを解決** — `{{INPUT:KEY}}`(一度尋ねてキャッシュ)と`{{ENV:KEY}}`(明示的な空文字列を含む環境値か、尋ねて`.env`に保存する値)を置換する([マニフェストのプレースホルダー](#manifest-placeholders)を参照)
+3. **プレースホルダーを解決** — `{{INPUT:KEY}}`(一度尋ねてキャッシュ)と`{{ENV:KEY}}`(明示的な空文字列を含む環境値か、尋ねて`.env`に保存する値)を置換する([マニフェストのプレースホルダー](#マニフェストのプレースホルダー)を参照)
 
-4. **依存スクリプトを実行** — `[deps] require = [...]`のスクリプトをMCPの初期化前に実行する([依存関係](#dependencies-deps)を参照)
+4. **依存スクリプトを実行** — `[deps] require = [...]`のスクリプトをMCPの初期化前に実行する([依存関係](#依存関係deps)を参照)
 
 5. ロール名として**タグを注入**する(エージェント名がロールの`name`になる)
 6. マニフェストを設定に**マージ**してセッションを開始する
@@ -468,7 +468,7 @@ octomind complete run
 
 各`run`は`tap-<role-with-dashes>-<word>-<word>`の形の実行IDを返します(例：`my-agents`なら`tap-my-agents-red-door`)。2つの実行が同じ語の組になることはなく、隣り合う実行はどちらの語も共有しません。そのIDで実行を`stop`するか、再開します(次の`run`で`session`に渡す)。
 
-`role`がなければ、`run`はまず到達できるエージェントのヘッダーに、次にカタログ全体のヘッダーと所有スキルのメタデータの組み合わせに[依頼を照合](../usage/07-mcp-tools.ja.md#agent-matching)します。勝てるのは到達できるエージェントだけです。プラグインの判断は採点器を上書きできません。どちらの段階でも一致しなければ、`run`は何も起動せず、`No agent was matched to this task.`で始まり最も近い到達可能なヘッダーを示すエラーを返します。到達できる`role`を明示すると照合を飛ばします。照合にはローカル埋め込みモデルが必要です。実行は常にバックグラウンドで、返答は次のターンにユーザーメッセージとして届きます。完全なスキーマは[MCPツールの`tap`](../usage/07-mcp-tools.ja.md#tap-tool-run-agents-from-taps)を参照してください。
+`role`がなければ、`run`はまず到達できるエージェントのヘッダーに、次にカタログ全体のヘッダーと所有スキルのメタデータの組み合わせに[依頼を照合](../usage/07-mcp-tools.ja.md#エージェントの照合)します。勝てるのは到達できるエージェントだけです。プラグインの判断は採点器を上書きできません。どちらの段階でも一致しなければ、`run`は何も起動せず、`No agent was matched to this task.`で始まり最も近い到達可能なヘッダーを示すエラーを返します。到達できる`role`を明示すると照合を飛ばします。照合にはローカル埋め込みモデルが必要です。実行は常にバックグラウンドで、返答は次のターンにユーザーメッセージとして届きます。完全なスキーマは[MCPツールの`tap`](../usage/07-mcp-tools.ja.md#tapツールtapのエージェントを実行する)を参照してください。
 
 ## よくある質問
 

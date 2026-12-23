@@ -63,7 +63,7 @@ Mettez une espace au début pour envoyer un `!` littéral en discussion. Un text
 | `/workflow [NAME [INPUT...]]` | Lister les workflows de taps, afficher la définition de l’un (nom seul) ou en lancer un avec le reste de la ligne comme saisie |
 
 Les commandes qu’enregistre un [plugin](../usage/14-supervisor.fr.md) (par exemple `/learning` de Besydr) sont listées après
-cette table ; voir [Commandes des plugins](#commands-from-plugins).
+cette table ; voir [Commandes des plugins](#commandes-des-plugins).
 
 ## Prise en charge par transport
 
@@ -295,7 +295,7 @@ deux fois. Ajoutez `here` pour ne compter que le projet courant.
 /report month
 ```
 
-Voir [Temps humain et énergie](../usage/05-sessions.fr.md#human-time-and-energy) pour le fonctionnement de l’estimation et la façon de
+Voir [Temps humain et énergie](../usage/05-sessions.fr.md#temps-humain-et-énergie) pour le fonctionnement de l’estimation et la façon de
 la calibrer.
 
 ### `/usage`

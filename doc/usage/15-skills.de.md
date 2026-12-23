@@ -54,8 +54,8 @@ Beim ersten Start verschiebt Octomind Skills von `~/.config/agents/skills/` nach
 alten Ordner und protokolliert den Konflikt.
 
 Ein Spezialgebiet eines Agenten ist ein Skill, kein neuer Agent; eine Variante ist die Ausnahme (siehe
-[Skill oder Variante](../integration/04-tap-system.de.md#skill-or-variant)). Ein Namensraum ist ein Verzeichnis `agents/<namespace>/` eines Taps. Sein
-Basis-Agent hat das Tag `<namespace>`, seine Varianten `<namespace>:<variant>`; siehe [Tap-System](../integration/04-tap-system.de.md#tap-layout).
+[Skill oder Variante](../integration/04-tap-system.de.md#skill-oder-variante)). Ein Namensraum ist ein Verzeichnis `agents/<namespace>/` eines Taps. Sein
+Basis-Agent hat das Tag `<namespace>`, seine Varianten `<namespace>:<variant>`; siehe [Tap-System](../integration/04-tap-system.de.md#aufbau-eines-taps).
 Manuelle Listen zeigen Tap-Skills aller installierten Namensräume. Nutze einen Namen ohne Präfix für einen Skill des aktuellen Namensraums und
 `namespace/name` für einen aus einem anderen. Das Laden über Namensräume fügt nur Anweisungen ein: es aktiviert keine Fähigkeiten des Skills, zeigt
 keine gebündelten Ressourcen und führt seinen Validator nicht aus. Starte den besitzenden Agenten oder delegiere an ihn, wenn die Aufgabe seine Tools
@@ -64,7 +64,7 @@ diese Skills unter ihren Besitzer-Namensraum und entferne `domains:`.
 
 Ein Skill-Paket in einem der universellen Verzeichnisse funktioniert ohne Tap. Plugin-Skills unterstützen Listen und manuelles bzw.
 Umgebungs-Laden, der automatische Pool durchsucht derzeit aber nur Taps, universelle Verzeichnisse und erzeugte Bindungen.
-[Skills über MCP](07-mcp-tools.de.md#skill--skill-management-from-taps) werden getrennt vom Tool `skill` entdeckt und brauchen zum Laden eine
+[Skills über MCP](07-mcp-tools.de.md#skill--skills-aus-taps-verwalten) werden getrennt vom Tool `skill` entdeckt und brauchen zum Laden eine
 interaktive Genehmigung. Die Namensraum-Besitzregel der Taps gilt nicht für lokale, Plugin- oder MCP-Skills.
 
 ## Konfiguration
@@ -169,7 +169,7 @@ Der Text nach dem Frontmatter enthält die Anweisungen, wie im Beispiel `project
 ## Deklarative Aktivierungsregeln
 
 Das Feld `rules:` im Frontmatter legt fest, wann ein Skill automatisch aktiviert wird. Regeln werden im Prozess ausgewertet (ohne Skriptstart) bei jeder
-frischen Nutzernachricht mit genug Absicht (siehe [Aktivierungsschranken](#activation-gating) unten).
+frischen Nutzernachricht mit genug Absicht (siehe [Aktivierungsschranken](#aktivierungsschranken) unten).
 
 ### Logik
 

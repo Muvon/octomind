@@ -45,7 +45,7 @@ octomind server --host 127.0.0.1 --port 8080 --sandbox
 | `OCTOMIND_SERVER_TOKEN` | 每次握手都必须以 `Authorization: Bearer <token>` 出示的共享密钥；不设置则不做认证。它只能通过环境变量提供，因此永远不会出现在 `ps` 里 |
 | `OCTOMIND_MEDIA_ROOT` | 读取 `message` 附件的位置（默认 `/home/octo/.octomind/media`） |
 
-在 Unix 上，请先确认运行中的进程是 Octomind 0.80.2 或更高版本，因为更老的版本收到 SIGHUP 可能会终止。确认之后，在保存好配置的情况下向服务器进程发送 `kill -HUP <pid>`。连接会保持打开，正在进行中的回合继续使用它原来的配置，新会话和之后的回合则使用已接受的改动。监听地址、允许的来源和连接令牌仍然需要重启才能生效。参见[配置重新加载](../usage/03-configuration.zh-cn.md#reload-a-running-process-unix)。
+在 Unix 上，请先确认运行中的进程是 Octomind 0.80.2 或更高版本，因为更老的版本收到 SIGHUP 可能会终止。确认之后，在保存好配置的情况下向服务器进程发送 `kill -HUP <pid>`。连接会保持打开，正在进行中的回合继续使用它原来的配置，新会话和之后的回合则使用已接受的改动。监听地址、允许的来源和连接令牌仍然需要重启才能生效。参见[配置重新加载](../usage/03-configuration.zh-cn.md#重新加载正在运行的进程unix)。
 
 ## 认证
 
@@ -133,11 +133,11 @@ log_level = "debug"
 
 `role` 是可选的：它是一个智能体标签或角色名，让**由这次绑定创建**的会话以它来运行，而不使用服务器的角色。这个标签只为这个会话解析（并启动它的 MCP 服务器），并且固定在该会话上，之后恢复时仍然保留。对于恢复出来的会话，无论绑定时写了什么，它都保留原来运行所用的角色；要切换请使用 `role` 命令。如果某个角色解析失败，会返回一个 `error`，并且什么都不会创建。
 
-`resume` 是可选的：当一个客户端原本在读取这个会话的输出、后来丢失了连接时，可以发送 `{"stream": "<id>", "after": <stream_seq>}`。参见[流位置与恢复](#stream-position-and-resume)。
+`resume` 是可选的：当一个客户端原本在读取这个会话的输出、后来丢失了连接时，可以发送 `{"stream": "<id>", "after": <stream_seq>}`。参见[流位置与恢复](#流位置与恢复)。
 
 `capabilities` 是可选的：它列出这个客户端实现了哪些功能。每次绑定都要发送。
 
-- `elicitation_v1`：客户端负责回答 MCP 服务器提出的问题（见下面的 [MCP 征询](#mcp-elicitation)）。没有这项能力时，会话会拒绝这些问题。它归当前拥有会话输出的那个连接所有。
+- `elicitation_v1`：客户端负责回答 MCP 服务器提出的问题（见下面的 [MCP 征询](#mcp-征询)）。没有这项能力时，会话会拒绝这些问题。它归当前拥有会话输出的那个连接所有。
 - `commands_v1`：绑定的确认帧会在 `commands` 里列出这个会话能够运行的斜杠命令（见下文）。
 
 带有 `resume` 的绑定会接管会话的输出：从那时起，会话产生的每一个帧都发到这个连接上，包括另一个连接发起的那个回合的剩余部分。不带 `resume` 的绑定只有在没有任何存活连接拥有输出时（原所有者已经断开）才会接管；否则输出留在原处，直到这个连接发送了 `message` 或 `command`，之后它读取自己这个回合的输出。
@@ -156,7 +156,7 @@ log_level = "debug"
 {"type": "close", "request_id": "req-006", "session_id": "my-session"}
 ```
 
-**Elicitation response**：回答 MCP 服务器提出的问题（见 [MCP 征询](#mcp-elicitation)）：
+**Elicitation response**：回答 MCP 服务器提出的问题（见 [MCP 征询](#mcp-征询)）：
 
 ```json
 {"type": "elicitation_response", "request_id": "req-007", "session_id": "my-session", "id": "e1", "result": {"action": "accept", "content": {"size": "L"}}}
@@ -231,7 +231,7 @@ OCTOMIND_MEDIA_ROOT="$HOME/.octomind-media" octomind server
 {"type":"command","session_id":"my-session","command":"done","args":["Summarize the remaining work"]}
 ```
 
-**Observe**：把这个连接变成服务器上所有会话的只读观察者（见[观察者连接](#observer-connections)）：
+**Observe**：把这个连接变成服务器上所有会话的只读观察者（见[观察者连接](#观察者连接)）：
 
 ```json
 {"type": "observe", "sessions": [{"session_id": "my-session", "stream": "3f9a0c6e2b7d41e8a5c09d6f1b2e7a34", "after": 41}]}
@@ -255,7 +255,7 @@ OCTOMIND_MEDIA_ROOT="$HOME/.octomind-media" octomind server
 
 请在发送下一个请求之前等待当前请求完成。AI 回合以 `cost` 结束，失败的回合（会先收到一个 `error` 帧）或被停止的回合也一样；命令则以带 `data` 的 `status` 或者一个 `error` 结束。带参数的 `done` 会先发送它的命令状态，然后才开始后续的 AI 回合，所以还要等那个回合的 `cost`。如果一条 `message` 在回合开始之前就被拒绝（会话未知或忙碌、附件无法读取），它以一个携带其 `request_id` 的 `error` 结束，并且没有 cost 帧。要在不同会话上并发工作，请使用不同的连接。
 
-回合并不依赖于发起它的那个连接。即使那个客户端断开了，回合仍然继续运行，它产生的帧会保留下来，等会话下一次被绑定时交付（见[流位置与恢复](#stream-position-and-resume)）；在回合结束之前，发给该会话的其他帧都会得到忙碌错误。同一时间只有一个连接拥有某个会话的输出：也就是发起当前回合的 `message` 或 `command` 所在的连接，除非之后有某个绑定把它接管了（见上文的 `resume`）。后台回合（定时任务、委派结果）会以流的形式发给这个所有者；当没有任何连接拥有输出时，这些帧只是先保留起来。
+回合并不依赖于发起它的那个连接。即使那个客户端断开了，回合仍然继续运行，它产生的帧会保留下来，等会话下一次被绑定时交付（见[流位置与恢复](#流位置与恢复)）；在回合结束之前，发给该会话的其他帧都会得到忙碌错误。同一时间只有一个连接拥有某个会话的输出：也就是发起当前回合的 `message` 或 `command` 所在的连接，除非之后有某个绑定把它接管了（见上文的 `resume`）。后台回合（定时任务、委派结果）会以流的形式发给这个所有者；当没有任何连接拥有输出时，这些帧只是先保留起来。
 
 ### 服务器到客户端
 
@@ -281,7 +281,7 @@ OCTOMIND_MEDIA_ROOT="$HOME/.octomind-media" octomind server
 - `stream_resume_v1`：会话输出带有 `stream_seq`，并且绑定时可以使用 `resume`（见下文）。
 - `elicitation_v1`：MCP 服务器可以在工具调用进行中向用户要求输入（见下文）。客户端通过在 `session` 绑定里列出 `"capabilities": ["elicitation_v1"]` 来选择启用；没有它时，会话会拒绝每一个征询。
 - `commands_v1`：在 `session` 绑定里列出它的客户端，会在该绑定的确认帧上得到 `commands`，也就是这个会话能运行的斜杠命令，按 `/help` 的顺序排列，每一项是 `{"name", "description", "hint"?}`。`name` 不带开头的 `/`，它就是 `command` 帧里要填的内容（自定义命令列为 `run <name>`）。`hint` 说明参数的形式，例如 `[provider:model]`，只有当命令不接受任何参数时才没有这一项。作用于命令行界面自身终端的命令（`copy`、`reply`、`clear`、`new`、`image`、`video`、`analyze`、`exit`）不会列出。这个列表取决于会话运行所用的配置，所以请从每一次绑定的确认帧里读取它。没有这项能力时，确认帧里没有 `commands`。
-- `observe_v1`：服务器接受 `observe` 帧，并把那个连接变成只读观察者（见[观察者连接](#observer-connections)）。它在 `observing` 帧里同样会列出。
+- `observe_v1`：服务器接受 `observe` 帧，并把那个连接变成只读观察者（见[观察者连接](#观察者连接)）。它在 `observing` 帧里同样会列出。
 
 ```json
 {"type":"ack","message_type":"session","session_id":"my-session","status":"received","capabilities":["…","commands_v1"],"commands":[{"name":"help","description":"Show this help message"},{"name":"model","description":"View or change current AI model","hint":"[provider:model]"}],"stream":"3f9a0c6e2b7d41e8a5c09d6f1b2e7a34","stream_seq":0}
@@ -313,7 +313,7 @@ OCTOMIND_MEDIA_ROOT="$HOME/.octomind-media" octomind server
 
 一个成功的 AI 回合以一个帧**流**的形式到达：零个或多个 `thinking`、`tool_use`、`tool_result` 和 `assistant` 帧，最后以一个标记回合结束的 `cost` 帧收尾。
 
-一次 `code` 调用（代码模式，见 [MCP 工具](../usage/07-mcp-tools.zh-cn.md#calling-external-tools-from-scripts-code-tool)）之后，它的脚本每发起一次工具调用，就会跟着一个 `tool_use` 帧和一个 `tool_result` 帧，分别在这次调用开始和结束时发送。它们的 `tool_id` 是 `<code tool_id>:<n>`，其中 `n` 按脚本启动这些调用的顺序计数。
+一次 `code` 调用（代码模式，见 [MCP 工具](../usage/07-mcp-tools.zh-cn.md#从脚本调用外部工具code-工具)）之后，它的脚本每发起一次工具调用，就会跟着一个 `tool_use` 帧和一个 `tool_result` 帧，分别在这次调用开始和结束时发送。它们的 `tool_id` 是 `<code tool_id>:<n>`，其中 `n` 按脚本启动这些调用的顺序计数。
 
 **助手回复：**
 
@@ -517,7 +517,7 @@ OCTOMIND_MEDIA_ROOT="$HOME/.octomind-media" octomind server
 
 `source_kind` 的取值是以下之一：`schedule`、`monitor`、`background_agent`、`background_job`、`tap_run`、`skill`、`skill_validator`、`inject`、`webhook`、`guardrail_hook`、`guardrail_validator`。
 
-会话被加载之后（无论是通过绑定，还是通过针对磁盘上会话的 `message` 或 `command`），服务器会为它运行一个后台监视器，直到会话被卸载（`close`、`/exit`）。它监视会话收件箱（定时任务、后台智能体、webhook、委派结果）。这些事件会**在没有任何用户提示词的情况下异步触发**，先产生 `injected` 帧，随后是通常的 `thinking`、`tool_use`、`tool_result`、`assistant`、`cost` 流。监视器属于会话，而不属于某个连接：即使在所有客户端都断开之后，定时或空闲触发的任务，或者才到达的委派结果，仍然会执行，它的帧写入会话的流。之后带 `resume` 绑定的客户端可以读到它们；[观察者](#observer-connections)则会实时收到。客户端应当能处理任何时刻到达的服务器帧，而不只是作为某条 `message` 直接回应的帧。
+会话被加载之后（无论是通过绑定，还是通过针对磁盘上会话的 `message` 或 `command`），服务器会为它运行一个后台监视器，直到会话被卸载（`close`、`/exit`）。它监视会话收件箱（定时任务、后台智能体、webhook、委派结果）。这些事件会**在没有任何用户提示词的情况下异步触发**，先产生 `injected` 帧，随后是通常的 `thinking`、`tool_use`、`tool_result`、`assistant`、`cost` 流。监视器属于会话，而不属于某个连接：即使在所有客户端都断开之后，定时或空闲触发的任务，或者才到达的委派结果，仍然会执行，它的帧写入会话的流。之后带 `resume` 绑定的客户端可以读到它们；[观察者](#观察者连接)则会实时收到。客户端应当能处理任何时刻到达的服务器帧，而不只是作为某条 `message` 直接回应的帧。
 
 #### MCP 征询
 

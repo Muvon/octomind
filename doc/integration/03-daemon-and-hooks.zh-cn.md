@@ -60,7 +60,7 @@ kill -TERM "$ci_watcher_pid"
 在 Unix 上，确认运行中的进程是 Octomind 0.80.2 或更高版本；更旧的版本可能在收到 SIGHUP 时终止。
 保存配置后向守护进程发送 `kill -HUP <pid>`。守护进程和进行中的回合会继续运行；下一个收件箱回合使用已接受的改动。
 被拒绝的重载保留上一次接受的配置，webhook 定义（`[[hooks]]`）的改动需要重启。见
-[配置重载](../usage/03-configuration.zh-cn.md#reload-a-running-process-unix)。
+[配置重载](../usage/03-configuration.zh-cn.md#重新加载正在运行的进程unix)。
 
 ### 发送消息
 

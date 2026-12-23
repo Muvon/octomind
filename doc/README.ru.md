@@ -38,7 +38,7 @@ OCTOMIND_DATA_DIR="$PWD/.octomind-data" octomind config --show
 ```
 
 О слиянии файлов и переопределениях читайте в разделе [Конфигурация](usage/03-configuration.ru.md), а чтобы передать
-учётные данные провайдера самостоятельно, откройте [AI-провайдеры](usage/04-providers.ru.md#bring-your-own-keys).
+учётные данные провайдера самостоятельно, откройте [AI-провайдеры](usage/04-providers.ru.md#свои-ключи).
 
 В Unix убедитесь, что запущен Octomind 0.80.2 или новее: более ранние версии могут завершиться при получении SIGHUP.
 Затем отправьте `kill -HUP <pid>` работающему процессу `octomind run`, `octomind acp` или `octomind server`, чтобы

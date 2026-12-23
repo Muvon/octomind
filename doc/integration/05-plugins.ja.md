@@ -26,10 +26,10 @@ flowchart LR
 
 - Octomindは`stdio`プラグインを子プロセスとして起動し、標準入出力で1行1つのJSONオブジェクトとして通信します。Octomindがリクエストを送り、プラグインが応答を送ります。
 - 新しい設定の項目`besydr connect`は、そのような子プロセスです。プロトコルは読みません。ローカルソケットで共有のBesydrサーバーに接続し、誰も待ち受けていなければそのサーバーを起動し、Octomindとサーバーの間で行を双方向に転送します。サーバーはこのOctomindプロセスの終了後も動き続け、他のOctomindプロセスにも提供します。
-- `socket`プラグインはローカルソケットで接続し、応答がない場合にだけOctomindが起動します。`http`プラグインは各メッセージをURLへのPOSTで受け取ります。どちらも図には含めていません。[接続の種類](#connection-types)を参照してください。
+- `socket`プラグインはローカルソケットで接続し、応答がない場合にだけOctomindが起動します。`http`プラグインは各メッセージをURLへのPOSTで受け取ります。どちらも図には含めていません。[接続の種類](#接続の種類)を参照してください。
 - 複数のプラグインがある場合、ホストは`plugins`の一覧の順に1つずつ尋ねます。
 
-次の図は、ユーザーのプロンプトから最後の回答までの1ターンを追います。プラグインへの各矢印はイベントで、戻る点線の矢印はその回答で、効果を持ちます。各回答の文章は例を挙げています。イベントごとの全一覧は[イベント](#events)にあります。
+次の図は、ユーザーのプロンプトから最後の回答までの1ターンを追います。プラグインへの各矢印はイベントで、戻る点線の矢印はその回答で、効果を持ちます。各回答の文章は例を挙げています。イベントごとの全一覧は[イベント](#イベント)にあります。
 
 ```mermaid
 sequenceDiagram
@@ -97,8 +97,8 @@ args = []
 | `headers` | table | `{}` | `http`の追加リクエストヘッダー。値に`{{ENV:KEY}}`を含められる。 |
 | `enabled` | bool | `true` | `false`は項目をファイルに残して起動しない。 |
 | `roles` | 文字列の一覧 | `[]` | プラグインを適用するロール。空はすべて。項目は実行中エージェントのタグに完全一致するか、そのnamespaceを指すので、`developer`は`developer:acme`も含む。 |
-| `timeout_seconds` | integer | なし | 秒数、1〜3600。`initialize`が得る時間で、他のイベントが得る最大値。[時間の制限](#time-limits)を参照。 |
-| `install_manifest` | string | なし | 署名済みリリースの`https://` URL。[初回使用時のダウンロード](#first-use-download)を参照。 |
+| `timeout_seconds` | integer | なし | 秒数、1〜3600。`initialize`が得る時間で、他のイベントが得る最大値。[時間の制限](#時間の制限)を参照。 |
+| `install_manifest` | string | なし | 署名済みリリースの`https://` URL。[初回使用時のダウンロード](#初回使用時のダウンロード)を参照。 |
 | `install_key` | string | なし | リリースの署名に必要な32バイトのEd25519公開鍵のBase64。`install_manifest`とともに必須で、併用時だけ有効。 |
 
 `command`、`args`、ヘッダー値の`{{ENV:KEY}}`は環境変数で置換します。未設定や空の変数があると、プラグインは起動せず、ユーザーに通知します。
@@ -123,7 +123,7 @@ args = []
 
 ### 新しい設定の項目
 
-新しい設定は、Besydrを`command = "besydr"`と`args = ["connect"]`の`stdio`項目として列挙し、初回使用時のダウンロード用の`install_manifest`と`install_key`を加えます。`connect`という接続の種類はありません。`besydr connect`はOctomindが他の`stdio`プラグインと同じように起動するプログラムです。[仕組み](#how-it-works)を参照してください。
+新しい設定は、Besydrを`command = "besydr"`と`args = ["connect"]`の`stdio`項目として列挙し、初回使用時のダウンロード用の`install_manifest`と`install_key`を加えます。`connect`という接続の種類はありません。`besydr connect`はOctomindが他の`stdio`プラグインと同じように起動するプログラムです。[仕組み](#仕組み)を参照してください。
 
 ### 初回使用時のダウンロード
 
@@ -179,7 +179,7 @@ Octomindはマシンのtargetを選びます。`x86_64-unknown-linux-musl`、`aa
 | `options` | object | 任意。プラグインが望むデータ量。下の表を参照。 |
 | `status_fields` | list | 任意。プラグインがエージェントの状態行に追加する項目：`name`、`instruction`(状態行のプロンプトに追加)、`default`(テンプレートに表示)、任意の`example`(例の行に表示、なければ`default`)。解析した値は`status.fields`の`name`の下に戻る。 |
 | `commands` | list | 任意。プラグインが提供するスラッシュコマンド：`name`(スラッシュなし)、`hint`、`description`。`command`イベントとして届く。 |
-| `timeouts` | table | 任意。イベント名ごとの、プラグインから何も聞こえない状態でOctomindが回答を待つ秒数。[時間の制限](#time-limits)を参照。 |
+| `timeouts` | table | 任意。イベント名ごとの、プラグインから何も聞こえない状態でOctomindが回答を待つ秒数。[時間の制限](#時間の制限)を参照。 |
 
 リクエストの項目：`protocol`(整数)、`host`(`name`と`version`)、`events`(イベント名から効果名の一覧)。
 
@@ -217,7 +217,7 @@ Octomindはマシンのtargetを選びます。`x86_64-unknown-linux-musl`、`aa
 | `plan_error` | string、任意 | ホストが直近の`plan`の効果を適用できなかった理由。 |
 | `tools` | list、任意 | セッションのツール。`session.start`には常にあり、その後は前のイベント以降に一覧が変わった場合にだけ。各ツールは`name`、`server`、`description`、`parameters`(JSONスキーマ)と任意の`read_only`を持つ。 |
 | `active_skills` | 文字列の一覧 | 今有効なスキル名。空でなければ送る。 |
-| `files` | list | プラグインが`read`で求めたファイルの文章。[ファイルの読み取り](#file-reads)を参照。 |
+| `files` | list | プラグインが`read`で求めたファイルの文章。[ファイルの読み取り](#ファイルの読み取り)を参照。 |
 | `judged` | table | 前のイベント以降、このプラグインの判定がホストの動作を変えた数(`purpose`別)。空でなければ送る。[judge](#judge)を参照。 |
 
 メッセージは`role`(`system`、`user`、`assistant`、`tool`)、`content`、`timestamp`(Unixエポックからの秒)、`managed`を持ちます。`managed`は、人ではなくホストやプラグインが書いた`user`メッセージでtrueです。そのようなメッセージはユーザーの依頼ではありません。メッセージは`id`、`name`、`tool_call_id`と、アシスタントのメッセージなら`tool_calls`と`thinking`も持てます。
@@ -505,7 +505,7 @@ Octomindはいくつかのことを固定ルールで決め、結果を変え得
 
 3つのmethodはイベントではありません。`session.history`は全メッセージ一覧を持つ通知で、回答が`history`で求めた後に一度送ります。共通項目と`messages_reset` trueを持ち、ペイロードはありません。`cancel`は`params`が`{"id": <n>}`の通知で、タイムアウトかユーザーのCtrl+Cにより、Octomindがリクエスト`n`の回答を待たなくなったことを伝えます。プラグインはその作業を止め、回答が確定させたはずの状態は保ちません。`http`には伝える接続がないので、`cancel`は可能な範囲の1回のPOSTで送ります。
 
-`progress`は逆方向で、プラグインがリクエスト`n`の作業中に`params` `{"id": <n>}`で送る通知です。[時間の制限](#time-limits)を参照してください。`http`にはその経路がありません。
+`progress`は逆方向で、プラグインがリクエスト`n`の作業中に`params` `{"id": <n>}`で送る通知です。[時間の制限](#時間の制限)を参照してください。`http`にはその経路がありません。
 
 ## 効果
 
@@ -522,7 +522,7 @@ Octomindはいくつかのことを固定ルールで決め、結果を変え得
 | `notice` | 文字列の一覧 | 各項目を薄い通知としてユーザーに表示。1項目に複数行を持てる。 |
 | `register` | `{rules, skill_dirs}` | `rules`は`.agents/guardrails.toml`形式のTOML文章で、各ルールは`id`と`mode`(`apply`か`observe`：一致を記録するだけで何もしない)を持つ。`skill_dirs`は`{id, path, mode}`の一覧。`register`を再送すると、プラグインが以前登録したものを置き換える。 |
 | `history` | `true` | 全メッセージ一覧を`session.history`通知として一度送る。状態を失ったプラグイン向け。 |
-| `read` | パスやglobの一覧 | 次のイベント用にファイルを読む。[ファイルの読み取り](#file-reads)を参照。 |
+| `read` | パスやglobの一覧 | 次のイベント用にファイルを読む。[ファイルの読み取り](#ファイルの読み取り)を参照。 |
 | `plan` | `{action, ...}` | ホストの計画を変更。`start`は`title`と`tasks`、`advance`は`summary`、`revise`は`reason`と`tasks`、`finish`は`summary`を取る。タスクは`{title, done_when}`。1イベントで複数のプラグインが計画変更を送ると最初が勝ち、残りは無視。ホストが適用できない場合、プラグインは次のイベントの`plan_error`で理由を知る。 |
 | `note` | 文字列の一覧 | 各項目をシステム管理のフィードバックとしてモデル用に待ち行列に入れ、次のモデルリクエストの直前に履歴に書く。`plan`と一緒に送った注記では`{plan_checklist}`が変更後のホストのチェックリストになる。 |
 | `result_note` | 文字列の一覧 | `note`と同じだが、ホストが履歴を折りたたむか独自のリマインダーを足す前に、ラウンドの結果の直後に書く。その結果に属するフィードバック向け。 |
@@ -535,7 +535,7 @@ Octomindはいくつかのことを固定ルールで決め、結果を変え得
 | `continue` | string | この文章を次の入力にしてターンを続ける。 |
 | `verified` | bool | プラグインがターンの作業を確認して完了と判断した。ホストはサブエージェントの判定として親セッションに渡す。 |
 | `inherit` | 任意のJSON | サブエージェントの`session.start`に渡す値。 |
-| `output` | `{text, data, view}` | コマンドの結果。`text`はユーザーに表示、`data`は自分で描画するクライアント向けの構造化結果、`view`はOctomindが自分の書式で描画する回答の記述。[コマンドの回答の表示](#the-view-of-a-commands-answer)を参照。 |
+| `output` | `{text, data, view}` | コマンドの結果。`text`はユーザーに表示、`data`は自分で描画するクライアント向けの構造化結果、`view`はOctomindが自分の書式で描画する回答の記述。[コマンドの回答の表示](#コマンドの回答の表示)を参照。 |
 | `rows` | `{label, value}`の一覧 | `/info`用のラベルと値の組。 |
 | `judgements` | IDから`{type, ...}`の表 | `judge`イベントへの回答。[judge](#judge)を参照。 |
 
@@ -606,13 +606,13 @@ Octomindが待ち行列に入れた通知や、プラグインが`notice`で送�
 
 このチュートリアルは1つのPythonプログラム`plugin.py`を作り、ステップごとに1つの動作を足します。ステップ5の後、プラグインは危険なシェルコマンドを拒否し、モデルに常時の指示を与え、長いツール結果を短くし、ファイルを変えたターンの後にエージェントを一度作業に戻します。Pythonの標準ライブラリだけを使います。完成したプログラムは末尾にあります。
 
-各ステップの後、Octomindを再起動してください。`stdio`プラグインはOctomindプロセスごとに一度起動し、そのプロセスが終わるまでコードを保ちます。`octomind run`でターミナルのセッションを開始します。通知は対話ターミナルでだけ表示します([失敗](#failures)を参照)。
+各ステップの後、Octomindを再起動してください。`stdio`プラグインはOctomindプロセスごとに一度起動し、そのプロセスが終わるまでコードを保ちます。`octomind run`でターミナルのセッションを開始します。通知は対話ターミナルでだけ表示します([失敗](#失敗)を参照)。
 
 ### 何も起きないときに見る場所
 
 各ステップはそのステップの確認で終わります。次はすべてに共通です：
 
-- プラグインの標準エラーは、`Plugin 'tutorial' stderr: ...`の形で1行ずつdebugログに入ります。`config.toml`の`log_level = "debug"`(ハンドシェイクを見るのに必要)か、実行中のセッションの`/loglevel debug`でdebugログを有効にします。[デバッグモード](../troubleshooting/01-common-issues.ja.md#debug-mode)を参照してください。
+- プラグインの標準エラーは、`Plugin 'tutorial' stderr: ...`の形で1行ずつdebugログに入ります。`config.toml`の`log_level = "debug"`(ハンドシェイクを見るのに必要)か、実行中のセッションの`/loglevel debug`でdebugログを有効にします。[デバッグモード](../troubleshooting/01-common-issues.ja.md#デバッグモード)を参照してください。
 - 失敗したイベントはdebugログに`Plugin 'tutorial' did not answer EVENT: reason`と書き、対話ターミナルでは通知として表示します。
 - このプログラムはイベントごとに5秒を宣言します。遅い回答は失敗で、Octomindはそのリクエストの`cancel`を送ります。
 - Octomindは`subscribe`のイベントだけを送ります。`subscribe`のイベントでない名前は捨て、そのことはdebugログにしか出ません。

@@ -22,7 +22,7 @@ octomind server -p 8080
 octomind server -p 8080 --allow-origin http://localhost:3000
 ```
 
-每個來源各傳一次 `--allow-origin`。為什麼這不是選用的，請見[瀏覽器來源](../integration/01-websocket-server.zh-tw.md#browser-origins)。
+每個來源各傳一次 `--allow-origin`。為什麼這不是選用的，請見[瀏覽器來源](../integration/01-websocket-server.zh-tw.md#瀏覽器來源)。
 
 如果同一台主機上的正式環境代理伺服器對外提供 `https://ai.yourcompany.com`，請讓後端只監聽回送位址（loopback）：
 
@@ -171,7 +171,7 @@ OCTOMIND_MEDIA_ROOT="$HOME/.octomind-media" \
 }
 ```
 
-ID 必須恰好是 24 個 ASCII 字母或數字，而且只能對應到一個名為 `ID.extension` 的一般檔案（不能是符號連結）。傳送圖片時，模型必須支援視覺輸入；傳送影片時，模型必須支援影片輸入。系統會檢查音訊參照是否可以讀取，但不會把它轉送給模型。承載資料的完整細節請參閱[附件約定](../integration/01-websocket-server.zh-tw.md#client-to-server)。
+ID 必須恰好是 24 個 ASCII 字母或數字，而且只能對應到一個名為 `ID.extension` 的一般檔案（不能是符號連結）。傳送圖片時，模型必須支援視覺輸入；傳送影片時，模型必須支援影片輸入。系統會檢查音訊參照是否可以讀取，但不會把它轉送給模型。承載資料的完整細節請參閱[附件約定](../integration/01-websocket-server.zh-tw.md#用戶端到伺服器)。
 
 ## 操作多個工作階段
 

@@ -35,7 +35,7 @@ affiché, demandez à Octomind d’examiner, d’expliquer, de modifier ou de v�
 ## Apporter votre propre clé
 
 Le hub est optionnel. Lancez `octomind configure`, choisissez votre fournisseur, saisissez la clé et choisissez les modèles. Voir
-[Fournisseurs d’IA](04-providers.fr.md#bring-your-own-keys) pour définir la clé et les modèles à la main.
+[Fournisseurs d’IA](04-providers.fr.md#apporter-vos-propres-clés) pour définir la clé et les modèles à la main.
 
 ## Essayer une première tâche
 
@@ -84,7 +84,7 @@ Voir [Sessions](05-sessions.fr.md) pour des exemples de changement de modèle et
 L’argument positionnel optionnel de `octomind run` est un tag :
 
 - Un nom comme `developer` démarre l’agent de tap de ce nom depuis les taps configurés, sauf si une entrée locale `[[roles]]` porte le même nom ; le rôle local est prioritaire.
-- Un tag `<namespace>:<variant>` démarre une variante d’un tap privé, par exemple `acme:reviewer`. Les taps regroupent les agents par espaces de noms : `developer` est l’agent de base de l’espace `developer`, et `acme:default` est l’agent de base `acme`. Une variante inexistante produit une erreur qui liste les variantes de l’espace. Une spécialité est une compétence, et une variante est l’exception : [Compétence ou variante](../integration/04-tap-system.fr.md#skill-or-variant).
+- Un tag `<namespace>:<variant>` démarre une variante d’un tap privé, par exemple `acme:reviewer`. Les taps regroupent les agents par espaces de noms : `developer` est l’agent de base de l’espace `developer`, et `acme:default` est l’agent de base `acme`. Une variante inexistante produit une erreur qui liste les variantes de l’espace. Une spécialité est une compétence, et une variante est l’exception : [Compétence ou variante](../integration/04-tap-system.fr.md#compétence-ou-variante).
 
 ```bash
 # Configured default tag

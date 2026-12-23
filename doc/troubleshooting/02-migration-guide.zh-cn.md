@@ -83,7 +83,7 @@ request_timeout_seconds = 300
 
 版本 `12` 迁移把 `[compression.decision]` 改名为 `[compression.model]`，其 `model` 键改为 `name`。
 它嵌套在 `[supervisor.model]` 中的监督器模型设置，已随版本 32 中监督器的移除一起消失；
-见[版本 32 参考](#version-32-supervisor-moved-to-a-plugin)。迁移后的压缩块从模板补齐缺失参数；
+见[版本 32 参考](#版本-32监督器移入插件)。迁移后的压缩块从模板补齐缺失参数；
 如果你原本希望它们跟随主配置档变化，请检查这些显式值。
 
 要共用主设置、只覆盖压缩模型名，把现有块替换为：
@@ -119,7 +119,7 @@ export OPENROUTER_API_KEY="your-provider-issued-key"
 ```
 
 项目 `.env` 的值覆盖用户级 `.env`，后者覆盖进程环境。如果生效的始终是旧密钥，请参见
-[常见问题](01-common-issues.zh-cn.md#key-not-found)。
+[常见问题](01-common-issues.zh-cn.md#找不到密钥)。
 
 ## 角色配置
 
@@ -235,7 +235,7 @@ auto_bind = ["developer"]
 当角色白名单非空时，自动绑定的服务器还会得到通配授权。
 
 TOML 服务器类型是 `"stdio"`，绝不是 `"stdin"`。升级链不会改写服务器类型，也不替换内置文件系统声明。
-关于如何为角色静态配置服务器，见[常见问题](01-common-issues.zh-cn.md#tool-not-found)。
+关于如何为角色静态配置服务器，见[常见问题](01-common-issues.zh-cn.md#找不到工具)。
 
 ## 命令配置
 

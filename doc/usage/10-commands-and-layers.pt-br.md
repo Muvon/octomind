@@ -11,7 +11,7 @@ O comando `reduce` distribuído comprime o histórico da conversa pelo papel loc
 /run reduce
 ```
 
-No Unix, você pode [recarregar a configuração](03-configuration.pt-br.md#reload-a-running-process-unix) para carregar comandos que miram
+No Unix, você pode [recarregar a configuração](03-configuration.pt-br.md#recarregar-um-processo-em-execução-unix) para carregar comandos que miram
 papéis existentes. Se a mudança adiciona uma entrada `[[roles]]`, como `analysis` abaixo, a recarga inteira é rejeitada; reinicie o
 Octomind. Um início novo fica assim:
 
@@ -37,7 +37,7 @@ MCP ficam na configuração `[[roles]]` — os comandos referenciam papéis pelo
 
 Um comando escrito como `octomind acp <role>` roda dentro do próprio processo da sessão, então nada é iniciado para ele. Qualquer
 outro programa é iniciado como processo filho e precisa falar ACP no stdio. Os casos em que `octomind acp` ainda ganha um
-processo próprio estão listados em [Delegação de agentes](../integration/02-acp-protocol.pt-br.md#agent-delegation).
+processo próprio estão listados em [Delegação de agentes](../integration/02-acp-protocol.pt-br.md#delegação-entre-agentes).
 
 ### Configuração
 

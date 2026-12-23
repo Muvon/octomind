@@ -360,7 +360,7 @@ Summarize the actions in this video.
 
 ## プロジェクトの指示
 
-`AGENTS.md`の読み込みとプロジェクト指示の例は[設定](03-configuration.ja.md#project-instructions-and-template-variables)を参照してください。
+`AGENTS.md`の読み込みとプロジェクト指示の例は[設定](03-configuration.ja.md#プロジェクトの指示とテンプレート変数)を参照してください。
 
 ## ACPかWebSocketのクライアントを接続する
 

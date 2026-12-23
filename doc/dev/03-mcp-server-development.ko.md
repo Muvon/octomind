@@ -81,7 +81,7 @@ pub fn get_all_functions() -> Vec<McpFunction> {
 }
 ```
 
-함수 목록이 설정에 따라 다르면 [설정에 따른 함수](#config-dependent-functions)처럼 `&Config`를 직접 받으십시오.
+함수 목록이 설정에 따라 다르면 [설정에 따른 함수](#설정에-따른-함수)처럼 `&Config`를 직접 받으십시오.
 
 ### 3. 목록, 라우팅, 도구 맵 등록
 

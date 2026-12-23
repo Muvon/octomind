@@ -22,7 +22,7 @@ printf '%s\n' 'The deployment succeeded. Two checks remain.' | octomind workflow
 
 實際執行時，進度和回覆顯示在標準錯誤。如果需要結構化的標準輸出，請使用 `--format jsonl`；沒有它的話，標準輸出是空的。`--dry-run` 只印出計畫，不讀取標準輸入，也不啟動步驟。
 
-如果要在工作階段裡做輸入的前置處理，請參閱[防護規則](18-guardrails.zh-tw.md#pipe-guardrail-pre-model-input-transform)。
+如果要在工作階段裡做輸入的前置處理，請參閱[防護規則](18-guardrails.zh-tw.md#pipe-防護規則模型之前的輸入轉換)。
 
 ## 概念
 
@@ -57,7 +57,7 @@ octomind workflow myflow.toml --dry-run
 
 - 無論是選定的本機檔案，還是取得的 tap 工作流程，都會在讀取標準輸入之前先做 TOML 解析和驗證，因此 `--dry-run` 永遠不讀標準輸入。tap 工作流程另外限制只能使用公開的 tap 角色，本機檔案沒有這個限制。
 - 實際執行需要標準輸入（`--dry-run` 不需要）。終端機標準輸入（沒有任何管線輸入）和空的管線輸入（修剪後是空的）都會以同樣的錯誤失敗：`workflow requires input via stdin`。
-- 標準錯誤會收到每個步驟的助理訊息（開啟 `enable_markdown_rendering` 時以 markdown 呈現）、進度行、各步驟統計、警告和最後的總計，這是給人看的畫面。**標準輸出預設是空的**；傳入 `--format jsonl` 可以在標準輸出得到機器可讀的結果（每個步驟的 `assistant` 事件和最後的 `cost` 事件，詳見[機器可讀的輸出](#machine-readable-output-jsonl-format)），或用 `--dry-run` 印出計畫。
+- 標準錯誤會收到每個步驟的助理訊息（開啟 `enable_markdown_rendering` 時以 markdown 呈現）、進度行、各步驟統計、警告和最後的總計，這是給人看的畫面。**標準輸出預設是空的**；傳入 `--format jsonl` 可以在標準輸出得到機器可讀的結果（每個步驟的 `assistant` 事件和最後的 `cost` 事件，詳見[機器可讀的輸出](#機器可讀的輸出jsonl-格式)），或用 `--dry-run` 印出計畫。
 
 ## 檔案格式
 
@@ -213,7 +213,7 @@ to   = "review"
 |--------------------|------------------------------------------------------------------------|
 | `{{input}}`        | 原始的標準輸入內容（已修剪）                                        |
 | `{{step_name}}`    | 先前某個已完成步驟的完整文字輸出（依名稱）          |
-| `{{parallel_step}}`| 平行**區塊**的名稱 → 所有子步驟輸出串接起來；展開後的子步驟名稱 → 它所有複本的輸出串接起來（詳見[平行](#parallel-mode-true-enables-concurrency)）。在**動態平行區塊**（含 `match`）裡，區塊名稱在樣板中是每個項目的迴圈變數，扇出完成後則變成整個區塊串接後的輸出（詳見[動態扇出](#dynamic-fan-out-match)）。 |
+| `{{parallel_step}}`| 平行**區塊**的名稱 → 所有子步驟輸出串接起來；展開後的子步驟名稱 → 它所有複本的輸出串接起來（詳見[平行](#parallel-模式設為-true-啟用並行)）。在**動態平行區塊**（含 `match`）裡，區塊名稱在樣板中是每個項目的迴圈變數，扇出完成後則變成整個區塊串接後的輸出（詳見[動態扇出](#動態扇出match)）。 |
 
 未知的 `{{var}}` 在這一輪**原封不動**，讓下一輪把它當成內建佔位符處理。
 
@@ -258,7 +258,7 @@ prompt = "Review in {{CWD}}:\n{{spec}}\n<context>src/main.rs:1:40</context>"
 
 | 欄位 | 預設值 | 說明 |
 |-------|---------|-------------|
-| `session` | `"fresh"` | 工作階段重用政策（詳見[工作階段模式](#session-modes)） |
+| `session` | `"fresh"` | 工作階段重用政策（詳見[工作階段模式](#工作階段模式)） |
 | `timeout` | `0` | 子行程被終止前的秒數；0 表示不設逾時 |
 | `retries` | `0` | 非零結束或輸出為空時額外嘗試的次數 |
 | `model` | _（角色預設）_ | 覆寫這個步驟主要用途的模型，使用 `provider:model` 格式（例如 `anthropic:claude-sonnet-4-6`）。以 `--model` 傳給子行程。指定時不可為空。 |
@@ -580,7 +580,7 @@ echo "build a JSON-to-CSV CLI in Rust" | octomind workflow myflow.toml --format 
 工作階段端有兩個入口共用 CLI 執行器（`src/workflow/spawn.rs`）：兩者都啟動 `octomind workflow <name> --format jsonl`、把輸入放在標準輸入、繼承環境變數，並回傳最後步驟的 `assistant` 文字。
 
 - `/workflow` 列出已安裝的 tap 工作流程；`/workflow <name> <input…>` 執行其中一個，並在完成前擋住斜線指令路徑。名稱之後的所有內容原封不動當作輸入。
-- `tap` 工具：`tap(action="workflow", name="<name>", input="…")` 以背景 tap 執行方式啟動，並像代理回覆一樣把結果注入工作階段收件匣；不帶名稱的 `tap(action="workflow")` 會列出它們；`tap(action="stop", session=<id>)` 終止執行中的那一個。詳見 [MCP 工具](07-mcp-tools.zh-tw.md#tap-tool-run-agents-from-taps)。
+- `tap` 工具：`tap(action="workflow", name="<name>", input="…")` 以背景 tap 執行方式啟動，並像代理回覆一樣把結果注入工作階段收件匣；不帶名稱的 `tap(action="workflow")` 會列出它們；`tap(action="stop", session=<id>)` 終止執行中的那一個。詳見 [MCP 工具](07-mcp-tools.zh-tw.md#tap-工具執行-tap-裡的代理)。
 
 這裡只有 tap 工作流程能依名稱解析；本機 TOML 路徑是 CLI 專屬功能。
 

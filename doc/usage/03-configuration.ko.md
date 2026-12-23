@@ -128,7 +128,7 @@ octomind run -m 'openai:gpt-5.6-sol'
 ```
 
 이는 세션 모델 이름을 바꿉니다. 압축은 자체 모델 프로필을 유지하므로 OctoHub에서 벗어날 때는 그것도 설정하십시오.
-[AI 제공업체](04-providers.ko.md#bring-your-own-keys)를 참고하십시오.
+[AI 제공업체](04-providers.ko.md#자신의-키-사용)를 참고하십시오.
 
 ## 역할과 태그
 
@@ -328,7 +328,7 @@ octomind config --show
 ```
 
 **export한 자격 증명이 왜 다른 값에 밀리나요?** 로드 순서는 셸 환경, 사용자 `<data-dir>/config/.env`, 작업 디렉터리
-`.env`이며 뒤 파일이 앞의 값을 덮어씁니다. 예는 [AI 제공업체](04-providers.ko.md#environment-file-precedence)를
+`.env`이며 뒤 파일이 앞의 값을 덮어씁니다. 예는 [AI 제공업체](04-providers.ko.md#환경-파일-우선순위)를
 참고하십시오.
 
 ## 함께 보기

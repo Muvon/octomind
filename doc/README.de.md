@@ -37,7 +37,7 @@ OCTOMIND_DATA_DIR="$PWD/.octomind-data" octomind config --show
 ```
 
 Wie Dateien zusammengeführt und Werte überschrieben werden, steht unter [Konfiguration](usage/03-configuration.de.md); wie du
-Anbieter-Zugangsdaten selbst hinterlegst, unter [KI-Anbieter](usage/04-providers.de.md#bring-your-own-keys).
+Anbieter-Zugangsdaten selbst hinterlegst, unter [KI-Anbieter](usage/04-providers.de.md#eigene-schlüssel-mitbringen).
 
 ## Betreiben
 

@@ -138,7 +138,7 @@ printf 'Fix the login bug: valid credentials return 401.\n' \
 > **工作流步骤提示词解析三类 `{{var}}`：**`{{input}}`（stdin）、任意之前步骤的 `{{step_name}}` 输出，以及内置占位符
 > （`{{DATE}}`、`{{CWD}}`、`{{GIT_STATUS}}` 等）。预检（`src/workflow/validate.rs`，`--dry-run` 下也会运行）
 > 会在工作流运行前拒绝**任何其他** `{{var}}`。你还可以用 `<context>path</context>` /
-> `<context>path:start:end</context>` 块内联文件内容。见[工作流 → 变量替换](../usage/09-workflows.zh-cn.md#variable-substitution)。
+> `<context>path:start:end</context>` 块内联文件内容。见[工作流 → 变量替换](../usage/09-workflows.zh-cn.md#变量替换)。
 
 ## 添加有上限的验证循环
 
@@ -205,10 +205,10 @@ continue 会话的行为如下：
 
 continue 会话名称的复用**仅限一次 `octomind workflow` 调用之内**——自动生成的会话名
 （`wf-<workflow>-<step>-<uuid>`）每次运行都重新生成；其持久化历史不会自动删除。
-这一行为的完整说明见[工作流 → 会话模式](../usage/09-workflows.zh-cn.md#session-modes)。
+这一行为的完整说明见[工作流 → 会话模式](../usage/09-workflows.zh-cn.md#会话模式)。
 
 达到 `max_iterations` 仍未匹配时，会发出警告，并带着最后的输出继续执行 `execute`。这是一个有上限的细化循环，
-不是强制的审批关卡。当实现必须取决于某个结论时，使用[条件或图路由](../usage/09-workflows.zh-cn.md#step-types)。
+不是强制的审批关卡。当实现必须取决于某个结论时，使用[条件或图路由](../usage/09-workflows.zh-cn.md#步骤类型)。
 
 ## 常见问题
 

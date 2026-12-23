@@ -29,7 +29,7 @@ octomind config --validate
 OCTOMIND_DATA_DIR="$PWD/.octomind-data" octomind config --show
 ```
 
-关于配置文件的合并和覆盖，请参阅[配置](usage/03-configuration.zh-cn.md)；如果要自己提供提供商凭据，请参阅 [AI 提供商](usage/04-providers.zh-cn.md#bring-your-own-keys)。
+关于配置文件的合并和覆盖，请参阅[配置](usage/03-configuration.zh-cn.md)；如果要自己提供提供商凭据，请参阅 [AI 提供商](usage/04-providers.zh-cn.md#自带密钥)。
 
 ## 运行
 

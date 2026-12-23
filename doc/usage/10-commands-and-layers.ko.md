@@ -11,7 +11,7 @@ Octomind에 커스텀 명령, ACP 서브에이전트, 프롬프트 템플릿을 
 /run reduce
 ```
 
-Unix에서는 [설정 다시 로드](03-configuration.ko.md#reload-a-running-process-unix)로 기존 역할을 대상으로 하는 명령을 로드할
+Unix에서는 [설정 다시 로드](03-configuration.ko.md#실행-중인-프로세스-다시-로드unix)로 기존 역할을 대상으로 하는 명령을 로드할
 수 있습니다. 변경이 아래의 `analysis` 같은 `[[roles]]` 항목을 추가하면 다시 로드 전체를 거부하므로 Octomind를
 재시작하십시오. 새로 실행하면 다음과 같습니다.
 
@@ -37,7 +37,7 @@ octomind run assistant
 
 `octomind acp <role>`로 쓴 명령은 세션 자체 프로세스 안에서 실행하므로 따로 시작하는 것이 없습니다. 다른 프로그램은 자식
 프로세스로 시작하며 stdio로 ACP 통신을 해야 합니다. `octomind acp`도 자체 프로세스를 받는 경우는
-[에이전트 위임](../integration/02-acp-protocol.ko.md#agent-delegation)에 나열했습니다.
+[에이전트 위임](../integration/02-acp-protocol.ko.md#에이전트-위임)에 나열했습니다.
 
 ### 설정
 

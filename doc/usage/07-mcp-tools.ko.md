@@ -26,7 +26,7 @@ Octomind는 내장 MCP 서버 세 개(`core`, `orchestration`, `runtime`)와 프
 
 | 서버 | 타입 | 설명 |
 |--------|------|-------------|
-| `core` | builtin | 세션 메모리 조회(어텐션이나 거버넌스를 켜면 `recall`, 권한 있는 tap 자식에는 `context`)와 `code`(외부 도구를 호출하는 스크립트. [아래](#calling-external-tools-from-scripts-code-tool) 참고) |
+| `core` | builtin | 세션 메모리 조회(어텐션이나 거버넌스를 켜면 `recall`, 권한 있는 tap 자식에는 `context`)와 `code`(외부 도구를 호출하는 스크립트. [아래](#스크립트에서-외부-도구-호출code-도구) 참고) |
 | `orchestration` | builtin | 위임(`tap`), 예약 메시지/도구 호출(`schedule`), 이벤트 스트림(`monitor`) |
 | `runtime` | builtin | 하네스 재설정: MCP 서버 등록, 스킬 로드, 기능 |
 | `local` | builtin | `<workdir>/.agents/tools/`에서 자동 검색하는 프로젝트 로컬 shebang 스크립트 도구. [로컬 도구](17-local-tools.ko.md) 참고. |
@@ -86,7 +86,7 @@ tools = []
 ```
 
 도구 호출에서 `timeout_seconds`는 총 실행 한도가 아니라 유휴 기한입니다. MCP 진행 알림마다 초기화합니다. 호출은 여전히
-이 값의 20배인 절대 상한에 묶입니다. 호출에 대한 서버의 질문([서버 질문](#server-questions-elicitation) 참고)에 답하는
+이 값의 20배인 절대 상한에 묶입니다. 호출에 대한 서버의 질문([서버 질문](#서버-질문elicitation) 참고)에 답하는
 동안에는 두 기한이 모두 유지됩니다. 질문이 닫히면 유휴 기한이 다시 시작하고, 절대 상한은 열려 있던 시간만큼 뒤로
 밀립니다. 시간 초과 후에는 완료 여부와 부수 효과를 알 수 없을 수 있으므로 재시도 전에 상태를 확인하십시오. 본질적으로
 오래 걸리는 작업에는 더 좁은 작업, 백그라운드/monitor 워크플로, MCP task를 권장합니다.
@@ -244,7 +244,7 @@ tap으로 설치한 에이전트(예: `developer`)에게 작업을 위임합니�
 | `create` | 현재 세션의 비공개 전문가를 정의하고 태그 `<namespace>:<name>`을 반환. 기본 tap 역할은 자기 네임스페이스에, 로컬 설정 역할은 `personal` 네임스페이스에 만듦. 변형, 사본, 읽기 전용 실행은 역할을 만들거나 저장·삭제할 수 없음. 세션에서 같은 이름을 다시 만들면 정의를 대체. |
 | `persist` | 이 세션에서 만든 역할을 승인 프롬프트 없이 personal tap에 저장(`mcp persist`와 동일). `create`가 반환한 태그를 `role`로 넘김. 다시 저장하면 이전 저장을 덮어씀. 이후 세션은 저장한 역할을 찾아 `run`이 매칭하고 `role`로 지정 가능. 다른 tap이 그 태그를 제공하거나, 태그가 별칭이거나, personal tap에 직접 둔 파일이 그 이름이면 거부. |
 | `unpersist` | `persist`로 저장한 역할을 personal tap에서 삭제. 태그를 `role`로 넘김. 호출자 네임스페이스의 역할만 삭제할 수 있고, 직접 둔 파일은 그대로. |
-| `run` | `prompt`를 에이전트에 매칭해 백그라운드로 시작(또는 `session`으로 실행 재개, 매칭 없이 원래 역할 재사용). `role`이 있으면 매칭 없이 그 에이전트 시작. `{id, role, title, workdir, message}`를 즉시 반환하고 답은 나중에 주입. 매칭이 없으면 아무것도 시작하지 않고 가장 가까운 것을 나열하는 오류 반환. [에이전트 매칭](#agent-matching) 참고. 이전 턴을 실행 중인 실행 재개는 busy 오류로 거부하며, 실행 중 후속은 `send`로 대기열에 넣음. |
+| `run` | `prompt`를 에이전트에 매칭해 백그라운드로 시작(또는 `session`으로 실행 재개, 매칭 없이 원래 역할 재사용). `role`이 있으면 매칭 없이 그 에이전트 시작. `{id, role, title, workdir, message}`를 즉시 반환하고 답은 나중에 주입. 매칭이 없으면 아무것도 시작하지 않고 가장 가까운 것을 나열하는 오류 반환. [에이전트 매칭](#에이전트-매칭) 참고. 이전 턴을 실행 중인 실행 재개는 busy 오류로 거부하며, 실행 중 후속은 `send`로 대기열에 넣음. |
 | `send` | 이 세션이 소유한 실행 중 에이전트에 사용자 프롬프트를 대기열에 넣음. 즉시 반환. 자식은 대화와 현재 작업을 유지하며 이후 턴에 순서대로 처리. 비어 있지 않은 `session`과 `prompt` 필요. 끝난 실행은 `run`으로 재개해야 하고 워크플로는 프롬프트를 받지 않음. 대기열이 가득 찼거나 실행이 입력을 닫는 중이면 오류. |
 | `list` | 이 세션의 모든 실행 표시: id, role, workdir, 상태(`running` / `done` / `failed` / `cancelled`), 시작 시각. |
 | `stop` | 실행 중 역할을 id로 취소. watch 채널 신호를 보내며 실행은 다음 체크포인트에서 중단. |
@@ -297,7 +297,7 @@ outside what you can do.`를 받습니다.
 octomind run developer
 ```
 
-다른 orchestration 도구는 [`schedule`](#schedule-tool-scheduled-messages-and-tool-calls)과 `monitor`입니다.
+다른 orchestration 도구는 [`schedule`](#schedule-도구-예약-메시지와-도구-호출)과 `monitor`입니다.
 `monitor`는 이벤트 스트림 명령을 실행하고, 출력 주입을 제한·병합하며, `/status monitors`로 확인합니다.
 
 예약(`schedule1-2`), 모니터(`monitor2`), 승인한 스킬 매니페스트(`manifest3`)는 세션 안에서 이름을 갖습니다. 저장된
@@ -539,7 +539,7 @@ OCTOMIND_SKILLS=code-review octomind run
 **자동 활성화.** 사용자 메시지가 기능의 직접 작성한 트리거와 강하게 일치하면 각 API 호출 전에 기능이 자동 활성화됩니다(로컬
 임베딩 의미 일치, 루프에 LLM 없음). 유사도 임계값 0.68, 동점 기권 여유 0.05를 쓰고 상위 3개 트리거 점수를 고려하며,
 `mcp.code_mode = false`일 때만 LRU 축출 정책(소프트 상한 4)으로 활성 집합을 제한합니다. 전체 알고리즘은
-[토큰 효율](16-token-efficiency.ko.md#deterministic-auto-activation)을 참고하십시오. code mode에서는 일치한 기능의
+[토큰 효율](16-token-efficiency.ko.md#결정적-자동-활성화)을 참고하십시오. code mode에서는 일치한 기능의
 도구를 역할의 설정 외부 서버에서 이미 호출할 수 있으면 활성화를 건너뜁니다. 스크립트에서 그 도구를 호출하십시오. 비활성
 기능 표시는 도구를 쓸 수 없다는 뜻이 아닙니다.
 
@@ -600,7 +600,7 @@ second line` });
 - `await server.tool({...})`는 도구의 텍스트 출력을 돌려줍니다. MCP `outputSchema`를 선언한 도구는 대신 그
   스키마 타입의 구조화 결과를 돌려주며 목록은 `->` 뒤에 타입을 보여 줍니다. 실패한 도구는 `Error`를 던지고, 출력
   스키마를 선언했는데 구조화 결과를 반환하지 않는 도구도 그렇습니다. 서버가 아직 백그라운드에서 실행 중인 그런 도구의
-  호출은 값이 없으므로 job을 지목하는 오류를 던집니다([장시간 도구 호출](#long-running-tool-calls) 참고). `help`는 스키마가
+  호출은 값이 없으므로 job을 지목하는 오류를 던집니다([장시간 도구 호출](#장시간-도구-호출) 참고). `help`는 스키마가
   설명하는 결과 필드를 나열합니다.
 - 마지막 식이나 `return`의 값이 결과입니다. `print(...)`는 줄을 추가합니다. 텍스트는 그대로, 다른 값은 JSON으로
   보여 주되 예외가 하나 있습니다. 하나 이상이 여러 줄인 텍스트 목록(`Promise.all`이 읽은 파일)은 `── 2 of 5 ──`처럼

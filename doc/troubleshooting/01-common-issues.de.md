@@ -102,7 +102,7 @@ octomind config --model octohub:auto
 ```
 
 Zur aktuellen Form des TOML-Profils und den Vererbungsregeln siehe
-[Modellprofil und Anbieterformat](02-migration-guide.de.md#model-profile-and-provider-format).
+[Modellprofil und Anbieterformat](02-migration-guide.de.md#modellprofil-und-anbieterformat).
 
 ## Konfiguration
 
@@ -131,7 +131,7 @@ octomind config --show
 ```
 
 Unter Linux/macOS ist der Standard `~/.local/share/octomind/config/config.toml`. Windows und Überschreibungen des Datenordners stehen unter
-[Pfade und Logs](#paths-and-logs). Die Pfadüberschrift in `config --show` zeigt immer den Standard des Datenordners; sie bestätigt kein eigenes
+[Pfade und Logs](#pfade-und-logs). Die Pfadüberschrift in `config --show` zeigt immer den Standard des Datenordners; sie bestätigt kein eigenes
 `OCTOMIND_CONFIG_PATH`. Um eine eigene Wahl zu prüfen, setze den Pfad beim Validieren ausdrücklich wie unten.
 
 Octomind führt `config.toml` mit allen anderen `*.toml`-Dateien desselben Verzeichnisses zusammen: zuerst `config.toml`, dann andere alphabetisch,
@@ -215,7 +215,7 @@ Untersuche die MCP-Schicht:
 /mcp validate
 ```
 
-Bei Start- oder Handshake-Fehlern aktiviere vor dem Neustart der Sitzung das [Debug-Logging](#debug-mode).
+Bei Start- oder Handshake-Fehlern aktiviere vor dem Neustart der Sitzung das [Debug-Logging](#debug-modus).
 
 Prüfe bei stdio-Servern, ob der Befehl im PATH liegt (setze das Binary deines Servers ein):
 

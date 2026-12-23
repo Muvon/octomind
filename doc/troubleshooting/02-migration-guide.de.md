@@ -89,7 +89,7 @@ eine Rolle kann das Hauptprofil überschreiben:
 
 Die Migration auf Version `12` benennt `[compression.decision]` in `[compression.model]` und seinen Schlüssel `model` in `name` um. Die darin
 verschachtelten Modelleinstellungen des Supervisors in `[supervisor.model]` verschwanden mit dem Supervisor in Version 32; siehe
-[Referenz zu Version 32](#version-32-supervisor-moved-to-a-plugin). Der migrierte Komprimierungsblock füllt fehlende Parameter aus der Vorlage;
+[Referenz zu Version 32](#version-32-der-supervisor-wurde-zum-plugin). Der migrierte Komprimierungsblock füllt fehlende Parameter aus der Vorlage;
 prüfe diese ausdrücklichen Werte, falls sie Änderungen des Hauptprofils folgen sollten.
 
 Um die Haupteinstellungen zu teilen und nur den Namen des Komprimierungsmodells zu überschreiben, ersetze den Block durch:
@@ -126,7 +126,7 @@ export OPENROUTER_API_KEY="your-provider-issued-key"
 ```
 
 Werte im Projekt-`.env` überschreiben das nutzerweite, das die Prozessumgebung überschreibt. Gewinnt ein alter Schlüssel weiter, siehe
-[Häufige Probleme](01-common-issues.de.md#key-not-found).
+[Häufige Probleme](01-common-issues.de.md#schlüssel-nicht-gefunden).
 
 ## Rollenkonfiguration
 
@@ -244,7 +244,7 @@ Nutze in `auto_bind` den exakten Rollennamen; für die lokale Rolle oben ändere
 eine Platzhalter-Freigabe, wenn die Erlaubnisliste der Rolle nicht leer ist.
 
 Der TOML-Servertyp ist `"stdio"`, nie `"stdin"`. Die Upgrade-Kette schreibt keine Servertypen um und ersetzt keine eingebauten
-Dateisystem-Deklarationen. Zur statischen Rollenverdrahtung siehe [Häufige Probleme](01-common-issues.de.md#tool-not-found).
+Dateisystem-Deklarationen. Zur statischen Rollenverdrahtung siehe [Häufige Probleme](01-common-issues.de.md#tool-nicht-gefunden).
 
 ## Befehlskonfiguration
 

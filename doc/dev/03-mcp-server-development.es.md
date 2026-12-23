@@ -82,7 +82,7 @@ pub fn get_all_functions() -> Vec<McpFunction> {
 ```
 
 Si tu lista de funciones depende de la configuración, recibe `&Config` directamente como se muestra en [Funciones que dependen
-de la configuración](#config-dependent-functions).
+de la configuración](#funciones-que-dependen-de-la-configuración).
 
 ### 3. Registra el listado, el enrutado y el mapa de herramientas
 

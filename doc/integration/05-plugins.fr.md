@@ -31,10 +31,10 @@ Ce que montre le diagramme :
 
 - Octomind démarre un plugin `stdio` comme processus enfant et lui parle par son entrée et sa sortie standard, un objet JSON par ligne. Octomind envoie des requêtes et le plugin envoie des réponses.
 - L’entrée d’une nouvelle configuration, `besydr connect`, est un tel processus enfant. Il ne lit pas le protocole. Il se connecte au serveur Besydr partagé sur un socket local, démarre ce serveur quand personne n’écoute, et copie les lignes entre Octomind et le serveur dans les deux sens. Le serveur continue de tourner après la fin de ce processus Octomind et sert aussi d’autres processus Octomind.
-- Un plugin `socket` est joint par un socket local et démarré par Octomind seulement quand rien n’y répond. Un plugin `http` reçoit chaque message en POST sur une URL. Les deux sont absents du diagramme. Voir [Types de connexion](#connection-types).
+- Un plugin `socket` est joint par un socket local et démarré par Octomind seulement quand rien n’y répond. Un plugin `http` reçoit chaque message en POST sur une URL. Les deux sont absents du diagramme. Voir [Types de connexion](#types-de-connexion).
 - Avec plusieurs plugins, l’hôte les interroge l’un après l’autre, dans l’ordre de la liste `plugins`.
 
-Le diagramme suivant suit un tour, du prompt de l’utilisateur à la réponse finale. Chaque flèche vers le plugin est un événement, et chaque flèche en pointillés en retour est sa réponse, qui contient des effets. Le texte de chaque réponse donne des exemples ; la liste complète par événement est dans [Événements](#events).
+Le diagramme suivant suit un tour, du prompt de l’utilisateur à la réponse finale. Chaque flèche vers le plugin est un événement, et chaque flèche en pointillés en retour est sa réponse, qui contient des effets. Le texte de chaque réponse donne des exemples ; la liste complète par événement est dans [Événements](#événements).
 
 ```mermaid
 sequenceDiagram
@@ -102,8 +102,8 @@ args = []
 | `headers` | table | `{}` | En-têtes de requête supplémentaires pour `http`. Les valeurs peuvent contenir `{{ENV:KEY}}`. |
 | `enabled` | bool | `true` | `false` garde l’entrée dans le fichier sans la démarrer. |
 | `roles` | liste de chaînes | `[]` | Rôles auxquels le plugin s’applique. Vide signifie tous. Une entrée correspond exactement au tag de l’agent en cours, ou nomme son espace de noms, `developer` couvre donc aussi `developer:acme`. |
-| `timeout_seconds` | entier | aucun | Secondes, de 1 à 3600. C’est le temps qu’obtient `initialize` et le maximum pour tout autre événement. Voir [Limites de temps](#time-limits). |
-| `install_manifest` | chaîne | aucun | URL `https://` d’une version signée. Voir [Téléchargement à la première utilisation](#first-use-download). |
+| `timeout_seconds` | entier | aucun | Secondes, de 1 à 3600. C’est le temps qu’obtient `initialize` et le maximum pour tout autre événement. Voir [Limites de temps](#limites-de-temps). |
+| `install_manifest` | chaîne | aucun | URL `https://` d’une version signée. Voir [Téléchargement à la première utilisation](#téléchargement-à-la-première-utilisation). |
 | `install_key` | chaîne | aucun | Base64 de la clé publique Ed25519 de 32 octets avec laquelle la version doit être signée. Obligatoire avec `install_manifest`, et valide seulement avec lui. |
 
 `{{ENV:KEY}}` dans `command`, `args` et les valeurs d’en-têtes est remplacé par la variable d’environnement. Si l’une est absente ou vide,
@@ -134,7 +134,7 @@ Détails qui comptent pour écrire le programme :
 
 ### L’entrée d’une nouvelle configuration
 
-Une nouvelle configuration liste Besydr comme entrée `stdio` avec `command = "besydr"` et `args = ["connect"]`, plus `install_manifest` et `install_key` pour le téléchargement à la première utilisation. Il n’existe pas de type de connexion nommé `connect` : `besydr connect` est un programme qu’Octomind démarre comme tout autre plugin `stdio`. Voir [Comment ça marche](#how-it-works).
+Une nouvelle configuration liste Besydr comme entrée `stdio` avec `command = "besydr"` et `args = ["connect"]`, plus `install_manifest` et `install_key` pour le téléchargement à la première utilisation. Il n’existe pas de type de connexion nommé `connect` : `besydr connect` est un programme qu’Octomind démarre comme tout autre plugin `stdio`. Voir [Comment ça marche](#comment-ça-marche).
 
 ### Téléchargement à la première utilisation
 
@@ -203,7 +203,7 @@ trois entrées). Un plugin peut la lire pour savoir ce que l’hôte en face de 
 | `options` | objet | Optionnel. La quantité de données voulue par le plugin. Voir la table plus bas. |
 | `status_fields` | liste | Optionnel. Champs que le plugin ajoute à la ligne de statut de l’agent : `name`, `instruction` (ajoutée au prompt de la ligne de statut), `default` (montré dans le gabarit) et en option `example` (montré dans la ligne d’exemple, `default` s’il manque). La valeur analysée revient dans `status.fields` sous `name`. |
 | `commands` | liste | Optionnel. Commandes slash fournies par le plugin : `name` (sans la barre), `hint` et `description`. Elles arrivent sous l’événement `command`. |
-| `timeouts` | table | Optionnel. Secondes qu’Octomind attend une réponse sans nouvelles du plugin, par nom d’événement. Voir [Limites de temps](#time-limits). |
+| `timeouts` | table | Optionnel. Secondes qu’Octomind attend une réponse sans nouvelles du plugin, par nom d’événement. Voir [Limites de temps](#limites-de-temps). |
 
 Champs de la requête : `protocol` (entier), `host` (`name` et `version`) et `events` (nom d’événement vers liste de noms
 d’effets).
@@ -244,7 +244,7 @@ Options, toutes facultatives. Sans option, l’hôte envoie le défaut simple.
 | `plan_error` | chaîne, optionnel | L’hôte n’a pas pu appliquer le dernier effet `plan`. Voici la raison. |
 | `tools` | liste, optionnel | Les outils de la session. Toujours présent sur `session.start` ; ensuite seulement quand la liste a changé depuis l’événement précédent auquel ce plugin a répondu. Chaque outil a `name`, `server`, `description`, `parameters` (schéma JSON) et en option `read_only`. |
 | `active_skills` | liste de chaînes | Noms des compétences actives maintenant. Envoyé quand non vide. |
-| `files` | liste | Textes des fichiers que le plugin a demandés avec `read`. Voir [Lecture de fichiers](#file-reads). |
+| `files` | liste | Textes des fichiers que le plugin a demandés avec `read`. Voir [Lecture de fichiers](#lecture-de-fichiers). |
 | `judged` | table | Combien de jugements de ce plugin ont changé ce qu’a fait l’hôte depuis l’événement précédent, par `purpose`. Envoyé quand non vide. Voir [judge](#judge). |
 
 Un message a un `role` (`system`, `user`, `assistant` ou `tool`), un `content`, un `timestamp` (secondes depuis l’époque Unix) et
@@ -565,7 +565,7 @@ notification avec `params` `{"id": <n>}`. Elle dit au plugin qu’Octomind n’a
 validé. Sur `http`, il n’y a pas de connexion à prévenir, `cancel` part donc comme un POST au mieux.
 
 `progress` va dans l’autre sens : c’est une notification qu’envoie le plugin, avec `params` `{"id": <n>}`, pendant qu’il travaille encore
-à la requête `n`. Voir [Limites de temps](#time-limits). Sur `http`, il n’y a pas de canal pour elle.
+à la requête `n`. Voir [Limites de temps](#limites-de-temps). Sur `http`, il n’y a pas de canal pour elle.
 
 ## Effets
 
@@ -584,7 +584,7 @@ prolonge alors la précédente, les fournisseurs qui mettent en cache par préfi
 | `notice` | liste de chaînes | Montre chaque entrée à l’utilisateur en avis estompé. Une entrée peut avoir plusieurs lignes. |
 | `register` | `{rules, skill_dirs}` | `rules` est un texte TOML au format de `.agents/guardrails.toml` ; chaque règle a un `id` et un `mode`, `apply` ou `observe` (une correspondance est enregistrée et rien n’est fait). `skill_dirs` est une liste de `{id, path, mode}`. Renvoyer `register` remplace ce que le plugin avait enregistré. |
 | `history` | `true` | Envoie une fois la liste complète des messages en notification `session.history`. Destiné à un plugin qui a perdu son état. |
-| `read` | liste de chemins ou motifs | Lit les fichiers pour l’événement suivant. Voir [Lecture de fichiers](#file-reads). |
+| `read` | liste de chemins ou motifs | Lit les fichiers pour l’événement suivant. Voir [Lecture de fichiers](#lecture-de-fichiers). |
 | `plan` | `{action, ...}` | Modifie le plan de l’hôte. `start` prend `title` et `tasks` ; `advance` prend `summary` ; `revise` prend `reason` et `tasks` ; `finish` prend `summary`. Une tâche est `{title, done_when}`. Si plusieurs plugins envoient un changement de plan pour un même événement, le premier l’emporte et les autres sont ignorés. Si l’hôte ne peut pas appliquer le changement, le plugin apprend la raison dans `plan_error` avec son événement suivant. |
 | `note` | liste de chaînes | Met chaque entrée en file pour le modèle comme retour géré par le système, et l’écrit dans l’historique juste avant la requête suivante au modèle. Dans une note envoyée avec `plan`, `{plan_checklist}` devient la liste de contrôle de l’hôte après le changement. |
 | `result_note` | liste de chaînes | Comme `note`, mais écrite juste après les résultats de la série, avant que l’hôte replie l’historique ou ajoute ses propres rappels. Destiné à un retour qui porte sur ces résultats. |
@@ -597,7 +597,7 @@ prolonge alors la précédente, les fournisseurs qui mettent en cache par préfi
 | `continue` | chaîne | Poursuit le tour avec ce texte comme saisie suivante. |
 | `verified` | bool | Le plugin a vérifié le travail du tour et l’a trouvé complet. L’hôte le transmet à une session parente comme verdict du sous-agent. |
 | `inherit` | tout JSON | Une valeur remise au `session.start` du sous-agent. |
-| `output` | `{text, data, view}` | Le résultat d’une commande. `text` est montré à l’utilisateur ; `data` est un résultat structuré pour les clients qui l’affichent eux-mêmes ; `view` décrit la réponse pour qu’Octomind la dessine dans son style. Voir [La vue de la réponse d’une commande](#the-view-of-a-commands-answer). |
+| `output` | `{text, data, view}` | Le résultat d’une commande. `text` est montré à l’utilisateur ; `data` est un résultat structuré pour les clients qui l’affichent eux-mêmes ; `view` décrit la réponse pour qu’Octomind la dessine dans son style. Voir [La vue de la réponse d’une commande](#la-vue-de-la-réponse-dune-commande). |
 | `rows` | liste de `{label, value}` | Paires libellé et valeur pour `/info`. |
 | `judgements` | table d’id vers `{type, ...}` | Les réponses à un événement `judge`. Voir [judge](#judge). |
 
@@ -705,7 +705,7 @@ listé à la fin.
 
 Après chaque étape, redémarrez Octomind. Un plugin `stdio` est démarré une fois par processus Octomind et garde son code jusqu’à la fin de ce
 processus. Démarrez une session dans un terminal avec `octomind run` ; les avis ne s’affichent que sur un terminal interactif (voir
-[Échecs](#failures)).
+[Échecs](#échecs)).
 
 ### Où regarder quand rien ne se passe
 
@@ -713,7 +713,7 @@ Chaque étape se termine par ses vérifications. Celles-ci valent pour toutes :
 
 - L’erreur standard du plugin va dans le journal de débogage, ligne par ligne, sous `Plugin 'tutorial' stderr: ...`. Activez le journal
   de débogage avec `log_level = "debug"` dans `config.toml` (nécessaire pour voir la négociation) ou avec `/loglevel debug` dans une
-  session en cours. Voir [Mode débogage](../troubleshooting/01-common-issues.fr.md#debug-mode).
+  session en cours. Voir [Mode débogage](../troubleshooting/01-common-issues.fr.md#mode-débogage).
 - Un événement échoué est écrit dans le journal de débogage comme `Plugin 'tutorial' did not answer EVENT: reason`, et affiché en avis
   sur un terminal interactif.
 - Ce programme déclare 5 secondes par événement. Une réponse plus lente est un échec, et Octomind envoie `cancel` pour cette requête.

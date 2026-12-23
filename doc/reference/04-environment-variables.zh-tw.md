@@ -178,7 +178,7 @@ octomind run --model cli:codex/gpt-5
 | `OCTOMIND_PANEL_URL` | 組成登入連結時讀取；把 `/app` 之前的前綴換成設定的控制台網址。未設定，或網址不含 `/app` 時，維持不變。 |
 | `OCTOMIND_MEDIA_ROOT` | 每次解析附件時讀取；WebSocket 伺服器在這個目錄裡尋找唯一一個名稱以 `<id>.` 開頭的附件檔案。預設 `/home/octo/.octomind/media`。詳見 [WebSocket 伺服器](../integration/01-websocket-server.zh-tw.md)。 |
 | `OCTOMIND_SHARE_URL` | 分享或分析時讀取；`/share`（上傳端點）和 `/analyze`（檢視器連結）使用的網頁檢視器基礎網址。預設 `https://octomind.run`。只有指向自架實例或本機開發伺服器時才覆寫。 |
-| `OCTOMIND_TELEMETRY` | 遙測初始化時讀取。設為 `0`／`false`／`off`／`no` 停用本次執行的匿名用量遙測；設為 `log` 會把內容印到標準錯誤而不傳送；設為其他任何值則不論設定如何都強制開啟。未設定時依照設定裡的 `telemetry`（預設開啟）。見[遙測](#telemetry)。 |
+| `OCTOMIND_TELEMETRY` | 遙測初始化時讀取。設為 `0`／`false`／`off`／`no` 停用本次執行的匿名用量遙測；設為 `log` 會把內容印到標準錯誤而不傳送；設為其他任何值則不論設定如何都強制開啟。未設定時依照設定裡的 `telemetry`（預設開啟）。見[遙測](#遙測)。 |
 | `DO_NOT_TRACK` | 跨工具的選擇退出標準（[consoledonottrack.com](https://consoledonottrack.com)）。遙測初始化時讀取。修剪後任何不是空白、`0` 或 `false`（`false` 不分大小寫）的值都會停用遙測，而且它的優先順序**高於** `OCTOMIND_TELEMETRY` 和設定。 |
 | `RUST_LOG` | 追蹤過濾器（標準 `tracing`／`env_logger` 語法，例如 `RUST_LOG=debug` 或 `RUST_LOG=octomind=debug`）。在 CLI 模式（包括 `run --daemon`）初始化日誌時，設定它會開啟標準錯誤的 tracing 訂閱者（未設定時只有彩色記錄巨集，不輸出 tracing）。在 ACP／WebSocket 模式下，它覆寫由 `log_level` 推導、用於各模式除錯記錄檔的過濾器。 |
 
@@ -284,7 +284,7 @@ OPENROUTER_APP_TITLE="My Octomind setup" OPENROUTER_HTTP_REFERER="https://exampl
 
 ## 範本變數
 
-角色提示詞佔位符和 `octomind vars` 記載在[設定參考](03-config-reference.zh-tw.md#template-variables)，它們不是行程環境變數。
+角色提示詞佔位符和 `octomind vars` 記載在[設定參考](03-config-reference.zh-tw.md#範本變數)，它們不是行程環境變數。
 
 ## Webhook 掛鉤環境變數
 

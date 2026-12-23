@@ -36,7 +36,7 @@ OCTOMIND_DATA_DIR="$PWD/.octomind-data" octomind config --show
 ```
 
 Voir [Configuration](usage/03-configuration.fr.md) pour la fusion des fichiers et les surcharges, ou [Fournisseurs
-d’IA](usage/04-providers.fr.md#bring-your-own-keys) pour fournir vos propres identifiants de fournisseur.
+d’IA](usage/04-providers.fr.md#apporter-vos-propres-clés) pour fournir vos propres identifiants de fournisseur.
 
 ## Exploiter
 

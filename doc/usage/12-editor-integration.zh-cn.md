@@ -254,7 +254,7 @@ ACP 智能体目前在会话中声明 **26 个命令名**。发送时名称**不
 
 ## 角色工具选择
 
-所选角色决定请求哪些 MCP 服务器以及如何过滤工具；这只是配置，并不是独立的安全边界。用 `[[roles]]` 和确切的 `name` 值定义本地角色。配置方法见 [角色](06-roles.zh-cn.md)，进程层面的限制见 [配置参考](../reference/03-config-reference.zh-cn.md#root-level-settings)。
+所选角色决定请求哪些 MCP 服务器以及如何过滤工具；这只是配置，并不是独立的安全边界。用 `[[roles]]` 和确切的 `name` 值定义本地角色。配置方法见 [角色](06-roles.zh-cn.md)，进程层面的限制见 [配置参考](../reference/03-config-reference.zh-cn.md#根级设置)。
 
 ## 故障排查
 

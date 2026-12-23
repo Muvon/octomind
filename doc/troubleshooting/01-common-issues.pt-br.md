@@ -105,7 +105,7 @@ octomind config --model octohub:auto
 ```
 
 Para o formato atual do perfil em TOML e as regras de herança, veja
-[Perfil de modelo e formato de provedor](02-migration-guide.pt-br.md#model-profile-and-provider-format).
+[Perfil de modelo e formato de provedor](02-migration-guide.pt-br.md#perfil-de-modelo-e-formato-de-provedor).
 
 ## Configuração
 
@@ -134,7 +134,7 @@ octomind config --show
 ```
 
 No Linux/macOS, o padrão é `~/.local/share/octomind/config/config.toml`.
-Veja [Caminhos e logs](#paths-and-logs) para o Windows e as sobrescritas da raiz de dados.
+Veja [Caminhos e logs](#caminhos-e-logs) para o Windows e as sobrescritas da raiz de dados.
 O cabeçalho de caminho em `config --show` sempre mostra o padrão da raiz de dados; ele não confirma um
 `OCTOMIND_CONFIG_PATH` personalizado. Para verificar uma escolha personalizada, defina o caminho explicitamente ao validá-lo, como abaixo.
 
@@ -222,7 +222,7 @@ Inspecione a camada MCP:
 /mcp validate
 ```
 
-Em erros de inicialização/handshake, ative o [log de debug](#debug-mode) antes de reiniciar a sessão.
+Em erros de inicialização/handshake, ative o [log de debug](#modo-debug) antes de reiniciar a sessão.
 
 Em servidores stdio, confira se o comando está no PATH (coloque o binário
 do seu servidor):

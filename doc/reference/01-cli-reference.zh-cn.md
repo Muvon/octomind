@@ -50,7 +50,7 @@ octomind run -c max_identical_rounds=0 -c log_level=debug
 在 Unix 上，确认运行中的进程是 Octomind 0.80.2 或更高版本；更旧版本可能在收到 SIGHUP 时终止。
 保存配置后，对运行中的 `octomind run`、`octomind acp` 或 `octomind server` 执行 `kill -HUP <pid>`。
 同一进程继续运行，进行中的回合保持原配置。已接受的改动适用于新会话和下一回合；被拒绝的改动保留上次接受的配置。Windows 不支持该信号。
-需要重启的设置见[配置重载](../usage/03-configuration.zh-cn.md#reload-a-running-process-unix)。
+需要重启的设置见[配置重载](../usage/03-configuration.zh-cn.md#重新加载正在运行的进程unix)。
 
 ### TAG 解析
 
@@ -62,7 +62,7 @@ octomind run -c max_identical_rounds=0 -c log_level=debug
   `role` 参数只能指向 tap 智能体，因此在那里配置角色永远不会优先。
 - **变体** `<namespace>:<variant>`（如 `acme:reviewer`）— 私有 tap 的 `agents/<namespace>/<variant>.toml`
   文件。`<namespace>:default` 即基础智能体 `<namespace>`。如果任何 tap 都没有某个变体，就会报错，并列出该命名空间下的智能体。
-  变体是例外；专长应做成技能（[技能还是变体](../integration/04-tap-system.zh-cn.md#skill-or-variant)）。
+  变体是例外；专长应做成技能（[技能还是变体](../integration/04-tap-system.zh-cn.md#技能还是变体)）。
 - 省略 — 使用配置中的 `default` 标签。
 
 模型解析优先级从高到低：显式运行时覆盖 > 角色配置档 > tap 名称映射 > 必需的主 `[model]`。
@@ -112,7 +112,7 @@ octomind run -m 'chatgpt:<model>'
 ```
 
 加上 `--force` 可以重新登录，加上 `--no-browser` 则只打印授权 URL 而不打开浏览器。关于 `chatgpt:` 前缀，请参见
-[提供商参考](../usage/04-providers.zh-cn.md#provider-reference)。
+[提供商参考](../usage/04-providers.zh-cn.md#提供商参考)。
 
 ## `octomind config [OPTIONS]`
 
@@ -211,7 +211,7 @@ octomind config --list-themes
 | `--model MODEL` | `-m` | 覆盖模型（`provider:model` 格式） |
 | `--readonly` | | 启动只读会话：只有 MCP `readOnlyHint` 注解为 true 的工具才会提供给模型并允许运行。没有该提示的工具视为可修改数据；shell 执行器声明了 `readOnlyHint: false`，所以会话中没有 shell。会话不能委派任务，`/run` 和 `/workflow` 会被拒绝。该模式在整个会话期间有效，恢复会话时无论是否带此标志都会沿用；如果在恢复一个可写会话时加上 `--readonly`，该会话从此变为只读。在代码模式下，工具目录只列出只读工具。此限制只针对模型可调用的工具；你自己配置的脚本（技能的 `validate` 脚本、护栏脚本、钩子）仍会运行。 |
 | `--daemon` | | 为注入消息保持会话存活。无界面使用时配 `--format jsonl`；TTY 使用时仍可交互。 |
-| `--sandbox` | | 把文件系统写入限制在工作目录。见[沙箱](#sandbox)。 |
+| `--sandbox` | | 把文件系统写入限制在工作目录。见[沙箱](#沙箱)。 |
 | `--hook NAME` | | 按名称启用 webhook 钩子（定义于 `[[hooks]]` 配置）。可重复。见[守护进程与钩子](../integration/03-daemon-and-hooks.zh-cn.md)。 |
 | `--schema PATH` | | JSON Schema **对象**文件路径。约束模型输出与之匹配（结构化输出）。解析出的模型必须支持结构化输出，否则运行会立即失败。见下文说明。 |
 
@@ -270,7 +270,7 @@ echo "List the top 3 TODOs" | octomind run developer --format jsonl --schema con
 | `TAG` | | 角色名或 tap 智能体名 |
 | `--host HOST` | | 绑定地址（默认 `127.0.0.1`） |
 | `--port PORT` | `-p` | 端口（默认 `8080`） |
-| `--sandbox` | | 把文件系统写入限制在工作目录。见[沙箱](#sandbox)。 |
+| `--sandbox` | | 把文件系统写入限制在工作目录。见[沙箱](#沙箱)。 |
 | `--allow-origin ORIGIN` | | 允许某浏览器 `Origin` 头；可重复。未列出的来源会被拒绝；不发送 `Origin` 的原生客户端则无需添加条目。 |
 
 **示例：**
@@ -295,7 +295,7 @@ octomind server --allow-origin http://localhost:3000
 | `--resume-recent` | | 恢复最近的会话 |
 | `--model MODEL` | `-m` | 覆盖模型（`provider:model` 格式） |
 | `--effort LEVEL` | | 覆盖推理强度：`none`、`low`、`medium`、`high`、`xhigh` 或 `max`。不指定时，会话使用角色配置的级别。恢复会话时如果不带此标志，则保持启动时的级别。 |
-| `--sandbox` | | 把文件系统写入限制在工作目录。见[沙箱](#sandbox)。 |
+| `--sandbox` | | 把文件系统写入限制在工作目录。见[沙箱](#沙箱)。 |
 
 **示例：**
 

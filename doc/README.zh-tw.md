@@ -29,7 +29,7 @@ octomind config --validate
 OCTOMIND_DATA_DIR="$PWD/.octomind-data" octomind config --show
 ```
 
-檔案合併和覆寫見[設定](usage/03-configuration.zh-tw.md)，要自行提供供應商憑證見 [AI 供應商](usage/04-providers.zh-tw.md#bring-your-own-keys)。
+檔案合併和覆寫見[設定](usage/03-configuration.zh-tw.md)，要自行提供供應商憑證見 [AI 供應商](usage/04-providers.zh-tw.md#使用你自己的金鑰)。
 
 ## 操作
 

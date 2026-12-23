@@ -22,7 +22,7 @@ printf '%s\n' 'The deployment succeeded. Two checks remain.' | octomind workflow
 
 実際の実行は進捗と応答をstderrに表示します。構造化されたstdoutには`--format jsonl`を使います。指定しないとstdoutは空です。`--dry-run`はstdinを読まず、ステップも起動せずに計画を表示します。
 
-セッション内の入力の前処理は[ガードレール](18-guardrails.ja.md#pipe-guardrail-pre-model-input-transform)を参照してください。
+セッション内の入力の前処理は[ガードレール](18-guardrails.ja.md#pipeガードレールモデル前の入力変換)を参照してください。
 
 ## 考え方
 
@@ -57,7 +57,7 @@ octomind workflow myflow.toml --dry-run
 
 - 選んだローカルファイルや取得したtapのワークフローは、stdinを読む前にTOMLとして解析し検証します。そのため`--dry-run`はstdinを読みません。tapのワークフローはさらに公開のtapロールに限定し、ローカルファイルは限定しません。
 - 実際の実行にはstdinが必要です(`--dry-run`は不要)。ターミナルのstdin(パイプなし)も、空のパイプ(前後の空白を除くと空)も、同じエラー`workflow requires input via stdin`で失敗します。
-- stderrは、各ステップのアシスタントのメッセージ(`enable_markdown_rendering`がオンならmarkdownとして描画)、進捗の行、ステップごとの統計、警告、最後の合計という人向けの表示を受け取ります。**stdoutは既定で空**です。stdoutに機械可読の結果を出すには`--format jsonl`(ステップごとの`assistant`と最後の`cost`イベント。[機械可読の出力](#machine-readable-output-jsonl-format)を参照)、計画の表示には`--dry-run`を渡します。
+- stderrは、各ステップのアシスタントのメッセージ(`enable_markdown_rendering`がオンならmarkdownとして描画)、進捗の行、ステップごとの統計、警告、最後の合計という人向けの表示を受け取ります。**stdoutは既定で空**です。stdoutに機械可読の結果を出すには`--format jsonl`(ステップごとの`assistant`と最後の`cost`イベント。[機械可読の出力](#機械可読の出力jsonl形式)を参照)、計画の表示には`--dry-run`を渡します。
 
 ## ファイル形式
 
@@ -213,7 +213,7 @@ to   = "review"
 |--------------------|------------------------------------------------------------------------|
 | `{{input}}`        | stdinの生の内容(前後の空白を除去)                                        |
 | `{{step_name}}`    | 名前で指定した、前に完了したステップの出力全文          |
-| `{{parallel_step}}`| 並列**ブロック**の名前は全サブステップの出力の連結、展開したサブステップの名前はその全レプリカの出力の連結([並列](#parallel-mode-true-enables-concurrency)を参照)。**動的並列ブロック**(`match`あり)では、ブロック名はテンプレート内で項目ごとのループ変数で、ファンアウト完了後は連結したブロック出力になる([動的ファンアウト](#dynamic-fan-out-match)を参照)。 |
+| `{{parallel_step}}`| 並列**ブロック**の名前は全サブステップの出力の連結、展開したサブステップの名前はその全レプリカの出力の連結([並列](#parallelモードtrueで並行実行)を参照)。**動的並列ブロック**(`match`あり)では、ブロック名はテンプレート内で項目ごとのループ変数で、ファンアウト完了後は連結したブロック出力になる([動的ファンアウト](#動的ファンアウトmatch)を参照)。 |
 
 未知の`{{var}}`はこの回では**そのまま**残し、次の回で組み込みとして扱えるようにします。
 
@@ -259,7 +259,7 @@ prompt = "Review in {{CWD}}:\n{{spec}}\n<context>src/main.rs:1:40</context>"
 
 | 項目 | 既定 | 説明 |
 |-------|---------|-------------|
-| `session` | `"fresh"` | セッション再利用の方針([セッションモード](#session-modes)を参照) |
+| `session` | `"fresh"` | セッション再利用の方針([セッションモード](#セッションモード)を参照) |
 | `timeout` | `0` | 子プロセスを終了させるまでの秒数。0はタイムアウトなし |
 | `retries` | `0` | 0以外の終了や空の出力での追加試行 |
 | `model` | _(ロールの既定)_ | このステップのmain用途のモデルを上書き。`provider:model`形式(例：`anthropic:claude-sonnet-4-6`)。子プロセスに`--model`として渡す。指定するなら空にできない。 |
@@ -582,7 +582,7 @@ echo "build a JSON-to-CSV CLI in Rust" | octomind workflow myflow.toml --format 
 2つのセッション側の入口はCLIの実行部(`src/workflow/spawn.rs`)を共有します。どちらも入力をstdinにして`octomind workflow <name> --format jsonl`を起動し、環境を継承し、最後のステップの`assistant`の文章を返します。
 
 - `/workflow`はインストール済みのtapワークフローを一覧し、`/workflow <name> <input…>`は1つを実行して、終了までスラッシュコマンドの経路を止めます。名前より後はすべてそのままの入力です。
-- `tap`ツール：`tap(action="workflow", name="<name>", input="…")`はバックグラウンドのtap実行として動かし、エージェントの返答と同じように結果をセッションのinboxに注入します。名前なしの`tap(action="workflow")`は一覧します。`tap(action="stop", session=<id>)`は実行中のものを終了します。[MCPツール](07-mcp-tools.ja.md#tap-tool-run-agents-from-taps)を参照。
+- `tap`ツール：`tap(action="workflow", name="<name>", input="…")`はバックグラウンドのtap実行として動かし、エージェントの返答と同じように結果をセッションのinboxに注入します。名前なしの`tap(action="workflow")`は一覧します。`tap(action="stop", session=<id>)`は実行中のものを終了します。[MCPツール](07-mcp-tools.ja.md#tapツールtapのエージェントを実行する)を参照。
 
 ここで名前で解決するのはtapのワークフローだけです。ローカルのTOMLパスはCLIだけの機能です。
 

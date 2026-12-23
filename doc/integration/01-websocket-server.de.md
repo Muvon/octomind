@@ -51,7 +51,7 @@ octomind server --host 127.0.0.1 --port 8080 --sandbox
 Unter Unix stelle sicher, dass der laufende Prozess Octomind 0.80.2 oder neuer ist; ältere Versionen können bei SIGHUP enden.
 Sende dann nach dem Speichern der Konfiguration `kill -HUP <pid>` an den Serverprozess. Verbindungen bleiben offen, laufende
 Züge behalten ihre Konfiguration; neue Sitzungen und folgende Züge nutzen die übernommenen Änderungen. Listener-Adresse,
-erlaubte Origins und Verbindungs-Token brauchen weiter einen Neustart. Siehe [Konfiguration neu laden](../usage/03-configuration.de.md#reload-a-running-process-unix).
+erlaubte Origins und Verbindungs-Token brauchen weiter einen Neustart. Siehe [Konfiguration neu laden](../usage/03-configuration.de.md#einen-laufenden-prozess-neu-laden-unix).
 
 ## Authentifizierung
 
@@ -166,7 +166,7 @@ Fortsetzen behält es. Eine fortgesetzte Sitzung behält die Rolle, unter der si
 dem Befehl `role`. Eine nicht auflösbare Rolle liefert `error` und legt nichts an.
 
 `resume` ist optional: `{"stream": "<id>", "after": <stream_seq>}` von einem Client, der die Ausgabe dieser Sitzung gelesen und
-die Verbindung verloren hat. Siehe [Stream-Position und Fortsetzen](#stream-position-and-resume).
+die Verbindung verloren hat. Siehe [Stream-Position und Fortsetzen](#stream-position-und-fortsetzen).
 
 `capabilities` ist optional: was dieser Client umsetzt. Sende es bei jedem Bind.
 
@@ -287,7 +287,7 @@ folgende Nutzernachricht:
 {"type":"command","session_id":"my-session","command":"done","args":["Summarize the remaining work"]}
 ```
 
-**Observe** — die Verbindung zum Nur-Lese-Beobachter jeder Sitzung auf dem Server machen (siehe [Beobachter-Verbindungen](#observer-connections)):
+**Observe** — die Verbindung zum Nur-Lese-Beobachter jeder Sitzung auf dem Server machen (siehe [Beobachter-Verbindungen](#beobachter-verbindungen)):
 
 ```json
 {"type": "observe", "sessions": [{"session_id": "my-session", "stream": "3f9a0c6e2b7d41e8a5c09d6f1b2e7a34", "after": 41}]}
@@ -320,7 +320,7 @@ seinen Befehlsstatus vor dem folgenden KI-Zug, warte also auch auf dessen `cost`
 gleichzeitige Arbeit an verschiedenen Sitzungen eigene Verbindungen.
 
 Ein Zug hängt nicht von der Verbindung ab, die ihn gestartet hat. Trennt sich dieser Client, läuft der Zug weiter, und seine Frames
-werden für den nächsten Bind der Sitzung gehalten (siehe [Stream-Position und Fortsetzen](#stream-position-and-resume)); bis er
+werden für den nächsten Bind der Sitzung gehalten (siehe [Stream-Position und Fortsetzen](#stream-position-und-fortsetzen)); bis er
 endet, bekommen andere Frames für die Sitzung den busy-Fehler. Die Ausgabe einer Sitzung gehört jeweils einer Verbindung: der, deren
 `message` oder `command` den aktuellen Zug gestartet hat, sofern kein späterer Bind sie übernommen hat (siehe `resume` oben).
 Hintergrundzüge (Zeitpläne, delegierte Ergebnisse) strömen an diesen Besitzer oder werden nur gehalten, wenn keine Verbindung die
@@ -364,7 +364,7 @@ Das `ack` eines `session`-Frames trägt zusätzlich `capabilities`, was bei ande
   (`copy`, `reply`, `clear`, `new`, `image`, `video`, `analyze`, `exit`), sind ausgelassen. Die Liste folgt der Konfiguration, unter der
   die Sitzung läuft, lies sie also aus jedem Bind-Ack. Ohne die Fähigkeit hat das Ack keine `commands`.
 - `observe_v1` — der Server akzeptiert ein `observe`-Frame und macht die Verbindung zum Nur-Lese-Beobachter (siehe
-  [Beobachter-Verbindungen](#observer-connections)). Es steht auch im `observing`-Frame.
+  [Beobachter-Verbindungen](#beobachter-verbindungen)). Es steht auch im `observing`-Frame.
 
 ```json
 {"type":"ack","message_type":"session","session_id":"my-session","status":"received","capabilities":["…","commands_v1"],"commands":[{"name":"help","description":"Show this help message"},{"name":"model","description":"View or change current AI model","hint":"[provider:model]"}],"stream":"3f9a0c6e2b7d41e8a5c09d6f1b2e7a34","stream_seq":0}
@@ -415,7 +415,7 @@ wiedergegeben, und der Client lädt seinen Zustand aus eigenem Speicher neu. `re
 Ein erfolgreicher KI-Zug kommt als **Stream** von Frames: null oder mehr `thinking`-, `tool_use`-, `tool_result`- und
 `assistant`-Frames, abgeschlossen durch ein letztes `cost`-Frame, das das Ende des Zuges markiert.
 
-Auf einen `code`-Aufruf (Code-Modus, siehe [MCP-Tools](../usage/07-mcp-tools.de.md#calling-external-tools-from-scripts-code-tool))
+Auf einen `code`-Aufruf (Code-Modus, siehe [MCP-Tools](../usage/07-mcp-tools.de.md#externe-tools-aus-skripten-aufrufen-tool-code))
 folgen ein `tool_use`- und ein `tool_result`-Frame für jeden Tool-Aufruf seines Skripts, gesendet beim Start und Ende jedes Aufrufs.
 Ihre `tool_id` ist `<code tool_id>:<n>`, wobei `n` die Aufrufe in der Startreihenfolge des Skripts zählt.
 
@@ -664,7 +664,7 @@ Hintergrund-Agenten, Webhooks, delegierte Ergebnisse). Diese feuern **asynchron 
 `injected`-Frames, gefolgt vom normalen Stream aus `thinking`, `tool_use`, `tool_result`, `assistant` und `cost`. Der Monitor gehört
 zur Sitzung, nicht zu einer Verbindung: ein zeitgesteuerter oder Leerlauf-Zeitplan oder ein delegiertes Ergebnis, das nach der Trennung
 aller Clients eintrifft, läuft trotzdem, und seine Frames gehen auf den Stream der Sitzung. Ein Client, der später mit `resume` bindet,
-liest sie; ein [Beobachter](#observer-connections) erhält sie live. Clients sollten Server-Frames jederzeit behandeln, nicht nur als
+liest sie; ein [Beobachter](#beobachter-verbindungen) erhält sie live. Clients sollten Server-Frames jederzeit behandeln, nicht nur als
 direkte Antwort auf eine `message`.
 
 #### MCP-Elicitation

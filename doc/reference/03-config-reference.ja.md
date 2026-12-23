@@ -55,7 +55,7 @@ octomind config --validate
 | `log_level` | string | `"info"` | ログの詳しさ：`"none"`、`"info"`、`"debug"` |
 | `default` | string | `"assistant"` | 引数なしの`run`、`acp`、`server`の既定エージェント。下の注記を参照。 |
 | `sandbox` | bool | `false` | `run`、`acp`、`server`の書き込みを制限。これらのコマンドは`--sandbox`も受ける。 |
-| `telemetry` | bool | `true` | 匿名の利用テレメトリー。実行ごとに`OCTOMIND_TELEMETRY`で上書きし、それより前に`DO_NOT_TRACK=1`が優先。正確な項目一覧は[テレメトリー](04-environment-variables.ja.md#telemetry)を参照。 |
+| `telemetry` | bool | `true` | 匿名の利用テレメトリー。実行ごとに`OCTOMIND_TELEMETRY`で上書きし、それより前に`DO_NOT_TRACK=1`が優先。正確な項目一覧は[テレメトリー](04-environment-variables.ja.md#テレメトリー)を参照。 |
 | `commit_attribution` | string | `"Co-Authored-By: Octomind <345424151+octomindat3am@users.noreply.github.com>"` | ユーザーが帰属について別に指示しない限り、エージェントが書くコミットに付けるGitのtrailer。`""`はtrailerもシステムプロンプトの指示もなし。 |
 
 > **`default`の値について：** `"assistant"`は組み込みの既定tap `muvon/tap`(GitHubのリポジトリ`github.com/muvon/octomind-tap`に解決)が提供する**tapエージェント**で、この設定ファイルで定義するロールでは*ありません*。グローバルのアシスタントです。名前はまずローカルの`[[roles]]`で解決するため、tapエージェントと同名のローカルロールが優先します。そうでなければその名前のtapエージェントを起動します。値はタグで、namespaceの基本エージェントは`<namespace>`、非公開tapのバリアントは`<namespace>:<variant>`です。`<namespace>:default`は基本エージェントです。
@@ -141,7 +141,7 @@ plugins = [
 | `install_manifest` | string | なし | 署名済みリリースマニフェストの`https://` URL。`command`が未インストールのとき、octomindはそこからこのマシン用のプログラムをダウンロード。`stdio`と`socket`のみで、`command`と`install_key`が必要。 |
 | `install_key` | string | なし | マニフェストの署名に必要なEd25519公開鍵(32バイトのbase64)。`install_manifest`が必要で、片方だけは無効。 |
 
-項目の未知のキーは拒否します。プラグインが起動できないか応答しないとき、octomindはそれなしで続けて通知します。3回連続で応答のないイベントの後、プラグインは30秒停止してから再試行します([失敗](../integration/05-plugins.ja.md#failures)を参照)。Besydr自身の設定はここではなくBesydrの設定ファイルにあります。[Besydrの設定](https://besydr.com/docs/configuration)を参照してください。
+項目の未知のキーは拒否します。プラグインが起動できないか応答しないとき、octomindはそれなしで続けて通知します。3回連続で応答のないイベントの後、プラグインは30秒停止してから再試行します([失敗](../integration/05-plugins.ja.md#失敗)を参照)。Besydr自身の設定はここではなくBesydrの設定ファイルにあります。[Besydrの設定](https://besydr.com/docs/configuration)を参照してください。
 
 ## `[model]`
 
@@ -261,7 +261,7 @@ allowed_tools = ["core:*", "orchestration:*", "runtime:*", "filesystem:*"]
 |-------|------|---------|-------------|
 | `allowed_tools` | string[] | `[]` | グローバルのツールフィルター。ロールのマージは、空の一覧を含め、そのロールの`allowed_tools`に置き換える。 |
 | `code_mode` | bool | `true` | オン：外部MCPツール(stdio/http)はツール定義としてモデルに送らない。組み込みの`code`ツールがシグネチャで一覧し、ロールの権限に関係なくすべてのセッションで、モデルがスクリプトから呼ぶ。オフ：すべてのツールをツール定義として送り、`code`ツールはない。 |
-| `async_yield_seconds` | integer | `0` | MCPサーバー、プロジェクトのツール、`code`の呼び出しを、完了を待たずにそのラウンドへ応答するまで実行させておく秒数。呼び出しはセッションのジョブとして続き、結果は終了時にモデルに届く。`0`は無効：呼び出しは返るまでターンを保ち、セッションの呼び出しが返すサーバータスクはどちらでもバックグラウンドジョブとして実行する。[長時間のツール呼び出し](../usage/07-mcp-tools.ja.md#long-running-tool-calls)を参照。 |
+| `async_yield_seconds` | integer | `0` | MCPサーバー、プロジェクトのツール、`code`の呼び出しを、完了を待たずにそのラウンドへ応答するまで実行させておく秒数。呼び出しはセッションのジョブとして続き、結果は終了時にモデルに届く。`0`は無効：呼び出しは返るまでターンを保ち、セッションの呼び出しが返すサーバータスクはどちらでもバックグラウンドジョブとして実行する。[長時間のツール呼び出し](../usage/07-mcp-tools.ja.md#長時間のツール呼び出し)を参照。 |
 | `async_max_wait_seconds` | integer | `600` | 1回の`wait`呼び出しが実行中の呼び出しの結果を待つ最長の秒数(1〜86400)。`async_yield_seconds`が`0`でないときだけ読む。 |
 
 ### `[[mcp.servers]]`
@@ -457,7 +457,7 @@ max_retries = 3
 
 ## `[timing]`
 
-`/report`の人の時間と労力の推定の個人ごとの調整です。既定は出発点の推測で、モデル、その出どころ、調整手順は[人の時間と労力](../usage/05-sessions.ja.md#human-time-and-energy)を参照してください。読む、レビューする、入力する速度と、フラグの閾値は設定ではなく[timing.rs](../../src/session/timing.rs)の固定の研究値です。
+`/report`の人の時間と労力の推定の個人ごとの調整です。既定は出発点の推測で、モデル、その出どころ、調整手順は[人の時間と労力](../usage/05-sessions.ja.md#人の時間と労力)を参照してください。読む、レビューする、入力する速度と、フラグの閾値は設定ではなく[timing.rs](../../src/session/timing.rs)の固定の研究値です。
 
 | 項目 | 型 | 既定 | 説明 |
 |-------|------|---------|-------------|

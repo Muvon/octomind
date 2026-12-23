@@ -16,7 +16,7 @@ Toda sessão roda com um papel. O papel determina:
 > **Papel ou agente de tap.** Um **papel** é uma entrada `[[roles]]` simples da sua configuração, endereçada pelo nome (por exemplo,
 > `helper`). Um **agente de tap** é um manifesto pronto publicado num tap (um registro de agentes), endereçado pelo nome
 > (por exemplo, `developer`). Um nome sem papel correspondente na configuração é resolvido pelo registro,
-> que busca o manifesto e o mescla sobre a sua configuração. Um papel da configuração com o mesmo nome de um agente de tap tem prioridade sobre ele. A tag de um agente de tap é `<namespace>` (o agente base de um namespace, como `developer`) ou `<namespace>:<variant>` (uma variante de um tap privado, como `acme:reviewer`; uma especialidade é uma skill, veja [Skill ou variante](../integration/04-tap-system.pt-br.md#skill-or-variant)). Veja [Sistema de taps](../integration/04-tap-system.pt-br.md) para
+> que busca o manifesto e o mescla sobre a sua configuração. Um papel da configuração com o mesmo nome de um agente de tap tem prioridade sobre ele. A tag de um agente de tap é `<namespace>` (o agente base de um namespace, como `developer`) ou `<namespace>:<variant>` (uma variante de um tap privado, como `acme:reviewer`; uma especialidade é uma skill, veja [Skill ou variante](../integration/04-tap-system.pt-br.md#skill-ou-variante)). Veja [Sistema de taps](../integration/04-tap-system.pt-br.md) para
 > os detalhes.
 
 ## Papéis distribuídos na configuração e agentes de tap
@@ -48,7 +48,7 @@ Agentes de tap não são seletores curinga: informe um nome exato de agente. Dep
 ## Definir papéis personalizados
 
 Adicione esta entrada de papel completa em `roles.toml`, ao lado do `config.toml` gerado. Use `[[roles]]` com um `name`, não uma
-tabela com o nome do papel. Escolha um nome simples e único; veja [Prioridade de papéis](#role-priority) para colisões.
+tabela com o nome do papel. Escolha um nome simples e único; veja [Prioridade de papéis](#prioridade-de-papéis) para colisões.
 
 ```toml
 [[roles]]
@@ -77,7 +77,7 @@ octomind run helper
 | Campo | Tipo | Obrigatório | Descrição |
 |-------|------|----------|-------------|
 | `name` | string | sim | Identificador do papel |
-| `system` | string | sim | Prompt de sistema (aceita [variáveis de template](../reference/04-environment-variables.pt-br.md#template-variables)) |
+| `system` | string | sim | Prompt de sistema (aceita [variáveis de template](../reference/04-environment-variables.pt-br.md#variáveis-de-template)) |
 | `welcome` | string | sim | Mensagem de boas-vindas no início da sessão |
 | `model` | tabela | não | Perfil parcial de modelo; campos omitidos herdam de `[model]` |
 | `mcp` | tabela | não | Se presente, inclua `server_refs` e `allowed_tools`; se ausente, os dois começam vazios |
@@ -131,7 +131,7 @@ allowed_tools = [
 ]
 ```
 
-Veja [Configuração](03-configuration.pt-br.md#mcp-servers) para os quatro servidores embutidos e seus grupos de ferramentas.
+Veja [Configuração](03-configuration.pt-br.md#servidores-mcp) para os quatro servidores embutidos e seus grupos de ferramentas.
 
 `filesystem` não é declarado no registro padrão de servidores. Forneça-o pela configuração MCP externa ou por uma capacidade de tap
 antes de usar os exemplos abaixo. Os nomes das ferramentas pertencem ao schema desse servidor externo; inspecione-os antes de
@@ -215,7 +215,7 @@ octomind run developer
 ## Papéis de exemplo
 
 Adicione estas entradas em `roles.toml`. Elas supõem que você registrou um servidor `filesystem` que expõe `view` e
-`text_edit`; use a [configuração de servidor externo](03-configuration.pt-br.md#mcp-servers) com esse nome de servidor e o executável
+`text_edit`; use a [configuração de servidor externo](03-configuration.pt-br.md#servidores-mcp) com esse nome de servidor e o executável
 que você instalou. Elas demonstram concessões de servidor, não um sandbox completo.
 
 ### Acesso completo de desenvolvedor

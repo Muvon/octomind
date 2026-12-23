@@ -131,7 +131,7 @@ octomind run -m 'openai:gpt-5.6-sol'
 ```
 
 Esto cambia el nombre del modelo de la sesión. La compresión conserva su propio perfil; configúralo también al
-dejar OctoHub. Consulta [Proveedores de IA](04-providers.es.md#bring-your-own-keys).
+dejar OctoHub. Consulta [Proveedores de IA](04-providers.es.md#usa-tus-propias-claves).
 
 ## Roles y etiquetas
 
@@ -346,7 +346,7 @@ octomind config --show
 
 **¿Por qué mi credencial exportada pierde frente a otro valor?** El orden de carga es entorno del shell, `<data-dir>/config/.env` de usuario
 y después el `.env` del directorio de trabajo; cada archivo posterior sustituye valores anteriores. Consulta [Proveedores de
-IA](04-providers.es.md#environment-file-precedence) para ejemplos.
+IA](04-providers.es.md#precedencia-de-archivos-de-entorno) para ejemplos.
 
 ## Ver también
 

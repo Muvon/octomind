@@ -30,7 +30,7 @@ octomind
 ## 自带密钥
 
 hub 是可选的。运行 `octomind configure`，选择提供商，输入密钥，挑选模型。手动设置密钥和模型见
-[AI 提供商](04-providers.zh-cn.md#bring-your-own-keys)。
+[AI 提供商](04-providers.zh-cn.md#自带密钥)。
 
 ## 试第一个任务
 
@@ -78,7 +78,7 @@ Octomind 可使用当前角色启用的工具。在请求文件编辑、shell �
 `octomind run` 的可选位置参数是一个标签：
 
 - 像 `developer` 这样的名称启动已配置 tap 中同名的智能体，除非本地有同名 `[[roles]]` 条目；本地角色优先。
-- 标签 `<namespace>:<variant>` 从私有 tap 启动变体，例如 `acme:reviewer`。tap 把智能体归入命名空间：`developer` 是命名空间 `developer` 的基础智能体，`acme:default` 是基础智能体 `acme`。不存在的变体是错误，会列出该命名空间的变体。专长应做成技能，变体是例外：见 [技能还是变体](../integration/04-tap-system.zh-cn.md#skill-or-variant)。
+- 标签 `<namespace>:<variant>` 从私有 tap 启动变体，例如 `acme:reviewer`。tap 把智能体归入命名空间：`developer` 是命名空间 `developer` 的基础智能体，`acme:default` 是基础智能体 `acme`。不存在的变体是错误，会列出该命名空间的变体。专长应做成技能，变体是例外：见 [技能还是变体](../integration/04-tap-system.zh-cn.md#技能还是变体)。
 
 ```bash
 # Configured default tag

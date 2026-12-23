@@ -9,7 +9,7 @@ código. Ele cobre o comando de inicialização, a configuração de sessão, a 
 |--------|----------------------------|---------|
 | Neovim | Subprocesso configurado por plugin | [Neovim](#neovim) |
 | Zed | Agente ACP externo nativo | [Zed](#zed) |
-| IDEs JetBrains | Agente ACP externo do AI Assistant | [IDEs JetBrains](#jetbrains-ides) |
+| IDEs JetBrains | Agente ACP externo do AI Assistant | [IDEs JetBrains](#ides-jetbrains) |
 
 O Octomind roda como agente ACP sobre stdio usando JSON-RPC:
 
@@ -306,7 +306,7 @@ O bloco de uso tem este formato (valores ilustrativos):
 
 O papel escolhido controla os servidores MCP pedidos e os filtros de ferramentas; isso é configuração, não uma fronteira de segurança
 isolada. Defina papéis locais com `[[roles]]` e valores exatos de `name`. Veja [Papéis](06-roles.pt-br.md) para a configuração e a
-[Referência de configuração](../reference/03-config-reference.pt-br.md#root-level-settings) para restrições de processo.
+[Referência de configuração](../reference/03-config-reference.pt-br.md#configurações-de-nível-raiz) para restrições de processo.
 
 ## Solução de problemas
 

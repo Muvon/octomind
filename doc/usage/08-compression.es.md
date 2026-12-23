@@ -30,9 +30,9 @@ A medida que las sesiones crecen, suben los costos de tokens y se llenan las ven
 Dos redes de seguridad se apoyan sobre el motor adaptativo:
 
 - **El techo de contexto**: el menor entre `max_session_tokens_threshold` (configuración raíz, por defecto `300000`) y la
-  ventana utilizable del modelo de la sesión; al llegar a su margen de seguridad se pide un plegado forzado (ver [El techo estricto](#the-hard-ceiling)).
+  ventana utilizable del modelo de la sesión; al llegar a su margen de seguridad se pide un plegado forzado (ver [El techo estricto](#el-techo-estricto)).
 - **Mantenimiento de la caché**: un subsistema opcional que mantiene caliente la caché de prompts durante la inactividad (ver [Mantenimiento de
-  la caché](#configure-cache-keepalive)).
+  la caché](#configurar-el-mantenimiento-de-la-caché)).
 
 ## Configuración
 
@@ -228,7 +228,7 @@ largo sin compresiones; una sesión que se apaga puede recibir un plegado más s
 
 (La compresión forzada con `/done` salta el controlador y usa el 2.0x fijo y más suave: es un límite de tarea, así que no hay
 dinámica de sesión que proyectar a la siguiente; ver [Forzada frente a
-automática](#forced-vs-automatic-compression).)
+automática](#compresión-forzada-frente-a-automática).)
 
 ### El techo estricto
 
@@ -293,7 +293,7 @@ cambiado descarta el resumen). Hay un único plegado en vuelo.
 - **Fin de turno**: un plegado terminado se aplica antes de guardar la sesión (solo sustituye, nunca continúa por sí mismo). Uno que aún
   corre queda aparcado y se recoge en la siguiente ronda; el fin de turno no lo espera.
 - **Margen del techo**: se espera el plegado pendiente y su resultado se aplica sin veto; si no hay ninguno, el
-  disparador corre en línea y forzado (ver [El techo estricto](#the-hard-ceiling)).
+  disparador corre en línea y forzado (ver [El techo estricto](#el-techo-estricto)).
 - **Enfriamiento por fallo**: un plegado que falla, se cancela o se descarta suspende los intentos no forzados durante un horizonte de llamadas
   (5, 10, 20… en la escalera) en vez de reintentar en la siguiente ronda. Un modelo de compresión lento o roto recibe por tanto
   un intento por horizonte, nunca uno por llamada.

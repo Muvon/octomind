@@ -185,7 +185,7 @@ Die aktive Sitzung ändern:
 ```
 
 Oder ändere `[model].name` für den dauerhaften Standard. Rollen- und Komprimierungsprofile können das Hauptprofil überschreiben, wie unter
-[Konfiguration](03-configuration.de.md#model-profiles-and-purposes) beschrieben.
+[Konfiguration](03-configuration.de.md#modellprofile-und-zwecke) beschrieben.
 
 ## Anbieter-Einrichtung diagnostizieren
 

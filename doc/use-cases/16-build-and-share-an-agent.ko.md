@@ -203,7 +203,7 @@ printf '%s\n' 'Review: Harbor Reports changes a CSV column name. No rollout or r
 2. 기본 에이전트 위에 추가 도구가 필요한가? frontmatter의 `capabilities:`로 도구를 가져오는 스킬을 쓰십시오.
 3. 자체 시스템 프롬프트와 정체성, 자체 기능 집합(더 적거나 다른 도구), 자체 모델, 자체 안전 규칙이 필요한가? 변형을 쓰십시오.
 
-두 가지의 배치는 [Tap 시스템](../integration/04-tap-system.ko.md#skill-or-variant)을 참고하십시오.
+두 가지의 배치는 [Tap 시스템](../integration/04-tap-system.ko.md#스킬-또는-변형)을 참고하십시오.
 
 ## 응용
 

@@ -208,7 +208,7 @@ Choisissez en posant ces questions, dans l’ordre :
 3. A-t-il besoin de son propre prompt système et de sa propre identité, de son propre ensemble de capacités (moins d’outils ou d’autres), de son propre
    modèle ou de ses propres règles de sécurité ? Écrivez une variante.
 
-Voir [Système de taps](../integration/04-tap-system.fr.md#skill-or-variant) pour la disposition des deux.
+Voir [Système de taps](../integration/04-tap-system.fr.md#compétence-ou-variante) pour la disposition des deux.
 
 ## Variantes
 

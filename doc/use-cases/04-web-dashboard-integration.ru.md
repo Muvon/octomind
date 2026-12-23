@@ -30,7 +30,7 @@ octomind server -p 8080 --allow-origin http://localhost:3000
 ```
 
 Передавайте `--allow-origin` по одному разу на каждый origin. О том, почему это обязательно, см.
-[Origin браузера](../integration/01-websocket-server.ru.md#browser-origins).
+[Origin браузера](../integration/01-websocket-server.ru.md#источники-в-браузере).
 
 Для прокси в продакшене на том же хосте, обслуживающего `https://ai.yourcompany.com`, оставьте бэкенд на loopback:
 
@@ -198,7 +198,7 @@ OCTOMIND_MEDIA_ROOT="$HOME/.octomind-media" \
 ID должен состоять ровно из 24 ASCII-букв/цифр и совпадать ровно с одним обычным файлом (не символической ссылкой) с
 именем `ID.extension`. Модель должна поддерживать зрение для изображений или видео для видеофайлов. Ссылки на аудио
 проверяются на читаемость, но модели не передаются. Подробности о полезной нагрузке см. в
-[контракте вложений](../integration/01-websocket-server.ru.md#client-to-server).
+[контракте вложений](../integration/01-websocket-server.ru.md#от-клиента-к-серверу).
 
 ## Работа с несколькими сессиями
 

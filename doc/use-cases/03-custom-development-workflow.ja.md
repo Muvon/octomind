@@ -122,7 +122,7 @@ printf 'Fix the login bug: valid credentials return 401.\n' \
 
 ワークフローのJSONLは、完了したステップの応答を`step`名つきで出力し、最後に集計の`cost`イベントを出します。`--dry-run`はstdinを読まず、セッションを起動せずに検証して計画を表示します。プロバイダーへのアクセスやタスクの成功は確認しません。
 
-> **ワークフローのステップのプロンプトは3種類の`{{var}}`を解決します：** `{{input}}`(stdin)、前の`{{step_name}}`の出力、組み込みのプレースホルダー(`{{DATE}}`、`{{CWD}}`、`{{GIT_STATUS}}`など)。事前検証(`src/workflow/validate.rs`。`--dry-run`でも実行)は、ワークフローの実行前に**それ以外の**`{{var}}`を拒否します。`<context>path</context>` / `<context>path:start:end</context>`ブロックでファイルを取り込むこともできます。[ワークフロー → 変数の置換](../usage/09-workflows.ja.md#variable-substitution)を参照してください。
+> **ワークフローのステップのプロンプトは3種類の`{{var}}`を解決します：** `{{input}}`(stdin)、前の`{{step_name}}`の出力、組み込みのプレースホルダー(`{{DATE}}`、`{{CWD}}`、`{{GIT_STATUS}}`など)。事前検証(`src/workflow/validate.rs`。`--dry-run`でも実行)は、ワークフローの実行前に**それ以外の**`{{var}}`を拒否します。`<context>path</context>` / `<context>path:start:end</context>`ブロックでファイルを取り込むこともできます。[ワークフロー → 変数の置換](../usage/09-workflows.ja.md#変数の置換)を参照してください。
 
 ## 回数制限つきの検証ループを追加する
 
@@ -182,9 +182,9 @@ printf 'Fix the login bug: valid credentials return 401.\n' | octomind workflow 
 - **2回目以降**は、継続セッションの各ステップで、`octomind`はまず以前のコンテキストを圧縮するために`/done`を試み(可能な範囲で)、次に**テンプレートのプロンプトを直前のステップの生の出力に置き換えます**。そのため2周目の`research`は`Gather context for: …`を再び受け取らず、`tester`の直近の判定を受け取って反応します。同様に`tester`は新しい`research`の出力に反応します。セッションはすでにタスク全体を持つため、各周は最新の信号だけを渡します。
 - 各反復の後に`exit_when`を判定します。`tester`の出力が前後の空白を許して`READY`になると、ループはすぐ止まります。アンカー付きの正規表現は`NOT READY`には一致しません。
 
-継続セッションの名前の再利用は**1回の`octomind workflow`呼び出し内に限られます**。生成されるセッション名(`wf-<workflow>-<step>-<uuid>`)は実行のたびに作り直されます。保存された履歴は自動では削除されません。この動作の詳細は[ワークフロー → セッションモード](../usage/09-workflows.ja.md#session-modes)を参照してください。
+継続セッションの名前の再利用は**1回の`octomind workflow`呼び出し内に限られます**。生成されるセッション名(`wf-<workflow>-<step>-<uuid>`)は実行のたびに作り直されます。保存された履歴は自動では削除されません。この動作の詳細は[ワークフロー → セッションモード](../usage/09-workflows.ja.md#セッションモード)を参照してください。
 
-一致しないまま`max_iterations`に達すると、警告して最後の出力で`execute`に進みます。これは回数制限つきの改良ループで、必須の承認ゲートではありません。実装を判定に依存させる場合は[conditionalかgraphのルーティング](../usage/09-workflows.ja.md#step-types)を使ってください。
+一致しないまま`max_iterations`に達すると、警告して最後の出力で`execute`に進みます。これは回数制限つきの改良ループで、必須の承認ゲートではありません。実装を判定に依存させる場合は[conditionalかgraphのルーティング](../usage/09-workflows.ja.md#ステップの種類)を使ってください。
 
 ## よくある質問
 

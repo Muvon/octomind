@@ -54,7 +54,7 @@ Unter Unix stelle sicher, dass der laufende Prozess Octomind 0.80.2 oder neuer i
 Nach dem Speichern der Konfiguration nutze `kill -HUP <pid>` auf ein laufendes `octomind run`, `octomind acp` oder `octomind server`.
 Derselbe Prozess läuft weiter, laufende Züge behalten ihre Konfiguration. Übernommene Änderungen gelten für neue Sitzungen und den
 nächsten Zug; abgelehnte lassen die letzte akzeptierte Konfiguration aktiv. Windows unterstützt dieses Signal nicht. Welche Einstellungen
-einen Neustart brauchen, steht unter [Konfiguration neu laden](../usage/03-configuration.de.md#reload-a-running-process-unix).
+einen Neustart brauchen, steht unter [Konfiguration neu laden](../usage/03-configuration.de.md#einen-laufenden-prozess-neu-laden-unix).
 
 ### TAG-Auflösung
 
@@ -62,7 +62,7 @@ einen Neustart brauchen, steht unter [Konfiguration neu laden](../usage/03-confi
 
 - Ein **Rollenname** — gegen `[[roles]]` in deiner Konfiguration geprüft. Eine Rolle mit dem Namen eines Tap-Agenten hat Vorrang vor ihm.
 - Ein **Tap-Agentenname** (z. B. `developer`) — über deine installierten [Taps](../integration/04-tap-system.de.md) aufgelöst; der Basis-Agent eines Namensraums `<name>` ist die Datei `agents/<name>/default.toml` eines Taps. Dasselbe gilt für `acp` und den Befehl `/role`. Der Parameter `role` des Tools `tap` erreicht nur Tap-Agenten, eine Konfigurationsrolle hat dort also nie Vorrang.
-- Eine **Variante** `<namespace>:<variant>` (z. B. `acme:reviewer`) — die Datei `agents/<namespace>/<variant>.toml` eines privaten Taps. `<namespace>:default` ist der Basis-Agent `<namespace>`. Eine Variante, die kein Tap hat, ist ein Fehler mit Liste der Agenten des Namensraums. Die Variante ist die Ausnahme; eine Spezialität ist ein Skill ([Skill oder Variante](../integration/04-tap-system.de.md#skill-or-variant)).
+- Eine **Variante** `<namespace>:<variant>` (z. B. `acme:reviewer`) — die Datei `agents/<namespace>/<variant>.toml` eines privaten Taps. `<namespace>:default` ist der Basis-Agent `<namespace>`. Eine Variante, die kein Tap hat, ist ein Fehler mit Liste der Agenten des Namensraums. Die Variante ist die Ausnahme; eine Spezialität ist ein Skill ([Skill oder Variante](../integration/04-tap-system.de.md#skill-oder-variante)).
 - Weggelassen — nutzt das Tag `default` aus der Konfiguration.
 
 Priorität der Modellauflösung, höchste zuerst: explizite Laufzeit-Überschreibung > Rollenprofil > Tap-Namenszuordnung > das erforderliche
@@ -118,7 +118,7 @@ octomind run -m 'chatgpt:<model>'
 ```
 
 Mit `--force` meldest du dich erneut an, mit `--no-browser` wird die Autorisierungs-URL ausgegeben statt geöffnet. Zum Präfix `chatgpt:` siehe
-die [Anbieter-Referenz](../usage/04-providers.de.md#provider-reference).
+die [Anbieter-Referenz](../usage/04-providers.de.md#anbieterreferenz).
 
 ## `octomind config [OPTIONS]`
 

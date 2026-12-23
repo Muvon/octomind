@@ -50,7 +50,7 @@ octomind server --host 127.0.0.1 --port 8080 --sandbox
 Sous Unix, confirmez que le processus en marche est Octomind 0.80.2 ou plus récent ; les versions plus anciennes peuvent s’arrêter sur SIGHUP.
 Envoyez ensuite `kill -HUP <pid>` au processus serveur après avoir enregistré la configuration. Les connexions restent ouvertes et les tours en cours
 gardent leur configuration ; les nouvelles sessions et les tours suivants utilisent les changements acceptés. L’adresse d’écoute, les origines autorisées et
-le token de connexion exigent toujours un redémarrage. Voir [rechargement de la configuration](../usage/03-configuration.fr.md#reload-a-running-process-unix).
+le token de connexion exigent toujours un redémarrage. Voir [rechargement de la configuration](../usage/03-configuration.fr.md#recharger-un-processus-en-marche-unix).
 
 ## Authentification
 
@@ -164,11 +164,11 @@ garde. Une session reprise garde le rôle sous lequel elle tourne quoi que dise 
 Un rôle qui ne se résout pas renvoie une `error` et ne crée rien.
 
 `resume` est optionnel : `{"stream": "<id>", "after": <stream_seq>}` venant d’un client qui lisait la sortie de cette session
-et a perdu sa connexion. Voir [Position dans le flux et reprise](#stream-position-and-resume).
+et a perdu sa connexion. Voir [Position dans le flux et reprise](#position-dans-le-flux-et-reprise).
 
 `capabilities` est optionnel : ce que ce client implémente. Envoyez-le à chaque liaison.
 
-- `elicitation_v1` : le client répond aux questions des serveurs MCP (voir [Élicitation MCP](#mcp-elicitation) plus bas). Sans
+- `elicitation_v1` : le client répond aux questions des serveurs MCP (voir [Élicitation MCP](#élicitation-mcp) plus bas). Sans
   elle, la session les décline. Elle appartient à la connexion qui possède la sortie de la session.
 - `commands_v1` : l’accusé de la liaison liste dans `commands` les commandes slash que la session peut exécuter (voir plus bas).
 
@@ -194,7 +194,7 @@ réponse.
 {"type": "close", "request_id": "req-006", "session_id": "my-session"}
 ```
 
-**Réponse d’élicitation** : répondre à la question d’un serveur MCP (voir [Élicitation MCP](#mcp-elicitation)) :
+**Réponse d’élicitation** : répondre à la question d’un serveur MCP (voir [Élicitation MCP](#élicitation-mcp)) :
 
 ```json
 {"type": "elicitation_response", "request_id": "req-007", "session_id": "my-session", "id": "e1", "result": {"action": "accept", "content": {"size": "L"}}}
@@ -288,7 +288,7 @@ de suivi :
 {"type":"command","session_id":"my-session","command":"done","args":["Summarize the remaining work"]}
 ```
 
-**Observer** : faire de la connexion un observateur en lecture seule de toutes les sessions du serveur (voir [Connexions observatrices](#observer-connections)) :
+**Observer** : faire de la connexion un observateur en lecture seule de toutes les sessions du serveur (voir [Connexions observatrices](#connexions-observatrices)) :
 
 ```json
 {"type": "observe", "sessions": [{"session_id": "my-session", "stream": "3f9a0c6e2b7d41e8a5c09d6f1b2e7a34", "after": 41}]}
@@ -323,7 +323,7 @@ de son tour (session inconnue ou occupée, pièce jointe illisible) se termine p
 trame cost. Utilisez des connexions séparées pour du travail simultané sur des sessions différentes.
 
 Un tour ne dépend pas de la connexion qui l’a démarré. Si ce client se déconnecte, le tour continue et ses
-trames sont gardées pour la prochaine liaison de la session (voir [Position dans le flux et reprise](#stream-position-and-resume)) ; tant qu’il n’est pas
+trames sont gardées pour la prochaine liaison de la session (voir [Position dans le flux et reprise](#position-dans-le-flux-et-reprise)) ; tant qu’il n’est pas
 terminé, les autres trames pour la session reçoivent l’erreur d’occupation. Une connexion à la fois possède la sortie d’une session : celle dont le
 `message` ou la `command` a démarré le tour en cours, sauf si une liaison ultérieure l’a reprise (voir `resume` plus haut). Les tours d’arrière-plan
 (planifications, résultats délégués) sont diffusés à ce propriétaire, ou seulement gardés quand aucune connexion ne possède la sortie.
@@ -365,7 +365,7 @@ L’`ack` d’une trame `session` porte en plus `capabilities`, omis sur les aut
   (`copy`, `reply`, `clear`, `new`, `image`, `video`, `analyze`, `exit`) sont exclues. La liste suit la configuration sous laquelle tourne la
   session, lisez-la donc sur l’accusé de chaque liaison. Sans la capacité, l’accusé n’a pas de `commands`.
 - `observe_v1` : le serveur accepte une trame `observe` et transforme cette connexion en observateur en lecture seule (voir
-  [Connexions observatrices](#observer-connections)). Elle figure aussi dans la trame `observing`.
+  [Connexions observatrices](#connexions-observatrices)). Elle figure aussi dans la trame `observing`.
 
 ```json
 {"type":"ack","message_type":"session","session_id":"my-session","status":"received","capabilities":["…","commands_v1"],"commands":[{"name":"help","description":"Show this help message"},{"name":"model","description":"View or change current AI model","hint":"[provider:model]"}],"stream":"3f9a0c6e2b7d41e8a5c09d6f1b2e7a34","stream_seq":0}
@@ -417,7 +417,7 @@ client recharge son état depuis son propre stockage. `resumed` n’est présent
 Un tour d’IA réussi arrive comme un **flux** de trames : zéro ou plusieurs trames `thinking`, `tool_use`, `tool_result` et
 `assistant`, terminées par une trame `cost` finale qui marque la fin du tour.
 
-Un appel `code` (mode code, voir [Outils MCP](../usage/07-mcp-tools.fr.md#calling-external-tools-from-scripts-code-tool)) est
+Un appel `code` (mode code, voir [Outils MCP](../usage/07-mcp-tools.fr.md#appeler-des-outils-externes-depuis-des-scripts-outil-code)) est
 suivi d’une trame `tool_use` et d’une trame `tool_result` pour chaque appel d’outil que fait son script, envoyées au début et à la fin de
 chaque appel. Leur `tool_id` est `<code tool_id>:<n>`, `n` comptant les appels dans l’ordre où le script les a lancés.
 
@@ -667,7 +667,7 @@ agents en arrière-plan, webhooks, résultats délégués). Ils se déclenchent 
 des trames `injected` suivies du flux habituel `thinking`/`tool_use`/`tool_result`/`assistant`/`cost`. Le moniteur
 appartient à la session, pas à une connexion : une planification temporelle ou sur inactivité, ou un résultat délégué qui arrive après la déconnexion de
 tous les clients, s’exécute quand même et ses trames vont dans le flux de la session. Un client qui se lie plus tard avec `resume`
-les lit ; un [observateur](#observer-connections) les reçoit en direct. Les clients doivent traiter les trames du serveur arrivant à tout
+les lit ; un [observateur](#connexions-observatrices) les reçoit en direct. Les clients doivent traiter les trames du serveur arrivant à tout
 moment, pas seulement en réponse directe à un `message`.
 
 #### Élicitation MCP

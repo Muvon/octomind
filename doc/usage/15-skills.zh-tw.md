@@ -49,9 +49,9 @@ octomind run developer
 
 Octomind 第一次啟動時，會把 `~/.config/agents/skills/` 裡的技能移到 `~/.agents/skills/`。如果目的地已經有同名的技能，該技能會留在舊資料夾，並記錄這個衝突。
 
-代理的專長應該做成技能，而不是新的代理；變體是例外（見[技能或變體](../integration/04-tap-system.zh-tw.md#skill-or-variant)）。命名空間就是 tap 裡的 `agents/<namespace>/` 目錄。它的基本代理標籤是 `<namespace>`，變體的標籤是 `<namespace>:<variant>`；請參閱 [Tap 系統](../integration/04-tap-system.zh-tw.md#tap-layout)。手動清單會列出所有已安裝代理命名空間的 tap 技能。目前命名空間的技能用單純的名稱，其他命名空間的技能用 `namespace/name`。跨命名空間載入只會注入指示，不會啟用技能的能力、不開放附帶的資源，也不執行它的驗證器。如果任務需要該技能的工具，請執行擁有它的代理，或委派給該代理。切換命名空間時，跨命名空間載入的技能會被清除。系統不會搜尋舊式的頂層 `<tap>/skills/` 目錄；請把那些技能移到所屬的命名空間底下，並移除 `domains:`。
+代理的專長應該做成技能，而不是新的代理；變體是例外（見[技能或變體](../integration/04-tap-system.zh-tw.md#技能還是變體)）。命名空間就是 tap 裡的 `agents/<namespace>/` 目錄。它的基本代理標籤是 `<namespace>`，變體的標籤是 `<namespace>:<variant>`；請參閱 [Tap 系統](../integration/04-tap-system.zh-tw.md#tap-目錄結構)。手動清單會列出所有已安裝代理命名空間的 tap 技能。目前命名空間的技能用單純的名稱，其他命名空間的技能用 `namespace/name`。跨命名空間載入只會注入指示，不會啟用技能的能力、不開放附帶的資源，也不執行它的驗證器。如果任務需要該技能的工具，請執行擁有它的代理，或委派給該代理。切換命名空間時，跨命名空間載入的技能會被清除。系統不會搜尋舊式的頂層 `<tap>/skills/` 目錄；請把那些技能移到所屬的命名空間底下，並移除 `domains:`。
 
-放在任一通用目錄裡的技能包，不需要 tap 就能使用。外掛技能支援列出，以及手動或透過環境變數載入，但自動啟用池目前只掃描 tap、通用目錄和產生的綁定。[透過 MCP 提供的技能](07-mcp-tools.zh-tw.md#skill--skill-management-from-taps)由 `skill` 工具另外探索，載入前需要互動式核准。tap 的命名空間所有權不適用於本機、外掛或 MCP 技能。
+放在任一通用目錄裡的技能包，不需要 tap 就能使用。外掛技能支援列出，以及手動或透過環境變數載入，但自動啟用池目前只掃描 tap、通用目錄和產生的綁定。[透過 MCP 提供的技能](07-mcp-tools.zh-tw.md#skill管理-tap-裡的技能)由 `skill` 工具另外探索，載入前需要互動式核准。tap 的命名空間所有權不適用於本機、外掛或 MCP 技能。
 
 ## 設定
 
@@ -143,7 +143,7 @@ frontmatter 之後的內文就是指示，如上面完整的 `project-review` �
 
 ## 宣告式啟用規則
 
-SKILL.md frontmatter 裡的 `rules:` 欄位定義技能在什麼情況下自動啟用。每當有一則意圖足夠明確的新使用者訊息（見下面的[啟用門檻](#activation-gating)），規則就會在行程內評估，不會啟動任何腳本。
+SKILL.md frontmatter 裡的 `rules:` 欄位定義技能在什麼情況下自動啟用。每當有一則意圖足夠明確的新使用者訊息（見下面的[啟用門檻](#啟用門檻)），規則就會在行程內評估，不會啟動任何腳本。
 
 ### 邏輯
 

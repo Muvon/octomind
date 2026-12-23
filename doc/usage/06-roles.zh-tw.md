@@ -11,7 +11,7 @@
 - **工具權限**：可以使用哪些特定工具
 - **模型設定檔**：選用的 `[roles.model]` 覆寫設定，未指定的部分沿用 `[model]`
 
-> **角色與 tap 代理的差別。** **角色**是你設定檔中的一般 `[[roles]]` 項目，用它的名稱來指定（例如 `helper`）。**tap 代理**則是發布在 tap（代理登錄庫）中的現成清單（manifest），同樣用名稱來指定（例如 `developer`）。如果你的設定裡沒有同名的角色，Octomind 會透過登錄庫解析這個名稱，抓取清單並合併到你的設定之上。當設定中的角色和 tap 代理同名時，設定中的角色優先。tap 代理的標籤可以是 `<namespace>`（某個命名空間的基礎代理，例如 `developer`），或 `<namespace>:<variant>`（私有 tap 提供的變體，例如 `acme:reviewer`；專長則是技能，請見[技能或變體](../integration/04-tap-system.zh-tw.md#skill-or-variant)）。詳情請參閱 [Tap 系統](../integration/04-tap-system.zh-tw.md)。
+> **角色與 tap 代理的差別。** **角色**是你設定檔中的一般 `[[roles]]` 項目，用它的名稱來指定（例如 `helper`）。**tap 代理**則是發布在 tap（代理登錄庫）中的現成清單（manifest），同樣用名稱來指定（例如 `developer`）。如果你的設定裡沒有同名的角色，Octomind 會透過登錄庫解析這個名稱，抓取清單並合併到你的設定之上。當設定中的角色和 tap 代理同名時，設定中的角色優先。tap 代理的標籤可以是 `<namespace>`（某個命名空間的基礎代理，例如 `developer`），或 `<namespace>:<variant>`（私有 tap 提供的變體，例如 `acme:reviewer`；專長則是技能，請見[技能或變體](../integration/04-tap-system.zh-tw.md#技能還是變體)）。詳情請參閱 [Tap 系統](../integration/04-tap-system.zh-tw.md)。
 
 ## 內建的設定角色與 tap 代理
 
@@ -40,7 +40,7 @@ tap 代理不能用萬用字元選取，你必須傳入確切的代理名稱。�
 
 ## 定義自訂角色
 
-把下面這個完整的角色項目寫進 `roles.toml`，放在產生的 `config.toml` 旁邊。請使用帶有 `name` 的 `[[roles]]`，不要使用以角色命名的表格。名稱要選一個不重複的一般名稱；名稱衝突時的處理方式請見[角色優先順序](#role-priority)。
+把下面這個完整的角色項目寫進 `roles.toml`，放在產生的 `config.toml` 旁邊。請使用帶有 `name` 的 `[[roles]]`，不要使用以角色命名的表格。名稱要選一個不重複的一般名稱；名稱衝突時的處理方式請見[角色優先順序](#角色優先順序)。
 
 ```toml
 [[roles]]
@@ -68,7 +68,7 @@ octomind run helper
 | 欄位 | 型別 | 必填 | 說明 |
 |-------|------|----------|-------------|
 | `name` | string | 是 | 角色的識別名稱 |
-| `system` | string | 是 | 系統提示詞（支援[範本變數](../reference/04-environment-variables.zh-tw.md#template-variables)） |
+| `system` | string | 是 | 系統提示詞（支援[範本變數](../reference/04-environment-variables.zh-tw.md#範本變數)） |
 | `welcome` | string | 是 | 工作階段開始時顯示的歡迎訊息 |
 | `model` | table | 否 | 部分模型設定檔；省略的欄位沿用 `[model]` |
 | `mcp` | table | 否 | 如果有寫，要同時包含 `server_refs` 和 `allowed_tools`；如果沒寫，兩者一開始都是空的 |
@@ -115,7 +115,7 @@ allowed_tools = [
 ]
 ```
 
-四個內建伺服器和它們的工具群組，請參閱[設定](03-configuration.zh-tw.md#mcp-servers)。
+四個內建伺服器和它們的工具群組，請參閱[設定](03-configuration.zh-tw.md#mcp-伺服器)。
 
 預設的伺服器登錄庫並沒有宣告 `filesystem`。在使用下面的範例之前，請先透過外部 MCP 設定或 tap 的能力（capability）提供它。工具名稱由該外部伺服器的結構描述決定，所以選擇篩選條件之前請先查看：
 
@@ -186,7 +186,7 @@ octomind run developer
 
 ## 角色範例
 
-把下面這些項目加進 `roles.toml`。這些範例假設你已經註冊了一個提供 `view` 和 `text_edit` 的 `filesystem` 伺服器；請依照[外部伺服器設定](03-configuration.zh-tw.md#mcp-servers)，用這個伺服器名稱和你已安裝的執行檔完成設定。範例示範的是伺服器授權，並不是完整的沙箱。
+把下面這些項目加進 `roles.toml`。這些範例假設你已經註冊了一個提供 `view` 和 `text_edit` 的 `filesystem` 伺服器；請依照[外部伺服器設定](03-configuration.zh-tw.md#mcp-伺服器)，用這個伺服器名稱和你已安裝的執行檔完成設定。範例示範的是伺服器授權，並不是完整的沙箱。
 
 ### 完整的開發者權限
 

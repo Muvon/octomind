@@ -105,7 +105,7 @@ octomind config --model octohub:auto
 ```
 
 Para la forma actual del perfil TOML y las reglas de herencia, consulta
-[Perfil de modelo y formato de proveedor](02-migration-guide.es.md#model-profile-and-provider-format).
+[Perfil de modelo y formato de proveedor](02-migration-guide.es.md#perfil-de-modelo-y-formato-de-proveedor).
 
 ## Configuración
 
@@ -134,7 +134,7 @@ octomind config --show
 ```
 
 En Linux/macOS la ruta predeterminada es `~/.local/share/octomind/config/config.toml`.
-Consulta [Rutas y registros](#paths-and-logs) para Windows y las anulaciones de la raíz de datos.
+Consulta [Rutas y registros](#rutas-y-registros) para Windows y las anulaciones de la raíz de datos.
 El encabezado de ruta de `config --show` muestra siempre la predeterminada bajo la raíz de datos; no confirma un
 `OCTOMIND_CONFIG_PATH` propio. Para verificar una selección propia, define la ruta explícitamente al validar como se muestra abajo.
 
@@ -222,7 +222,7 @@ Inspecciona la capa MCP:
 /mcp validate
 ```
 
-Para errores de arranque o handshake, activa el [registro de depuración](#debug-mode) antes de reiniciar la sesión.
+Para errores de arranque o handshake, activa el [registro de depuración](#modo-de-depuración) antes de reiniciar la sesión.
 
 En servidores stdio, comprueba que el comando está en PATH (sustituye por el binario
 de tu servidor):

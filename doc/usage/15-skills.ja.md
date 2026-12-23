@@ -49,10 +49,10 @@ octomind run developer
 
 Octomindの初回起動時、`~/.config/agents/skills/`のスキルを`~/.agents/skills/`に移します。そこに同じ名前がすでにあるスキルは古いフォルダーに残し、衝突をログに記録します。
 
-エージェントの専門性は新しいエージェントではなくスキルで、バリアントは例外です([スキルかバリアントか](../integration/04-tap-system.ja.md#skill-or-variant)を参照)。
-namespaceはtapの`agents/<namespace>/`ディレクトリです。基本エージェントのタグは`<namespace>`、バリアントは`<namespace>:<variant>`です。[Tapシステム](../integration/04-tap-system.ja.md#tap-layout)を参照してください。手動の一覧はインストール済みの全エージェントnamespaceのtapスキルを示します。現在のnamespaceのスキルは修飾なしの名前、別のnamespaceは`namespace/name`で指定します。namespaceをまたぐ読み込みは指示だけを注入します。スキルの機能は有効にせず、同梱リソースも公開せず、検証器も実行しません。タスクにそのツールが必要なら、持ち主を実行するか委任してください。namespaceの切り替えで、またいで読み込んだものは消えます。古い最上位の`<tap>/skills/`ディレクトリは検索しません。そのスキルは持ち主のnamespaceの下に移し、`domains:`を削除してください。
+エージェントの専門性は新しいエージェントではなくスキルで、バリアントは例外です([スキルかバリアントか](../integration/04-tap-system.ja.md#スキルかバリアントか)を参照)。
+namespaceはtapの`agents/<namespace>/`ディレクトリです。基本エージェントのタグは`<namespace>`、バリアントは`<namespace>:<variant>`です。[Tapシステム](../integration/04-tap-system.ja.md#tapの構成)を参照してください。手動の一覧はインストール済みの全エージェントnamespaceのtapスキルを示します。現在のnamespaceのスキルは修飾なしの名前、別のnamespaceは`namespace/name`で指定します。namespaceをまたぐ読み込みは指示だけを注入します。スキルの機能は有効にせず、同梱リソースも公開せず、検証器も実行しません。タスクにそのツールが必要なら、持ち主を実行するか委任してください。namespaceの切り替えで、またいで読み込んだものは消えます。古い最上位の`<tap>/skills/`ディレクトリは検索しません。そのスキルは持ち主のnamespaceの下に移し、`domains:`を削除してください。
 
-どちらの汎用ディレクトリのスキルパックもtapなしで動きます。プラグインのスキルは一覧と手動・環境変数の読み込みに対応しますが、自動有効化の対象は現在、tap、汎用ディレクトリ、生成されたバインドだけを調べます。[MCP経由のスキル](07-mcp-tools.ja.md#skill--skill-management-from-taps)は`skill`ツールが別に検出し、読み込みには対話の承認が必要です。tapのnamespace所有は、ローカル、プラグイン、MCPのスキルには適用されません。
+どちらの汎用ディレクトリのスキルパックもtapなしで動きます。プラグインのスキルは一覧と手動・環境変数の読み込みに対応しますが、自動有効化の対象は現在、tap、汎用ディレクトリ、生成されたバインドだけを調べます。[MCP経由のスキル](07-mcp-tools.ja.md#skill--tapのスキル管理)は`skill`ツールが別に検出し、読み込みには対話の承認が必要です。tapのnamespace所有は、ローカル、プラグイン、MCPのスキルには適用されません。
 
 ## 設定
 
@@ -144,7 +144,7 @@ frontmatterの後の本文が指示です(上の完全な`project-review`の例�
 
 ## 宣言的な有効化ルール
 
-SKILL.mdのfrontmatterの`rules:`は、スキルをいつ自動で有効にするかを定義します。ルールは、十分な意図を持つ新しいユーザーメッセージ(下の[有効化の条件](#activation-gating)を参照)ごとに、プロセス内で評価します(スクリプトは起動しません)。
+SKILL.mdのfrontmatterの`rules:`は、スキルをいつ自動で有効にするかを定義します。ルールは、十分な意図を持つ新しいユーザーメッセージ(下の[有効化の条件](#有効化の条件)を参照)ごとに、プロセス内で評価します(スクリプトは起動しません)。
 
 ### 論理
 

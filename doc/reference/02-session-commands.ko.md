@@ -67,7 +67,7 @@ Tab은 완성 선택기를 엽니다(Enter는 선택, Esc는 닫기). 경로는 
 | `/workflow [NAME [INPUT...]]` | tap 워크플로를 나열하거나, 이름만 주면 정의를 보여 주거나, 나머지 줄을 입력으로 실행 |
 
 [플러그인](../usage/14-supervisor.ko.md)이 등록하는 명령(예: Besydr의 `/learning`)은 이 표 뒤에 설명합니다.
-[플러그인의 명령](#commands-from-plugins)을 참고하십시오.
+[플러그인의 명령](#플러그인의-명령)을 참고하십시오.
 
 ## 전송 계층 지원
 
@@ -289,7 +289,7 @@ tap 실행에는 실시간 또는 저장된 사용량 회계가 있습니다. `j
 /report month
 ```
 
-추정 방식과 보정 방법은 [인간 시간과 에너지](../usage/05-sessions.ko.md#human-time-and-energy)를 참고하십시오.
+추정 방식과 보정 방법은 [인간 시간과 에너지](../usage/05-sessions.ko.md#인간-시간과-에너지)를 참고하십시오.
 
 ### `/usage`
 

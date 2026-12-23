@@ -63,7 +63,7 @@ Use um espaço no começo para enviar um `!` literal como chat. Texto de várias
 | `/workflow [NAME [INPUT...]]` | Lista workflows de tap, mostra a definição de um (só com o nome) ou roda um com o resto da linha como entrada |
 
 Comandos que um [plugin](../usage/14-supervisor.pt-br.md) registra (por exemplo, `/learning` do Besydr) são listados depois
-desta tabela; veja [Comandos de plugins](#commands-from-plugins).
+desta tabela; veja [Comandos de plugins](#comandos-de-plugins).
 
 ## Suporte por transporte
 
@@ -295,7 +295,7 @@ duas vezes. Adicione `here` para contar só o projeto atual.
 /report month
 ```
 
-Veja [Tempo e energia humanos](../usage/05-sessions.pt-br.md#human-time-and-energy) para como a estimativa funciona e como
+Veja [Tempo e energia humanos](../usage/05-sessions.pt-br.md#tempo-e-energia-humanos) para como a estimativa funciona e como
 calibrá-la.
 
 ### `/usage`

@@ -133,7 +133,7 @@ Filter wählt die Antwort von `execute`.
 Die JSONL-Ausgabe des Workflows gibt abgeschlossene Schrittantworten mit `step`-Namen aus, danach ein Sammelereignis `cost`. `--dry-run` prüft und
 druckt einen Plan, ohne stdin zu lesen oder Sitzungen zu starten; Anbieterzugriff oder Erfolg prüft er nicht.
 
-> **Prompts von Workflow-Schritten lösen drei Arten `{{var}}` auf:** `{{input}}` (stdin), jede frühere Ausgabe `{{step_name}}` und eingebaute Platzhalter (`{{DATE}}`, `{{CWD}}`, `{{GIT_STATUS}}`, …). Die Vorabprüfung (`src/workflow/validate.rs`, auch bei `--dry-run`) weist **jedes andere** `{{var}}` vor dem Lauf ab. Du kannst auch eine Datei mit `<context>path</context>` / `<context>path:start:end</context>` einbetten. Siehe [Workflows → Variablenersetzung](../usage/09-workflows.de.md#variable-substitution).
+> **Prompts von Workflow-Schritten lösen drei Arten `{{var}}` auf:** `{{input}}` (stdin), jede frühere Ausgabe `{{step_name}}` und eingebaute Platzhalter (`{{DATE}}`, `{{CWD}}`, `{{GIT_STATUS}}`, …). Die Vorabprüfung (`src/workflow/validate.rs`, auch bei `--dry-run`) weist **jedes andere** `{{var}}` vor dem Lauf ab. Du kannst auch eine Datei mit `<context>path</context>` / `<context>path:start:end</context>` einbetten. Siehe [Workflows → Variablenersetzung](../usage/09-workflows.de.md#variablenersetzung).
 
 ## Eine begrenzte Prüfschleife hinzufügen
 
@@ -196,10 +196,10 @@ Fortlaufende Sitzungen verhalten sich so:
 
 Die Wiederverwendung der Sitzungsnamen ist **auf einen einzigen Aufruf von `octomind workflow` beschränkt** — die erzeugten Namen
 (`wf-<workflow>-<step>-<uuid>`) werden bei jedem Lauf neu erzeugt; ihr gespeicherter Verlauf wird nicht automatisch gelöscht. Die volle Referenz
-steht unter [Workflows → Sitzungsmodi](../usage/09-workflows.de.md#session-modes).
+steht unter [Workflows → Sitzungsmodi](../usage/09-workflows.de.md#sitzungsmodi).
 
 Wird `max_iterations` ohne Treffer erreicht, warnt der Workflow und geht mit den letzten Ausgaben zu `execute` weiter. Das ist eine begrenzte
-Verfeinerungsschleife, keine verpflichtende Freigabe. Nutze [bedingtes oder Graph-Routing](../usage/09-workflows.de.md#step-types), wenn die Umsetzung
+Verfeinerungsschleife, keine verpflichtende Freigabe. Nutze [bedingtes oder Graph-Routing](../usage/09-workflows.de.md#schrittarten), wenn die Umsetzung
 von einem Urteil abhängen muss.
 
 ## Häufige Fragen

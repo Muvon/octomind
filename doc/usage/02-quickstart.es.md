@@ -36,7 +36,7 @@ prompt, pide a Octomind que inspeccione, explique, cambie o verifique el proyect
 ## Usa tu propia clave
 
 El hub es opcional. Ejecuta `octomind configure`, elige tu proveedor, introduce la clave y elige los modelos. Consulta
-[Proveedores de IA](04-providers.es.md#bring-your-own-keys) para definir la clave y los modelos a mano.
+[Proveedores de IA](04-providers.es.md#usa-tus-propias-claves) para definir la clave y los modelos a mano.
 
 ## Prueba una primera tarea
 
@@ -85,7 +85,7 @@ Consulta [Sesiones](05-sessions.es.md) para ejemplos de cambio de modelo y de ad
 El argumento posicional opcional de `octomind run` es una etiqueta:
 
 - Un nombre como `developer` arranca el agente de tap con ese nombre de los taps configurados, salvo que una entrada local `[[roles]]` tenga el mismo nombre; el rol local tiene prioridad.
-- Una etiqueta `<namespace>:<variant>` arranca una variante de un tap privado, por ejemplo `acme:reviewer`. Los taps agrupan los agentes en espacios de nombres: `developer` es el agente base del espacio `developer`, y `acme:default` es el agente base `acme`. Una variante que no existe da un error que lista las variantes del espacio. Una especialidad es una habilidad y una variante es la excepción: [Habilidad o variante](../integration/04-tap-system.es.md#skill-or-variant).
+- Una etiqueta `<namespace>:<variant>` arranca una variante de un tap privado, por ejemplo `acme:reviewer`. Los taps agrupan los agentes en espacios de nombres: `developer` es el agente base del espacio `developer`, y `acme:default` es el agente base `acme`. Una variante que no existe da un error que lista las variantes del espacio. Una especialidad es una habilidad y una variante es la excepción: [Habilidad o variante](../integration/04-tap-system.es.md#habilidad-o-variante).
 
 ```bash
 # Configured default tag

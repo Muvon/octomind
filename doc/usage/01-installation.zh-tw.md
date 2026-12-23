@@ -59,7 +59,7 @@ curl -fsSL https://octomind.run/install.sh | bash
 
 ## 使用自己的 API 金鑰
 
-登入並不是必要步驟。如果要直接使用供應商的憑證，以及設定主模型和壓縮模型，請參閱 [AI 供應商](04-providers.zh-tw.md#bring-your-own-keys)。
+登入並不是必要步驟。如果要直接使用供應商的憑證，以及設定主模型和壓縮模型，請參閱 [AI 供應商](04-providers.zh-tw.md#使用你自己的金鑰)。
 
 ## 其他安裝方式
 

@@ -190,7 +190,7 @@ Cambia la sesión activa:
 ```
 
 O edita `[model].name` para el valor persistente. Los perfiles de rol y compresión pueden sustituir el perfil
-principal como se describe en [Configuración](03-configuration.es.md#model-profiles-and-purposes).
+principal como se describe en [Configuración](03-configuration.es.md#perfiles-de-modelo-y-propósitos).
 
 ## Diagnosticar la configuración del proveedor
 

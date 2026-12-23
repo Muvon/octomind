@@ -189,7 +189,7 @@ Changez la session active :
 ```
 
 Ou modifiez `[model].name` pour la valeur par défaut persistante. Les profils de rôle et de compression peuvent remplacer le profil
-principal, comme décrit dans [Configuration](03-configuration.fr.md#model-profiles-and-purposes).
+principal, comme décrit dans [Configuration](03-configuration.fr.md#profils-de-modèles-et-usages).
 
 ## Diagnostiquer la mise en place du fournisseur
 

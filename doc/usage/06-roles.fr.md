@@ -15,7 +15,7 @@ Chaque session tourne avec un rôle. Le rôle détermine :
 > **Rôle ou agent de tap.** Un **rôle** est une simple entrée `[[roles]]` de votre configuration, désignée par son nom (par exemple
 > `helper`). Un **agent de tap** est un manifeste prêt à l’emploi publié dans un tap (un registre d’agents), désigné par son nom
 > (par exemple `developer`). Un nom sans rôle correspondant dans votre configuration est résolu par le registre,
-> qui récupère le manifeste et le fusionne par-dessus votre configuration. Un rôle de votre configuration portant le même nom qu’un agent de tap est prioritaire sur l’agent. Le tag d’un agent de tap est `<namespace>` (l’agent de base d’un espace de noms, comme `developer`) ou `<namespace>:<variant>` (une variante d’un tap privé, comme `acme:reviewer` ; une spécialité est une compétence, voir [Compétence ou variante](../integration/04-tap-system.fr.md#skill-or-variant)). Voir [Système de taps](../integration/04-tap-system.fr.md) pour les
+> qui récupère le manifeste et le fusionne par-dessus votre configuration. Un rôle de votre configuration portant le même nom qu’un agent de tap est prioritaire sur l’agent. Le tag d’un agent de tap est `<namespace>` (l’agent de base d’un espace de noms, comme `developer`) ou `<namespace>:<variant>` (une variante d’un tap privé, comme `acme:reviewer` ; une spécialité est une compétence, voir [Compétence ou variante](../integration/04-tap-system.fr.md#compétence-ou-variante)). Voir [Système de taps](../integration/04-tap-system.fr.md) pour les
 > détails.
 
 ## Rôles livrés et agents de tap
@@ -47,7 +47,7 @@ Les agents de tap ne sont pas des sélecteurs à joker : passez un nom d’agent
 ## Définir des rôles personnalisés
 
 Ajoutez cette entrée de rôle complète dans `roles.toml`, à côté du `config.toml` généré. Utilisez `[[roles]]` avec un `name`, pas une
-table nommée d’après le rôle. Choisissez un nom simple et unique ; voir [Priorité des rôles](#role-priority) pour les collisions.
+table nommée d’après le rôle. Choisissez un nom simple et unique ; voir [Priorité des rôles](#priorité-des-rôles) pour les collisions.
 
 ```toml
 [[roles]]
@@ -76,7 +76,7 @@ octomind run helper
 | Champ | Type | Obligatoire | Description |
 |-------|------|----------|-------------|
 | `name` | string | oui | Identifiant du rôle |
-| `system` | string | oui | Prompt système (accepte les [variables de modèle](../reference/04-environment-variables.fr.md#template-variables)) |
+| `system` | string | oui | Prompt système (accepte les [variables de modèle](../reference/04-environment-variables.fr.md#variables-de-modèle)) |
 | `welcome` | string | oui | Message d’accueil au démarrage de la session |
 | `model` | table | non | Profil de modèle partiel ; les champs omis sont hérités de `[model]` |
 | `mcp` | table | non | Si présente, inclure `server_refs` et `allowed_tools` ; si absente, les deux commencent vides |
@@ -130,7 +130,7 @@ allowed_tools = [
 ]
 ```
 
-Voir [Configuration](03-configuration.fr.md#mcp-servers) pour les quatre serveurs intégrés et leurs groupes d’outils.
+Voir [Configuration](03-configuration.fr.md#serveurs-mcp) pour les quatre serveurs intégrés et leurs groupes d’outils.
 
 `filesystem` n’est pas déclaré dans le registre de serveurs par défaut. Fournissez-le par votre configuration MCP externe ou une
 capacité de tap avant d’utiliser les exemples ci-dessous. Les noms d’outils appartiennent au schéma de ce serveur externe ; examinez-les avant
@@ -213,7 +213,7 @@ octomind run developer
 ## Exemples de rôles
 
 Ajoutez ces entrées à `roles.toml`. Elles supposent que vous avez enregistré un serveur `filesystem` exposant `view` et
-`text_edit` ; utilisez la [mise en place d’un serveur externe](03-configuration.fr.md#mcp-servers) avec ce nom de serveur et votre
+`text_edit` ; utilisez la [mise en place d’un serveur externe](03-configuration.fr.md#serveurs-mcp) avec ce nom de serveur et votre
 exécutable installé. Elles montrent des attributions de serveurs, pas un bac à sable complet.
 
 ### Accès développeur complet

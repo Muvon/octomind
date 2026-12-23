@@ -29,7 +29,7 @@ tapエージェントを初めて使うときはマニフェストと依存関�
 
 ## 自分のキーを使う
 
-hubは任意です。`octomind configure`を実行し、プロバイダーを選び、キーを入力して、モデルを選びます。キーとモデルを手で設定するには[AIプロバイダー](04-providers.ja.md#bring-your-own-keys)を参照してください。
+hubは任意です。`octomind configure`を実行し、プロバイダーを選び、キーを入力して、モデルを選びます。キーとモデルを手で設定するには[AIプロバイダー](04-providers.ja.md#自分のキーを使う)を参照してください。
 
 ## 最初のタスクを試す
 
@@ -77,7 +77,7 @@ Octomindは有効なロールで使えるツールを利用できます。ファ
 `octomind run`の任意の位置引数はタグです：
 
 - `developer`のような名前は、設定されたtapからその名前のtapエージェントを起動します。同じ名前のローカル`[[roles]]`があれば、ローカルのロールが優先されます。
-- `<namespace>:<variant>`というタグは、非公開tapのバリアントを起動します。例：`acme:reviewer`。tapはエージェントをnamespaceにまとめます。`developer`はnamespace `developer`の基本エージェント、`acme:default`は基本エージェント`acme`です。存在しないバリアントはエラーになり、そのnamespaceのバリアントを一覧表示します。専門性はスキルで表し、バリアントは例外です：[スキルかバリアントか](../integration/04-tap-system.ja.md#skill-or-variant)。
+- `<namespace>:<variant>`というタグは、非公開tapのバリアントを起動します。例：`acme:reviewer`。tapはエージェントをnamespaceにまとめます。`developer`はnamespace `developer`の基本エージェント、`acme:default`は基本エージェント`acme`です。存在しないバリアントはエラーになり、そのnamespaceのバリアントを一覧表示します。専門性はスキルで表し、バリアントは例外です：[スキルかバリアントか](../integration/04-tap-system.ja.md#スキルかバリアントか)。
 
 ```bash
 # Configured default tag

@@ -71,7 +71,7 @@ octomind config --validate
 | `log_level` | string | `"info"` | Verbosidade dos logs: `"none"`, `"info"`, `"debug"` |
 | `default` | string | `"assistant"` | Agente padrão de `run`, `acp` e `server` sem argumento. Veja a nota abaixo. |
 | `sandbox` | bool | `false` | Restringe escritas em `run`, `acp` e `server`; esses comandos também aceitam `--sandbox`. |
-| `telemetry` | bool | `true` | Telemetria anônima de uso. Sobrescrita por execução com `OCTOMIND_TELEMETRY`, e por `DO_NOT_TRACK=1` antes dos dois. Veja [Telemetria](04-environment-variables.pt-br.md#telemetry) para a lista exata de campos. |
+| `telemetry` | bool | `true` | Telemetria anônima de uso. Sobrescrita por execução com `OCTOMIND_TELEMETRY`, e por `DO_NOT_TRACK=1` antes dos dois. Veja [Telemetria](04-environment-variables.pt-br.md#telemetria) para a lista exata de campos. |
 | `commit_attribution` | string | `"Co-Authored-By: Octomind <345424151+octomindat3am@users.noreply.github.com>"` | Trailer do Git que o agente acrescenta aos commits que escreve, a menos que o usuário diga outra coisa sobre atribuição. `""` = sem trailer e sem instrução no prompt de sistema. |
 
 > **Sobre o valor `default`:** `"assistant"` é um **agente de tap** distribuído pelo tap padrão embutido `muvon/tap` (que resolve para o repositório do GitHub `github.com/muvon/octomind-tap`) — *não* um papel definido neste arquivo. É o assistente global. Um nome resolve primeiro contra seus `[[roles]]` locais, então um papel local com o mesmo nome de um agente de tap tem prioridade; senão, inicia o agente de tap com esse nome. O valor é uma tag: `<namespace>` para o agente base de um namespace, ou `<namespace>:<variant>` para uma variante de um tap privado; `<namespace>:default` é o agente base.
@@ -164,7 +164,7 @@ escritas como tabelas `[[plugins]]`, por exemplo num arquivo de configuração d
 
 Chaves desconhecidas numa entrada são rejeitadas. Quando um plugin não pode ser iniciado ou não responde, o octomind segue sem ele
 e mostra um aviso; depois de 3 eventos sem resposta seguidos, o plugin é pausado por 30 segundos e tentado de novo (veja
-[Falhas](../integration/05-plugins.pt-br.md#failures)). As configurações do próprio Besydr ficam no arquivo de configuração do Besydr, não aqui: veja
+[Falhas](../integration/05-plugins.pt-br.md#falhas)). As configurações do próprio Besydr ficam no arquivo de configuração do Besydr, não aqui: veja
 a [configuração do Besydr](https://besydr.com/docs/configuration).
 
 ## `[model]`
@@ -297,7 +297,7 @@ Configuração global do MCP (Model Context Protocol).
 |-------|------|---------|-------------|
 | `allowed_tools` | string[] | `[]` | Filtro global de ferramentas; o merge de papel o substitui pelo `allowed_tools` do papel, inclusive uma lista vazia. |
 | `code_mode` | bool | `true` | Ligado: ferramentas MCP externas (stdio/http) não são enviadas ao modelo como definições de ferramenta; a ferramenta embutida `code` as lista por assinatura e o modelo as chama por scripts, em toda sessão, conceda o papel o que conceder. Desligado: toda ferramenta é enviada como definição e não há ferramenta `code`. |
-| `async_yield_seconds` | inteiro | `0` | Quantos segundos uma chamada a um servidor MCP, uma ferramenta de projeto ou `code` pode rodar antes de a rodada ser respondida sem ela. A chamada segue como um job da sessão e o resultado chega ao modelo quando termina. `0` = desligado: uma chamada segura o turno até retornar, e uma task de servidor que a chamada de uma sessão retorna roda como job em segundo plano de qualquer forma. Veja [Chamadas de ferramenta demoradas](../usage/07-mcp-tools.pt-br.md#long-running-tool-calls). |
+| `async_yield_seconds` | inteiro | `0` | Quantos segundos uma chamada a um servidor MCP, uma ferramenta de projeto ou `code` pode rodar antes de a rodada ser respondida sem ela. A chamada segue como um job da sessão e o resultado chega ao modelo quando termina. `0` = desligado: uma chamada segura o turno até retornar, e uma task de servidor que a chamada de uma sessão retorna roda como job em segundo plano de qualquer forma. Veja [Chamadas de ferramenta demoradas](../usage/07-mcp-tools.pt-br.md#chamadas-de-ferramenta-demoradas). |
 | `async_max_wait_seconds` | inteiro | `600` | O máximo que uma chamada `wait` segura pelo resultado de uma chamada em execução, em segundos (1 a 86400). Lido só quando `async_yield_seconds` não é `0`. |
 
 ### `[[mcp.servers]]`
@@ -507,7 +507,7 @@ max_retries = 3
 ## `[timing]`
 
 Calibração por pessoa da estimativa de tempo humano e energia no `/report`. Os padrões são palpites iniciais; veja
-[Tempo e energia humanos](../usage/05-sessions.pt-br.md#human-time-and-energy) para o modelo, suas fontes e o procedimento
+[Tempo e energia humanos](../usage/05-sessions.pt-br.md#tempo-e-energia-humanos) para o modelo, suas fontes e o procedimento
 de calibração. Velocidades de leitura, revisão e digitação e os limites de alerta são valores fixos de pesquisa em
 [timing.rs](../../src/session/timing.rs), não configuração.
 

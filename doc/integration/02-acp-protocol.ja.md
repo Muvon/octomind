@@ -6,10 +6,10 @@ ACPが提供するもの：
 
 - stdio経由のJSON-RPC通信
 - 結果をストリームするツール実行
-- スラッシュコマンド対応(通知した集合)と、プログラムから呼ぶ[拡張コマンド](#extension-commands)メソッド
+- スラッシュコマンド対応(通知した集合)と、プログラムから呼ぶ[拡張コマンド](#拡張コマンド)メソッド
 - ホストからのMCPサーバー注入(Stdio/HTTP)
 - セッションのライフサイクル管理
-- `_meta`による帯域外の[費用とトークン使用量](#cost-and-token-usage-side-channel)の報告
+- `_meta`による帯域外の[費用とトークン使用量](#費用とトークン使用量の帯域外経路)の報告
 
 ## ACPエージェントを起動する
 
@@ -42,7 +42,7 @@ RUST_LOG=debug octomind acp --name editor-session 2>acp-startup.log
 ```
 
 Unixでは、実行中のプロセスがOctomind 0.80.2以降であることを確認してください。古いバージョンはSIGHUPで終了することがあります。
-設定を保存した後、ACPプロセスに`kill -HUP <pid>`を送ります。stdio接続は開いたままで、実行中の作業は続きます。新しいセッションと次のターンは受け付けた変更を使います。既存のセッションは[再読み込み](../usage/03-configuration.ja.md#reload-a-running-process-unix)を適用すると、エージェントの思考の更新を受け取ります。拒否された再読み込みはACPのログを確認してください。
+設定を保存した後、ACPプロセスに`kill -HUP <pid>`を送ります。stdio接続は開いたままで、実行中の作業は続きます。新しいセッションと次のターンは受け付けた変更を使います。既存のセッションは[再読み込み](../usage/03-configuration.ja.md#実行中のプロセスを再読み込みするunix)を適用すると、エージェントの思考の更新を受け取ります。拒否された再読み込みはACPのログを確認してください。
 
 > ACPの出力は、WebSocketサーバーと同じ内部の`ServerMessage`の流れを再利用します。`ToolCall`/`ToolCallUpdate`の変換はWebSocketのメッセージ型と対応します。共有するメッセージの形は[WebSocketサーバー](01-websocket-server.ja.md)を参照してください。
 
@@ -82,7 +82,7 @@ octomind acp --resume-recent --sandbox
 各手順には、誰が動くかを付けています。**(ホスト)** = エディターや親クライアント、**(エージェント)** = Octomind。
 
 1. **(ホスト)** `octomind acp [TAG]`をサブプロセスで起動する。
-2. **(ホスト → エージェント)** `initialize`：ホストは機能を送り、エージェントは`ProtocolVersion::LATEST`、自分の機能、エージェントの身元、`octomind.dev`拡張の印で応答する([エージェントの機能](#agent-capabilities)を参照)。
+2. **(ホスト → エージェント)** `initialize`：ホストは機能を送り、エージェントは`ProtocolVersion::LATEST`、自分の機能、エージェントの身元、`octomind.dev`拡張の印で応答する([エージェントの機能](#エージェントの機能)を参照)。
 
 3. **(ホスト → エージェント)** `authenticate`：プロンプトが`auth_required`(`-32000`)で失敗した場合にだけ必要。セッションのモデルが`octohub:*`で、`OCTOHUB_API_KEY`が未設定、`OCTOHUB_API_URL`がセルフホストのhubを指していないときに起きる。サインアウト中でもセッションは開け、スラッシュコマンドも動き、モデル宛てのプロンプトだけを拒否する。`initialize`は`octomind-login`という1つの方法を通知し、それで`authenticate`すると`octomind login`のデバイスフロー用のブラウザを開き、コードが確認されると戻る。他のプロバイダーはエージェントの環境や設定から認証情報を取る。
 
@@ -179,7 +179,7 @@ ACPの`_meta`を保つクライアントはこの拡張を読めます。`_meta`
 
 ### セッションの作成：`new_session`と`load_session`
 
-どちらの呼び出しもセッションを`websocket`出力モードで実行し、クライアントが注入したMCPサーバーをマージし([MCPサーバーの注入](#mcp-server-injection)を参照)、[バックグラウンドのinbox監視](#background-inbox-monitor)を起動します。違いはセッションの選び方です：
+どちらの呼び出しもセッションを`websocket`出力モードで実行し、クライアントが注入したMCPサーバーをマージし([MCPサーバーの注入](#mcpサーバーの注入)を参照)、[バックグラウンドのinbox監視](#バックグラウンドのinbox監視)を起動します。違いはセッションの選び方です：
 
 - **`session/new`** は新しいセッションを作り、**初回**の呼び出しで1回限りのCLI上書き`--name` / `--resume` / `--resume-recent`を消費します。初回の後、それらの上書きは既定に戻り、以降の`session/new`は無視します。
 
@@ -363,12 +363,12 @@ MCPサーバーがツール呼び出しの途中でユーザーに入力を求�
 - **エージェントの身元**：`agentInfo` = `{ name: "octomind", version: <crate version> }`。
 - **セッション管理**：`loadSession: true`。`session/new`と`session/load`(セッションIDで再開)の両方に対応。
 
-- **プロンプト**：`image: true`(インラインbase64画像)と`embeddedContext: true`(埋め込みテキストリソースと動画。[プロンプトの内容](#prompt-content)を参照)。
+- **プロンプト**：`image: true`(インラインbase64画像)と`embeddedContext: true`(埋め込みテキストリソースと動画。[プロンプトの内容](#プロンプトの内容)を参照)。
 
 - **MCP**：`http: true`。HTTP通信を通知するので、クライアントはHTTP MCPサーバーを提供します。SSEは**未対応**で、そのサーバーは黙って飛ばします。
 
 - **キャンセル**：実行中のプロンプトはキャンセルできます。
-- **拡張コマンド**：`_meta["octomind.dev"] = { commands: true }`が`octomind/command`拡張メソッドの対応を示します([拡張コマンド](#extension-commands)を参照)。
+- **拡張コマンド**：`_meta["octomind.dev"] = { commands: true }`が`octomind/command`拡張メソッドの対応を示します([拡張コマンド](#拡張コマンド)を参照)。
 
 ## 通知するスラッシュコマンド
 
@@ -436,7 +436,7 @@ MCPサーバーがツール呼び出しの途中でユーザーに入力を求�
 }
 ```
 
-`project`は`workdir`の`octolib::utils::path_to_id`のハッシュ、`workdir`はセッションの基準ディレクトリ、`git`は`workdir`自体がgitリポジトリのルートか、`shell`はセッションがそのサーバーの`shell`ツールを呼べるか、`context_epoch`(新しいリクエストのみ)はモデルが提供されたツール結果を失うたびに変わります。項目の詳細とサーバーが従うルールは[MCPサーバー開発](../dev/03-mcp-server-development.ja.md#session-context-for-external-servers)にあります。
+`project`は`workdir`の`octolib::utils::path_to_id`のハッシュ、`workdir`はセッションの基準ディレクトリ、`git`は`workdir`自体がgitリポジトリのルートか、`shell`はセッションがそのサーバーの`shell`ツールを呼べるか、`context_epoch`(新しいリクエストのみ)はモデルが提供されたツール結果を失うたびに変わります。項目の詳細とサーバーが従うルールは[MCPサーバー開発](../dev/03-mcp-server-development.ja.md#外部サーバー向けのセッションのコンテキスト)にあります。
 
 ## 関連項目
 

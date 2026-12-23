@@ -77,7 +77,7 @@ curl -fsSL https://octomind.run/install.sh | bash
 ## 자신의 API 키 사용
 
 로그인은 선택 사항입니다. 직접 제공업체 자격 증명과 메인·압축 모델 설정은
-[AI 제공업체](04-providers.ko.md#bring-your-own-keys)를 참고하십시오.
+[AI 제공업체](04-providers.ko.md#자신의-키-사용)를 참고하십시오.
 
 ## 다른 설치 방법
 

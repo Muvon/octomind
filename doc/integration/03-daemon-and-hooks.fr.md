@@ -62,7 +62,7 @@ et de webhooks `--hook` décrits ci-dessous.
 Sous Unix, confirmez que le processus en marche est Octomind 0.80.2 ou plus récent ; les versions plus anciennes peuvent se terminer sur SIGHUP.
 Après avoir enregistré la configuration, envoyez `kill -HUP <pid>` au processus démon. Le démon et tout tour en cours
 continuent ; le prochain tour de la boîte de réception utilise les changements acceptés. Un rechargement refusé garde la dernière configuration acceptée, et
-les changements de définitions de webhooks (`[[hooks]]`) exigent un redémarrage. Voir [rechargement de la configuration](../usage/03-configuration.fr.md#reload-a-running-process-unix).
+les changements de définitions de webhooks (`[[hooks]]`) exigent un redémarrage. Voir [rechargement de la configuration](../usage/03-configuration.fr.md#recharger-un-processus-en-marche-unix).
 
 ### Envoyer des messages
 

@@ -111,7 +111,7 @@ plugins/
   plugin-name/           # Agent Plugin package discovered from the tap
 ```
 
-`agents/` 底下的每個目錄是一個**命名空間**。它的 `default.toml` 是該命名空間的**基本代理**，標籤為 `<namespace>`。其他每個 `<variant>.toml` 是一個**變體**，標籤為 `<namespace>:<variant>`。標籤 `<namespace>:default` 就是基本代理，它的標準寫法是 `<namespace>`。命名空間可以只有變體、沒有 `default.toml`。`agents/<namespace>/skills/` 底下的技能屬於該命名空間，詳見[技能](#skills)。
+`agents/` 底下的每個目錄是一個**命名空間**。它的 `default.toml` 是該命名空間的**基本代理**，標籤為 `<namespace>`。其他每個 `<variant>.toml` 是一個**變體**，標籤為 `<namespace>:<variant>`。標籤 `<namespace>:default` 就是基本代理，它的標準寫法是 `<namespace>`。命名空間可以只有變體、沒有 `default.toml`。`agents/<namespace>/skills/` 底下的技能屬於該命名空間，詳見[技能](#技能)。
 
 > 使用 tap 時會牽涉到兩種不同的檔案：**磁碟上的 tap 儲存庫**（上面的目錄樹：`agents/`、`deps/`、`capabilities/`、`workflows/` 和 `plugins/`）和**你的 `config.toml`**（`[taps]`、`[capabilities]` 和 `[registry]` 所在的地方）。下面每段 TOML 都會註明屬於哪個檔案。
 
@@ -137,7 +137,7 @@ allowed_tools = ["core:*", "runtime:*", "orchestration:*"]
 
 角色的 `name` **永遠會由標籤強制注入**：代理名稱會寫進第一個 `[[roles]]` 項目的 `name`，覆蓋你在那裡宣告的任何值。為了可讀性請宣告 `name`，但以檔名標籤為準。清單可以包含任何設定區段：角色、指令、MCP 伺服器等等。
 
-`octomind run <tag>` 啟動該代理。`octomind run developer` 啟動 `agents/developer/default.toml`，`octomind run acme:reviewer` 啟動私有 tap 的 `agents/acme/reviewer.toml`。未知的變體是錯誤，訊息會列出該命名空間擁有的代理。代理的專長是技能，變體是例外，詳見[技能還是變體](#skill-or-variant)。
+`octomind run <tag>` 啟動該代理。`octomind run developer` 啟動 `agents/developer/default.toml`，`octomind run acme:reviewer` 啟動私有 tap 的 `agents/acme/reviewer.toml`。未知的變體是錯誤，訊息會列出該命名空間擁有的代理。代理的專長是技能，變體是例外，詳見[技能還是變體](#技能還是變體)。
 
 如果角色需要管理自身設定的工具（`mcp` / `skill` / `capability`），請在 `server_refs` 中加入 `"runtime"`。需要 `tap`、`schedule` 或 `monitor` 就加入 `"orchestration"`。規劃由外掛而不是工具完成，而 `core` 只有在啟用壓縮注意力或治理功能、需要有條件的 `recall` 時才需要。
 
@@ -159,7 +159,7 @@ allowed_tools = ["core:*", "runtime:*", "orchestration:*"]
 
 規則、工作流程步驟、`OCTOMIND_SKILLS` 和單純名稱的載入，只能在技能所屬的命名空間啟用 tap 技能。手動清單則包含所有已安裝 tap 的命名空間。可以用 `/skill <namespace>/<name>` 或以相同參照呼叫 `skill` 工具，從其他命名空間借用指示，但不會啟用能力或驗證器。需要該專家代理工具的工作，請直接執行或委派給它。詳見[技能](../usage/15-skills.zh-tw.md)。
 
-技能**並不是 tap 專屬**。它們依下列順序解析（先到先贏、依名稱去重）：tap、`<workdir>/.agents/skills/`、`~/.agents/skills/`。接著搜尋 Agent Plugin 的技能，再來是 Besydr 等外掛產生的技能。較晚的來源無法蓋過已經依名稱找到的自訂技能。tap 的所屬規則不影響這些來源。[透過 MCP 的技能](../usage/07-mcp-tools.zh-tw.md#skill--skill-management-from-taps)是另一套機制：`skill` 工具從已連接的伺服器載入它們，而不是從 tap 目錄。
+技能**並不是 tap 專屬**。它們依下列順序解析（先到先贏、依名稱去重）：tap、`<workdir>/.agents/skills/`、`~/.agents/skills/`。接著搜尋 Agent Plugin 的技能，再來是 Besydr 等外掛產生的技能。較晚的來源無法蓋過已經依名稱找到的自訂技能。tap 的所屬規則不影響這些來源。[透過 MCP 的技能](../usage/07-mcp-tools.zh-tw.md#skill管理-tap-裡的技能)是另一套機制：`skill` 工具從已連接的伺服器載入它們，而不是從 tap 目錄。
 
 技能可以在 frontmatter 裡宣告 `capabilities: [...]`。完整啟用時會載入它們的伺服器，手動的跨命名空間載入則不會。忘記（forget）一個技能會釋放它持有的伺服器參照，舊的注入內容在下一次壓縮時清除。
 
@@ -201,7 +201,7 @@ MCP `skill` 呼叫使用下面的 JSON 參數。先列出技能，再使用精�
 
 ## 清單佔位符
 
-INPUT 和 ENV 佔位符在[解析流程](#from-the-cli)中解析，早於相依腳本和 MCP 初始化。CWD 則在之後算繪提示詞時才解析。任何不希望被替換的字面值，請用雙重大括號跳脫（`{{{{INPUT:KEY}}}}`）。
+INPUT 和 ENV 佔位符在[解析流程](#從-cli)中解析，早於相依腳本和 MCP 初始化。CWD 則在之後算繪提示詞時才解析。任何不希望被替換的字面值，請用雙重大括號跳脫（`{{{{INPUT:KEY}}}}`）。
 
 - **`{{INPUT:KEY}}`**：持久化的值儲存。只向使用者詢問**一次**，然後存到資料根目錄下的 `inputs.toml`，之後每次執行都沿用。用於你只想輸入一次的憑證或 ID。（非互動式解析範圍遇到缺少的值會失敗。在工作階段行程內服務的 tap 執行屬於這個範圍，單獨啟動的 `octomind acp` 行程則不是。無人看管執行前請先填好輸入值。）
 
@@ -221,7 +221,7 @@ INPUT 和 ENV 佔位符在[解析流程](#from-the-cli)中解析，早於相依�
 # Uses: *
 ```
 
-在社群 tap 裡，只有 `assistant` 帶有 `# Uses: *`；其他具有 `orchestration` 的代理只列出會接手它部分工作的代理。在 tap 的 checkout 目錄執行 `grep -H '^# Uses:' agents/*/default.toml` 可以看到目前的交接關係。接觸不到其他代理的代理，仍然可以用 `tap` 啟動自己的副本（詳見[在工作階段內](#from-within-a-session--the-tap-orchestration-tool)）。
+在社群 tap 裡，只有 `assistant` 帶有 `# Uses: *`；其他具有 `orchestration` 的代理只列出會接手它部分工作的代理。在 tap 的 checkout 目錄執行 `grep -H '^# Uses:' agents/*/default.toml` 可以看到目前的交接關係。接觸不到其他代理的代理，仍然可以用 `tap` 啟動自己的副本（詳見[在工作階段內](#在工作階段內tap-編排工具)）。
 
 舉例來說，在清單裡使用儲存的專案標籤和由環境提供的服務網址：
 
@@ -409,17 +409,17 @@ octomind complete run
 
 如果要定義工作階段私有的專家代理，呼叫 `tap(action="create")`，再執行回傳的角色標籤。除非明確授予，專家代理沒有任何工具。`tap(action="persist")` 會把它存到個人 tap，不需核准提示，`tap(action="unpersist")` 則刪除它，詳見[委派範例](../use-cases/05-multi-agent-delegation.zh-tw.md)。
 
-如果要以唯讀工作階段啟動代理（使用者設定的腳本如防護掛鉤仍會執行，`/run` 和 `/workflow` 會被拒絕），請加上 `--readonly`，詳見[唯讀工作階段](../usage/05-sessions.zh-tw.md#read-only-sessions)。
+如果要以唯讀工作階段啟動代理（使用者設定的腳本如防護掛鉤仍會執行，`/run` 和 `/workflow` 會被拒絕），請加上 `--readonly`，詳見[唯讀工作階段](../usage/05-sessions.zh-tw.md#唯讀工作階段)。
 
 當名稱解析到 tap 代理時，Octomind 會執行完整的解析流程：
 
-1. **取得**符合的代理清單（先到先贏；本機有快取，詳見[清單快取](#manifest-caching)）
+1. **取得**符合的代理清單（先到先贏；本機有快取，詳見[清單快取](#清單快取)）
 
-2. **展開能力**：清單裡宣告的任何 `capabilities = [...]` 會解析並合併進來（見[參照能力](#referencing-capabilities)）。如果某項能力的連接設定參照了未設定或值為空的 `{{ENV:KEY}}`，系統會把該能力連同它的相依套件和伺服器一起略過（與自動啟用套用的限制相同），因此代理會在沒有那個工具的情況下啟動，而不會向你詢問金鑰。
+2. **展開能力**：清單裡宣告的任何 `capabilities = [...]` 會解析並合併進來（見[參照能力](#參照能力)）。如果某項能力的連接設定參照了未設定或值為空的 `{{ENV:KEY}}`，系統會把該能力連同它的相依套件和伺服器一起略過（與自動啟用套用的限制相同），因此代理會在沒有那個工具的情況下啟動，而不會向你詢問金鑰。
 
-3. **解析佔位符**：替換 `{{INPUT:KEY}}`（詢問一次並快取）和 `{{ENV:KEY}}`（環境值，包括明確的空字串，或詢問後寫入 `.env` 作為備援）（見[清單佔位符](#manifest-placeholders)）
+3. **解析佔位符**：替換 `{{INPUT:KEY}}`（詢問一次並快取）和 `{{ENV:KEY}}`（環境值，包括明確的空字串，或詢問後寫入 `.env` 作為備援）（見[清單佔位符](#清單佔位符)）
 
-4. **執行相依腳本**：任何 `[deps] require = [...]` 腳本在 MCP 初始化之前執行（見[相依套件](#dependencies-deps)）
+4. **執行相依腳本**：任何 `[deps] require = [...]` 腳本在 MCP 初始化之前執行（見[相依套件](#相依套件deps)）
 
 5. **注入標籤**作為角色名稱（代理名稱成為角色的 `name`）
 6. **合併**清單到設定，並啟動工作階段
@@ -468,7 +468,7 @@ octomind complete run
 
 每次 `run` 回傳一個形如 `tap-<role-with-dashes>-<word>-<word>` 的執行 ID（例如 `my-agents` 的 `tap-my-agents-red-door`）。沒有兩次執行會得到相同的兩個單字，相鄰的執行也不共用任何一個單字。用這個 ID 來 `stop` 執行或續接它（在之後的 `run` 以 `session` 傳回）。
 
-沒有指定 `role` 時，`run` 會先[拿任務說明做比對](../usage/07-mcp-tools.zh-tw.md#agent-matching)：先比對可接觸代理的標頭，再以標頭和所屬技能中繼資料的混合比對整個目錄。只有可接觸的代理能獲選。外掛的判斷無法覆寫評分器。如果兩輪都沒有符合項目，`run` 不啟動任何東西，並回傳以 `No agent was matched to this task.` 開頭的錯誤，附上最接近的可接觸標頭。明確指定可接觸的 `role` 會略過比對。比對需要本機向量嵌入模型。執行一律在背景進行，回覆會在下一回合以使用者訊息送達。完整結構請參閱 [MCP 工具的 `tap`](../usage/07-mcp-tools.zh-tw.md#tap-tool-run-agents-from-taps)。
+沒有指定 `role` 時，`run` 會先[拿任務說明做比對](../usage/07-mcp-tools.zh-tw.md#代理比對)：先比對可接觸代理的標頭，再以標頭和所屬技能中繼資料的混合比對整個目錄。只有可接觸的代理能獲選。外掛的判斷無法覆寫評分器。如果兩輪都沒有符合項目，`run` 不啟動任何東西，並回傳以 `No agent was matched to this task.` 開頭的錯誤，附上最接近的可接觸標頭。明確指定可接觸的 `role` 會略過比對。比對需要本機向量嵌入模型。執行一律在背景進行，回覆會在下一回合以使用者訊息送達。完整結構請參閱 [MCP 工具的 `tap`](../usage/07-mcp-tools.zh-tw.md#tap-工具執行-tap-裡的代理)。
 
 ## 常見問題
 

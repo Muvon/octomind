@@ -439,7 +439,7 @@ Summarize the actions in this video.
 ## Инструкции проекта
 
 Загрузчик `AGENTS.md` и пример инструкций проекта описаны в разделе
-[Конфигурация](03-configuration.ru.md#project-instructions-and-template-variables).
+[Конфигурация](03-configuration.ru.md#инструкции-проекта-и-переменные-шаблонов).
 
 ## Подключение клиента ACP или WebSocket
 

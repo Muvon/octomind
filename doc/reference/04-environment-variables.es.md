@@ -195,7 +195,7 @@ octomind run --model cli:codex/gpt-5
 | `OCTOMIND_PANEL_URL` | Se lee al construir enlaces de inicio de sesión; sustituye el prefijo anterior a `/app` por la URL de panel configurada. Sin definir, o URL sin `/app`, quedan igual. |
 | `OCTOMIND_MEDIA_ROOT` | Se lee al resolver cada adjunto; directorio donde el servidor WebSocket busca exactamente un archivo cuyo nombre empiece por `<id>.`. Por defecto: `/home/octo/.octomind/media`. Ver [Servidor WebSocket](../integration/01-websocket-server.es.md). |
 | `OCTOMIND_SHARE_URL` | Se lee al compartir o analizar; URL base del visor web que usan `/share` (endpoint de subida) y `/analyze` (enlace del visor). Por defecto `https://octomind.run`. Cámbiala solo para apuntar a una instancia autoalojada o un servidor local de desarrollo. |
-| `OCTOMIND_TELEMETRY` | Se lee al iniciar la telemetría. Pon `0`/`false`/`off`/`no` para desactivar la telemetría anónima en esta ejecución, `log` para imprimir la carga en stderr en lugar de enviarla, o cualquier otro valor para forzarla sin importar la configuración. Sin definir = sigue `telemetry` de la configuración (activada por defecto). Ver [Telemetría](#telemetry). |
+| `OCTOMIND_TELEMETRY` | Se lee al iniciar la telemetría. Pon `0`/`false`/`off`/`no` para desactivar la telemetría anónima en esta ejecución, `log` para imprimir la carga en stderr en lugar de enviarla, o cualquier otro valor para forzarla sin importar la configuración. Sin definir = sigue `telemetry` de la configuración (activada por defecto). Ver [Telemetría](#telemetría). |
 | `DO_NOT_TRACK` | El estándar de exclusión entre herramientas ([consoledonottrack.com](https://consoledonottrack.com)). Se lee al iniciar la telemetría. Cualquier valor recortado distinto de vacío/`0`/`false` (sin distinguir mayúsculas en `false`) la desactiva, y se respeta **antes** que `OCTOMIND_TELEMETRY` y la configuración. |
 | `RUST_LOG` | Filtro de rastreo (sintaxis estándar de `tracing`/`env_logger`, p. ej. `RUST_LOG=debug` o `RUST_LOG=octomind=debug`). Al iniciar el registro en modo CLI (incluido `run --daemon`), definirla activa el suscriptor de rastreo en stderr (sin definir = solo las macros de registro en color). En modos ACP/WebSocket sustituye el filtro derivado de `log_level` para el archivo de depuración de cada modo. |
 
@@ -344,7 +344,7 @@ OPENROUTER_APP_TITLE="My Octomind setup" OPENROUTER_HTTP_REFERER="https://exampl
 ## Variables de plantilla
 
 Los marcadores de prompts de rol y `octomind vars` se documentan en [Referencia de
-configuración](03-config-reference.es.md#template-variables); no son variables de entorno del proceso.
+configuración](03-config-reference.es.md#variables-de-plantilla); no son variables de entorno del proceso.
 
 ## Variables de entorno de hooks de webhooks
 

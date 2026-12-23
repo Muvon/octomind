@@ -129,7 +129,7 @@ octomind run -m 'openai:gpt-5.6-sol'
 ```
 
 Das ändert den Modellnamen der Sitzung. Die Komprimierung behält ihr eigenes Profil; konfiguriere auch sie, wenn du OctoHub verlässt. Siehe
-[KI-Anbieter](04-providers.de.md#bring-your-own-keys).
+[KI-Anbieter](04-providers.de.md#eigene-schlüssel-mitbringen).
 
 ## Rollen und Tags
 
@@ -328,7 +328,7 @@ octomind config --show
 
 **Warum verliert mein exportierter Schlüssel gegen einen anderen Wert?** Die Ladereihenfolge ist Shell-Umgebung, die `.env` des Nutzers unter
 `<data-dir>/config/.env`, dann die `.env` im Arbeitsverzeichnis; jede spätere Datei überschreibt frühere Werte. Beispiele stehen unter
-[KI-Anbieter](04-providers.de.md#environment-file-precedence).
+[KI-Anbieter](04-providers.de.md#vorrang-der-umgebungsdatei).
 
 ## Siehe auch
 

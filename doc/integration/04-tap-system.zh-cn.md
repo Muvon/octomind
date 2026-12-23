@@ -111,7 +111,7 @@ plugins/
   plugin-name/           # Agent Plugin package discovered from the tap
 ```
 
-`agents/` 下每个目录是一个**命名空间**。其 `default.toml` 是命名空间的**基础智能体**，标签为 `<namespace>`。其他每个 `<variant>.toml` 是一个**变体**，标签为 `<namespace>:<variant>`。标签 `<namespace>:default` 是基础智能体，规范形式为 `<namespace>`。命名空间可以只有变体而没有 `default.toml`。`agents/<namespace>/skills/` 下的技能属于该命名空间。见[技能](#skills)。
+`agents/` 下每个目录是一个**命名空间**。其 `default.toml` 是命名空间的**基础智能体**，标签为 `<namespace>`。其他每个 `<variant>.toml` 是一个**变体**，标签为 `<namespace>:<variant>`。标签 `<namespace>:default` 是基础智能体，规范形式为 `<namespace>`。命名空间可以只有变体而没有 `default.toml`。`agents/<namespace>/skills/` 下的技能属于该命名空间。见[技能](#技能)。
 
 > 使用 tap 涉及两类文件：**磁盘上的 tap 仓库**（上面的树——`agents/`、`deps/`、`capabilities/`、`workflows/` 和 `plugins/`）和**你的 `config.toml`**（`[taps]`、`[capabilities]` 和 `[registry]` 所在处）。下面每个 TOML 片段都标明属于哪个文件。
 
@@ -137,7 +137,7 @@ allowed_tools = ["core:*", "runtime:*", "orchestration:*"]
 
 角色的 `name` **总是由标签强制注入**：智能体名称会写入第一个 `[[roles]]` 条目的 `name`，覆盖你在那里声明的任何值。你可以为了可读性声明 `name`，但应以文件名决定的标签为准。清单可以包含任意配置段，例如角色、命令和 MCP 服务器。
 
-`octomind run <tag>` 启动该智能体。`octomind run developer` 启动 `agents/developer/default.toml`，`octomind run acme:reviewer` 启动私有 tap 的 `agents/acme/reviewer.toml`。未知变体是错误，会列出该命名空间的智能体。智能体的专长是技能，变体是例外；见[技能还是变体](#skill-or-variant)。
+`octomind run <tag>` 启动该智能体。`octomind run developer` 启动 `agents/developer/default.toml`，`octomind run acme:reviewer` 启动私有 tap 的 `agents/acme/reviewer.toml`。未知变体是错误，会列出该命名空间的智能体。智能体的专长是技能，变体是例外；见[技能还是变体](#技能还是变体)。
 
 如果角色需要能管理自身配置的工具（`mcp` / `skill` / `capability`），请在 `server_refs` 中加入 `"runtime"`。需要 `tap`、`schedule` 或 `monitor` 时，加入 `"orchestration"`。规划由插件完成，不是工具；只有在启用了压缩注意力或治理、需要条件性的 `recall` 时，才需要 `core`。
 
@@ -159,7 +159,7 @@ allowed_tools = ["core:*", "runtime:*", "orchestration:*"]
 
 规则、工作流步骤、`OCTOMIND_SKILLS` 以及按裸名称加载，都只能在技能所属的命名空间内激活 tap 技能。手动列表会包含所有已安装 tap 的命名空间。要借用另一个命名空间的指令，请使用 `/skill <namespace>/<name>`，或向 `skill` 工具传入同样的引用；这种方式不会激活能力或验证器。如果任务需要该专家智能体的工具，应直接运行它或把任务委派给它。见[技能](../usage/15-skills.zh-cn.md)。
 
-技能**不只来自 tap**。它们按以下顺序解析（先到先得，按名去重）：tap，然后 `<workdir>/.agents/skills/`，然后 `~/.agents/skills/`。接着搜索 Agent Plugin 技能，再之后是 Besydr 之类插件生成的技能。后面的来源不能遮蔽已按名找到的编写技能。tap 归属规则不改变这些来源。[经 MCP 的技能](../usage/07-mcp-tools.zh-cn.md#skill--skill-management-from-taps)是另一套机制：`skill` 工具从已连接服务器加载，不从 tap 目录。
+技能**不只来自 tap**。它们按以下顺序解析（先到先得，按名去重）：tap，然后 `<workdir>/.agents/skills/`，然后 `~/.agents/skills/`。接着搜索 Agent Plugin 技能，再之后是 Besydr 之类插件生成的技能。后面的来源不能遮蔽已按名找到的编写技能。tap 归属规则不改变这些来源。[经 MCP 的技能](../usage/07-mcp-tools.zh-cn.md#skill--来自-tap-的技能管理)是另一套机制：`skill` 工具从已连接服务器加载，不从 tap 目录。
 
 技能可以在 frontmatter 中声明 `capabilities: [...]`。完整激活会加载这些能力的服务器，手动跨命名空间加载则不会。遗忘技能会释放它持有的服务器引用；此前注入的内容会在下一次压缩时清理。
 
@@ -201,7 +201,7 @@ MCP `skill` 调用使用这些 JSON 参数。先列出技能，再使用确切�
 
 ## 清单占位符
 
-INPUT 和 ENV 占位符在[解析流水线](#from-the-cli)中解析，在依赖脚本和 MCP 初始化之前。CWD 稍后在渲染提示词时解析。不想被替换的字面量用双倍花括号转义（`{{{{INPUT:KEY}}}}`）。
+INPUT 和 ENV 占位符在[解析流水线](#从-cli)中解析，在依赖脚本和 MCP 初始化之前。CWD 稍后在渲染提示词时解析。不想被替换的字面量用双倍花括号转义（`{{{{INPUT:KEY}}}}`）。
 
 - **`{{INPUT:KEY}}`**：持久保存的值。只向用户询问**一次**，之后保存到数据根目录下的 `inputs.toml`，以后每次运行直接复用。适合只想输入一次的凭据或 ID。（在非交互解析模式下，缺少值会导致失败。在会话进程内提供服务的 tap 运行属于这种模式，单独启动的 `octomind acp` 进程则不属于。无人值守运行之前，请先填好这些输入。）
 
@@ -221,7 +221,7 @@ INPUT 和 ENV 占位符在[解析流水线](#from-the-cli)中解析，在依赖�
 # Uses: *
 ```
 
-在社区 tap 中，只有 `assistant` 带 `# Uses: *`；其他带 `orchestration` 能力的智能体只列出负责接手其部分工作的智能体。在 tap 检出目录中运行 `grep -H '^# Uses:' agents/*/default.toml`，即可查看当前的交接关系。即使一个智能体不能调用任何其他智能体，它仍可以用 `tap` 启动自身的副本（见[在会话内](#from-within-a-session--the-tap-orchestration-tool)）。
+在社区 tap 中，只有 `assistant` 带 `# Uses: *`；其他带 `orchestration` 能力的智能体只列出负责接手其部分工作的智能体。在 tap 检出目录中运行 `grep -H '^# Uses:' agents/*/default.toml`，即可查看当前的交接关系。即使一个智能体不能调用任何其他智能体，它仍可以用 `tap` 启动自身的副本（见[在会话内](#在会话内--tap-编排工具)）。
 
 例如，在清单中使用存储的项目标签和环境提供的服务 URL：
 
@@ -409,17 +409,17 @@ octomind complete run
 
 要定义一个会话私有的专家智能体，先调用 `tap(action="create")`，再运行返回的角色标签。除非显式授予，否则该专家智能体没有任何工具。`tap(action="persist")` 会把它保存到个人 tap，且不弹出审批提示；`tap(action="unpersist")` 则将其删除。见[委派示例](../use-cases/05-multi-agent-delegation.zh-cn.md)。
 
-要以只读会话启动智能体（护栏钩子等用户配置脚本仍运行；`/run` 和 `/workflow` 被拒绝），加 `--readonly`；见[只读会话](../usage/05-sessions.zh-cn.md#read-only-sessions)。
+要以只读会话启动智能体（护栏钩子等用户配置脚本仍运行；`/run` 和 `/workflow` 被拒绝），加 `--readonly`；见[只读会话](../usage/05-sessions.zh-cn.md#只读会话)。
 
 当名称解析到 tap 智能体时，Octomind 运行完整解析流水线：
 
-1. 从 tap **获取**匹配的智能体清单（先到先得；本地缓存——见[清单缓存](#manifest-caching)）
+1. 从 tap **获取**匹配的智能体清单（先到先得；本地缓存——见[清单缓存](#清单缓存)）
 
-2. **展开能力** — 清单中声明的 `capabilities = [...]` 会解析并合并（见[引用能力](#referencing-capabilities)）。如果某项能力的配置引用了未设置或为空的 `{{ENV:KEY}}`，它会连同其依赖和服务器一起被跳过，与自动激活同样的门槛，因此智能体不带该工具启动而不是索要其密钥。
+2. **展开能力** — 清单中声明的 `capabilities = [...]` 会解析并合并（见[引用能力](#引用能力)）。如果某项能力的配置引用了未设置或为空的 `{{ENV:KEY}}`，它会连同其依赖和服务器一起被跳过，与自动激活同样的门槛，因此智能体不带该工具启动而不是索要其密钥。
 
-3. **解析占位符** — 替换 `{{INPUT:KEY}}`（询问一次并缓存）和 `{{ENV:KEY}}`（环境值，含显式空字符串，或询问后写入 `.env` 兜底）（见[清单占位符](#manifest-placeholders)）
+3. **解析占位符** — 替换 `{{INPUT:KEY}}`（询问一次并缓存）和 `{{ENV:KEY}}`（环境值，含显式空字符串，或询问后写入 `.env` 兜底）（见[清单占位符](#清单占位符)）
 
-4. **运行依赖脚本** — `[deps] require = [...]` 脚本在 MCP 初始化前运行（见[依赖](#dependencies-deps)）
+4. **运行依赖脚本** — `[deps] require = [...]` 脚本在 MCP 初始化前运行（见[依赖](#依赖deps)）
 
 5. **注入标签**作为角色名（智能体名成为角色的 `name`）
 6. 把清单**合并**进配置并启动会话
@@ -468,7 +468,7 @@ octomind complete run
 
 每次 `run` 返回形如 `tap-<role-with-dashes>-<word>-<word>` 的运行 ID（如 `my-agents` 对应 `tap-my-agents-red-door`）。没有两次运行得到相同词对，相邻运行两个词都不共用。用该 ID `stop` 运行或恢复它（在后续 `run` 中作为 `session` 传回）。
 
-不传 `role` 时，`run` 会[匹配任务简报](../usage/07-mcp-tools.zh-cn.md#agent-matching)：先与可调用智能体的头部注释比较，再与全目录中头部注释和所属技能元数据的综合得分比较。只有可调用的智能体才能被选中，插件的判断也不能推翻评分器。如果两轮都没有匹配，`run` 不会启动任何智能体，而是返回一条以 `No agent was matched to this task.` 开头的错误，并附上最接近的可调用智能体头部注释。显式指定一个可调用的 `role` 则跳过匹配。匹配需要本地嵌入模型。运行总在后台执行，回复会在下一回合以用户消息的形式送达。完整 schema 见 [MCP 工具 — `tap`](../usage/07-mcp-tools.zh-cn.md#tap-tool-run-agents-from-taps)。
+不传 `role` 时，`run` 会[匹配任务简报](../usage/07-mcp-tools.zh-cn.md#智能体匹配)：先与可调用智能体的头部注释比较，再与全目录中头部注释和所属技能元数据的综合得分比较。只有可调用的智能体才能被选中，插件的判断也不能推翻评分器。如果两轮都没有匹配，`run` 不会启动任何智能体，而是返回一条以 `No agent was matched to this task.` 开头的错误，并附上最接近的可调用智能体头部注释。显式指定一个可调用的 `role` 则跳过匹配。匹配需要本地嵌入模型。运行总在后台执行，回复会在下一回合以用户消息的形式送达。完整 schema 见 [MCP 工具 — `tap`](../usage/07-mcp-tools.zh-cn.md#tap-工具从-tap-运行智能体)。
 
 ## 常见问题
 

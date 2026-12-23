@@ -1,0 +1,206 @@
+# 구조화 출력: LLM 응답용 JSON Schema와 JSONL
+
+Octomind 세션 활동을 JSONL로 소비하고, JSON Schema 형태의 모델 답을 기계 판독 형식으로 요청하는 가이드입니다. 스크립트와
+클라이언트용입니다.
+
+활동 스트림과 모델 답은 서로 별개의 출력입니다. `--format jsonl`은 세션 이벤트를 구조화하고, `--schema`는 모델 요청에
+JSON Schema를 첨부합니다. WebSocket과 ACP는 자체 프로토콜로 활동을 노출합니다.
+
+## JSONL 시작하기
+
+`run` 명령은 두 값을 받는 `--format` 플래그가 있습니다.
+
+- `plain` — 사람용 터미널 출력(기본).
+- `jsonl` — stdout에 한 줄당 JSON 객체 하나(JSON Lines).
+
+다른 값은 세션 시작 전에 인수 파서가 거부합니다.
+
+`--format jsonl`을 설정하면 Octomind가 비대화형 모드로 전환해 **stdin**에서 프롬프트를 읽고 세션을 JSONL로
+스트리밍합니다.
+
+```bash
+echo "Summarize recent changes" | octomind run --format jsonl
+```
+
+태그를 생략하면 설정 기본값(`assistant`로 제공)을 씁니다.
+
+```bash
+echo "Summarize recent changes" | octomind run --format jsonl
+```
+
+참고:
+
+- 세션을 제공하는 하위 명령 중 `--format`은 `run`의 것이며, `server`와 `acp`는 자체 프로토콜을 씁니다. 별도
+  `workflow` 명령도 `--format`을 받으며 `jsonl`만 stdout 이벤트를 냅니다.
+- 일반 일회성 실행에서 `--format`은 파이프 stdin이 필요합니다. `--format` 없이 리디렉션 stdin도 plain 출력의 비대화형
+  실행을 시작합니다. 빈 파이프는 거부합니다. stdin이 터미널이면 `--format jsonl --daemon`은 초기 프롬프트 없이 시작할 수
+  있습니다.
+- 기본값은 `assistant`(내장 기본 tap `muvon/tap`의 tap 에이전트)이며, 기본 설정은 로컬 역할 `task_refiner`,
+  `task_researcher`, `reduce`도 제공합니다. (전체 플래그는 [CLI 레퍼런스](../reference/01-cli-reference.ko.md), 이름은
+  [역할](06-roles.ko.md) 참고.)
+
+## JSONL 스트림의 내용
+
+각 줄은 이벤트 종류를 알려 주는 `"type"` 필드가 있는 JSON 객체 하나입니다. WebSocket 서버가 내는 것과 같은
+`ServerMessage` 변형을 줄당 하나씩 직렬화합니다. 변형:
+
+| `type` | 의미 | 주요 필드 |
+|--------|---------|-----------|
+| `assistant` | assistant 응답 텍스트 | `content`, `session_id` |
+| `thinking` | 모델 추론/thinking 내용(답과 별개) | `content`, `session_id` |
+| `tool_use` | 에이전트가 도구를 호출하기 직전 | `tool`, `tool_id`, `server`, `params`, `session_id` |
+| `tool_result` | 도구 호출 결과 | `tool`, `tool_id`, `server`, `content`, `success`, `session_id` |
+| `cost` | 토큰/비용 회계 | `session_tokens`, `session_cost`, `input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_write_tokens`, `reasoning_tokens`, `session_id` |
+| `status` | 중요하지 않은 상태/정보(`data`에 명령 결과도 담음) | `message`, `session_id?`, `data?` |
+| `error` | 오류 메시지 | `message`, `request_id?` |
+| `mcp_notification` | MCP 서버에서 전달한 알림 | `server`, `method`, `params`, `tool_id?` |
+| `skill` | 스킬 수명 주기 이벤트(`activate` / `use` / `forget`) | `action`, `name`, `trigger?`, `session_id` |
+| `evolution` | 생성 동작 수명 주기 이벤트 | `action`, `id`, `name`, `kind`, `state`, `scope`, `session_id` |
+| `injected` | 루프에 주입한 사용자 아닌 메시지(schedule, monitor, 백그라운드 에이전트/job, tap 실행, 스킬, 웹훅, guardrail, …) | `source_kind`, `source_label`, `content`, `session_id` |
+
+WebSocket 전송은 유효한 클라이언트 프레임에 요청 상관관계와 세션 식별자를 담은 `ack`도 보냅니다. 파이프
+`run --format jsonl`에는 확인할 WebSocket 입력 프레임이 없습니다.
+
+`jsonl` 실행의 예시 이벤트(물리적 줄당 객체 하나):
+
+```jsonl
+{"type":"status","message":"Session created: my-session","session_id":"my-session"}
+{"type":"tool_use","tool":"mcp","tool_id":"call_abc","server":"runtime","params":{"action":"list"},"session_id":"my-session"}
+{"type":"tool_result","tool":"mcp","tool_id":"call_abc","server":"runtime","content":"No MCP servers configured or registered.","success":true,"session_id":"my-session"}
+{"type":"assistant","content":"No additional MCP servers were found.","session_id":"my-session"}
+{"type":"cost","session_tokens":1234,"session_cost":0.0,"input_tokens":1000,"output_tokens":200,"cache_read_tokens":30,"cache_write_tokens":4,"reasoning_tokens":0,"session_id":"my-session"}
+```
+
+모든 assistant 메시지를 스트리밍하려면 `jq`로 거릅니다(`jq`는 별도 설치).
+
+```bash
+echo "Summarize recent changes" | octomind run --format jsonl \
+  | jq -r 'select(.type == "assistant") | .content'
+```
+
+완료한 일회성 실행의 마지막 assistant 메시지만 원하면 이벤트를 모아 마지막을 고릅니다.
+
+```bash
+printf '%s\n' 'Summarize recent changes' | octomind run --format jsonl \
+  | jq -sr '[.[] | select(.type == "assistant")][-1].content // empty'
+```
+
+이는 EOF를 기다리므로 데몬 세션에는 스트리밍 필터를 쓰십시오. 앞 단계 명령(생산자)의 종료 상태와 `error` 이벤트를 모두 확인하십시오.
+세션 초기화 전 실패는 stderr에 나타날 수 있습니다.
+
+## 스키마 강제(`--schema`)
+
+이 스키마를 `todos.schema.json`으로 저장합니다.
+
+```json
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["todos"],
+  "properties": {
+    "todos": {"type": "array", "items": {"type": "string"}}
+  }
+}
+```
+
+파일을 `octomind run`에 넘겨 그 형태의 답을 요청합니다.
+
+```bash
+printf '%s\n' 'List three follow-up tasks for a completed deployment' | octomind run --format jsonl --schema todos.schema.json
+```
+
+- 스키마는 도구 뒤 후속과 데몬 턴을 포함해 이 프로세스의 모델 요청 전체에 첨부됩니다. 활동 이벤트의 바깥 형태는 그대로이며,
+  `assistant.content` 문자열에 모델의 답이 담깁니다.
+- 해석한 제공업체가 시작 시 `supports_structured_output(model)`을 보고해야 하며 아니면 실행이 실패합니다. 이 기능은
+  설치한 제공업체 라이브러리가 공급하며, 모든 경로의 강한 스키마 강제를 보장하지는 않습니다.
+- `--model`처럼 스키마는 **런타임 재정의**입니다. 세션에 저장하지 않으므로 재개할 때 다시 넘기십시오.
+- 파일은 JSON으로 파싱되고 루트가 객체여야 합니다. Octomind는 로드 시 전체 스키마를 컴파일하지 않습니다. 바로 쓰는 예는
+  [`config-templates/todos.schema.json`](../../config-templates/todos.schema.json)에 있습니다.
+- `--schema`는 `octomind run`에만 있습니다. WebSocket과 ACP 세션 초기화 메시지는 스키마를 받지 않습니다.
+
+스키마 형태의 성공한 답도 이벤트로 감쌉니다.
+
+```json
+{"type":"assistant","content":"{\"todos\":[\"Check logs\",\"Verify health\",\"Record the release\"]}","session_id":"deployment"}
+```
+
+답은 이벤트 봉투와 따로 디코드합니다.
+
+```bash
+printf '%s\n' 'List deployment follow-up tasks' | octomind run --format jsonl --schema todos.schema.json \
+  | jq -sr '[.[] | select(.type == "assistant")][-1].content | fromjson'
+```
+
+재개할 때 스키마를 다시 넘깁니다.
+
+```bash
+printf '%s\n' 'List remaining tasks' | octomind run --name deployment --format jsonl --schema todos.schema.json
+```
+
+소비하는 답은 호출 애플리케이션에서 스키마에 대해 검증하십시오. CLI 기능 확인과 JSON 파싱은 반환된 모든 답이 스키마를
+만족한다는 독립 보장이 아닙니다.
+
+압축은 별도 기능 확인 `enforces_response_schema(model)`을 사용합니다. 그 보장을 지원한다고 알리면 strict JSON 스키마를 보내고,
+아니면 로컬 구조 파싱이 있는 XML 프롬프트를 씁니다. 설정은 [컨텍스트 압축](08-compression.ko.md)을 참고하십시오.
+
+## 양방향 클라이언트
+
+추가 턴을 보내야 하는 클라이언트에는 서버 모드를 시작합니다.
+
+```bash
+octomind server --host 127.0.0.1 --port 8080
+```
+
+또는 ACP 클라이언트가 실행하게 합니다.
+
+```bash
+octomind acp
+```
+
+WebSocket은 JSONL과 같은 이벤트 계열을 씁니다. session 프레임을 보내고 status를 기다린 뒤 user 메시지를 보냅니다.
+
+```jsonl
+{"type":"session","request_id":"create-1","session_id":"deployment"}
+{"type":"message","request_id":"turn-1","session_id":"deployment","content":"Summarize the deployment status"}
+```
+
+`ack`는 유효한 프레임의 접수를 확인할 뿐 작업 완료가 아닙니다. 확인/오류 상관에는 `request_id`를, 세션 이벤트에는
+`session_id`를 쓰십시오. 브라우저 연결에는 일치하는 `--allow-origin`이 필요합니다.
+
+```bash
+octomind server --allow-origin http://localhost:3000
+```
+
+ACP는 활동을 네이티브 세션 업데이트로 매핑하고 `_octomind/command` 요청을 지원합니다. 완전한 명령 페이로드는
+[편집기 연동](12-editor-integration.ko.md)을 참고하십시오. 두 전송 모두 세션 생성 시 스키마를 받지 않습니다.
+
+## 자주 묻는 질문
+
+**답이 왜 여전히 문자열인가요?** `--schema`는 `assistant.content` 안의 답 형태를 정합니다. 그 문자열을 JSON으로
+파싱하십시오. 이벤트 봉투는 그대로입니다.
+
+**시작에서 왜 스키마를 거부하나요?** 파일이 읽히고, 유효한 JSON이며, 최상위가 객체인지 확인하십시오. 모델이 구조화 출력을
+지원하지 않는다고 보고하면 `--model`로 호환 모델을 고르십시오.
+
+**Octomind가 실패했는데 파이프라인이 왜 성공해 보였나요?** Bash에서는 `pipefail`을 켜서 뒤쪽 필터가 앞 명령의 실패를 가리지 않게 하십시오.
+
+```bash
+set -o pipefail
+printf '%s\n' 'List deployment follow-up tasks' | octomind run --format jsonl --schema todos.schema.json \
+  | jq -c 'select(.type == "assistant")'
+```
+
+## 소스 참고
+
+- [CLI와 stdin](../../src/commands/run.rs)
+- [이벤트 페이로드](../../src/protocol.rs)
+- [스키마 로드와 기능 게이트](../../src/session/completion.rs)
+- [압축 JSON/XML 선택](../../src/session/chat/conversation_compression/ai.rs)
+
+## 함께 보기
+
+- [CLI 레퍼런스](../reference/01-cli-reference.ko.md)
+- [워크플로](09-workflows.ko.md)
+- [컨텍스트 압축](08-compression.ko.md)
+- [편집기 연동](12-editor-integration.ko.md)
+- [WebSocket 서버](../integration/01-websocket-server.ko.md)

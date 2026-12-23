@@ -1,0 +1,210 @@
+# Saída estruturada: JSON Schema e JSONL para respostas de LLM
+
+Use este guia para consumir a atividade de uma sessão do Octomind como JSONL e para pedir respostas do modelo no formato de um JSON Schema,
+legíveis por máquina. É para scripts e clientes.
+
+O stream de atividade e a resposta do modelo são canais separados: `--format jsonl` estrutura os eventos da sessão; `--schema`
+anexa um JSON Schema às requisições ao modelo. WebSocket e ACP expõem a atividade pelos próprios protocolos.
+
+## Primeiros passos com JSONL
+
+O comando `run` tem a flag `--format` com dois valores aceitos:
+
+- `plain` — saída de terminal formatada para pessoas (o padrão).
+- `jsonl` — um objeto JSON por linha (JSON Lines) no stdout.
+
+Qualquer outro valor é rejeitado pelo parser de argumentos antes de a sessão iniciar.
+
+Definir `--format jsonl` coloca o Octomind no modo não interativo: ele lê o prompt do **stdin** e transmite a
+sessão como JSONL.
+
+```bash
+echo "Summarize recent changes" | octomind run --format jsonl
+```
+
+Omitir a tag usa o padrão configurado (distribuído como `assistant`):
+
+```bash
+echo "Summarize recent changes" | octomind run --format jsonl
+```
+
+Notas:
+
+- Entre os subcomandos que atendem sessões, `--format` pertence a `run`; `server` e `acp` usam os próprios protocolos. O
+  comando `workflow` à parte também aceita `--format`, em que só `jsonl` produz eventos no stdout.
+- Em execuções comuns de disparo único, `--format` exige stdin por pipe. Sem `--format`, um stdin redirecionado também inicia uma
+  execução não interativa, com saída em texto. Um pipe vazio é rejeitado. `--format jsonl --daemon` pode iniciar sem
+  prompt inicial quando o stdin é um terminal.
+- O padrão é `assistant` (um agente de tap do tap padrão embutido `muvon/tap`); a configuração original
+  também traz os papéis locais `task_refiner`, `task_researcher` e `reduce`. (Veja a [Referência da
+  CLI](../reference/01-cli-reference.pt-br.md) para o conjunto completo de flags e [Papéis](06-roles.pt-br.md) para os nomes.)
+
+## O que o stream JSONL contém
+
+Cada linha é um único objeto JSON com um campo `"type"` que diz o tipo de evento. São as mesmas
+variantes `ServerMessage` que o servidor WebSocket emite, serializadas uma por linha. As variantes são:
+
+| `type` | Significado | Campos principais |
+|--------|---------|-----------|
+| `assistant` | Texto da resposta do assistente | `content`, `session_id` |
+| `thinking` | Conteúdo de raciocínio/pensamento do modelo (separado da resposta) | `content`, `session_id` |
+| `tool_use` | O agente vai chamar uma ferramenta | `tool`, `tool_id`, `server`, `params`, `session_id` |
+| `tool_result` | Resultado de uma chamada de ferramenta | `tool`, `tool_id`, `server`, `content`, `success`, `session_id` |
+| `cost` | Contabilidade de tokens/custo | `session_tokens`, `session_cost`, `input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_write_tokens`, `reasoning_tokens`, `session_id` |
+| `status` | Status/informação não crítica (também leva resultados de comandos em `data`) | `message`, `session_id?`, `data?` |
+| `error` | Mensagem de erro | `message`, `request_id?` |
+| `mcp_notification` | Notificação repassada de um servidor MCP | `server`, `method`, `params`, `tool_id?` |
+| `skill` | Evento do ciclo de vida de skill (`activate` / `use` / `forget`) | `action`, `name`, `trigger?`, `session_id` |
+| `evolution` | Evento do ciclo de vida de comportamento gerado | `action`, `id`, `name`, `kind`, `state`, `scope`, `session_id` |
+| `injected` | Mensagem que não é do usuário injetada no loop (schedule, monitor, agente/job em segundo plano, tap run, skill, webhook, guardrail, …) | `source_kind`, `source_label`, `content`, `session_id` |
+
+O transporte WebSocket também envia `ack` para um frame de cliente válido, incluindo os identificadores de correlação da requisição e de sessão.
+Um `run --format jsonl` por pipe não tem frame WebSocket de entrada a confirmar.
+
+Eventos ilustrativos de uma execução `jsonl` (um objeto por linha física):
+
+```jsonl
+{"type":"status","message":"Session created: my-session","session_id":"my-session"}
+{"type":"tool_use","tool":"mcp","tool_id":"call_abc","server":"runtime","params":{"action":"list"},"session_id":"my-session"}
+{"type":"tool_result","tool":"mcp","tool_id":"call_abc","server":"runtime","content":"No MCP servers configured or registered.","success":true,"session_id":"my-session"}
+{"type":"assistant","content":"No additional MCP servers were found.","session_id":"my-session"}
+{"type":"cost","session_tokens":1234,"session_cost":0.0,"input_tokens":1000,"output_tokens":200,"cache_read_tokens":30,"cache_write_tokens":4,"reasoning_tokens":0,"session_id":"my-session"}
+```
+
+Para transmitir toda mensagem do assistente, filtre com `jq` (instale o `jq` à parte):
+
+```bash
+echo "Summarize recent changes" | octomind run --format jsonl \
+  | jq -r 'select(.type == "assistant") | .content'
+```
+
+Para só a mensagem final do assistente de uma execução de disparo único concluída, colete os eventos e selecione o último:
+
+```bash
+printf '%s\n' 'Summarize recent changes' | octomind run --format jsonl \
+  | jq -sr '[.[] | select(.type == "assistant")][-1].content // empty'
+```
+
+Isso espera o EOF, então use o filtro em streaming em sessões daemon. Confira o status de saída do produtor, além de eventos
+`error`; falhas antes da inicialização da sessão podem aparecer no stderr.
+
+## Imposição do schema (`--schema`)
+
+Salve este schema como `todos.schema.json`:
+
+```json
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["todos"],
+  "properties": {
+    "todos": {"type": "array", "items": {"type": "string"}}
+  }
+}
+```
+
+Passe o arquivo ao `octomind run` para pedir respostas com esse formato:
+
+```bash
+printf '%s\n' 'List three follow-up tasks for a completed deployment' | octomind run --format jsonl --schema todos.schema.json
+```
+
+- O schema é anexado às requisições ao modelo durante todo o processo, inclusive acompanhamentos depois de ferramentas e turnos do daemon.
+  Os eventos de atividade mantêm o formato externo usual; uma string em `assistant.content` leva a resposta do modelo.
+- O provedor resolvido precisa informar `supports_structured_output(model)` na inicialização, ou a execução falha. Essa capacidade é
+  fornecida pela biblioteca de provedores instalada; ela não garante imposição rígida do schema em toda rota.
+- Como `--model`, o schema é uma **sobrescrita em execução** — não é persistido com a sessão, então passe-o de novo ao
+  retomar.
+- O arquivo precisa ser JSON válido com um objeto na raiz; o Octomind não compila o schema inteiro na carga. Há um
+  exemplo pronto em [`config-templates/todos.schema.json`](../../config-templates/todos.schema.json).
+- `--schema` existe só em `octomind run` — as mensagens de início de sessão de WebSocket e ACP não aceitam schema.
+
+Uma resposta bem-sucedida no formato do schema ainda vem embrulhada como evento:
+
+```json
+{"type":"assistant","content":"{\"todos\":[\"Check logs\",\"Verify health\",\"Record the release\"]}","session_id":"deployment"}
+```
+
+Decodifique a resposta à parte do envelope do evento:
+
+```bash
+printf '%s\n' 'List deployment follow-up tasks' | octomind run --format jsonl --schema todos.schema.json \
+  | jq -sr '[.[] | select(.type == "assistant")][-1].content | fromjson'
+```
+
+Ao retomar, informe o schema de novo:
+
+```bash
+printf '%s\n' 'List remaining tasks' | octomind run --name deployment --format jsonl --schema todos.schema.json
+```
+
+Valide na aplicação chamadora as respostas consumidas contra o seu schema. A verificação de capacidade da CLI e a leitura do JSON não são
+uma garantia independente de que toda resposta retornada satisfaz o schema.
+
+A compressão usa uma verificação de capacidade à parte, `enforces_response_schema(model)`: envia um JSON schema estrito quando essa
+garantia é anunciada e, senão, usa um prompt em XML com leitura estrutural local. Veja [Compressão de
+contexto](08-compression.pt-br.md) para a configuração.
+
+## Clientes bidirecionais
+
+Inicie um dos modos de servidor para um cliente que precisa enviar turnos adicionais:
+
+```bash
+octomind server --host 127.0.0.1 --port 8080
+```
+
+Ou deixe um cliente ACP iniciar:
+
+```bash
+octomind acp
+```
+
+O WebSocket usa a mesma família de eventos do JSONL. Envie um frame de sessão, espere o status e depois envie uma mensagem de usuário:
+
+```jsonl
+{"type":"session","request_id":"create-1","session_id":"deployment"}
+{"type":"message","request_id":"turn-1","session_id":"deployment","content":"Summarize the deployment status"}
+```
+
+Um `ack` confirma a aceitação de um frame válido, não a conclusão do trabalho dele. Use `request_id` para correlacionar confirmações/erros
+e `session_id` para eventos de sessão. Conexões de navegador exigem um `--allow-origin` correspondente:
+
+```bash
+octomind server --allow-origin http://localhost:3000
+```
+
+O ACP mapeia a atividade para atualizações de sessão nativas e suporta requisições `_octomind/command`. Veja [Integração com
+editores](12-editor-integration.pt-br.md) para um payload de comando completo. Nenhum transporte aceita schema na criação
+de sessão.
+
+## Perguntas comuns
+
+**Por que a resposta ainda é uma string?** `--schema` molda a resposta dentro de `assistant.content`; leia essa string como
+JSON. O envelope do evento não muda.
+
+**Por que a inicialização rejeita meu schema?** Verifique se o arquivo é legível, é JSON válido e tem um objeto no nível superior. Se
+o modelo informar que não suporta saída estruturada, escolha um compatível com `--model`.
+
+**Por que um pipeline pareceu bem-sucedido depois de o Octomind falhar?** No Bash, ative `pipefail` para que um filtro depois não
+esconda um produtor que falhou:
+
+```bash
+set -o pipefail
+printf '%s\n' 'List deployment follow-up tasks' | octomind run --format jsonl --schema todos.schema.json \
+  | jq -c 'select(.type == "assistant")'
+```
+
+## Referência do código
+
+- [CLI e stdin](../../src/commands/run.rs)
+- [Payloads de eventos](../../src/protocol.rs)
+- [Carga de schema e filtro de capacidade](../../src/session/completion.rs)
+- [Escolha JSON/XML na compressão](../../src/session/chat/conversation_compression/ai.rs)
+
+## Veja também
+
+- [Referência da CLI](../reference/01-cli-reference.pt-br.md)
+- [Workflows](09-workflows.pt-br.md)
+- [Compressão de contexto](08-compression.pt-br.md)
+- [Integração com editores](12-editor-integration.pt-br.md)
+- [Servidor WebSocket](../integration/01-websocket-server.pt-br.md)

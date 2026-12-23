@@ -1,8 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 260" width="960" height="260" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace">
-<rect x="0.5" y="0.5" width="959" height="259" rx="8" fill="#ffffff" stroke="#d8dee4"/>
-<text x="24" y="32" font-size="15" font-weight="600" fill="#1f2328">Octomind vs Codex CLI on the same model</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 318" width="960" height="318" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace">
+<rect x="0.5" y="0.5" width="959" height="317" rx="8" fill="#ffffff" stroke="#d8dee4"/>
+<text x="24" y="32" font-size="15" font-weight="600" fill="#1f2328">Octomind vs Codex CLI and Freehand on the same model</text>
 <text x="24" y="52" font-size="12" fill="#57606a">octobench GOLD suite: 13 one-shot tasks and 2 long-run sequences, 5 rounds per client.</text>
-<rect x="765" y="22" width="10" height="10" rx="2" fill="#8c959f"/><text x="781" y="31" font-size="12" fill="#1f2328">Codex CLI</text>
+<rect x="668" y="22" width="10" height="10" rx="2" fill="#8c959f"/><text x="684" y="31" font-size="12" fill="#1f2328">Codex CLI</text>
+<rect x="768" y="22" width="10" height="10" rx="2" fill="#d97706"/><text x="784" y="31" font-size="12" fill="#1f2328">Freehand</text>
 <rect x="862" y="22" width="10" height="10" rx="2" fill="#7c3aed"/><text x="878" y="31" font-size="12" fill="#1f2328">Octomind</text>
 <text x="226" y="84" font-size="11" letter-spacing="1" font-weight="600" fill="#1f2328">ONE-SHOT RUNS SOLVED, OF 65</text>
 <text x="226" y="99" font-size="11" fill="#57606a">higher is better</text>
@@ -47,5 +48,24 @@
 <path d="M225.5 170V212" stroke="#afb8c1"/>
 <path d="M477.5 170V212" stroke="#afb8c1"/>
 <path d="M721.5 170V212" stroke="#afb8c1"/>
-<text x="24" y="240" font-size="11" fill="#57606a">Per-round means over 5 rounds; solved runs are pooled. Tokens = fresh input + cache read + output. Source: octobench BENCHMARK.md</text>
+<path d="M24 220H936" stroke="#d8dee4"/>
+<text x="24" y="253" font-size="13" font-weight="600" fill="#1f2328">gpt-6.3-astra</text>
+<text x="140" y="244" font-size="12" fill="#57606a">Freehand</text>
+<path d="M226 232h120.6a4 4 0 0 1 4 4v8a4 4 0 0 1 -4 4h-120.6z" fill="#d97706"/>
+<text x="358.6" y="244" font-size="12" fill="#1f2328">54/65</text>
+<path d="M478 232h81a4 4 0 0 1 4 4v8a4 4 0 0 1 -4 4h-81z" fill="#d97706"/>
+<text x="571" y="244" font-size="12" fill="#1f2328">1.7M</text>
+<path d="M722 232h121.4a4 4 0 0 1 4 4v8a4 4 0 0 1 -4 4h-121.4z" fill="#d97706"/>
+<text x="855.4" y="244" font-size="12" fill="#1f2328">$1.45</text>
+<text x="140" y="262" font-size="12" fill="#57606a">Octomind</text>
+<path d="M226 250h120.6a4 4 0 0 1 4 4v8a4 4 0 0 1 -4 4h-120.6z" fill="#7c3aed"/>
+<text x="358.6" y="262" font-size="12" font-weight="600" fill="#1f2328">54/65</text>
+<path d="M478 250h81a4 4 0 0 1 4 4v8a4 4 0 0 1 -4 4h-81z" fill="#7c3aed"/>
+<text x="571" y="262" font-size="12" font-weight="600" fill="#1f2328">1.7M</text>
+<path d="M722 250h114.5a4 4 0 0 1 4 4v8a4 4 0 0 1 -4 4h-114.5z" fill="#7c3aed"/>
+<text x="848.5" y="262" font-size="12" font-weight="600" fill="#1f2328">$1.37</text>
+<path d="M225.5 228V270" stroke="#afb8c1"/>
+<path d="M477.5 228V270" stroke="#afb8c1"/>
+<path d="M721.5 228V270" stroke="#afb8c1"/>
+<text x="24" y="298" font-size="11" fill="#57606a">Per-round means over 5 rounds; solved runs are pooled. Tokens = fresh input + cache read + output. Source: octobench BENCHMARK.md</text>
 </svg>

@@ -34,18 +34,18 @@ octomind run developer
 
 The [recorded bug-fix demo](examples/fix-a-bug): two failing tests, an agent fix, and an independent test rerun.
 
-On the same model as Codex CLI, Octomind used about a third fewer tokens per solved task on gpt-6.1-sol and half as many on gpt-6.2-astra:
+On the same model as Codex CLI, Octomind used about a third fewer tokens per solved task on gpt-6.1-sol and half as many on gpt-6.2-astra. Against [Freehand](https://github.com/microsoft/FreeHand), Microsoft's one-tool agent, on gpt-6.3-astra, it solved as many one-shot tasks with about the same tokens per solve:
 
 <p align="center">
-  <a href="https://github.com/Muvon/octobench/blob/50a541822f8fe0f1cdddf4c8fdb037e8c8958979/BENCHMARK.md#gold--13-one-shots--2-long-run-sequences">
+  <a href="https://github.com/Muvon/octobench/blob/0cb33dad4f6f36f5c92d0c05705c345885e916ad/BENCHMARK.md#gold--13-one-shots--2-long-run-sequences">
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset="assets/bench-tokens-dark.svg">
-      <img src="assets/bench-tokens-light.svg" width="100%" alt="Octomind vs Codex CLI on the same model, octobench GOLD suite, 5 rounds per client. gpt-6.1-sol: one-shot runs solved 38 of 65 for both, tokens per solve 3.4M for Codex CLI and 2.2M for Octomind, cost per solve $0.59 and $0.45. gpt-6.2-astra: solved 56 of 65 for Codex CLI and 53 of 65 for Octomind, tokens per solve 3.0M and 1.5M, cost per solve $1.85 and $1.15">
+      <img src="assets/bench-tokens-light.svg" width="100%" alt="Octomind vs Codex CLI and Freehand on the same model, octobench GOLD suite, 5 rounds per client. gpt-6.1-sol: one-shot runs solved 38 of 65 for both, tokens per solve 3.4M for Codex CLI and 2.2M for Octomind, cost per solve $0.59 and $0.45. gpt-6.2-astra: solved 56 of 65 for Codex CLI and 53 of 65 for Octomind, tokens per solve 3.0M and 1.5M, cost per solve $1.85 and $1.15. gpt-6.3-astra: solved 54 of 65 for both Freehand and Octomind, tokens per solve 1.7M for both, cost per solve $1.45 for Freehand and $1.37 for Octomind">
     </picture>
   </a>
 </p>
 
-Solve rates were equal on gpt-6.1-sol and showed no clear difference on gpt-6.2-astra (56 of 65 for Codex CLI, 53 of 65 for Octomind). [Numbers and per-round records](#octomind-vs-codex-cli-on-the-same-model).
+One-shot solve rates were equal on gpt-6.1-sol and gpt-6.3-astra, and showed no clear difference on gpt-6.2-astra (56 of 65 for Codex CLI, 53 of 65 for Octomind). [Numbers and per-round records](#octomind-vs-codex-cli-and-freehand-on-the-same-model).
 
 Octomind is open source under Apache 2.0. The default install also downloads [Besydr](#besydr), a free, closed-source plugin that plans the work, checks it and learns from it. One config line turns it off.
 
@@ -153,22 +153,24 @@ You're now in a session with the `developer` agent. It reads your code and runs 
 
 Measured on [octobench](https://github.com/Muvon/octobench), a benchmark built from merged pull requests in open-source projects. Each agent works in the pre-fix repo; held-out tests from the merged fix decide pass or fail. These are published results, not a measurement of this checkout.
 
-### Octomind vs Codex CLI on the same model
+### Octomind vs Codex CLI and Freehand on the same model
 
-octobench's GOLD suite is 13 one-shot tasks and two 15-turn sequences that outgrow the model's context window. Each client ran the suite five times per model, with the same model, reasoning effort and context window, between November 8 and December 1, 2026.
+octobench's GOLD suite is 13 one-shot tasks and two 15-turn sequences that outgrow the model's context window. For each model, Octomind and one other client ran the suite five times with the same reasoning effort and context window, between November 8 and December 23, 2026. A solve is a passed one-shot task or a passed sequence turn.
 
-| Model | Metric | Codex CLI | Octomind |
-|---|---|---|---|
-| gpt-6.1-sol | one-shot runs solved | 38/65 | 38/65 |
-| | tokens per solve | 3.4M | 2.2M |
-| | cost per solve | $0.59 | $0.45 |
-| gpt-6.2-astra | one-shot runs solved | 56/65 | 53/65 |
-| | tokens per solve | 3.0M | 1.5M |
-| | cost per solve | $1.85 | $1.15 |
+| Model | Client | One-shot runs solved | Sequence turns passed | Tokens per solve | Cost per solve |
+|---|---|---|---|---|---|
+| gpt-6.1-sol | Codex CLI | 38/65 | 140/140 | 3.4M | $0.59 |
+| | Octomind | 38/65 | 140/140 | 2.2M | $0.45 |
+| gpt-6.2-astra | Codex CLI | 56/65 | 136/140 | 3.0M | $1.85 |
+| | Octomind | 53/65 | 134/140 | 1.5M | $1.15 |
+| gpt-6.3-astra | Freehand | 54/65 | 140/140 | 1.7M | $1.45 |
+| | Octomind | 54/65 | 137/140 | 1.7M | $1.37 |
 
-- **Same solves, fewer tokens.** On gpt-6.1-sol both clients solved 38 of 65 one-shot runs and all 140 scored sequence turns. A round used 76.6M tokens with Octomind and 122.4M with Codex CLI.
+- **Same solves, fewer tokens than Codex CLI.** On gpt-6.1-sol both clients solved 38 of 65 one-shot runs and all 140 scored sequence turns. A round used 76.6M tokens with Octomind and 122.4M with Codex CLI.
 - **The gpt-6.2-astra solve gap is not a clear difference.** Codex CLI solved 56 one-shot runs and Octomind 53; octobench's paired test gives p=0.45. A round used 54.5M tokens with Octomind and 114.8M with Codex CLI.
-- **Every round is published.** Scorecards: [gpt-6.1-sol](https://github.com/Muvon/octobench/blob/50a541822f8fe0f1cdddf4c8fdb037e8c8958979/BENCHMARK.md#gpt-61-sol) · [gpt-6.2-astra](https://github.com/Muvon/octobench/blob/50a541822f8fe0f1cdddf4c8fdb037e8c8958979/BENCHMARK.md#gpt-62-astra). Per-round records: Codex CLI [gpt-6.1-sol](https://github.com/Muvon/octobench/blob/50a541822f8fe0f1cdddf4c8fdb037e8c8958979/docs/gold/results/codex-gpt-6.1-sol.md) · [gpt-6.2-astra](https://github.com/Muvon/octobench/blob/50a541822f8fe0f1cdddf4c8fdb037e8c8958979/docs/gold/results/codex-gpt-6.2-astra.md), Octomind [gpt-6.1-sol](https://github.com/Muvon/octobench/blob/50a541822f8fe0f1cdddf4c8fdb037e8c8958979/docs/gold/results/octomind-gpt-6.1-sol.md) · [gpt-6.2-astra](https://github.com/Muvon/octobench/blob/50a541822f8fe0f1cdddf4c8fdb037e8c8958979/docs/gold/results/octomind-gpt-6.2-astra.md). How the suite was chosen: [GOLD.md](https://github.com/Muvon/octobench/blob/50a541822f8fe0f1cdddf4c8fdb037e8c8958979/docs/GOLD.md).
+- **Close to Freehand on gpt-6.3-astra.** Both solved 54 of 65 one-shot runs. A round cost $52.47 with Octomind and $56.05 with Freehand. Octomind missed three sequence turns and Freehand none; all three misses were on checks the original prompt did not mention ([protocol amendment](https://github.com/Muvon/octobench/blob/0cb33dad4f6f36f5c92d0c05705c345885e916ad/docs/gold/PROTOCOL.md#amendments)).
+- **Octomind used fewer tokens on the longest sequence, Freehand on most other items.** The DuckDB sequence took a median 16.3M tokens with Octomind and 29.9M with Freehand. Freehand used fewer tokens on the ESLint sequence (2.4M against 5.6M) and on 12 of the 13 one-shot tasks. Item by item, on work both solved, Freehand was also cheaper (relative cost index 0.82 against 1.09), and its rounds took less agent time (2.8 hours against 3.6).
+- **Every round is published.** Scorecards: [gpt-6.1-sol](https://github.com/Muvon/octobench/blob/0cb33dad4f6f36f5c92d0c05705c345885e916ad/BENCHMARK.md#gpt-61-sol) · [gpt-6.2-astra](https://github.com/Muvon/octobench/blob/0cb33dad4f6f36f5c92d0c05705c345885e916ad/BENCHMARK.md#gpt-62-astra) · [gpt-6.3-astra](https://github.com/Muvon/octobench/blob/0cb33dad4f6f36f5c92d0c05705c345885e916ad/BENCHMARK.md#gpt-63-astra). Per-round records: Codex CLI [gpt-6.1-sol](https://github.com/Muvon/octobench/blob/0cb33dad4f6f36f5c92d0c05705c345885e916ad/docs/gold/results/codex-gpt-6.1-sol.md) · [gpt-6.2-astra](https://github.com/Muvon/octobench/blob/0cb33dad4f6f36f5c92d0c05705c345885e916ad/docs/gold/results/codex-gpt-6.2-astra.md), Freehand [gpt-6.3-astra](https://github.com/Muvon/octobench/blob/0cb33dad4f6f36f5c92d0c05705c345885e916ad/docs/gold/results/freehand-gpt-6.3-astra.md), Octomind [gpt-6.1-sol](https://github.com/Muvon/octobench/blob/0cb33dad4f6f36f5c92d0c05705c345885e916ad/docs/gold/results/octomind-gpt-6.1-sol.md) · [gpt-6.2-astra](https://github.com/Muvon/octobench/blob/0cb33dad4f6f36f5c92d0c05705c345885e916ad/docs/gold/results/octomind-gpt-6.2-astra.md) · [gpt-6.3-astra](https://github.com/Muvon/octobench/blob/0cb33dad4f6f36f5c92d0c05705c345885e916ad/docs/gold/results/octomind-gpt-6.3-astra.md). How the suite was chosen: [GOLD.md](https://github.com/Muvon/octobench/blob/0cb33dad4f6f36f5c92d0c05705c345885e916ad/docs/GOLD.md).
 
 ### Four agents on 25 tasks
 

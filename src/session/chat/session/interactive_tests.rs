@@ -192,15 +192,30 @@ async fn context_tokens_grow_with_messages() {
 	let config = toml::from_str::<Config>(include_str!("../../../../config-templates/default.toml"))
 		.expect("parse default config template");
 
-	let empty = calculate_current_context_tokens(&[], &config, "assistant").await;
-	let messages = vec![Message {
-		role: "user".to_string(),
-		content: "please review the authentication module end to end".to_string(),
-		..Default::default()
-	}];
-	let one = calculate_current_context_tokens(&messages, &config, "assistant").await;
+	let mut session = ChatSession::for_tests(Vec::new());
+	let empty = calculate_current_context_tokens(&mut session, &config).await;
+	session
+		.session
+		.messages
+		.push(text("user", "please review the authentication module end to end"));
+	let one = calculate_current_context_tokens(&mut session, &config).await;
 
 	assert!(one > empty, "one={one} empty={empty}");
+}
+
+#[tokio::test]
+async fn idle_context_tokens_match_the_activity_row() {
+	let config = toml::from_str::<Config>(include_str!("../../../../config-templates/default.toml"))
+		.expect("parse default config template");
+	let mut session = ChatSession::for_tests(vec![text("user", &"word ".repeat(4000))]);
+	let raw = calculate_current_context_tokens(&mut session, &config).await;
+
+	// The provider billed less than the local estimate.
+	session.prompt_calibration = Some(0.9);
+	let idle = calculate_current_context_tokens(&mut session, &config).await;
+
+	assert!(idle < raw, "idle={idle} raw={raw}");
+	assert_eq!(idle, session.get_full_context_tokens(&config).await as u64);
 }
 
 #[test]

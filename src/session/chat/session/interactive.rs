@@ -121,10 +121,12 @@ fn apply_clipboard_items(chat_session: &mut ChatSession, items: Vec<PendingClipb
 	}
 }
 
-/// Context tokens the next request would carry: messages, system prompt and tools.
-async fn calculate_current_context_tokens(messages: &[crate::session::Message], config: &Config, model: &str) -> u64 {
-	let tools = crate::mcp::get_model_functions(config).await;
-	crate::session::estimate_sent_full_context_tokens(messages, Some(&tools), model) as u64
+/// Context tokens the next request would carry, in the same units the activity
+/// row shows. The tool definitions are fetched again because a command or a
+/// reload may have changed them since the last request.
+async fn calculate_current_context_tokens(chat_session: &mut ChatSession, config: &Config) -> u64 {
+	chat_session.invalidate_tool_cache();
+	chat_session.get_full_context_tokens(config).await as u64
 }
 
 // Run an interactive session
@@ -534,12 +536,8 @@ pub async fn run_interactive_session(args: &super::params::GenericSessionArgs, c
 					let mut injected_source = pending_msg.as_ref().map(|msg| msg.source.clone());
 
 					// Calculate current context tokens for display
-					let current_context_tokens = calculate_current_context_tokens(
-						&chat_session.session.messages,
-						&current_config,
-						&chat_session.model,
-					)
-					.await;
+					let current_context_tokens =
+						calculate_current_context_tokens(&mut chat_session, &current_config).await;
 
 					// Suspend animation before going idle at the prompt. This is the one
 					// unconditional teardown point: it covers every `continue` path that
@@ -604,7 +602,7 @@ pub async fn run_interactive_session(args: &super::params::GenericSessionArgs, c
 						let result = tui
 							.next_input(
 								NextInput {
-									estimated_cost: chat_session.estimated_cost,
+									estimated_cost: chat_session.session.info.total_cost,
 									context_tokens: current_context_tokens,
 									config: &current_config,
 									role: &role,
@@ -632,6 +630,14 @@ pub async fn run_interactive_session(args: &super::params::GenericSessionArgs, c
 					drain_keepalive_into_session(&mut keepalive, &mut chat_session, true).await;
 
 					refresh_and_render_reload(&mut chat_session, &mut current_config);
+
+					// The activity row starts before the request is sized. Without this it
+					// would show the context from before the previous reply was added.
+					crate::session::chat::get_animation_manager().update_state(
+						chat_session.session.info.total_cost,
+						current_context_tokens,
+						current_config.max_session_tokens_threshold,
+					);
 
 					// Handle the input result with proper error recovery
 					let mut input = match input_result {

@@ -12,6 +12,17 @@
   [![Stars](https://img.shields.io/github/stars/muvon/octomind?style=flat-square&color=7c3aed)](https://github.com/muvon/octomind/stargazers)
 
   [Website](https://octomind.run) · [Docs](https://octomind.run/docs/) · [Tap Registry](https://github.com/muvon/octomind-tap) · [Benchmarks](#benchmarks) · [Issues](https://github.com/muvon/octomind/issues)
+
+  <a href="README.md">English</a> |
+  <a href="README.de.md">Deutsch</a> |
+  <a href="README.es.md">Español</a> |
+  <a href="README.fr.md">Français</a> |
+  <a href="README.ja.md">日本語</a> |
+  <a href="README.ko.md">한국어</a> |
+  <a href="README.pt-br.md">Português (Brasil)</a> |
+  <a href="README.ru.md">Русский</a> |
+  <a href="README.zh-cn.md">简体中文</a> |
+  <a href="README.zh-tw.md">繁體中文</a>
 </div>
 
 ---
@@ -168,7 +179,7 @@ octobench's GOLD suite is 13 one-shot tasks and two 15-turn sequences that outgr
 
 - **Same solves, fewer tokens than Codex CLI.** On gpt-6.1-sol both clients solved 38 of 65 one-shot runs and all 140 scored sequence turns. A round used 76.6M tokens with Octomind and 122.4M with Codex CLI.
 - **The gpt-6.2-astra solve gap is not a clear difference.** Codex CLI solved 56 one-shot runs and Octomind 53; octobench's paired test gives p=0.45. A round used 54.5M tokens with Octomind and 114.8M with Codex CLI.
-- **Close to Freehand on gpt-6.3-astra.** Both solved 54 of 65 one-shot runs. A round cost $52.47 with Octomind and $56.05 with Freehand. Octomind missed three sequence turns and Freehand none; all three misses were on checks the original prompt did not mention ([protocol amendment](https://github.com/Muvon/octobench/blob/0cb33dad4f6f36f5c92d0c05705c345885e916ad/docs/gold/PROTOCOL.md#amendments)).
+- **Close to Freehand on gpt-6.3-astra.** Both solved 54 of 65 one-shot runs. A round cost $52.47 with Octomind and $56.05 with Freehand: total tokens were close, but Freehand paid the full input price for more of them and wrote more output ([why the cost differs](https://octomind.run/blog/octomind-vs-freehand)). Octomind missed three sequence turns and Freehand none; all three misses were on checks the original prompt did not mention ([protocol amendment](https://github.com/Muvon/octobench/blob/0cb33dad4f6f36f5c92d0c05705c345885e916ad/docs/gold/PROTOCOL.md#amendments)).
 - **Octomind used fewer tokens on the longest sequence, Freehand on most other items.** The DuckDB sequence took a median 16.3M tokens with Octomind and 29.9M with Freehand. Freehand used fewer tokens on the ESLint sequence (2.4M against 5.6M) and on 12 of the 13 one-shot tasks. Item by item, on work both solved, Freehand was also cheaper (relative cost index 0.82 against 1.09), and its rounds took less agent time (2.8 hours against 3.6).
 - **Every round is published.** Scorecards: [gpt-6.1-sol](https://github.com/Muvon/octobench/blob/0cb33dad4f6f36f5c92d0c05705c345885e916ad/BENCHMARK.md#gpt-61-sol) · [gpt-6.2-astra](https://github.com/Muvon/octobench/blob/0cb33dad4f6f36f5c92d0c05705c345885e916ad/BENCHMARK.md#gpt-62-astra) · [gpt-6.3-astra](https://github.com/Muvon/octobench/blob/0cb33dad4f6f36f5c92d0c05705c345885e916ad/BENCHMARK.md#gpt-63-astra). Per-round records: Codex CLI [gpt-6.1-sol](https://github.com/Muvon/octobench/blob/0cb33dad4f6f36f5c92d0c05705c345885e916ad/docs/gold/results/codex-gpt-6.1-sol.md) · [gpt-6.2-astra](https://github.com/Muvon/octobench/blob/0cb33dad4f6f36f5c92d0c05705c345885e916ad/docs/gold/results/codex-gpt-6.2-astra.md), Freehand [gpt-6.3-astra](https://github.com/Muvon/octobench/blob/0cb33dad4f6f36f5c92d0c05705c345885e916ad/docs/gold/results/freehand-gpt-6.3-astra.md), Octomind [gpt-6.1-sol](https://github.com/Muvon/octobench/blob/0cb33dad4f6f36f5c92d0c05705c345885e916ad/docs/gold/results/octomind-gpt-6.1-sol.md) · [gpt-6.2-astra](https://github.com/Muvon/octobench/blob/0cb33dad4f6f36f5c92d0c05705c345885e916ad/docs/gold/results/octomind-gpt-6.2-astra.md) · [gpt-6.3-astra](https://github.com/Muvon/octobench/blob/0cb33dad4f6f36f5c92d0c05705c345885e916ad/docs/gold/results/octomind-gpt-6.3-astra.md). How the suite was chosen: [GOLD.md](https://github.com/Muvon/octobench/blob/0cb33dad4f6f36f5c92d0c05705c345885e916ad/docs/GOLD.md).
 

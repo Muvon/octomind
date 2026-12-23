@@ -54,9 +54,9 @@ Pour les noms nus, Octomind découvre les compétences dans cet ordre, avec une 
 
 Au premier démarrage, Octomind déplace les compétences de `~/.config/agents/skills/` vers `~/.agents/skills/`, en laissant dans l’ancien dossier toute compétence dont le nom y existe déjà et en journalisant le conflit.
 
-Une spécialité d’un agent est une compétence, pas un nouvel agent ; une variante est l’exception (voir [Compétence ou variante](../integration/04-tap-system.fr.md#skill-or-variant)).
+Une spécialité d’un agent est une compétence, pas un nouvel agent ; une variante est l’exception (voir [Compétence ou variante](../integration/04-tap-system.fr.md#compétence-ou-variante)).
 Un espace de noms est un répertoire `agents/<namespace>/` d’un tap. Son agent de base a le tag `<namespace>` et ses variantes
-`<namespace>:<variant>` ; voir [Système de taps](../integration/04-tap-system.fr.md#tap-layout). Les listes manuelles montrent les compétences de tap
+`<namespace>:<variant>` ; voir [Système de taps](../integration/04-tap-system.fr.md#disposition-dun-tap). Les listes manuelles montrent les compétences de tap
 de tous les espaces de noms d’agents installés. Utilisez un nom nu pour une compétence de l’espace de noms courant et
 `namespace/name` pour un autre. Un chargement d’un autre espace de noms n’injecte que les instructions : il n’active
 pas les capacités de la compétence, n’expose pas ses ressources jointes et ne lance pas son validateur. Exécutez ou déléguez au propriétaire
@@ -65,7 +65,7 @@ si la tâche a besoin de ses outils. Les chargements entre espaces de noms sont 
 
 Un paquet de compétences dans l’un des répertoires universels fonctionne sans tap. Les compétences de plugins gèrent le listage et le chargement manuel ou par environnement,
 mais le réservoir d’activation automatique ne parcourt pour l’instant que les taps, les répertoires universels et les liaisons générées.
-Les [Skills over MCP](07-mcp-tools.fr.md#skill--skill-management-from-taps) sont découverts séparément par l’outil `skill`
+Les [Skills over MCP](07-mcp-tools.fr.md#skill--gestion-des-compétences-des-taps) sont découverts séparément par l’outil `skill`
 et demandent une approbation interactive pour se charger. La propriété par espace de noms des taps ne s’applique pas aux compétences locales, de plugin ou MCP.
 
 ## Configuration
@@ -173,7 +173,7 @@ concrètes et placez la matière plus longue dans `references/` pour que l’age
 ## Règles d’activation déclaratives
 
 Le champ `rules:` du frontmatter de SKILL.md définit quand une compétence doit s’activer automatiquement. Les règles sont évaluées dans le processus (aucun
-script lancé) à chaque nouveau message utilisateur qui porte assez d’intention (voir [Filtrage d’activation](#activation-gating)
+script lancé) à chaque nouveau message utilisateur qui porte assez d’intention (voir [Filtrage d’activation](#filtrage-dactivation)
 ci-dessous).
 
 ### Logique

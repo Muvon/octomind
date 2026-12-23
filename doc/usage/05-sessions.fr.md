@@ -437,7 +437,7 @@ en asynchrone sur la transcription d’avant compression ; la liste d’apprenti
 
 ## Instructions de projet
 
-Voir [Configuration](03-configuration.fr.md#project-instructions-and-template-variables) pour le chargeur d’`AGENTS.md` et un
+Voir [Configuration](03-configuration.fr.md#instructions-du-projet-et-variables-de-modèle) pour le chargeur d’`AGENTS.md` et un
 exemple d’instructions de projet.
 
 ## Connecter un client ACP ou WebSocket

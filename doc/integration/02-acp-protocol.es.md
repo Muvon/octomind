@@ -7,10 +7,10 @@ ACP ofrece:
 
 - Comunicación JSON-RPC sobre stdio
 - Ejecución de herramientas con resultados en streaming
-- Compatibilidad con comandos de barra (conjunto anunciado) más un método programático de [comandos de extensión](#extension-commands)
+- Compatibilidad con comandos de barra (conjunto anunciado) más un método programático de [comandos de extensión](#comandos-de-extensión)
 - Inyección de servidores MCP desde el host (Stdio/HTTP)
 - Gestión del ciclo de vida de las sesiones
-- Informe de [costo y uso de tokens](#cost-and-token-usage-side-channel) fuera de banda mediante `_meta`
+- Informe de [costo y uso de tokens](#canal-lateral-de-costo-y-uso-de-tokens) fuera de banda mediante `_meta`
 
 ## Arrancar un agente ACP
 
@@ -48,7 +48,7 @@ RUST_LOG=debug octomind acp --name editor-session 2>acp-startup.log
 En Unix, confirma que el proceso en ejecución es Octomind 0.80.2 o posterior; las versiones antiguas pueden terminar con SIGHUP.
 Después envía `kill -HUP <pid>` al proceso ACP tras guardar la configuración. La conexión stdio sigue abierta y
 el trabajo en curso continúa. Las sesiones nuevas y el siguiente turno usan los cambios aceptados. Una sesión existente recibe una actualización de
-razonamiento del agente cuando aplica la [recarga](../usage/03-configuration.es.md#reload-a-running-process-unix); revisa el registro ACP
+razonamiento del agente cuando aplica la [recarga](../usage/03-configuration.es.md#recargar-un-proceso-en-marcha-unix); revisa el registro ACP
 por si hay recargas rechazadas.
 
 > La salida ACP reutiliza la misma canalización interna `ServerMessage` que el servidor WebSocket: la traducción
@@ -97,7 +97,7 @@ Cada paso indica quién actúa: **(host)** = el editor o cliente padre, **(agent
 
 1. **(host)** Arranca `octomind acp [TAG]` como subproceso.
 2. **(host → agent)** `initialize`: el host envía sus capacidades; el agente responde con `ProtocolVersion::LATEST`, sus
-  capacidades, su identidad y un marcador de extensión `octomind.dev` (ver [Capacidades del agente](#agent-capabilities)).
+  capacidades, su identidad y un marcador de extensión `octomind.dev` (ver [Capacidades del agente](#capacidades-del-agente)).
 
 3. **(host → agent)** `authenticate`: solo hace falta cuando un prompt falla con `auth_required` (`-32000`), lo que pasa
   cuando el modelo de la sesión es `octohub:*`, `OCTOHUB_API_KEY` no está definida y `OCTOHUB_API_URL` no apunta a un
@@ -215,7 +215,7 @@ pero el código actual de octomind no produce estos eventos.
 ### Creación de sesión: `new_session` frente a `load_session`
 
 Ambas llamadas ejecutan la sesión en modo de salida `websocket`, fusionan los servidores MCP que inyecte el cliente (ver [Inyección de
-servidores MCP](#mcp-server-injection)) y lanzan un [monitor de bandeja en segundo plano](#background-inbox-monitor). Se diferencian en
+servidores MCP](#inyección-de-servidores-mcp)) y lanzan un [monitor de bandeja en segundo plano](#monitor-de-bandeja-en-segundo-plano). Se diferencian en
 cómo eligen la sesión:
 
 - **`session/new`** crea una sesión nueva y, en la **primera** llamada, consume las anulaciones de un solo uso de la CLI `--name` /
@@ -445,14 +445,14 @@ La respuesta `initialize` anuncia:
   sesión).
 
 - **Prompt**: `image: true` (imágenes en base64 en línea) y `embeddedContext: true` (recursos de texto incrustados y vídeo;
-  ver [Contenido del prompt](#prompt-content)).
+  ver [Contenido del prompt](#contenido-del-prompt)).
 
 - **MCP**: `http: true`: se anuncia el transporte HTTP para que los clientes ofrezcan servidores MCP HTTP. SSE **no** se admite y
   esos servidores se omiten en silencio.
 
 - **Cancelación**: se pueden cancelar los prompts en curso.
 - **Comandos de extensión**: `_meta["octomind.dev"] = { commands: true }` indica que se admite el método de extensión
-  `octomind/command` (ver [Comandos de extensión](#extension-commands)).
+  `octomind/command` (ver [Comandos de extensión](#comandos-de-extensión)).
 
 ## Comandos de barra anunciados
 
@@ -537,7 +537,7 @@ esta forma:
 `git` indica si `workdir` es él mismo la raíz de un repositorio git, `shell` indica si la sesión puede llamar a la herramienta `shell`
 de ese servidor, y `context_epoch` (solo peticiones modernas) cambia
 cada vez que el modelo pierde resultados de herramientas que se le sirvieron. Los detalles de los campos y las reglas que siguen los servidores están en
-[Desarrollo de servidores MCP](../dev/03-mcp-server-development.es.md#session-context-for-external-servers).
+[Desarrollo de servidores MCP](../dev/03-mcp-server-development.es.md#contexto-de-sesión-para-servidores-externos).
 
 ## Ver también
 

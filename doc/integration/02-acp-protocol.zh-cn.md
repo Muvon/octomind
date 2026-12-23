@@ -6,10 +6,10 @@ ACP 提供：
 
 - 基于 stdio 的 JSON-RPC 通信
 - 带流式结果的工具执行
-- 斜杠命令支持（公布的集合）以及编程式的[扩展命令](#extension-commands)方法
+- 斜杠命令支持（公布的集合）以及编程式的[扩展命令](#扩展命令)方法
 - 由宿主注入 MCP 服务器（Stdio/HTTP）
 - 会话生命周期管理
-- 经 `_meta` 的带外[成本/token 用量](#cost-and-token-usage-side-channel)上报
+- 经 `_meta` 的带外[成本/token 用量](#成本与-token-用量侧通道)上报
 
 ## 启动 ACP 智能体
 
@@ -44,7 +44,7 @@ RUST_LOG=debug octomind acp --name editor-session 2>acp-startup.log
 
 在 Unix 上，确认运行中的进程是 Octomind 0.80.2 或更高版本；更旧版本可能在收到 SIGHUP 时终止。
 保存配置后向 ACP 进程发 `kill -HUP <pid>`。stdio 连接保持打开，进行中的工作继续。新会话和下一回合使用已接受的改动。
-现有会话应用[重载](../usage/03-configuration.zh-cn.md#reload-a-running-process-unix)时收到一条智能体思考更新；被拒绝的重载请查 ACP 日志。
+现有会话应用[重载](../usage/03-configuration.zh-cn.md#重新加载正在运行的进程unix)时收到一条智能体思考更新；被拒绝的重载请查 ACP 日志。
 
 > ACP 输出复用与 WebSocket 服务器相同的内部 `ServerMessage` 流水线——`ToolCall`/`ToolCallUpdate` 转换与 WebSocket 消息类型对应。
 > 共享消息形状见 [WebSocket 服务器](01-websocket-server.zh-cn.md)。
@@ -86,7 +86,7 @@ octomind acp --resume-recent --sandbox
 每步标注由谁行动——**（宿主）** = 编辑器/父客户端，**（智能体）** = Octomind。
 
 1. **（宿主）** 把 `octomind acp [TAG]` 作为子进程启动。
-2. **（宿主 → 智能体）** `initialize`：宿主发送能力；智能体回复 `ProtocolVersion::LATEST`、其能力、智能体标识和 `octomind.dev` 扩展标记（见[智能体能力](#agent-capabilities)）。
+2. **（宿主 → 智能体）** `initialize`：宿主发送能力；智能体回复 `ProtocolVersion::LATEST`、其能力、智能体标识和 `octomind.dev` 扩展标记（见[智能体能力](#智能体能力)）。
 
 3. **（宿主 → 智能体）** `authenticate`：仅当提示词以 `auth_required`（`-32000`）失败时需要，发生于会话模型为 `octohub:*`、未设置 `OCTOHUB_API_KEY` 且 `OCTOHUB_API_URL` 未指向自托管 hub 时。未登录时仍然可以打开会话和运行斜杠命令，只有需要调用模型的提示词会被拒绝。
   `initialize` 公布一个方法 `octomind-login`；用它 `authenticate` 会打开浏览器做 `octomind login` 设备流程，代码确认后返回。其他提供商从智能体环境/配置取凭据。
@@ -185,7 +185,7 @@ Octomind 不使用标准 ACP 的 `UsageUpdate` 变体，而是通过带外的 `S
 
 ### 会话创建：`new_session` 与 `load_session`
 
-两个调用都以 `websocket` 输出模式运行会话，合并客户端注入的 MCP 服务器（见 [MCP 服务器注入](#mcp-server-injection)），并启动[后台收件箱监视器](#background-inbox-monitor)。区别在选会话的方式：
+两个调用都以 `websocket` 输出模式运行会话，合并客户端注入的 MCP 服务器（见 [MCP 服务器注入](#mcp-服务器注入)），并启动[后台收件箱监视器](#后台收件箱监视器)。区别在选会话的方式：
 
 - **`session/new`** 创建新会话，并在**首次**调用时消费一次性 CLI 覆盖 `--name` / `--resume` / `--resume-recent`。首次之后这些覆盖恢复默认；后续 `session/new` 忽略它们。
 
@@ -368,12 +368,12 @@ ACP 会话自动启动后台任务，监视定时任务和会话收件箱中内�
 - **智能体标识**：`agentInfo` = `{ name: "octomind", version: <crate version> }`。
 - **会话管理**：`loadSession: true`——支持 `session/new` 和 `session/load`（按会话 ID 恢复）。
 
-- **提示词**：`image: true`（内联 base64 图片）和 `embeddedContext: true`（内嵌文本资源和视频——见[提示词内容](#prompt-content)）。
+- **提示词**：`image: true`（内联 base64 图片）和 `embeddedContext: true`（内嵌文本资源和视频——见[提示词内容](#提示词内容)）。
 
 - **MCP**：`http: true`——公布 HTTP 传输，使客户端提供 HTTP MCP 服务器。**不**支持 SSE，此类服务器静默跳过。
 
 - **取消**：进行中的提示词可取消。
-- **扩展命令**：`_meta["octomind.dev"] = { commands: true }` 表示支持 `octomind/command` 扩展方法（见[扩展命令](#extension-commands)）。
+- **扩展命令**：`_meta["octomind.dev"] = { commands: true }` 表示支持 `octomind/command` 扩展方法（见[扩展命令](#扩展命令)）。
 
 ## 公布的斜杠命令
 
@@ -442,7 +442,7 @@ ACP 会话自动启动后台任务，监视定时任务和会话收件箱中内�
 ```
 
 `project` 是 `workdir` 经 `octolib::utils::path_to_id` 哈希值，`workdir` 是会话锚定目录，`git` 表示 `workdir` 本身是否为 git 仓库根，`shell` 表示会话能否调用该服务器的 `shell` 工具，`context_epoch`（仅新式请求）在模型丢失已提供的工具结果时改变。字段细节和服务器遵循的规则见
-[MCP 服务器开发](../dev/03-mcp-server-development.zh-cn.md#session-context-for-external-servers)。
+[MCP 服务器开发](../dev/03-mcp-server-development.zh-cn.md#外部服务器的会话上下文)。
 
 ## 另请参阅
 

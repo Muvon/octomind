@@ -72,7 +72,7 @@ curl -fsSL https://octomind.run/install.sh | bash
 
 ## Eigenen API-Schlüssel mitbringen
 
-Die Anmeldung ist optional. Unter [KI-Anbieter](04-providers.de.md#bring-your-own-keys) konfigurierst du Zugangsdaten direkter Anbieter sowie Haupt-
+Die Anmeldung ist optional. Unter [KI-Anbieter](04-providers.de.md#eigene-schlüssel-mitbringen) konfigurierst du Zugangsdaten direkter Anbieter sowie Haupt-
 und Komprimierungsmodell.
 
 ## Weitere Installationsarten

@@ -24,7 +24,7 @@ printf '%s\n' 'The deployment succeeded. Two checks remain.' | octomind workflow
 Execuções reais mostram progresso e respostas no stderr. Para stdout estruturado, use `--format jsonl`; sem ele, o stdout fica
 vazio. `--dry-run` imprime um plano sem ler o stdin nem iniciar etapas.
 
-Para pré-processar a entrada dentro de uma sessão, veja [Guardrails](18-guardrails.pt-br.md#pipe-guardrail-pre-model-input-transform).
+Para pré-processar a entrada dentro de uma sessão, veja [Guardrails](18-guardrails.pt-br.md#guardrail-pipe-transformação-da-entrada-antes-do-modelo).
 
 ## Conceito
 
@@ -66,7 +66,7 @@ octomind workflow myflow.toml --dry-run
 - O stderr recebe a mensagem do assistente de cada etapa (renderizada como markdown quando `enable_markdown_rendering` está ligado), linhas
   de progresso, estatísticas por etapa, avisos e o total final — a visão para pessoas. **O stdout fica vazio por padrão**; passe `--format
   jsonl` para um resultado legível por máquina no stdout (eventos `assistant` por etapa + evento `cost` final — veja [Saída legível por
-  máquina](#machine-readable-output-jsonl-format)), ou `--dry-run` para imprimir o plano.
+  máquina](#saída-legível-por-máquina-formato-jsonl)), ou `--dry-run` para imprimir o plano.
 
 ## Formato do arquivo
 
@@ -231,7 +231,7 @@ Todo prompt de etapa é resolvido em **três passadas**; as duas últimas reapro
 |--------------------|------------------------------------------------------------------------|
 | `{{input}}`        | O conteúdo bruto do stdin (aparado)                                    |
 | `{{step_name}}`    | A saída de texto completa de uma etapa anterior concluída (pelo nome)  |
-| `{{parallel_step}}`| O nome de um **bloco** paralelo → a saída de todas as subetapas unidas; o nome de uma subetapa expandida → todas as saídas das réplicas dela unidas (veja [Paralelo](#parallel-mode-true-enables-concurrency)). Num **bloco paralelo dinâmico** (com `match`), o nome do bloco é a variável de loop por item dentro do template e vira a saída unida do bloco depois que o fan-out termina (veja [Fan-out dinâmico](#dynamic-fan-out-match)). |
+| `{{parallel_step}}`| O nome de um **bloco** paralelo → a saída de todas as subetapas unidas; o nome de uma subetapa expandida → todas as saídas das réplicas dela unidas (veja [Paralelo](#modo-parallel-true-ativa-a-concorrência)). Num **bloco paralelo dinâmico** (com `match`), o nome do bloco é a variável de loop por item dentro do template e vira a saída unida do bloco depois que o fan-out termina (veja [Fan-out dinâmico](#fan-out-dinâmico-match)). |
 
 Uma `{{var}}` desconhecida é deixada **intacta** nesta passada, para que a seguinte possa tratá-la como embutida.
 
@@ -284,7 +284,7 @@ Campos opcionais em qualquer etapa sequencial (inclusive subetapas dentro de blo
 
 | Campo | Padrão | Descrição |
 |-------|---------|-------------|
-| `session` | `"fresh"` | Política de reuso de sessão (veja [Modos de sessão](#session-modes)) |
+| `session` | `"fresh"` | Política de reuso de sessão (veja [Modos de sessão](#modos-de-sessão)) |
 | `timeout` | `0` | Segundos até o subprocesso ser morto; 0 = sem timeout |
 | `retries` | `0` | Tentativas extras em caso de código de saída diferente de zero ou saída vazia |
 | `model` | _(padrão do papel)_ | Sobrescreve o modelo principal desta etapa; use o formato `provider:model` (por exemplo, `anthropic:claude-sonnet-4-6`). Repassado ao subprocesso como `--model`. Não pode ser vazio quando informado. |
@@ -669,7 +669,7 @@ da última etapa.
   terminar. Tudo depois do nome é a entrada, literalmente.
 - A ferramenta `tap`: `tap(action="workflow", name="<name>", input="…")` o roda como tap-run em segundo plano e injeta o
   resultado no inbox da sessão como uma resposta de agente; `tap(action="workflow")` sem nome os lista;
-  `tap(action="stop", session=<id>)` mata um que está rodando. Veja [Ferramentas MCP](07-mcp-tools.pt-br.md#tap-tool-run-agents-from-taps).
+  `tap(action="stop", session=<id>)` mata um que está rodando. Veja [Ferramentas MCP](07-mcp-tools.pt-br.md#ferramenta-tap-rodar-agentes-de-taps).
 
 Só workflows de tap resolvem por nome aqui — caminhos TOML locais são um recurso só da CLI.
 

@@ -55,7 +55,7 @@ octomind run
 | `/schedule [SUBCOMMAND]` | 排定未來或重複注入的訊息 |
 | `/workflow [NAME [INPUT...]]` | 列出 tap 工作流程、顯示某一個的定義（只給名稱），或把該行其餘部分當輸入執行它 |
 
-[外掛](../usage/14-supervisor.zh-tw.md)註冊的指令（例如 Besydr 的 `/learning`）列在這張表之後，見[外掛提供的指令](#commands-from-plugins)。
+[外掛](../usage/14-supervisor.zh-tw.md)註冊的指令（例如 Besydr 的 `/learning`）列在這張表之後，見[外掛提供的指令](#外掛提供的指令)。
 
 ## 傳輸方式支援
 
@@ -246,7 +246,7 @@ tap 執行帶有即時或持久化的用量帳務。`jobs` 適用於任何 MCP �
 /report month
 ```
 
-估計方式和校準方法請參閱[人力時間與精力](../usage/05-sessions.zh-tw.md#human-time-and-energy)。
+估計方式和校準方法請參閱[人力時間與精力](../usage/05-sessions.zh-tw.md#人的時間與精力)。
 
 ### `/usage`
 

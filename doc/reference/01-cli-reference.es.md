@@ -56,7 +56,7 @@ En Unix, confirma que el proceso en ejecución es Octomind 0.80.2 o posterior; l
 Tras guardar la configuración, usa `kill -HUP <pid>` sobre un `octomind run`, `octomind acp` u `octomind server` en marcha.
 El mismo proceso continúa y los turnos en curso conservan su configuración. Los cambios aceptados se aplican a sesiones nuevas y al siguiente
 turno; los rechazados dejan activa la última configuración aceptada. Windows no admite esta señal. Consulta
-[recarga de configuración](../usage/03-configuration.es.md#reload-a-running-process-unix) para los ajustes que requieren reinicio.
+[recarga de configuración](../usage/03-configuration.es.md#recargar-un-proceso-en-marcha-unix) para los ajustes que requieren reinicio.
 
 ### Resolución de TAG
 
@@ -64,7 +64,7 @@ turno; los rechazados dejan activa la última configuración aceptada. Windows n
 
 - Un **nombre de rol**: se compara con los `[[roles]]` de tu configuración. Un rol con el mismo nombre que un agente de tap tiene prioridad.
 - Un **nombre de agente de tap** (p. ej. `developer`): se resuelve con tus [taps](../integration/04-tap-system.es.md) instalados; el agente base de un espacio de nombres `<name>` es el archivo `agents/<name>/default.toml` de un tap. Lo mismo vale para `acp` y el comando `/role`. El parámetro `role` de la herramienta `tap` solo alcanza agentes de tap, así que un rol de configuración nunca gana ahí.
-- Una **variante** `<namespace>:<variant>` (p. ej. `acme:reviewer`): el archivo `agents/<namespace>/<variant>.toml` de un tap privado. `<namespace>:default` es el agente base `<namespace>`. Una variante que ningún tap tiene es un error que lista los agentes del espacio de nombres. La variante es la excepción; una especialidad es una habilidad ([Habilidad o variante](../integration/04-tap-system.es.md#skill-or-variant)).
+- Una **variante** `<namespace>:<variant>` (p. ej. `acme:reviewer`): el archivo `agents/<namespace>/<variant>.toml` de un tap privado. `<namespace>:default` es el agente base `<namespace>`. Una variante que ningún tap tiene es un error que lista los agentes del espacio de nombres. La variante es la excepción; una especialidad es una habilidad ([Habilidad o variante](../integration/04-tap-system.es.md#habilidad-o-variante)).
 - Omitido: usa la etiqueta `default` de la configuración.
 
 Prioridad de resolución del modelo, de mayor a menor: anulación explícita en ejecución > perfil de rol > asignación por nombre de tap > el
@@ -121,7 +121,7 @@ octomind run -m 'chatgpt:<model>'
 ```
 
 Añade `--force` para iniciar sesión de nuevo o `--no-browser` para imprimir la URL de autorización en lugar de abrirla. Consulta la
-[referencia de proveedores](../usage/04-providers.es.md#provider-reference) para el prefijo `chatgpt:`.
+[referencia de proveedores](../usage/04-providers.es.md#referencia-de-proveedores) para el prefijo `chatgpt:`.
 
 ## `octomind config [OPTIONS]`
 

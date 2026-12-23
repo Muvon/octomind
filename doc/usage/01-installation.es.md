@@ -75,7 +75,7 @@ curl -fsSL https://octomind.run/install.sh | bash
 
 ## Usa tu propia clave de API
 
-Iniciar sesión es opcional. Consulta [Proveedores de IA](04-providers.es.md#bring-your-own-keys) para configurar credenciales directas de proveedor
+Iniciar sesión es opcional. Consulta [Proveedores de IA](04-providers.es.md#usa-tus-propias-claves) para configurar credenciales directas de proveedor
 y los modelos principal y de compresión.
 
 ## Otros métodos de instalación

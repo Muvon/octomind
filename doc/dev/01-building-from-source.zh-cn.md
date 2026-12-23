@@ -23,7 +23,7 @@ rg --version
 ast-grep --version
 ```
 
-原生测试库的配置见[常见构建问题](#common-build-problems)。
+原生测试库的配置见[常见构建问题](#常见构建问题)。
 
 ## 构建
 

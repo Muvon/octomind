@@ -54,9 +54,9 @@ Para nombres sin prefijo, Octomind descubre las habilidades en este orden, con d
 
 La primera vez que arranca, Octomind mueve las habilidades de `~/.config/agents/skills/` a `~/.agents/skills/`; deja en la carpeta antigua las que ya existan por nombre y registra el conflicto.
 
-Una especialidad de un agente es una habilidad, no un agente nuevo; una variante es la excepción (ver [Habilidad o variante](../integration/04-tap-system.es.md#skill-or-variant)).
+Una especialidad de un agente es una habilidad, no un agente nuevo; una variante es la excepción (ver [Habilidad o variante](../integration/04-tap-system.es.md#habilidad-o-variante)).
 Un espacio de nombres es un directorio `agents/<namespace>/` de un tap. Su agente base tiene la etiqueta `<namespace>` y sus variantes
-`<namespace>:<variant>`; ver [Sistema de taps](../integration/04-tap-system.es.md#tap-layout). Las listas manuales muestran habilidades de taps
+`<namespace>:<variant>`; ver [Sistema de taps](../integration/04-tap-system.es.md#estructura-de-un-tap). Las listas manuales muestran habilidades de taps
 de todos los espacios de nombres de agentes instalados. Usa un nombre sin prefijo para una del espacio actual y
 `namespace/name` para una de otro. Una carga entre espacios inyecta solo las instrucciones: no activa
 las capacidades de la habilidad, no expone sus recursos ni ejecuta su validador. Ejecuta o delega en su propietario
@@ -65,7 +65,7 @@ si la tarea requiere sus herramientas. Las cargas entre espacios se limpian al c
 
 Un paquete de habilidades en cualquiera de los directorios universales funciona sin tap. Las habilidades de plugin permiten listado y carga manual o por entorno,
 pero el grupo de activación automática solo recorre hoy taps, directorios universales y enlaces generados.
-[Las habilidades por MCP](07-mcp-tools.es.md#skill--skill-management-from-taps) las descubre aparte la herramienta `skill`
+[Las habilidades por MCP](07-mcp-tools.es.md#skill-gestión-de-habilidades-de-taps) las descubre aparte la herramienta `skill`
 y requieren aprobación interactiva para cargarse. La propiedad de espacios de tap no se aplica a habilidades locales, de plugin o MCP.
 
 ## Configuración
@@ -174,7 +174,7 @@ concretas y pon el material de apoyo largo en `references/` para que el agente l
 ## Reglas declarativas de activación
 
 El campo `rules:` del frontmatter de SKILL.md define cuándo debe activarse sola una habilidad. Las reglas se evalúan en el proceso (sin
-lanzar scripts) con cada mensaje nuevo del usuario que lleve intención suficiente (ver [Condiciones de activación](#activation-gating)
+lanzar scripts) con cada mensaje nuevo del usuario que lleve intención suficiente (ver [Condiciones de activación](#condiciones-de-activación)
 más abajo).
 
 ### Lógica

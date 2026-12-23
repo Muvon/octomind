@@ -52,7 +52,7 @@ cadenas de comandos de shell con argumentos.
 | `[[validator]]` | Fin de turno | Ejecuta un script tras el mensaje final del asistente | Salida distinta de cero → el stdout envuelto en `<validation>` va a la bandeja de la sesión |
 
 Las cuatro viven en el mismo archivo. Nada es obligatorio; sin archivo no hay reglas propias. Un plugin puede registrar más
-reglas para una sesión; Octomind las añade después de las escritas (ver [Preguntas frecuentes](#common-questions)).
+reglas para una sesión; Octomind las añade después de las escritas (ver [Preguntas frecuentes](#preguntas-frecuentes)).
 
 **Quién puede bloquear y quién solo puede sugerir:** solo `[[pipe]]` y `[[guard]]` pueden *bloquear*: un pipe detiene el mensaje antes de
 que lo vea el modelo y un guard detiene una llamada antes de ejecutarse. `[[hook]]` y `[[validator]]` solo pueden *sugerir*: sus

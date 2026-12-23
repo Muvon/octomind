@@ -206,7 +206,7 @@ Entscheide in dieser Reihenfolge:
 2. Braucht er zusätzliche Tools neben denen des Basis-Agenten? Schreibe einen Skill, der sie mit `capabilities:` im Frontmatter mitbringt.
 3. Braucht er eigenen System-Prompt und eigene Identität, eigene Fähigkeiten (weniger oder andere Tools), eigenes Modell oder eigene Sicherheitsregeln? Schreibe eine Variante.
 
-Den Aufbau beider zeigt das [Tap-System](../integration/04-tap-system.de.md#skill-or-variant).
+Den Aufbau beider zeigt das [Tap-System](../integration/04-tap-system.de.md#skill-oder-variante).
 
 ## Varianten
 

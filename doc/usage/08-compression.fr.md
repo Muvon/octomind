@@ -30,9 +30,9 @@ Quand les sessions grossissent, les coûts en tokens montent et les fenêtres de
 Deux filets de sécurité s’ajoutent au moteur adaptatif :
 
 - **Le plafond de contexte** : le plus bas de `max_session_tokens_threshold` (configuration racine, défaut `300000`) et de la fenêtre utilisable
-  du modèle de session ; atteindre sa marge de sécurité demande un repli forcé (voir [Le plafond strict](#the-hard-ceiling)).
+  du modèle de session ; atteindre sa marge de sécurité demande un repli forcé (voir [Le plafond strict](#le-plafond-strict)).
 - **Le maintien du cache** : un sous-système optionnel qui garde le cache de prompt chaud pendant les temps morts (voir [Maintien du
-  cache](#configure-cache-keepalive)).
+  cache](#configurer-le-maintien-du-cache)).
 
 ## Configuration
 
@@ -228,7 +228,7 @@ calme ; une session qui s’achève peut recevoir un repli plus doux.
 
 (La compression forcée par `/done` saute le contrôleur et utilise le 2,0x fixe le plus doux : c’est une limite de tâche, il n’y a donc
 aucune dynamique à projeter sur la suivante ; voir [Compression forcée ou
-automatique](#forced-vs-automatic-compression).)
+automatique](#compression-forcée-ou-automatique).)
 
 ### Le plafond strict
 
@@ -293,7 +293,7 @@ changée écarte le résumé). Un seul repli est en cours à la fois.
 - **Fin de tour** : un repli terminé est appliqué avant l’enregistrement de la session, en remplacement seulement, jamais en poursuite automatique. Un repli encore
   en cours reste en attente et est recueilli au tour suivant ; la fin de tour ne l’attend jamais.
 - **Marge du plafond** : un repli en attente est attendu et son résultat appliqué sans veto ; s’il n’y en a pas, le
-  déclenchement tourne en ligne et forcé (voir [Le plafond strict](#the-hard-ceiling)).
+  déclenchement tourne en ligne et forcé (voir [Le plafond strict](#le-plafond-strict)).
 - **Délai après échec** : un repli qui échoue, est annulé ou écarté suspend les tentatives non forcées pendant une marge d’autonomie, comptée en appels,
   (5, 10, 20… sur l’échelle) au lieu de réessayer au tour suivant. Un modèle de compression lent ou cassé a donc droit à
   une tentative par marge d’autonomie, jamais une par appel.

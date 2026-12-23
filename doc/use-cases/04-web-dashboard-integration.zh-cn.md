@@ -26,7 +26,7 @@ octomind server -p 8080
 octomind server -p 8080 --allow-origin http://localhost:3000
 ```
 
-每个源传一次 `--allow-origin`。为什么这一步不能省，见[浏览器源](../integration/01-websocket-server.zh-cn.md#browser-origins)。
+每个源传一次 `--allow-origin`。为什么这一步不能省，见[浏览器源](../integration/01-websocket-server.zh-cn.md#浏览器来源)。
 
 对于在同一主机上提供 `https://ai.yourcompany.com` 的生产代理，让后端保持在回环地址上：
 
@@ -184,7 +184,7 @@ OCTOMIND_MEDIA_ROOT="$HOME/.octomind-media" \
 
 ID 必须恰好是 24 个 ASCII 字母/数字，并且恰好匹配一个名为 `ID.extension` 的普通文件（不能是符号链接）。
 图片要求模型支持视觉，视频要求模型支持视频。音频引用会检查可读性，但不会转发给模型。完整的载荷细节见
-[附件约定](../integration/01-websocket-server.zh-cn.md#client-to-server)。
+[附件约定](../integration/01-websocket-server.zh-cn.md#客户端到服务器)。
 
 ## 操作多个会话
 

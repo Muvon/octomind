@@ -36,7 +36,7 @@ Octomind에게 시작한 디렉터리의 프로젝트를 살펴보고, 설명하
 ## 자신의 키 사용
 
 허브는 선택 사항입니다. `octomind configure`를 실행해 제공업체를 고르고 키를 입력한 뒤 모델을 고르십시오. 키와 모델을
-직접 설정하려면 [AI 제공업체](04-providers.ko.md#bring-your-own-keys)를 참고하십시오.
+직접 설정하려면 [AI 제공업체](04-providers.ko.md#자신의-키-사용)를 참고하십시오.
 
 ## 첫 작업 시도
 
@@ -85,7 +85,7 @@ Octomind는 활성 역할에 켜진 도구를 사용할 수 있습니다. 파일
 `octomind run`의 선택적 위치 인수는 태그입니다.
 
 - `developer` 같은 이름은 설정한 tap의 그 이름 tap 에이전트를 시작합니다. 같은 이름의 로컬 `[[roles]]` 항목이 있으면 로컬 역할이 우선합니다.
-- 태그 `<namespace>:<variant>`는 비공개 tap의 변형을 시작합니다(예: `acme:reviewer`). Tap은 에이전트를 네임스페이스로 묶습니다. `developer`는 네임스페이스 `developer`의 기본 에이전트이고 `acme:default`는 기본 에이전트 `acme`입니다. 존재하지 않는 변형은 네임스페이스의 변형을 나열하는 오류입니다. 전문성은 스킬이고 변형은 예외입니다. [스킬 또는 변형](../integration/04-tap-system.ko.md#skill-or-variant)을 참고하십시오.
+- 태그 `<namespace>:<variant>`는 비공개 tap의 변형을 시작합니다(예: `acme:reviewer`). Tap은 에이전트를 네임스페이스로 묶습니다. `developer`는 네임스페이스 `developer`의 기본 에이전트이고 `acme:default`는 기본 에이전트 `acme`입니다. 존재하지 않는 변형은 네임스페이스의 변형을 나열하는 오류입니다. 전문성은 스킬이고 변형은 예외입니다. [스킬 또는 변형](../integration/04-tap-system.ko.md#스킬-또는-변형)을 참고하십시오.
 
 ```bash
 # Configured default tag

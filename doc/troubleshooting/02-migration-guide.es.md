@@ -91,7 +91,7 @@ conversación principal y la compresión; un rol puede sustituir el perfil princ
 
 La migración a la versión `12` renombra `[compression.decision]` a `[compression.model]` y su clave `model` a `name`.
 Los ajustes de modelo del supervisor que anidó en `[supervisor.model]` desaparecieron con el supervisor en la versión 32;
-ver [Referencia de la versión 32](#version-32-supervisor-moved-to-a-plugin). El bloque de compresión migrado rellena los
+ver [Referencia de la versión 32](#versión-32-el-supervisor-pasó-a-ser-un-plugin). El bloque de compresión migrado rellena los
 parámetros ausentes desde la plantilla; revisa esos valores explícitos si querías que siguieran los cambios del perfil principal.
 
 Para compartir los ajustes principales cambiando solo el nombre del modelo de compresión, sustituye el bloque existente por:
@@ -129,7 +129,7 @@ export OPENROUTER_API_KEY="your-provider-issued-key"
 ```
 
 Los valores del `.env` del proyecto sustituyen a los del `.env` de usuario, que sustituyen al entorno del proceso. Consulta
-[Problemas habituales](01-common-issues.es.md#key-not-found) si una clave antigua sigue ganando.
+[Problemas habituales](01-common-issues.es.md#clave-no-encontrada) si una clave antigua sigue ganando.
 
 ## Configuración de roles
 
@@ -247,7 +247,7 @@ Usa el nombre de rol exacto en `auto_bind`; para el rol local de arriba, cámbia
 Los servidores enlazados automáticamente reciben además un comodín cuando la lista de permitidos del rol no está vacía.
 
 El tipo de servidor TOML es `"stdio"`, nunca `"stdin"`. La cadena de actualización no reescribe tipos de servidor ni sustituye
-declaraciones de filesystem integrado. Consulta [Problemas habituales](01-common-issues.es.md#tool-not-found) para el cableado estático de roles.
+declaraciones de filesystem integrado. Consulta [Problemas habituales](01-common-issues.es.md#no-se-encuentra-una-herramienta) para el cableado estático de roles.
 
 ## Configuración de comandos
 

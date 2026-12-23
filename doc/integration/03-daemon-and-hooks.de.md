@@ -62,7 +62,7 @@ Alle Einstiege teilen dieselbe interne Inbox-Abstraktion, aber nur `octomind run
 Unter Unix stelle sicher, dass der laufende Prozess Octomind 0.80.2 oder neuer ist; ältere Versionen können bei SIGHUP enden.
 Sende nach dem Speichern der Konfiguration `kill -HUP <pid>` an den Daemon-Prozess. Der Daemon und jeder laufende Zug laufen weiter;
 der nächste Inbox-Zug nutzt die übernommenen Änderungen. Ein abgelehntes Neuladen behält die letzte akzeptierte Konfiguration, und
-Änderungen an Webhook-Definitionen (`[[hooks]]`) brauchen einen Neustart. Siehe [Konfiguration neu laden](../usage/03-configuration.de.md#reload-a-running-process-unix).
+Änderungen an Webhook-Definitionen (`[[hooks]]`) brauchen einen Neustart. Siehe [Konfiguration neu laden](../usage/03-configuration.de.md#einen-laufenden-prozess-neu-laden-unix).
 
 ### Nachrichten senden
 

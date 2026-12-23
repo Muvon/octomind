@@ -9,7 +9,7 @@ Neovim, Zed, JetBrains처럼 ACP를 지원하는 편집기나 클라이언트를
 |--------|----------------------------|---------|
 | Neovim | 플러그인이 설정한 하위 프로세스 | [Neovim](#neovim) |
 | Zed | 네이티브 외부 ACP 에이전트 | [Zed](#zed) |
-| JetBrains IDE | AI Assistant 외부 ACP 에이전트 | [JetBrains IDE](#jetbrains-ides) |
+| JetBrains IDE | AI Assistant 외부 ACP 에이전트 | [JetBrains IDE](#jetbrains-ide) |
 
 Octomind는 JSON-RPC를 쓰는 stdio 위의 ACP 에이전트로 실행합니다.
 
@@ -298,7 +298,7 @@ ACP 에이전트는 현재 세션 중 **명령 이름 26개**를 알립니다. �
 
 선택한 역할이 요청하는 MCP 서버와 도구 필터를 제어합니다. 이는 설정이며 독립 보안 경계가 아닙니다. 로컬 역할은
 `[[roles]]`와 정확한 `name` 값으로 정의하십시오. 설정은 [역할](06-roles.ko.md), 프로세스 제한은
-[설정 레퍼런스](../reference/03-config-reference.ko.md#root-level-settings)를 참고하십시오.
+[설정 레퍼런스](../reference/03-config-reference.ko.md#루트-수준-설정)를 참고하십시오.
 
 ## 문제 해결
 

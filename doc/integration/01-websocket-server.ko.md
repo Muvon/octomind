@@ -51,7 +51,7 @@ octomind server --host 127.0.0.1 --port 8080 --sandbox
 Unix에서는 실행 중인 프로세스가 Octomind 0.80.2 이상인지 확인하십시오. 이전 버전은 SIGHUP에 종료될 수 있습니다.
 그런 다음 설정을 저장한 뒤 서버 프로세스에 `kill -HUP <pid>`를 보냅니다. 연결은 유지되고 진행 중인 턴은 기존 설정을
 유지하며, 새 세션과 이후 턴은 수락된 변경을 사용합니다. 리스너 주소, 허용 origin, 연결 토큰은 여전히 재시작이
-필요합니다. [설정 다시 로드](../usage/03-configuration.ko.md#reload-a-running-process-unix)를 참고하십시오.
+필요합니다. [설정 다시 로드](../usage/03-configuration.ko.md#실행-중인-프로세스-다시-로드unix)를 참고하십시오.
 
 ## 인증
 
@@ -165,7 +165,7 @@ AI 호출을 하지 않습니다).
 만들지 않습니다.
 
 `resume`은 선택 사항입니다. 이 세션의 출력을 읽다가 연결이 끊긴 클라이언트가 보내는
-`{"stream": "<id>", "after": <stream_seq>}`입니다. [스트림 위치와 재개](#stream-position-and-resume)를 참고하십시오.
+`{"stream": "<id>", "after": <stream_seq>}`입니다. [스트림 위치와 재개](#스트림-위치와-재개)를 참고하십시오.
 
 `capabilities`는 선택 사항이며 이 클라이언트가 구현한 기능을 알립니다. 바인드마다 보내십시오.
 
@@ -287,7 +287,7 @@ compressed"` 또는 `"Nothing to compress"`)으로 응답합니다. 인수가 �
 {"type":"command","session_id":"my-session","command":"done","args":["Summarize the remaining work"]}
 ```
 
-**Observe** — 연결을 서버의 모든 세션에 대한 읽기 전용 관찰자로 만듭니다([관찰자 연결](#observer-connections) 참고).
+**Observe** — 연결을 서버의 모든 세션에 대한 읽기 전용 관찰자로 만듭니다([관찰자 연결](#관찰자-연결) 참고).
 
 ```json
 {"type": "observe", "sessions": [{"session_id": "my-session", "stream": "3f9a0c6e2b7d41e8a5c09d6f1b2e7a34", "after": 41}]}
@@ -320,7 +320,7 @@ busy 오류는 거부한 프레임의 `request_id`를 돌려줍니다(프레임�
 사용하십시오.
 
 턴은 시작한 연결에 의존하지 않습니다. 그 클라이언트가 연결을 끊어도 턴은 계속 실행되고, 프레임은 세션의 다음 바인드를
-위해 보관됩니다([스트림 위치와 재개](#stream-position-and-resume) 참고). 끝날 때까지 세션의 다른 프레임은 busy 오류를
+위해 보관됩니다([스트림 위치와 재개](#스트림-위치와-재개) 참고). 끝날 때까지 세션의 다른 프레임은 busy 오류를
 받습니다. 한 번에 한 연결이 세션 출력을 소유합니다. 이후 바인드가 가져가지 않는 한(위의 `resume` 참고), 현재 턴을
 시작한 `message`나 `command`의 연결입니다. 백그라운드 턴(스케줄, 위임 결과)은 그 소유자에게 스트리밍되며, 출력을
 소유한 연결이 없으면 보관만 됩니다.
@@ -363,7 +363,7 @@ busy 오류는 거부한 프레임의 `request_id`를 돌려줍니다(프레임�
   (`copy`, `reply`, `clear`, `new`, `image`, `video`, `analyze`, `exit`)은 제외합니다. 목록은 세션이 실행하는 설정을
   따르므로 바인드의 ack마다 읽으십시오. capability가 없으면 ack에 `commands`가 없습니다.
 - `observe_v1` — 서버가 `observe` 프레임을 받아 그 연결을 읽기 전용 관찰자로 바꿉니다([관찰자
-  연결](#observer-connections) 참고). `observing` 프레임에도 나열됩니다.
+  연결](#관찰자-연결) 참고). `observing` 프레임에도 나열됩니다.
 
 ```json
 {"type":"ack","message_type":"session","session_id":"my-session","status":"received","capabilities":["…","commands_v1"],"commands":[{"name":"help","description":"Show this help message"},{"name":"model","description":"View or change current AI model","hint":"[provider:model]"}],"stream":"3f9a0c6e2b7d41e8a5c09d6f1b2e7a34","stream_seq":0}
@@ -414,7 +414,7 @@ busy 오류는 거부한 프레임의 `request_id`를 돌려줍니다(프레임�
 성공한 AI 턴은 프레임 **스트림**으로 도착합니다. 0개 이상의 `thinking`, `tool_use`, `tool_result`, `assistant`
 프레임이 이어지고, 턴의 끝을 표시하는 마지막 `cost` 프레임으로 끝납니다.
 
-`code` 호출(코드 모드, [MCP 도구](../usage/07-mcp-tools.ko.md#calling-external-tools-from-scripts-code-tool) 참고) 뒤에는
+`code` 호출(코드 모드, [MCP 도구](../usage/07-mcp-tools.ko.md#스크립트에서-외부-도구-호출code-도구) 참고) 뒤에는
 스크립트가 하는 도구 호출마다 `tool_use`와 `tool_result` 프레임이 각 호출의 시작과 끝에 전송됩니다. 그 `tool_id`는
 `<code tool_id>:<n>`이며 `n`은 스크립트가 시작한 순서의 호출 번호입니다.
 
@@ -659,7 +659,7 @@ evolution은 `data`가 있는 `status`가 아니라 전용 이벤트입니다. �
 **사용자 프롬프트 없이 비동기로** 발동하며, `injected` 프레임 뒤에 평소의
 `thinking`/`tool_use`/`tool_result`/`assistant`/`cost` 스트림을 만듭니다. 모니터는 연결이 아니라 세션에 속합니다.
 시간 지정·유휴 스케줄이나 모든 클라이언트가 연결을 끊은 뒤 도착한 위임 결과도 실행되고, 그 프레임은 세션 스트림에
-실립니다. 나중에 `resume`으로 바인드한 클라이언트가 읽고, [관찰자](#observer-connections)는 실시간으로 받습니다.
+실립니다. 나중에 `resume`으로 바인드한 클라이언트가 읽고, [관찰자](#관찰자-연결)는 실시간으로 받습니다.
 클라이언트는 `message`에 대한 직접 응답뿐 아니라 언제든 도착하는 서버 프레임을 처리해야 합니다.
 
 #### MCP elicitation

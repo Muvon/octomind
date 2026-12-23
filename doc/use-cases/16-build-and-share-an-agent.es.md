@@ -208,7 +208,7 @@ Elige preguntando, por este orden:
 3. ¿Necesita su propio prompt de sistema e identidad, su conjunto de capacidades (menos herramientas o distintas), su
    modelo o sus reglas de seguridad? Escribe una variante.
 
-Consulta [Sistema de taps](../integration/04-tap-system.es.md#skill-or-variant) para la disposición de ambas.
+Consulta [Sistema de taps](../integration/04-tap-system.es.md#habilidad-o-variante) para la disposición de ambas.
 
 ## Variaciones
 

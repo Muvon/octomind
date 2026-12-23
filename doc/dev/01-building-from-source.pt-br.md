@@ -23,7 +23,7 @@ rg --version
 ast-grep --version
 ```
 
-Para configurar as bibliotecas nativas de teste, veja [Problemas comuns de build](#common-build-problems).
+Para configurar as bibliotecas nativas de teste, veja [Problemas comuns de build](#problemas-comuns-de-build).
 
 ## Build
 

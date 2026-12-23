@@ -28,7 +28,7 @@ octomind server -p 8080 --allow-origin http://localhost:3000
 ```
 
 origin마다 `--allow-origin`을 한 번씩 넘기십시오. 선택 사항이 아닌 이유는
-[브라우저 origin](../integration/01-websocket-server.ko.md#browser-origins)을 참고하십시오.
+[브라우저 origin](../integration/01-websocket-server.ko.md#브라우저-origin)을 참고하십시오.
 
 `https://ai.yourcompany.com`을 제공하는 같은 호스트의 프로덕션 프록시라면 백엔드를 loopback에 두십시오.
 
@@ -188,7 +188,7 @@ OCTOMIND_MEDIA_ROOT="$HOME/.octomind-media" \
 
 ID는 ASCII 문자/숫자 정확히 24자여야 하고, `ID.extension` 이름의 일반(심볼릭 링크 아닌) 파일 정확히 하나와 일치해야
 합니다. 모델은 이미지에는 vision, 동영상에는 video를 지원해야 합니다. 오디오 참조는 읽을 수 있는지 확인하지만 모델에
-전달하지 않습니다. 전체 페이로드는 [첨부 규약](../integration/01-websocket-server.ko.md#client-to-server)을 참고하십시오.
+전달하지 않습니다. 전체 페이로드는 [첨부 규약](../integration/01-websocket-server.ko.md#클라이언트에서-서버로)을 참고하십시오.
 
 ## 여러 세션 운영
 

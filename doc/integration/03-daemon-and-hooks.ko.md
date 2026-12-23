@@ -62,7 +62,7 @@ Unix에서 SIGTERM은 MCP 서버를 정리하고 상태 130으로 종료합니�
 Unix에서는 실행 중인 프로세스가 Octomind 0.80.2 이상인지 확인하십시오. 이전 버전은 SIGHUP에 종료될 수 있습니다.
 설정을 저장한 뒤 데몬 프로세스에 `kill -HUP <pid>`를 보냅니다. 데몬과 진행 중인 턴은 계속 실행되고, 다음 inbox 턴은
 수락된 변경을 사용합니다. 거부된 다시 로드는 마지막으로 수락한 설정을 유지하며, 웹훅 정의(`[[hooks]]`) 변경은
-재시작이 필요합니다. [설정 다시 로드](../usage/03-configuration.ko.md#reload-a-running-process-unix)를 참고하십시오.
+재시작이 필요합니다. [설정 다시 로드](../usage/03-configuration.ko.md#실행-중인-프로세스-다시-로드unix)를 참고하십시오.
 
 ### 메시지 보내기
 

@@ -126,7 +126,7 @@ plugins/
 Cada directorio bajo `agents/` es un **espacio de nombres**. Su `default.toml` es el **agente base** del espacio de nombres, con la
 etiqueta `<namespace>`. Cualquier otro `<variant>.toml` es una **variante**, con la etiqueta `<namespace>:<variant>`. La etiqueta
 `<namespace>:default` es el agente base y su forma canónica es `<namespace>`. Un espacio de nombres puede tener variantes y ningún
-`default.toml`. Una habilidad bajo `agents/<namespace>/skills/` pertenece a ese espacio de nombres. Consulta [Habilidades](#skills).
+`default.toml`. Una habilidad bajo `agents/<namespace>/skills/` pertenece a ese espacio de nombres. Consulta [Habilidades](#habilidades).
 
 > Al trabajar con taps intervienen dos archivos distintos: el **repositorio del tap en disco** (el árbol de arriba: `agents/`,
 > `deps/`, `capabilities/`, `workflows/` y `plugins/`) y **tu `config.toml`** (donde viven `[taps]`,
@@ -167,7 +167,7 @@ El `name` del rol **siempre se inyecta desde la etiqueta**: el nombre del agente
 `[[roles]]`, sobrescribiendo cualquier valor que declares ahí. Declara `name` por legibilidad, pero trata la etiqueta del nombre de archivo
 como autoritativa. Los manifiestos pueden incluir cualquier sección de configuración: roles, comandos, servidores MCP, etc.
 
-`octomind run <tag>` arranca ese agente. `octomind run developer` arranca `agents/developer/default.toml`, y `octomind run acme:reviewer` arranca `agents/acme/reviewer.toml` de un tap privado. Una variante desconocida es un error que lista los agentes del espacio de nombres. Una especialidad de un agente es una habilidad, y la variante es la excepción; consulta [Habilidad o variante](#skill-or-variant).
+`octomind run <tag>` arranca ese agente. `octomind run developer` arranca `agents/developer/default.toml`, y `octomind run acme:reviewer` arranca `agents/acme/reviewer.toml` de un tap privado. Una variante desconocida es un error que lista los agentes del espacio de nombres. Una especialidad de un agente es una habilidad, y la variante es la excepción; consulta [Habilidad o variante](#habilidad-o-variante).
 
 Si el rol necesita herramientas para gestionar su configuración (`mcp` / `skill` / `capability`), incluye `"runtime"` en
 `server_refs`. Incluye `"orchestration"` para `tap`, `schedule` o `monitor`. La planificación la hace un plugin, no una herramienta, y
@@ -205,7 +205,7 @@ Ejecuta o delega en el especialista para el trabajo que necesite sus herramienta
 Las habilidades **no son solo de taps**. Se resuelven (gana la primera, sin duplicados por nombre) desde, en orden: taps, luego
 `<workdir>/.agents/skills/` y luego `~/.agents/skills/`. Después se buscan las habilidades de Agent Plugins, seguidas de las habilidades
 que genere un plugin como Besydr. Las fuentes posteriores no pueden ocultar una habilidad escrita por un autor que ya se encontró por nombre.
-La regla de propiedad de taps no cambia estas fuentes. Las [habilidades por MCP](../usage/07-mcp-tools.es.md#skill--skill-management-from-taps)
+La regla de propiedad de taps no cambia estas fuentes. Las [habilidades por MCP](../usage/07-mcp-tools.es.md#skill-gestión-de-habilidades-de-taps)
 son un mecanismo aparte: la herramienta `skill` las carga desde servidores conectados, no desde directorios de taps.
 
 Una habilidad puede declarar `capabilities: [...]` en su frontmatter. La activación completa carga sus servidores; una carga manual
@@ -251,7 +251,7 @@ contexto; las rutas de los recursos son absolutas.
 
 ## Marcadores de manifiesto
 
-Los marcadores INPUT y ENV se resuelven durante la [canalización de resolución](#from-the-cli), antes de los scripts de dependencias y de la
+Los marcadores INPUT y ENV se resuelven durante la [canalización de resolución](#desde-la-cli), antes de los scripts de dependencias y de la
 inicialización MCP. CWD se resuelve después, al renderizar los prompts. Escapa cualquier literal que no quieras sustituir duplicando
 las llaves (`{{{{INPUT:KEY}}}}`).
 
@@ -282,7 +282,7 @@ Cuando un agente llama a `tap(action="run", prompt=…)`, el runtime elige el ag
 # Uses: *
 ```
 
-En el tap comunitario, `assistant` es el único agente con `# Uses: *`; los demás con `orchestration` listan los agentes que asumen parte de su trabajo. Desde el checkout del tap, ejecuta `grep -H '^# Uses:' agents/*/default.toml` para ver los traspasos actuales. Un agente que no alcanza a ningún otro puede aún arrancar copias de sí mismo con `tap` (ver [Desde dentro de una sesión](#from-within-a-session--the-tap-orchestration-tool)).
+En el tap comunitario, `assistant` es el único agente con `# Uses: *`; los demás con `orchestration` listan los agentes que asumen parte de su trabajo. Desde el checkout del tap, ejecuta `grep -H '^# Uses:' agents/*/default.toml` para ver los traspasos actuales. Un agente que no alcanza a ningún otro puede aún arrancar copias de sí mismo con `tap` (ver [Desde dentro de una sesión](#desde-dentro-de-una-sesión-la-herramienta-de-orquestación-tap)).
 
 Por ejemplo, usa en un manifiesto una etiqueta de proyecto guardada y una URL de servicio aportada por el entorno:
 
@@ -492,24 +492,24 @@ octomind complete run
 
 Para definir un especialista privado de la sesión, llama a `tap(action="create")` y ejecuta la etiqueta de rol devuelta. El especialista no tiene herramientas salvo que se le concedan explícitamente. `tap(action="persist")` lo guarda en el tap personal sin pedir aprobación, y `tap(action="unpersist")` lo borra; consulta el [ejemplo de delegación](../use-cases/05-multi-agent-delegation.es.md).
 
-Para arrancar un agente en una sesión de solo lectura (los scripts configurados por el usuario, como hooks de salvaguardas, siguen ejecutándose; `/run` y `/workflow` se rechazan), añade `--readonly`; consulta [Sesiones de solo lectura](../usage/05-sessions.es.md#read-only-sessions).
+Para arrancar un agente en una sesión de solo lectura (los scripts configurados por el usuario, como hooks de salvaguardas, siguen ejecutándose; `/run` y `/workflow` se rechazan), añade `--readonly`; consulta [Sesiones de solo lectura](../usage/05-sessions.es.md#sesiones-de-solo-lectura).
 
 Cuando un nombre se resuelve a un agente de tap, Octomind ejecuta toda la canalización de resolución:
 
 1. **Obtener** de los taps el manifiesto del agente que coincida (gana el primero; en caché local, ver [Caché de
-  manifiestos](#manifest-caching))
+  manifiestos](#caché-de-manifiestos))
 
 2. **Expandir capacidades**: cualquier `capabilities = [...]` declarado en el manifiesto se resuelve y fusiona (ver
-  [Referenciar capacidades](#referencing-capabilities)). Una capacidad cuyo cableado referencie un `{{ENV:KEY}}` sin definir
+  [Referenciar capacidades](#referenciar-capacidades)). Una capacidad cuyo cableado referencie un `{{ENV:KEY}}` sin definir
   o vacío se omite con sus dependencias y servidores, el mismo filtro que aplica la activación automática, así que el agente arranca
   sin esa herramienta en lugar de pedir su clave.
 
 3. **Resolver marcadores**: se sustituyen `{{INPUT:KEY}}` (se pide una vez y se guarda) y `{{ENV:KEY}}` (valor del entorno, incluida
   una cadena vacía explícita, o el valor de respaldo que se pide al usuario y se guarda en `.env`) (ver [Marcadores de
-  manifiesto](#manifest-placeholders))
+  manifiesto](#marcadores-de-manifiesto))
 
 4. **Ejecutar scripts de dependencias**: cualquier script de `[deps] require = [...]` se ejecuta antes de iniciar MCP (ver
-  [Dependencias](#dependencies-deps))
+  [Dependencias](#dependencias-deps))
 
 5. **Inyectar la etiqueta** como nombre de rol (el nombre del agente pasa a ser el `name` del rol)
 6. **Fusionar** el manifiesto en la configuración e iniciar la sesión
@@ -569,13 +569,13 @@ Cada `run` devuelve un id de ejecución con la forma `tap-<role-with-dashes>-<wo
 `tap-my-agents-red-door` para `my-agents`). Ninguna ejecución recibe el mismo par de palabras, y las vecinas no comparten
 ninguna. Usa ese id para `stop` una ejecución o para reanudarla (pásalo como `session` en un `run` posterior).
 
-Sin `role`, `run` [compara el encargo](../usage/07-mcp-tools.es.md#agent-matching) primero con las cabeceras de los agentes
+Sin `role`, `run` [compara el encargo](../usage/07-mcp-tools.es.md#emparejado-de-agentes) primero con las cabeceras de los agentes
 alcanzables y después con una mezcla de cabeceras y metadatos de habilidades propias de todo el catálogo. Solo puede ganar un agente alcanzable.
 El juicio de un plugin no puede anular al puntuador. Si ninguna pasada coincide, `run` no arranca nada y devuelve
 un error que empieza por `No agent was matched to this task.` con las cabeceras alcanzables más cercanas. Un `role` alcanzable nombrado
 explícitamente omite la coincidencia. La coincidencia necesita el modelo de embeddings local. Las ejecuciones corren siempre en
 segundo plano; la respuesta llega como mensaje de usuario en el siguiente turno. Consulta [Herramientas MCP:
-`tap`](../usage/07-mcp-tools.es.md#tap-tool-run-agents-from-taps) para el esquema completo.
+`tap`](../usage/07-mcp-tools.es.md#herramienta-tap-ejecutar-agentes-de-taps) para el esquema completo.
 
 ## Preguntas frecuentes
 

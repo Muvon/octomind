@@ -31,10 +31,10 @@ flowchart LR
 
 - Octomind는 `stdio` 플러그인을 자식 프로세스로 시작하고 표준 입출력으로 한 줄에 JSON 객체 하나씩 대화합니다. Octomind가 요청을 보내고 플러그인이 응답합니다.
 - 새 설정의 항목 `besydr connect`가 그런 자식 프로세스입니다. 프로토콜을 읽지 않습니다. 로컬 소켓으로 공유 Besydr 서버에 연결하고, 수신하는 것이 없으면 그 서버를 시작하며, Octomind와 서버 사이의 줄을 양방향으로 복사합니다. 서버는 이 Octomind 프로세스가 끝난 뒤에도 계속 실행되며 다른 Octomind 프로세스도 서비스합니다.
-- `socket` 플러그인은 로컬 소켓으로 접속하며 그곳에서 응답이 없을 때만 Octomind가 시작합니다. `http` 플러그인은 각 메시지를 URL로의 POST로 받습니다. 둘 다 다이어그램에서는 생략했습니다. [연결 유형](#connection-types)을 참고하십시오.
+- `socket` 플러그인은 로컬 소켓으로 접속하며 그곳에서 응답이 없을 때만 Octomind가 시작합니다. `http` 플러그인은 각 메시지를 URL로의 POST로 받습니다. 둘 다 다이어그램에서는 생략했습니다. [연결 유형](#연결-유형)을 참고하십시오.
 - 플러그인이 여러 개면 호스트는 `plugins` 목록 순서대로 하나씩 묻습니다.
 
-다음 다이어그램은 사용자의 프롬프트에서 최종 답까지 한 턴을 따라갑니다. 플러그인으로 향하는 각 화살표는 이벤트이고, 돌아오는 각 점선 화살표는 효과를 담은 답입니다. 각 답의 텍스트는 예시이며, 이벤트별 전체 목록은 [이벤트](#events)에 있습니다.
+다음 다이어그램은 사용자의 프롬프트에서 최종 답까지 한 턴을 따라갑니다. 플러그인으로 향하는 각 화살표는 이벤트이고, 돌아오는 각 점선 화살표는 효과를 담은 답입니다. 각 답의 텍스트는 예시이며, 이벤트별 전체 목록은 [이벤트](#이벤트)에 있습니다.
 
 ```mermaid
 sequenceDiagram
@@ -102,8 +102,8 @@ args = []
 | `headers` | table | `{}` | `http`의 추가 요청 헤더. 값에 `{{ENV:KEY}}`를 넣을 수 있습니다. |
 | `enabled` | bool | `true` | `false`는 항목을 파일에 두고 시작하지 않습니다. |
 | `roles` | 문자열 목록 | `[]` | 플러그인을 적용할 역할. 비어 있으면 모든 역할입니다. 항목은 실행 중인 에이전트의 태그와 정확히 일치하거나 네임스페이스를 지정하므로, `developer`는 `developer:acme`도 포함합니다. |
-| `timeout_seconds` | integer | 없음 | 초, 1에서 3600. `initialize`가 받는 시간이며 그 밖의 이벤트가 받을 수 있는 최대 시간입니다. [시간 제한](#time-limits)을 참고하십시오. |
-| `install_manifest` | string | 없음 | 서명된 릴리스의 `https://` URL. [처음 사용 시 다운로드](#first-use-download)를 참고하십시오. |
+| `timeout_seconds` | integer | 없음 | 초, 1에서 3600. `initialize`가 받는 시간이며 그 밖의 이벤트가 받을 수 있는 최대 시간입니다. [시간 제한](#시간-제한)을 참고하십시오. |
+| `install_manifest` | string | 없음 | 서명된 릴리스의 `https://` URL. [처음 사용 시 다운로드](#처음-사용-시-다운로드)를 참고하십시오. |
 | `install_key` | string | 없음 | 릴리스 서명에 써야 하는 32바이트 Ed25519 공개 키의 Base64. `install_manifest`와 함께 필수이며 함께일 때만 유효합니다. |
 
 `command`, `args`, 헤더 값의 `{{ENV:KEY}}`는 환경 변수로 치환합니다. 하나라도 설정되지 않았거나 비어 있으면
@@ -134,7 +134,7 @@ args = []
 
 ### 새 설정의 항목
 
-새 설정은 Besydr를 `command = "besydr"`, `args = ["connect"]`인 `stdio` 항목으로 나열하며, 처음 사용 시 다운로드를 위한 `install_manifest`와 `install_key`가 있습니다. `connect`라는 연결 유형은 없습니다. `besydr connect`는 다른 `stdio` 플러그인처럼 Octomind가 시작하는 프로그램입니다. [작동 방식](#how-it-works)을 참고하십시오.
+새 설정은 Besydr를 `command = "besydr"`, `args = ["connect"]`인 `stdio` 항목으로 나열하며, 처음 사용 시 다운로드를 위한 `install_manifest`와 `install_key`가 있습니다. `connect`라는 연결 유형은 없습니다. `besydr connect`는 다른 `stdio` 플러그인처럼 Octomind가 시작하는 프로그램입니다. [작동 방식](#작동-방식)을 참고하십시오.
 
 ### 처음 사용 시 다운로드
 
@@ -202,7 +202,7 @@ Octomind는 머신의 타깃을 고릅니다: `x86_64-unknown-linux-musl`, `aarc
 | `options` | object | 선택. 플러그인이 원하는 데이터 양. 아래 표를 참고하십시오. |
 | `status_fields` | list | 선택. 플러그인이 에이전트 상태 줄에 추가하는 필드: `name`, `instruction`(상태 줄 프롬프트에 추가), `default`(템플릿에 표시), 선택적 `example`(예시 줄에 표시, 없으면 `default`). 파싱한 값은 `status.fields`의 `name` 아래로 돌아옵니다. |
 | `commands` | list | 선택. 플러그인이 제공하는 슬래시 명령: `name`(슬래시 제외), `hint`, `description`. `command` 이벤트로 도착합니다. |
-| `timeouts` | table | 선택. 이벤트 이름별로, 플러그인의 소식 없이 Octomind가 답을 기다리는 초. [시간 제한](#time-limits)을 참고하십시오. |
+| `timeouts` | table | 선택. 이벤트 이름별로, 플러그인의 소식 없이 Octomind가 답을 기다리는 초. [시간 제한](#시간-제한)을 참고하십시오. |
 
 요청의 필드: `protocol`(integer), `host`(`name`과 `version`), `events`(이벤트 이름에서 효과 이름 목록으로).
 
@@ -242,7 +242,7 @@ reason` 알림이 한 번 표시되며 다음 세션에서 다시 시도합니�
 | `plan_error` | string, 선택 | 호스트가 마지막 `plan` 효과를 적용하지 못한 이유. |
 | `tools` | list, 선택 | 세션의 도구. `session.start`에는 항상 있고, 이후에는 이 플러그인이 답한 이전 이벤트 이후 목록이 바뀐 경우에만 있습니다. 각 도구에는 `name`, `server`, `description`, `parameters`(JSON schema), 선택적 `read_only`가 있습니다. |
 | `active_skills` | 문자열 목록 | 지금 활성인 스킬 이름. 비어 있지 않을 때 보냅니다. |
-| `files` | list | 플러그인이 `read`로 요청한 파일의 텍스트. [파일 읽기](#file-reads)를 참고하십시오. |
+| `files` | list | 플러그인이 `read`로 요청한 파일의 텍스트. [파일 읽기](#파일-읽기)를 참고하십시오. |
 | `judged` | table | 이전 이벤트 이후 이 플러그인의 판단 중 호스트의 동작을 바꾼 수(`purpose`별). 비어 있지 않을 때 보냅니다. [judge](#judge)를 참고하십시오. |
 
 메시지에는 `role`(`system`, `user`, `assistant`, `tool`), `content`, `timestamp`(Unix epoch 이후 초),
@@ -557,7 +557,7 @@ yes 확률이 있는 `{type: "yes_no", yes}`, 또는 가장 가능성 높은 선
 `cancel`은 POST 하나로 가능한 범위에서 전송을 시도합니다(실패할 수 있음).
 
 `progress`는 반대 방향입니다. 요청 `n`을 처리 중인 플러그인이 `params` `{"id": <n>}`으로 보내는 알림입니다.
-[시간 제한](#time-limits)을 참고하십시오. `http`에는 채널이 없습니다.
+[시간 제한](#시간-제한)을 참고하십시오. `http`에는 채널이 없습니다.
 
 ## 효과
 
@@ -576,7 +576,7 @@ yes 확률이 있는 `{type: "yes_no", yes}`, 또는 가장 가능성 높은 선
 | `notice` | 문자열 목록 | 각 항목을 흐린 알림으로 사용자에게 보여 줍니다. 항목은 여러 줄일 수 있습니다. |
 | `register` | `{rules, skill_dirs}` | `rules`는 `.agents/guardrails.toml` 형식의 TOML 텍스트이며 각 규칙에 `id`와 `mode`(`apply` 또는 `observe`, 일치만 기록하고 아무것도 하지 않음)가 있습니다. `skill_dirs`는 `{id, path, mode}` 목록입니다. `register`를 다시 보내면 플러그인이 이전에 등록한 것을 대체합니다. |
 | `history` | `true` | 전체 메시지 목록을 `session.history` 알림으로 한 번 보냅니다. 상태를 잃은 플러그인용입니다. |
-| `read` | 경로나 glob 목록 | 다음 이벤트를 위해 파일을 읽습니다. [파일 읽기](#file-reads)를 참고하십시오. |
+| `read` | 경로나 glob 목록 | 다음 이벤트를 위해 파일을 읽습니다. [파일 읽기](#파일-읽기)를 참고하십시오. |
 | `plan` | `{action, ...}` | 호스트의 계획을 바꿉니다. `start`는 `title`과 `tasks`, `advance`는 `summary`, `revise`는 `reason`과 `tasks`, `finish`는 `summary`를 받습니다. 작업은 `{title, done_when}`입니다. 한 이벤트에서 여러 플러그인이 계획 변경을 보내면 첫 번째가 우선이고 나머지는 무시합니다. 호스트가 적용할 수 없으면 플러그인은 다음 이벤트의 `plan_error`로 이유를 듣습니다. |
 | `note` | 문자열 목록 | 각 항목을 시스템이 관리하는 피드백으로 모델 대기열에 넣고 다음 모델 요청 직전에 기록에 씁니다. `plan`과 함께 보낸 note에서 `{plan_checklist}`는 변경 후 호스트의 체크리스트가 됩니다. |
 | `result_note` | 문자열 목록 | `note`와 같지만, 호스트가 기록을 접거나 자체 리마인더를 추가하기 전에 라운드 결과 바로 뒤에 씁니다. 그 결과에 속한 피드백용입니다. |
@@ -589,7 +589,7 @@ yes 확률이 있는 `{type: "yes_no", yes}`, 또는 가장 가능성 높은 선
 | `continue` | string | 이 텍스트를 다음 입력으로 턴을 계속합니다. |
 | `verified` | bool | 플러그인이 턴의 작업을 확인해 완료로 판단했습니다. 호스트는 서브에이전트의 판정으로 부모 세션에 전달합니다. |
 | `inherit` | 임의의 JSON | 서브에이전트의 `session.start`에 건네는 값. |
-| `output` | `{text, data, view}` | 명령의 결과. `text`는 사용자에게 표시하고, `data`는 자체 렌더링하는 클라이언트용 구조화 결과, `view`는 Octomind가 자체 스타일로 그리도록 답을 기술합니다. [명령 답의 view](#the-view-of-a-commands-answer)를 참고하십시오. |
+| `output` | `{text, data, view}` | 명령의 결과. `text`는 사용자에게 표시하고, `data`는 자체 렌더링하는 클라이언트용 구조화 결과, `view`는 Octomind가 자체 스타일로 그리도록 답을 기술합니다. [명령 답의 view](#명령-답의-view)를 참고하십시오. |
 | `rows` | `{label, value}` 목록 | `/info`용 라벨·값 쌍. |
 | `judgements` | ID에서 `{type, ...}`로의 표 | `judge` 이벤트의 답. [judge](#judge)를 참고하십시오. |
 
@@ -693,7 +693,7 @@ Python 표준 라이브러리만 사용합니다. 완성한 프로그램은 끝�
 
 각 단계 후 Octomind를 재시작하십시오. `stdio` 플러그인은 Octomind 프로세스마다 한 번 시작해 그 프로세스가 끝날 때까지
 코드를 유지합니다. 터미널에서 `octomind run`으로 세션을 시작하십시오. 알림은 대화형 터미널에만 표시됩니다
-([실패](#failures) 참고).
+([실패](#실패) 참고).
 
 ### 아무 일도 없을 때 볼 곳
 
@@ -701,7 +701,7 @@ Python 표준 라이브러리만 사용합니다. 완성한 프로그램은 끝�
 
 - 플러그인의 표준 오류는 한 줄씩 `Plugin 'tutorial' stderr: ...`로 디버그 로그에 갑니다. `config.toml`의
   `log_level = "debug"`(핸드셰이크를 보려면 필요)나 실행 중인 세션의 `/loglevel debug`로 디버그 로그를
-  켜십시오. [디버그 모드](../troubleshooting/01-common-issues.ko.md#debug-mode)를 참고하십시오.
+  켜십시오. [디버그 모드](../troubleshooting/01-common-issues.ko.md#디버그-모드)를 참고하십시오.
 - 실패한 이벤트는 `Plugin 'tutorial' did not answer EVENT: reason`으로 디버그 로그에 쓰고 대화형 터미널에는 알림으로
   표시합니다.
 - 이 프로그램은 이벤트당 5초를 선언합니다. 더 느린 답은 실패이며 Octomind는 그 요청에 `cancel`을 보냅니다.

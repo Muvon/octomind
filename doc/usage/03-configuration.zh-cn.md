@@ -118,7 +118,7 @@ runtime override > active role profile > tap model mapping > main [model]
 octomind run -m 'openai:gpt-5.6-sol'
 ```
 
-这样改变的是会话使用的模型名。压缩仍然保留它自己的模型配置；如果你要从 OctoHub 迁走，记得把它也一起配置好。参见 [AI 提供商](04-providers.zh-cn.md#bring-your-own-keys)。
+这样改变的是会话使用的模型名。压缩仍然保留它自己的模型配置；如果你要从 OctoHub 迁走，记得把它也一起配置好。参见 [AI 提供商](04-providers.zh-cn.md#自带密钥)。
 
 ## 角色与标签
 
@@ -279,7 +279,7 @@ octomind config --validate
 octomind config --show
 ```
 
-**为什么我导出的凭据被另一个值盖掉了**？加载顺序是 shell 环境变量、用户级的 `<data-dir>/config/.env`，然后是工作目录里的 `.env`；每个后加载的文件都会覆盖先前的值。示例参见 [AI 提供商](04-providers.zh-cn.md#environment-file-precedence)。
+**为什么我导出的凭据被另一个值盖掉了**？加载顺序是 shell 环境变量、用户级的 `<data-dir>/config/.env`，然后是工作目录里的 `.env`；每个后加载的文件都会覆盖先前的值。示例参见 [AI 提供商](04-providers.zh-cn.md#环境文件优先级)。
 
 ## 另请参阅
 

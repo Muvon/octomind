@@ -283,7 +283,7 @@ mit `session_tokens`, `session_cost`, `input_tokens`, `output_tokens`, `cache_re
 
 Die gewählte Rolle steuert angeforderte MCP-Server und Tool-Filter; das ist Konfiguration, keine eigenständige Sicherheitsgrenze. Definiere lokale
 Rollen mit `[[roles]]` und exakten `name`-Werten. Zur Konfiguration siehe [Rollen](06-roles.de.md) und zu Prozessbeschränkungen die
-[Konfigurationsreferenz](../reference/03-config-reference.de.md#root-level-settings).
+[Konfigurationsreferenz](../reference/03-config-reference.de.md#einstellungen-auf-oberster-ebene).
 
 ## Fehlerbehebung
 

@@ -195,7 +195,7 @@ printf '%s\n' 'Review: Harbor Reports changes a CSV column name. No rollout or r
 2. 是否需要在基础智能体之上增加工具？写一个在 frontmatter 中用 `capabilities:` 带来这些工具的技能。
 3. 是否需要自己的系统提示词和身份、自己的一套能力（更少或不同的工具）、自己的模型或自己的安全规则？写变体。
 
-两者的目录布局见 [Tap 系统](../integration/04-tap-system.zh-cn.md#skill-or-variant)。
+两者的目录布局见 [Tap 系统](../integration/04-tap-system.zh-cn.md#技能还是变体)。
 
 ## 变化用法
 

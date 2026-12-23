@@ -57,7 +57,7 @@ octomind config --validate
 | `log_level` | string | `"info"` | 日志详细程度：`"none"`、`"info"`、`"debug"` |
 | `default` | string | `"assistant"` | 不带参数的 `run`、`acp` 和 `server` 使用的默认智能体。见下面说明。 |
 | `sandbox` | bool | `false` | 限制 `run`、`acp` 和 `server` 的写入；这些命令也接受 `--sandbox`。 |
-| `telemetry` | bool | `true` | 匿名用量遥测。单次运行可被 `OCTOMIND_TELEMETRY` 覆盖，`DO_NOT_TRACK=1` 优先于两者。确切字段清单见[遥测](04-environment-variables.zh-cn.md#telemetry)。 |
+| `telemetry` | bool | `true` | 匿名用量遥测。单次运行可被 `OCTOMIND_TELEMETRY` 覆盖，`DO_NOT_TRACK=1` 优先于两者。确切字段清单见[遥测](04-environment-variables.zh-cn.md#遥测)。 |
 | `commit_attribution` | string | `"Co-Authored-By: Octomind <345424151+octomindat3am@users.noreply.github.com>"` | 智能体附加到所写提交的 Git 尾注，除非用户对署名另有要求。`""` = 无尾注且无系统提示词指令。 |
 
 > **关于 `default` 值：**`"assistant"` 是内置默认 tap `muvon/tap`（解析到 GitHub 仓库 `github.com/muvon/octomind-tap`）提供的 **tap 智能体**——*不是*本配置文件中定义的角色。它是全局助手。名称先对照本地 `[[roles]]` 解析，因此与 tap 智能体同名的本地角色优先；否则启动该名称的 tap 智能体。该值是标签：`<namespace>` 表示命名空间的基础智能体，`<namespace>:<variant>` 表示私有 tap 中的变体；`<namespace>:default` 是基础智能体。
@@ -144,7 +144,7 @@ plugins = [
 | `install_key` | string | 无 | 清单必须用其签名的 Ed25519 公钥（32 字节的 base64）。需要 `install_manifest`；两者缺一即无效。 |
 
 条目中的未知键被拒绝。插件无法启动或不应答时，octomind 在没有它的情况下继续并显示提示；连续 3 个未应答事件后暂停插件 30 秒再试（见
-[故障](../integration/05-plugins.zh-cn.md#failures)）。Besydr 自己的设置在 Besydr 的配置文件中，不在这里：见
+[故障](../integration/05-plugins.zh-cn.md#失败)）。Besydr 自己的设置在 Besydr 的配置文件中，不在这里：见
 [Besydr 配置](https://besydr.com/docs/configuration)。
 
 ## `[model]`
@@ -265,7 +265,7 @@ allowed_tools = ["core:*", "orchestration:*", "runtime:*", "filesystem:*"]
 |-------|------|---------|-------------|
 | `allowed_tools` | string[] | `[]` | 全局工具过滤；角色合并时用该角色的 `allowed_tools` 替换它，包括空列表。 |
 | `code_mode` | bool | `true` | 开：外部 MCP 工具（stdio/http）不作为工具定义发给模型；内置 `code` 工具按签名列出它们，模型从脚本调用，每个会话都如此，不论角色授予什么。关：每个工具作为工具定义发送，且没有 `code` 工具。 |
-| `async_yield_seconds` | integer | `0` | 对 MCP 服务器、项目工具或 `code` 的调用可运行多少秒，超过这一时间，它所在的轮次会先行应答，不带该调用的结果。调用作为会话任务继续，结束时结果到达模型。`0` = 关：调用占住回合直到返回；会话调用返回的服务器任务无论如何都作为后台任务运行。见[长时间运行的工具调用](../usage/07-mcp-tools.zh-cn.md#long-running-tool-calls)。 |
+| `async_yield_seconds` | integer | `0` | 对 MCP 服务器、项目工具或 `code` 的调用可运行多少秒，超过这一时间，它所在的轮次会先行应答，不带该调用的结果。调用作为会话任务继续，结束时结果到达模型。`0` = 关：调用占住回合直到返回；会话调用返回的服务器任务无论如何都作为后台任务运行。见[长时间运行的工具调用](../usage/07-mcp-tools.zh-cn.md#长时间运行的工具调用)。 |
 | `async_max_wait_seconds` | integer | `600` | 一次 `wait` 调用为运行中调用的结果最长等多少秒（1 到 86400）。仅当 `async_yield_seconds` 非 `0` 时读取。 |
 
 ### `[[mcp.servers]]`
@@ -463,7 +463,7 @@ max_retries = 3
 ## `[timing]`
 
 按个人校准 `/report` 中的人时与精力估计。默认值是起始猜测；模型、来源和校准步骤见
-[人的时间与精力](../usage/05-sessions.zh-cn.md#human-time-and-energy)。阅读、审阅和打字速度以及标记阈值是
+[人的时间与精力](../usage/05-sessions.zh-cn.md#人的时间与精力)。阅读、审阅和打字速度以及标记阈值是
 [timing.rs](../../src/session/timing.rs) 中的固定研究值，不是配置。
 
 | 字段 | 类型 | 默认值 | 说明 |

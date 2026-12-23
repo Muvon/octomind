@@ -61,7 +61,7 @@ curl -fsSL https://octomind.run/install.sh | bash
 
 ## 自带 API 密钥
 
-登录是可选的。如何配置直连提供商的凭据以及主模型和压缩模型，见 [AI 提供商](04-providers.zh-cn.md#bring-your-own-keys)。
+登录是可选的。如何配置直连提供商的凭据以及主模型和压缩模型，见 [AI 提供商](04-providers.zh-cn.md#自带密钥)。
 
 ## 其他安装方式
 

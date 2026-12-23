@@ -61,7 +61,7 @@ curl -fsSL https://octomind.run/install.sh | bash
 
 ## 自分のAPIキーを使う
 
-サインインは任意です。プロバイダーに直接接続する認証情報と、メインと圧縮のモデルの設定は[AIプロバイダー](04-providers.ja.md#bring-your-own-keys)を参照してください。
+サインインは任意です。プロバイダーに直接接続する認証情報と、メインと圧縮のモデルの設定は[AIプロバイダー](04-providers.ja.md#自分のキーを使う)を参照してください。
 
 ## その他のインストール方法
 

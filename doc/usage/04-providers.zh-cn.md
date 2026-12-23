@@ -161,7 +161,7 @@ octomind run -m 'anthropic:claude-sonnet-4-6'
 /model octohub:auto
 ```
 
-或者修改 `[model].name` 来改变持久的默认值。角色配置和压缩配置可以覆盖主配置，具体见[配置](03-configuration.zh-cn.md#model-profiles-and-purposes)。
+或者修改 `[model].name` 来改变持久的默认值。角色配置和压缩配置可以覆盖主配置，具体见[配置](03-configuration.zh-cn.md#模型配置与用途)。
 
 ## 诊断提供商设置
 

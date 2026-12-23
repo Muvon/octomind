@@ -126,7 +126,7 @@ project-read = "default"
 
 **域**。列出、发现和新的具名激活都限于当前会话的*域*——当前角色标签名去掉 `:<variant>`（例如 `developer:acme` 的域是 `developer`）。
 `domains` 列表非空的能力只对这些域中的角色可见；空列表表示通用。`list` 和 `discover` 静默省略域外能力，`enable`
-对其**直接失败**（返回指明需要运行哪个角色的错误）。见下面的[域门槛](#domain-gating)。
+对其**直接失败**（返回指明需要运行哪个角色的错误）。见下面的[域门槛](#域门槛)。
 
 ### “激活”实际做什么
 
@@ -306,7 +306,7 @@ direct 模式下，激活后分派会刷新新近度：
 - **发现已安装内容。**`capability(action="list")` 显示当前域可用的全部内容并标记活动项。
   `capability(action="discover", intent="read project files")` 按触发短语相似度排列域内能力，丢弃 0.2
   噪声底线及以下的得分，返回最多 5 个。`discover` 只用嵌入——没有关键字兜底，所以嵌入模型仍在下载时会报错。
-- **技能可以拉取能力**。技能声明的能力经自己的引用计数路径加载服务器，在运行时 LRU 之外。见[技能](15-skills.zh-cn.md#capabilities-auto-loading)。
+- **技能可以拉取能力**。技能声明的能力经自己的引用计数路径加载服务器，在运行时 LRU 之外。见[技能](15-skills.zh-cn.md#能力自动加载)。
 - **启动时强制加载。**`OCTOMIND_CAPABILITIES=project-read octomind run developer` 在会话开始时强制激活所列能力。
   每个逗号分隔项必须是已安装能力名或受支持的 tap 限定引用；没有模糊、工具名或提供方名解析。激活仍经过环境/域检查，direct 模式下还经 LRU；
   失败会记录并跳过。

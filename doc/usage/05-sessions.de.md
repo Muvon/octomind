@@ -407,7 +407,7 @@ asynchron auf dem Transkript vor der Komprimierung; die Lernliste aktualisiert s
 ## Projektanweisungen
 
 Der Loader für `AGENTS.md` und ein Beispiel für Projektanweisungen sind unter
-[Konfiguration](03-configuration.de.md#project-instructions-and-template-variables).
+[Konfiguration](03-configuration.de.md#projektanweisungen-und-vorlagenvariablen).
 
 ## Einen ACP- oder WebSocket-Client verbinden
 

@@ -24,7 +24,7 @@ printf '%s\n' 'The deployment succeeded. Two checks remain.' | octomind workflow
 Las ejecuciones reales muestran el progreso y las respuestas en stderr. Para un stdout estructurado usa `--format jsonl`; sin él, stdout queda
 vacío. `--dry-run` imprime un plan sin leer stdin ni lanzar pasos.
 
-Para preprocesar la entrada dentro de una sesión, consulta [Salvaguardas](18-guardrails.es.md#pipe-guardrail-pre-model-input-transform).
+Para preprocesar la entrada dentro de una sesión, consulta [Salvaguardas](18-guardrails.es.md#salvaguarda-pipe-transformación-de-la-entrada-antes-del-modelo).
 
 ## Concepto
 
@@ -66,7 +66,7 @@ octomind workflow myflow.toml --dry-run
 - stderr recibe el mensaje del asistente de cada paso (renderizado como markdown cuando `enable_markdown_rendering` está activo), líneas de
   progreso, estadísticas por paso, avisos y el total final: la vista para personas. **stdout está vacío por defecto**; pasa `--format
   jsonl` para un resultado legible por máquina en stdout (eventos `assistant` por paso y `cost` final; ver [Salida
-  legible por máquina](#machine-readable-output-jsonl-format)) o `--dry-run` para imprimir el plan.
+  legible por máquina](#salida-legible-por-máquina-formato-jsonl)) o `--dry-run` para imprimir el plan.
 
 ## Formato del archivo
 
@@ -231,7 +231,7 @@ El prompt de cada paso se resuelve en **tres pasadas**; las dos últimas reutili
 |--------------------|------------------------------------------------------------------------|
 | `{{input}}`        | El contenido crudo de stdin (recortado)                                        |
 | `{{step_name}}`    | La salida de texto completa de un paso ya completado (por nombre)          |
-| `{{parallel_step}}`| El nombre de un **bloque** paralelo → las salidas de todos los subpasos unidas; el nombre de un subpaso expandido → las salidas de todas sus réplicas unidas (ver [Paralelo](#parallel-mode-true-enables-concurrency)). En un **bloque paralelo dinámico** (con `match`), el nombre del bloque es la variable de bucle por elemento dentro de la plantilla y pasa a ser la salida unida del bloque al terminar el reparto (ver [Reparto dinámico](#dynamic-fan-out-match)). |
+| `{{parallel_step}}`| El nombre de un **bloque** paralelo → las salidas de todos los subpasos unidas; el nombre de un subpaso expandido → las salidas de todas sus réplicas unidas (ver [Paralelo](#modo-parallel-true-activa-la-concurrencia)). En un **bloque paralelo dinámico** (con `match`), el nombre del bloque es la variable de bucle por elemento dentro de la plantilla y pasa a ser la salida unida del bloque al terminar el reparto (ver [Reparto dinámico](#reparto-dinámico-match)). |
 
 Una `{{var}}` desconocida se deja **intacta** en esta pasada para que la siguiente pueda reclamarla como integrada.
 
@@ -284,7 +284,7 @@ Campos opcionales de cualquier paso secuencial (incluidos los subpasos de bloque
 
 | Campo | Predeterminado | Descripción |
 |-------|---------|-------------|
-| `session` | `"fresh"` | Política de reutilización de sesiones (ver [Modos de sesión](#session-modes)) |
+| `session` | `"fresh"` | Política de reutilización de sesiones (ver [Modos de sesión](#modos-de-sesión)) |
 | `timeout` | `0` | Segundos antes de matar el subproceso; 0 = sin límite |
 | `retries` | `0` | Intentos extra ante salida distinta de cero o salida vacía |
 | `model` | _(el del rol)_ | Sustituye el modelo principal de este paso; usa el formato `provider:model` (p. ej. `anthropic:claude-sonnet-4-6`). Se pasa al subproceso como `--model`. No puede estar vacío si se indica. |
@@ -668,7 +668,7 @@ Dos entradas del lado de la sesión comparten el ejecutor de la CLI (`src/workfl
   termina. Todo lo que sigue al nombre es la entrada, literal.
 - La herramienta `tap`: `tap(action="workflow", name="<name>", input="…")` lo ejecuta como tap en segundo plano e inyecta el
   resultado en la bandeja de la sesión como la respuesta de un agente; `tap(action="workflow")` sin nombre los lista;
-  `tap(action="stop", session=<id>)` mata uno en marcha. Ver [Herramientas MCP](07-mcp-tools.es.md#tap-tool-run-agents-from-taps).
+  `tap(action="stop", session=<id>)` mata uno en marcha. Ver [Herramientas MCP](07-mcp-tools.es.md#herramienta-tap-ejecutar-agentes-de-taps).
 
 Aquí solo se resuelven por nombre los flujos de tap; las rutas TOML locales son una función solo de la CLI.
 

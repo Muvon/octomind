@@ -124,7 +124,7 @@ plugins/
 Chaque répertoire sous `agents/` est un **espace de noms**. Son `default.toml` est l’**agent de base** de l’espace de noms, avec le
 tag `<namespace>`. Chaque autre `<variant>.toml` est une **variante**, avec le tag `<namespace>:<variant>`. Le tag
 `<namespace>:default` est l’agent de base, et sa forme canonique est `<namespace>`. Un espace de noms peut contenir des variantes et aucun
-`default.toml`. Une compétence sous `agents/<namespace>/skills/` appartient à cet espace de noms. Voir [Compétences](#skills).
+`default.toml`. Une compétence sous `agents/<namespace>/skills/` appartient à cet espace de noms. Voir [Compétences](#compétences).
 
 > Deux fichiers distincts interviennent quand vous travaillez avec les taps : le **dépôt de tap sur le disque** (l’arbre ci-dessus : `agents/`,
 > `deps/`, `capabilities/`, `workflows/` et `plugins/`) et **votre `config.toml`** (où vivent `[taps]`,
@@ -165,7 +165,7 @@ Le `name` du rôle est **toujours injecté d’office à partir du tag** : le no
 `[[roles]]`, en écrasant toute valeur que vous y déclarez. Déclarez `name` pour la lisibilité, en tenant le tag tiré du nom de fichier
 pour faisant foi. Les manifestes peuvent inclure toute section de configuration : rôles, commandes, serveurs MCP, etc.
 
-`octomind run <tag>` démarre cet agent. `octomind run developer` démarre `agents/developer/default.toml` et `octomind run acme:reviewer` démarre `agents/acme/reviewer.toml` d’un tap privé. Une variante inconnue est une erreur qui liste les agents de l’espace de noms. Une spécialité d’un agent est une compétence, et une variante est l’exception ; voir [Compétence ou variante](#skill-or-variant).
+`octomind run <tag>` démarre cet agent. `octomind run developer` démarre `agents/developer/default.toml` et `octomind run acme:reviewer` démarre `agents/acme/reviewer.toml` d’un tap privé. Une variante inconnue est une erreur qui liste les agents de l’espace de noms. Une spécialité d’un agent est une compétence, et une variante est l’exception ; voir [Compétence ou variante](#compétence-ou-variante).
 
 Si le rôle a besoin d’outils pour gérer sa configuration (`mcp` / `skill` / `capability`), incluez `"runtime"` dans
 `server_refs`. Incluez `"orchestration"` pour `tap`, `schedule` ou `monitor`. La planification est faite par un plugin, pas par un outil, et
@@ -203,7 +203,7 @@ Lancez le spécialiste ou déléguez-lui pour un travail qui a besoin de ses out
 Les compétences ne sont **pas réservées aux taps**. Elles sont résolues (le premier trouvé l’emporte, dédoublonnées par nom) depuis, dans l’ordre : les taps, puis
 `<workdir>/.agents/skills/`, puis `~/.agents/skills/`. Les compétences des Agent Plugins sont cherchées ensuite, suivies des compétences
 que génère un plugin comme Besydr. Les sources ultérieures ne peuvent pas masquer une compétence rédigée déjà trouvée par son nom.
-La règle de propriété des taps ne change pas ces sources. Les [compétences par MCP](../usage/07-mcp-tools.fr.md#skill--skill-management-from-taps)
+La règle de propriété des taps ne change pas ces sources. Les [compétences par MCP](../usage/07-mcp-tools.fr.md#skill--gestion-des-compétences-des-taps)
 sont un mécanisme distinct : l’outil `skill` les charge depuis les serveurs connectés, pas depuis les répertoires de taps.
 
 Une compétence peut déclarer `capabilities: [...]` dans son frontmatter. Une activation complète charge leurs serveurs ; un chargement
@@ -249,7 +249,7 @@ le contexte ; les chemins des ressources sont absolus.
 
 ## Espaces réservés du manifeste
 
-Les espaces réservés INPUT et ENV se résolvent pendant le [pipeline de résolution](#from-the-cli), avant les scripts de dépendances et l’initialisation
+Les espaces réservés INPUT et ENV se résolvent pendant le [pipeline de résolution](#depuis-la-cli), avant les scripts de dépendances et l’initialisation
 MCP. CWD se résout plus tard, au rendu des prompts. Échappez tout littéral que vous ne voulez pas voir remplacé en doublant
 les accolades (`{{{{INPUT:KEY}}}}`).
 
@@ -280,7 +280,7 @@ Quand un agent appelle `tap(action="run", prompt=…)`, le moteur choisit l’ag
 # Uses: *
 ```
 
-Dans le tap communautaire, `assistant` est le seul agent avec `# Uses: *` ; les autres agents avec `orchestration` listent les agents qui reprennent une partie de leur propre travail. Depuis le checkout du tap, lancez `grep -H '^# Uses:' agents/*/default.toml` pour voir les passages de relais actuels. Un agent qui n’atteint aucun autre agent peut tout de même démarrer des copies de lui-même avec `tap` (voir [Depuis une session](#from-within-a-session--the-tap-orchestration-tool)).
+Dans le tap communautaire, `assistant` est le seul agent avec `# Uses: *` ; les autres agents avec `orchestration` listent les agents qui reprennent une partie de leur propre travail. Depuis le checkout du tap, lancez `grep -H '^# Uses:' agents/*/default.toml` pour voir les passages de relais actuels. Un agent qui n’atteint aucun autre agent peut tout de même démarrer des copies de lui-même avec `tap` (voir [Depuis une session](#depuis-une-session--loutil-dorchestration-tap)).
 
 Par exemple, utilisez dans un manifeste un libellé de projet stocké et une URL de service fournie par l’environnement :
 
@@ -490,24 +490,24 @@ octomind complete run
 
 Pour définir un spécialiste privé à la session, appelez `tap(action="create")`, puis lancez le tag de rôle renvoyé. Le spécialiste n’a aucun outil sauf accord explicite. `tap(action="persist")` l’enregistre dans le tap personnel sans invite d’approbation, et `tap(action="unpersist")` le supprime ; voir l’[exemple de délégation](../use-cases/05-multi-agent-delegation.fr.md).
 
-Pour démarrer un agent dans une session en lecture seule (les scripts configurés par l’utilisateur, comme les hooks de garde-fous, tournent toujours ; `/run` et `/workflow` sont refusés), ajoutez `--readonly` ; voir [Sessions en lecture seule](../usage/05-sessions.fr.md#read-only-sessions).
+Pour démarrer un agent dans une session en lecture seule (les scripts configurés par l’utilisateur, comme les hooks de garde-fous, tournent toujours ; `/run` et `/workflow` sont refusés), ajoutez `--readonly` ; voir [Sessions en lecture seule](../usage/05-sessions.fr.md#sessions-en-lecture-seule).
 
 Quand un nom se résout vers un agent de tap, Octomind exécute le pipeline de résolution complet :
 
 1. **Récupère** le manifeste d’agent correspondant dans les taps (le premier trouvé gagne ; mis en cache en local, voir [Cache des
-  manifestes](#manifest-caching))
+  manifestes](#cache-des-manifestes))
 
 2. **Développe les capacités** : toute `capabilities = [...]` déclarée dans le manifeste est résolue et fusionnée (voir
-  [Référencer des capacités](#referencing-capabilities)). Une capacité dont le câblage référence un `{{ENV:KEY}}` non défini ou vide
+  [Référencer des capacités](#référencer-des-capacités)). Une capacité dont le câblage référence un `{{ENV:KEY}}` non défini ou vide
   est ignorée avec ses dépendances et serveurs, la même barrière qu’applique l’activation automatique, l’agent démarre donc
   sans cet outil au lieu de demander sa clé.
 
 3. **Résout les espaces réservés** : `{{INPUT:KEY}}` (demandé une fois, mis en cache) et `{{ENV:KEY}}` (valeur d’environnement, y compris une
   chaîne explicitement vide, ou repli dans `.env` après demande) sont remplacés (voir [Espaces réservés
-  du manifeste](#manifest-placeholders))
+  du manifeste](#espaces-réservés-du-manifeste))
 
 4. **Lance les scripts de dépendances** : tout script `[deps] require = [...]` tourne avant l’initialisation MCP (voir
-  [Dépendances](#dependencies-deps))
+  [Dépendances](#dépendances-deps))
 
 5. **Injecte le tag** comme nom de rôle (le nom de l’agent devient le `name` du rôle)
 6. **Fusionne** le manifeste dans la configuration et démarre la session
@@ -567,13 +567,13 @@ Chaque `run` renvoie un id d’exécution de la forme `tap-<role-with-dashes>-<w
 `tap-my-agents-red-door` pour `my-agents`). Deux exécutions n’ont jamais la même paire de mots, et des exécutions voisines n’en
 partagent aucun. Utilisez cet id pour `stop` une exécution ou la reprendre (passez-le en `session` dans un `run` suivant).
 
-Sans `role`, `run` [apparie la demande](../usage/07-mcp-tools.fr.md#agent-matching) d’abord aux en-têtes des agents joignables,
+Sans `role`, `run` [apparie la demande](../usage/07-mcp-tools.fr.md#correspondance-des-agents) d’abord aux en-têtes des agents joignables,
 puis à un mélange d’en-têtes et de métadonnées de compétences rattachées sur tout le catalogue. Seul un agent joignable
 peut gagner. Le jugement d’un plugin ne peut pas l’emporter sur le calculateur de score. Si aucune des deux passes ne trouve, `run` ne démarre rien et renvoie
 une erreur commençant par `No agent was matched to this task.` avec les en-têtes joignables les plus proches. Un `role` joignable nommé
 explicitement contourne l’appariement. L’appariement exige le modèle d’embeddings local. Les exécutions tournent toujours en
 arrière-plan ; la réponse arrive comme message utilisateur au tour suivant. Voir [Outils MCP —
-`tap`](../usage/07-mcp-tools.fr.md#tap-tool-run-agents-from-taps) pour le schéma complet.
+`tap`](../usage/07-mcp-tools.fr.md#outil-tap--lancer-des-agents-depuis-des-taps) pour le schéma complet.
 
 ## Questions fréquentes
 

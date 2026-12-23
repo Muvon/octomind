@@ -217,7 +217,7 @@ printf '%s\n' 'Review: Harbor Reports changes a CSV column name. No rollout or r
 3. Нужны ли ему собственный системный промпт и идентичность, собственный набор возможностей (меньше инструментов или
    другие), собственная модель или собственные правила безопасности? Напишите вариант.
 
-Структуру обоих см. в разделе [Tap System](../integration/04-tap-system.ru.md#skill-or-variant).
+Структуру обоих см. в разделе [Tap System](../integration/04-tap-system.ru.md#скилл-или-вариант).
 
 ## Варианты
 

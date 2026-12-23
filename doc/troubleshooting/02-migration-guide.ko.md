@@ -87,7 +87,7 @@ request_timeout_seconds = 300
 
 버전 `12` 마이그레이션은 `[compression.decision]`을 `[compression.model]`로, 그 `model` 키를 `name`으로
 바꿉니다. `[supervisor.model]`에 중첩했던 supervisor 모델 설정은 버전 32에서 supervisor와 함께 사라졌습니다.
-[버전 32 참고](#version-32-supervisor-moved-to-a-plugin)를 보십시오. 마이그레이션한 압축 블록은 빠진 매개변수를
+[버전 32 참고](#버전-32-supervisor를-플러그인으로-이동)를 보십시오. 마이그레이션한 압축 블록은 빠진 매개변수를
 템플릿에서 채우므로, 메인 프로필 변화를 따라가게 할 의도였다면 이 명시 값을 검토하십시오.
 
 메인 설정을 공유하면서 압축 모델 이름만 재정의하려면 기존 블록을 다음으로 바꿉니다.
@@ -125,7 +125,7 @@ export OPENROUTER_API_KEY="your-provider-issued-key"
 ```
 
 프로젝트 `.env` 값이 사용자 범위 `.env` 값을, 그것이 프로세스 환경을 덮어씁니다. 이전 키가 계속 이기면
-[일반 문제](01-common-issues.ko.md#key-not-found)를 참고하십시오.
+[일반 문제](01-common-issues.ko.md#키를-찾을-수-없음)를 참고하십시오.
 
 ## 역할 설정
 
@@ -243,7 +243,7 @@ auto_bind = ["developer"]
 역할의 허용 목록이 비어 있지 않으면 자동 바인드한 서버는 와일드카드 허가도 받습니다.
 
 TOML 서버 타입은 `"stdio"`이며 `"stdin"`이 아닙니다. 업그레이드 체인은 서버 타입을 다시 쓰거나 내장 파일 시스템
-선언을 바꾸지 않습니다. 정적 역할 연결은 [일반 문제](01-common-issues.ko.md#tool-not-found)를 참고하십시오.
+선언을 바꾸지 않습니다. 정적 역할 연결은 [일반 문제](01-common-issues.ko.md#도구를-찾을-수-없음)를 참고하십시오.
 
 ## 명령 설정
 

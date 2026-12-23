@@ -24,7 +24,7 @@ printf '%s\n' 'The deployment succeeded. Two checks remain.' | octomind workflow
 Echte Läufe zeigen Fortschritt und Antworten auf stderr. Für strukturiertes stdout nutze `--format jsonl`; ohne es bleibt stdout leer. `--dry-run`
 gibt einen Plan aus, ohne stdin zu lesen oder Schritte zu starten.
 
-Zur Vorverarbeitung der Eingabe in einer Sitzung siehe [Guardrails](18-guardrails.de.md#pipe-guardrail-pre-model-input-transform).
+Zur Vorverarbeitung der Eingabe in einer Sitzung siehe [Guardrails](18-guardrails.de.md#guardrail-pipe-eingabeumformung-vor-dem-modell).
 
 ## Konzept
 
@@ -66,7 +66,7 @@ octomind workflow myflow.toml --dry-run
 - stderr bekommt die Assistant-Nachricht jedes Schritts (als Markdown, wenn `enable_markdown_rendering` an ist), Fortschrittszeilen, Statistik je
   Schritt, Warnungen und die Endsumme — die Ansicht für Menschen. **stdout ist standardmäßig leer**; übergib `--format jsonl` für ein
   maschinenlesbares Ergebnis auf stdout (`assistant`-Ereignisse je Schritt und ein abschließendes `cost` — siehe
-  [Maschinenlesbare Ausgabe](#machine-readable-output-jsonl-format)) oder `--dry-run` zum Ausgeben des Plans.
+  [Maschinenlesbare Ausgabe](#maschinenlesbare-ausgabe-das-jsonl-format)) oder `--dry-run` zum Ausgeben des Plans.
 
 ## Dateiformat
 
@@ -231,7 +231,7 @@ Jeder Schritt-Prompt wird in **drei Durchläufen** aufgelöst; die letzten zwei 
 |--------------------|------------------------------------------------------------------------|
 | `{{input}}`        | Der rohe stdin-Inhalt (getrimmt)                                       |
 | `{{step_name}}`    | Die volle Textausgabe eines früher abgeschlossenen Schritts (per Name) |
-| `{{parallel_step}}`| Name eines parallelen **Blocks** → Ausgaben aller Unterschritte aneinandergehängt; Name eines expandierten Unterschritts → Ausgaben aller Repliken aneinandergehängt (siehe [Parallel](#parallel-mode-true-enables-concurrency)). In einem **dynamischen parallelen Block** (mit `match`) ist der Blockname die Schleifenvariable je Element im Template und wird nach dem Fan-out zur zusammengefügten Blockausgabe (siehe [Dynamischer Fan-out](#dynamic-fan-out-match)). |
+| `{{parallel_step}}`| Name eines parallelen **Blocks** → Ausgaben aller Unterschritte aneinandergehängt; Name eines expandierten Unterschritts → Ausgaben aller Repliken aneinandergehängt (siehe [Parallel](#modus-parallel-true-aktiviert-nebenläufigkeit)). In einem **dynamischen parallelen Block** (mit `match`) ist der Blockname die Schleifenvariable je Element im Template und wird nach dem Fan-out zur zusammengefügten Blockausgabe (siehe [Dynamischer Fan-out](#dynamischer-fan-out-match)). |
 
 Ein unbekanntes `{{var}}` bleibt in diesem Durchlauf **unberührt**, damit der nächste es als eingebaut beanspruchen kann.
 
@@ -283,7 +283,7 @@ Optionale Felder jedes sequenziellen Schritts (auch Unterschritte in parallelen,
 
 | Feld | Standard | Beschreibung |
 |-------|---------|-------------|
-| `session` | `"fresh"` | Richtlinie zur Sitzungswiederverwendung (siehe [Sitzungsmodi](#session-modes)) |
+| `session` | `"fresh"` | Richtlinie zur Sitzungswiederverwendung (siehe [Sitzungsmodi](#sitzungsmodi)) |
 | `timeout` | `0` | Sekunden, bevor der Unterprozess beendet wird; 0 = kein Timeout |
 | `retries` | `0` | Zusätzliche Versuche bei Exit ungleich null oder leerer Ausgabe |
 | `model` | _(Rollenstandard)_ | Hauptzweck-Modell des Schritts überschreiben; Format `provider:model` (z. B. `anthropic:claude-sonnet-4-6`). Als `--model` an den Unterprozess. Darf nicht leer sein, wenn angegeben. |
@@ -656,7 +656,7 @@ Eingabe auf stdin, erbt die Umgebung und liefert den `assistant`-Text des letzte
   Alles nach dem Namen ist wörtlich die Eingabe.
 - Das Tool `tap`: `tap(action="workflow", name="<name>", input="…")` führt ihn als Hintergrund-Tap-Lauf aus und fügt das Ergebnis wie eine
   Agentenantwort in die Sitzungs-Inbox ein; `tap(action="workflow")` ohne Name listet sie; `tap(action="stop", session=<id>)` beendet einen
-  laufenden. Siehe [MCP-Tools](07-mcp-tools.de.md#tap-tool-run-agents-from-taps).
+  laufenden. Siehe [MCP-Tools](07-mcp-tools.de.md#tool-tap-agenten-aus-taps-ausführen).
 
 Per Name lösen hier nur Tap-Workflows auf — lokale TOML-Pfade sind eine reine CLI-Funktion.
 

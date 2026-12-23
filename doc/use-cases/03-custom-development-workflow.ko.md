@@ -133,7 +133,7 @@ printf 'Fix the login bug: valid credentials return 401.\n' \
 워크플로 JSONL은 완료 단계 응답을 `step` 이름과 함께 내고, 마지막에 합산 `cost` 이벤트를 냅니다. `--dry-run`은 stdin을
 읽거나 세션을 생성하지 않고 검증해 계획을 출력합니다. 제공업체 접근이나 작업 성공은 확인하지 않습니다.
 
-> **워크플로 단계 프롬프트는 `{{var}}` 세 종류를 해석합니다.** `{{input}}`(stdin), 이전 `{{step_name}}` 출력, 내장 자리표시자(`{{DATE}}`, `{{CWD}}`, `{{GIT_STATUS}}`, …)입니다. 사전 검증(`src/workflow/validate.rs`, `--dry-run`에서도 실행)은 그 **밖의** `{{var}}`를 워크플로 실행 전에 거부합니다. `<context>path</context>` / `<context>path:start:end</context>` 블록으로 파일을 인라인할 수도 있습니다. [워크플로 → 변수 치환](../usage/09-workflows.ko.md#variable-substitution)을 참고하십시오.
+> **워크플로 단계 프롬프트는 `{{var}}` 세 종류를 해석합니다.** `{{input}}`(stdin), 이전 `{{step_name}}` 출력, 내장 자리표시자(`{{DATE}}`, `{{CWD}}`, `{{GIT_STATUS}}`, …)입니다. 사전 검증(`src/workflow/validate.rs`, `--dry-run`에서도 실행)은 그 **밖의** `{{var}}`를 워크플로 실행 전에 거부합니다. `<context>path</context>` / `<context>path:start:end</context>` 블록으로 파일을 인라인할 수도 있습니다. [워크플로 → 변수 치환](../usage/09-workflows.ko.md#변수-치환)을 참고하십시오.
 
 ## 제한된 검증 루프 추가
 
@@ -201,10 +201,10 @@ printf 'Fix the login bug: valid credentials return 401.\n' | octomind workflow 
 
 연속 세션 이름 재사용은 **`octomind workflow` 호출 하나에 한정**됩니다. 생성 세션 이름(`wf-<workflow>-<step>-<uuid>`)은
 실행마다 새로 만들며, 저장 기록은 자동 삭제하지 않습니다. 이 동작의 전체 레퍼런스는
-[워크플로 → 세션 모드](../usage/09-workflows.ko.md#session-modes)를 참고하십시오.
+[워크플로 → 세션 모드](../usage/09-workflows.ko.md#세션-모드)를 참고하십시오.
 
 일치 없이 `max_iterations`에 도달하면 경고한 뒤, 마지막 출력을 가지고 `execute` 단계로 넘어갑니다. 필수 승인 게이트가 아니라 제한된
-다듬기 루프입니다. 구현이 판정에 달려야 하면 [조건 또는 그래프 라우팅](../usage/09-workflows.ko.md#step-types)을 쓰십시오.
+다듬기 루프입니다. 구현이 판정에 달려야 하면 [조건 또는 그래프 라우팅](../usage/09-workflows.ko.md#단계-유형)을 쓰십시오.
 
 ## 자주 묻는 질문
 

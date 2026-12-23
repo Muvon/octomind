@@ -65,7 +65,7 @@ führen nie einen Befehl aus.
 | `/workflow [NAME [INPUT...]]` | Tap-Workflows auflisten, die Definition eines zeigen (nur Name) oder einen mit dem Zeilenrest als Eingabe ausführen |
 
 Befehle, die ein [Plugin](../usage/14-supervisor.de.md) registriert (etwa `/learning` von Besydr), sind nach dieser Tabelle aufgeführt; siehe
-[Befehle aus Plugins](#commands-from-plugins).
+[Befehle aus Plugins](#befehle-aus-plugins).
 
 ## Unterstützung je Transport
 
@@ -284,7 +284,7 @@ aktuelle Projekt.
 /report month
 ```
 
-Wie die Schätzung funktioniert und wie du sie kalibrierst, steht unter [Menschliche Zeit und Energie](../usage/05-sessions.de.md#human-time-and-energy).
+Wie die Schätzung funktioniert und wie du sie kalibrierst, steht unter [Menschliche Zeit und Energie](../usage/05-sessions.de.md#menschliche-zeit-und-energie).
 
 ### `/usage`
 

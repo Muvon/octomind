@@ -55,7 +55,7 @@ Unix에서는 실행 중인 프로세스가 Octomind 0.80.2 이상인지 확인�
 설정을 저장한 뒤 실행 중인 `octomind run`, `octomind acp`, `octomind server`에 `kill -HUP <pid>`를 사용합니다.
 같은 프로세스가 계속되며 진행 중인 턴은 설정을 유지합니다. 수락된 변경은 새 세션과 다음 턴에 적용되고, 거부된 변경은
 마지막으로 수락한 설정을 유지합니다. Windows는 이 신호를 지원하지 않습니다. 재시작이 필요한 설정은
-[설정 다시 로드](../usage/03-configuration.ko.md#reload-a-running-process-unix)를 참고하십시오.
+[설정 다시 로드](../usage/03-configuration.ko.md#실행-중인-프로세스-다시-로드unix)를 참고하십시오.
 
 ### TAG 해석
 
@@ -63,7 +63,7 @@ Unix에서는 실행 중인 프로세스가 Octomind 0.80.2 이상인지 확인�
 
 - **역할 이름** — 설정의 `[[roles]]`와 대조합니다. tap 에이전트와 같은 이름의 역할은 tap 에이전트보다 우선합니다.
 - **tap 에이전트 이름**(예: `developer`) — 설치한 [tap](../integration/04-tap-system.ko.md)으로 해석합니다. 네임스페이스 `<name>`의 기본 에이전트는 tap의 `agents/<name>/default.toml` 파일입니다. `acp`와 `/role` 명령도 같습니다. `tap` 도구의 `role` 매개변수는 tap 에이전트에만 도달하므로 설정 역할이 우선하는 일이 없습니다.
-- **변형** `<namespace>:<variant>`(예: `acme:reviewer`) — 비공개 tap의 `agents/<namespace>/<variant>.toml` 파일입니다. `<namespace>:default`는 기본 에이전트 `<namespace>`입니다. 어느 tap에도 없는 변형은 네임스페이스의 에이전트를 나열하는 오류입니다. 변형은 예외이며 전문 분야는 스킬입니다([스킬 또는 변형](../integration/04-tap-system.ko.md#skill-or-variant)).
+- **변형** `<namespace>:<variant>`(예: `acme:reviewer`) — 비공개 tap의 `agents/<namespace>/<variant>.toml` 파일입니다. `<namespace>:default`는 기본 에이전트 `<namespace>`입니다. 어느 tap에도 없는 변형은 네임스페이스의 에이전트를 나열하는 오류입니다. 변형은 예외이며 전문 분야는 스킬입니다([스킬 또는 변형](../integration/04-tap-system.ko.md#스킬-또는-변형)).
 - 생략 — 설정의 `default` 태그를 사용합니다.
 
 모델 해석 우선순위(높은 것부터): 명시적 런타임 재정의 > 역할 프로필 > tap 이름 매핑 > 필수
@@ -119,7 +119,7 @@ octomind run -m 'chatgpt:<model>'
 ```
 
 다시 로그인하려면 `--force`, 인증 URL을 열지 않고 출력하려면 `--no-browser`를 추가하십시오. `chatgpt:` 접두사는
-[제공업체 레퍼런스](../usage/04-providers.ko.md#provider-reference)를 참고하십시오.
+[제공업체 레퍼런스](../usage/04-providers.ko.md#제공업체-레퍼런스)를 참고하십시오.
 
 ## `octomind config [OPTIONS]`
 
@@ -220,7 +220,7 @@ octomind config --list-themes
 | `--model MODEL` | `-m` | 모델 재정의(`provider:model` 형식) |
 | `--readonly` | | 읽기 전용 세션 시작: MCP `readOnlyHint` 주석이 true인 도구만 제공하고 실행합니다. 힌트 없는 도구는 변경 가능으로 간주하며, 셸 실행기는 `readOnlyHint: false`를 선언하므로 셸이 없습니다. 세션은 위임할 수 없고 `/run`과 `/workflow`는 거부됩니다. 모드는 세션 전체에 지속되며 플래그 유무와 관계없이 재개 시 복원됩니다. 쓰기 가능한 세션을 `--readonly`로 재개하면 이후 읽기 전용이 됩니다. 코드 모드에서 도구 카탈로그는 읽기 전용 도구만 나열합니다. 이는 모델이 호출할 수 있는 도구를 제한하며, 직접 설정한 스크립트(스킬 `validate` 스크립트, 가드레일 스크립트, 훅)는 계속 실행됩니다. |
 | `--daemon` | | 주입 메시지를 위해 세션 유지. 헤드리스에는 `--format jsonl`과 함께. TTY에서는 대화형 유지. |
-| `--sandbox` | | 파일 시스템 쓰기를 작업 디렉터리로 제한. [샌드박스](#sandbox) 참고. |
+| `--sandbox` | | 파일 시스템 쓰기를 작업 디렉터리로 제한. [샌드박스](#샌드박스) 참고. |
 | `--hook NAME` | | 이름으로 웹훅 훅 활성화(`[[hooks]]` 설정에 정의). 반복 가능. [데몬과 훅](../integration/03-daemon-and-hooks.ko.md) 참고. |
 | `--schema PATH` | | JSON Schema **객체** 파일 경로. 모델 출력을 이에 맞게 제한(구조화 출력). 해석된 모델이 구조화 출력을 지원하지 않으면 바로 실패. 아래 참고. |
 
@@ -282,7 +282,7 @@ echo "List the top 3 TODOs" | octomind run developer --format jsonl --schema con
 | `TAG` | | 역할 이름이나 tap 에이전트 이름 |
 | `--host HOST` | | 바인드 주소(기본값: `127.0.0.1`) |
 | `--port PORT` | `-p` | 포트(기본값: `8080`) |
-| `--sandbox` | | 파일 시스템 쓰기를 작업 디렉터리로 제한. [샌드박스](#sandbox) 참고. |
+| `--sandbox` | | 파일 시스템 쓰기를 작업 디렉터리로 제한. [샌드박스](#샌드박스) 참고. |
 | `--allow-origin ORIGIN` | | 브라우저 `Origin` 헤더 허용. 반복 가능. 목록에 없는 origin은 거부하며, `Origin` 없는 네이티브 클라이언트는 항목이 필요 없습니다. |
 
 **예제:**
@@ -307,7 +307,7 @@ octomind server --allow-origin http://localhost:3000
 | `--resume-recent` | | 가장 최근 세션 재개 |
 | `--model MODEL` | `-m` | 모델 재정의(`provider:model` 형식) |
 | `--effort LEVEL` | | 추론 effort 재정의: `none`, `low`, `medium`, `high`, `xhigh`, `max`. 없으면 역할의 설정 수준을 사용합니다. 플래그 없이 재개한 세션은 시작할 때의 수준을 유지합니다. |
-| `--sandbox` | | 파일 시스템 쓰기를 작업 디렉터리로 제한. [샌드박스](#sandbox) 참고. |
+| `--sandbox` | | 파일 시스템 쓰기를 작업 디렉터리로 제한. [샌드박스](#샌드박스) 참고. |
 
 **예제:**
 

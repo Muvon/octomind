@@ -62,7 +62,7 @@ y los escuchadores de webhooks `--hook` que se describen abajo.
 En Unix, confirma que el proceso en ejecución es Octomind 0.80.2 o posterior; las versiones antiguas pueden terminar con SIGHUP.
 Tras guardar la configuración, envía `kill -HUP <pid>` al proceso daemon. El daemon y cualquier turno en curso
 siguen en marcha; el siguiente turno de bandeja usa los cambios aceptados. Una recarga rechazada conserva la última configuración aceptada, y
-los cambios en las definiciones de webhooks (`[[hooks]]`) requieren un reinicio. Consulta [recarga de configuración](../usage/03-configuration.es.md#reload-a-running-process-unix).
+los cambios en las definiciones de webhooks (`[[hooks]]`) requieren un reinicio. Consulta [recarga de configuración](../usage/03-configuration.es.md#recargar-un-proceso-en-marcha-unix).
 
 ### Enviar mensajes
 

@@ -118,7 +118,7 @@ runtime override > active role profile > tap model mapping > main [model]
 octomind run -m 'openai:gpt-5.6-sol'
 ```
 
-這樣改的是工作階段的模型名稱。壓縮仍然使用自己的模型設定檔；如果你要改用 OctoHub 以外的供應商，也要一併設定它。請參閱 [AI 供應商](04-providers.zh-tw.md#bring-your-own-keys)。
+這樣改的是工作階段的模型名稱。壓縮仍然使用自己的模型設定檔；如果你要改用 OctoHub 以外的供應商，也要一併設定它。請參閱 [AI 供應商](04-providers.zh-tw.md#使用你自己的金鑰)。
 
 ## 角色和標籤
 
@@ -281,7 +281,7 @@ octomind config --validate
 octomind config --show
 ```
 
-**為什麼我匯出的憑證被另一個值蓋掉了？** 載入順序是 shell 環境、使用者的 `<data-dir>/config/.env`，最後是工作目錄的 `.env`；後面載入的檔案會覆寫前面的值。範例請參閱 [AI 供應商](04-providers.zh-tw.md#environment-file-precedence)。
+**為什麼我匯出的憑證被另一個值蓋掉了？** 載入順序是 shell 環境、使用者的 `<data-dir>/config/.env`，最後是工作目錄的 `.env`；後面載入的檔案會覆寫前面的值。範例請參閱 [AI 供應商](04-providers.zh-tw.md#環境檔案的優先順序)。
 
 ## 另請參閱
 

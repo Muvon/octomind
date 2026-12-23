@@ -192,7 +192,7 @@ octomind run --model cli:codex/gpt-5
 | `OCTOMIND_PANEL_URL` | Beim Bauen von Anmeldelinks gelesen; ersetzt den Teil vor `/app` durch die konfigurierte Panel-URL. Ungesetzt, oder URLs ohne `/app`, bleiben unverändert. |
 | `OCTOMIND_MEDIA_ROOT` | Je Auflösung eines Anhangs gelesen; Verzeichnis, in dem der WebSocket-Server genau eine Anhangdatei sucht, deren Name mit `<id>.` beginnt. Standard: `/home/octo/.octomind/media`. Siehe [WebSocket-Server](../integration/01-websocket-server.de.md). |
 | `OCTOMIND_SHARE_URL` | Beim Teilen und Analysieren gelesen; Basis-URL des Web-Viewers für `/share` (Upload-Endpunkt) und `/analyze` (Viewer-Link). Standard `https://octomind.run`. Nur für eine selbst gehostete Instanz oder einen lokalen Entwicklungsserver ändern. |
-| `OCTOMIND_TELEMETRY` | Beim Start der Telemetrie gelesen. `0`/`false`/`off`/`no` schaltet die anonyme Nutzungstelemetrie für diesen Lauf ab, `log` gibt die Nutzlast auf stderr aus statt sie zu senden, jeder andere Wert erzwingt sie unabhängig von der Konfiguration. Ungesetzt = `telemetry` der Konfiguration (Standard an). Siehe [Telemetrie](#telemetry). |
+| `OCTOMIND_TELEMETRY` | Beim Start der Telemetrie gelesen. `0`/`false`/`off`/`no` schaltet die anonyme Nutzungstelemetrie für diesen Lauf ab, `log` gibt die Nutzlast auf stderr aus statt sie zu senden, jeder andere Wert erzwingt sie unabhängig von der Konfiguration. Ungesetzt = `telemetry` der Konfiguration (Standard an). Siehe [Telemetrie](#telemetrie). |
 | `DO_NOT_TRACK` | Der toolübergreifende Widerspruchsstandard ([consoledonottrack.com](https://consoledonottrack.com)). Beim Start der Telemetrie gelesen. Jeder getrimmte Wert außer leer/`0`/`false` (bei `false` ohne Groß-/Kleinschreibung) schaltet die Telemetrie ab und wird **vor** `OCTOMIND_TELEMETRY` und der Konfiguration beachtet. |
 | `RUST_LOG` | Tracing-Filter (Standardsyntax von `tracing`/`env_logger`, z. B. `RUST_LOG=debug` oder `RUST_LOG=octomind=debug`). Beim Start des Loggings im CLI-Modus (auch `run --daemon`) schaltet er den Tracing-Subscriber auf stderr ein (ungesetzt = nur die farbigen Log-Makros, kein Tracing). In ACP-/WebSocket-Modi überschreibt er den aus `log_level` abgeleiteten Filter der Debug-Logdatei je Modus. |
 
@@ -320,7 +320,7 @@ OPENROUTER_APP_TITLE="My Octomind setup" OPENROUTER_HTTP_REFERER="https://exampl
 
 ## Vorlagenvariablen
 
-Platzhalter in Rollenprompts und `octomind vars` sind in der [Konfigurationsreferenz](03-config-reference.de.md#template-variables) dokumentiert; sie
+Platzhalter in Rollenprompts und `octomind vars` sind in der [Konfigurationsreferenz](03-config-reference.de.md#vorlagenvariablen) dokumentiert; sie
 sind keine Umgebungsvariablen des Prozesses.
 
 ## Umgebungsvariablen für Webhook-Hooks

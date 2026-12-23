@@ -24,7 +24,7 @@ printf '%s\n' 'The deployment succeeded. Two checks remain.' | octomind workflow
 实际运行时，进度和回复显示在 stderr 上。如果需要在 stdout 上得到结构化输出，请使用 `--format jsonl`；不带这个参数时，stdout 是空的。
 `--dry-run` 只打印计划，不读 stdin，也不启动步骤。
 
-会话内的输入预处理见[护栏](18-guardrails.zh-cn.md#pipe-guardrail-pre-model-input-transform)。
+会话内的输入预处理见[护栏](18-guardrails.zh-cn.md#pipe-护栏模型之前的输入转换)。
 
 ## 概念
 
@@ -64,7 +64,7 @@ octomind workflow myflow.toml --dry-run
   `workflow requires input via stdin`。
 - stderr 接收每个步骤的助手消息（启用 `enable_markdown_rendering` 时按 markdown 渲染）、进度行、步骤统计、警告和最终总计，
   这是给人看的视图。**stdout 默认是空的**；传入 `--format jsonl` 可以在 stdout 上得到机器可读的结果（每个步骤的 `assistant` 事件和最终的
-  `cost` 事件，见[机器可读输出](#machine-readable-output-jsonl-format)），或者用 `--dry-run` 打印执行计划。
+  `cost` 事件，见[机器可读输出](#机器可读输出jsonl-格式)），或者用 `--dry-run` 打印执行计划。
 
 ## 文件格式
 
@@ -225,7 +225,7 @@ to   = "review"
 |--------------------|------------------------------------------------------------------------|
 | `{{input}}`        | 原始 stdin 内容（修剪后）                                        |
 | `{{step_name}}`    | 之前已完成步骤的完整文本输出（按名称）          |
-| `{{parallel_step}}`| 并行**块**的名称 → 所有子步骤输出拼接；展开的子步骤名 → 其全部副本输出拼接（见[并行](#parallel-mode-true-enables-concurrency)）。在**动态并行块**（带 `match`）中，块名在模板内是逐项循环变量，扇出完成后变为拼接的块输出（见[动态扇出](#dynamic-fan-out-match)）。 |
+| `{{parallel_step}}`| 并行**块**的名称 → 所有子步骤输出拼接；展开的子步骤名 → 其全部副本输出拼接（见[并行](#parallel-模式true-启用并发)）。在**动态并行块**（带 `match`）中，块名在模板内是逐项循环变量，扇出完成后变为拼接的块输出（见[动态扇出](#动态扇出match)）。 |
 
 未知的 `{{var}}` 在本遍**原样保留**，让下一遍可以作为内置占位符认领。
 
@@ -276,7 +276,7 @@ prompt = "Review in {{CWD}}:\n{{spec}}\n<context>src/main.rs:1:40</context>"
 
 | 字段 | 默认值 | 说明 |
 |-------|---------|-------------|
-| `session` | `"fresh"` | 会话复用策略（见[会话模式](#session-modes)） |
+| `session` | `"fresh"` | 会话复用策略（见[会话模式](#会话模式)） |
 | `timeout` | `0` | 子进程被终止前的秒数；0 = 不超时 |
 | `retries` | `0` | 非零退出或空输出时的额外尝试次数 |
 | `model` | _（角色默认值）_ | 覆盖本步骤的主模型；格式为 `provider:model`（例如 `anthropic:claude-sonnet-4-6`）。作为 `--model` 传给子进程。指定时不能为空。 |
@@ -633,7 +633,7 @@ stdout 随后携带按换行分隔的 JSON：
 - `/workflow` 列出已安装的 tap 工作流；`/workflow <name> <input…>` 运行一个，并阻塞斜杠命令路径直到完成。名称之后的全部内容原样作为输入。
 - `tap` 工具：`tap(action="workflow", name="<name>", input="…")` 以后台 tap 运行执行它，像智能体回复一样把结果注入会话收件箱；
   不带名称的 `tap(action="workflow")` 列出它们；`tap(action="stop", session=<id>)` 终止运行中的一个。见
-  [MCP 工具](07-mcp-tools.zh-cn.md#tap-tool-run-agents-from-taps)。
+  [MCP 工具](07-mcp-tools.zh-cn.md#tap-工具从-tap-运行智能体)。
 
 这里只有 tap 工作流按名称解析——本地 TOML 路径是仅限 CLI 的功能。
 

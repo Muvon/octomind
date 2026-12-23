@@ -436,7 +436,7 @@ Summarize the actions in this video.
 
 ## 프로젝트 지침
 
-`AGENTS.md` 로더와 프로젝트 지침 예는 [설정](03-configuration.ko.md#project-instructions-and-template-variables)을
+`AGENTS.md` 로더와 프로젝트 지침 예는 [설정](03-configuration.ko.md#프로젝트-지침과-템플릿-변수)을
 참고하십시오.
 
 ## ACP 또는 WebSocket 클라이언트 연결

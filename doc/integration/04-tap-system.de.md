@@ -170,7 +170,7 @@ Manifeste können beliebige Konfigurationsabschnitte enthalten: Rollen, Befehle,
 `octomind run <tag>` startet diesen Agenten. `octomind run developer` startet `agents/developer/default.toml`, und
 `octomind run acme:reviewer` startet `agents/acme/reviewer.toml` eines privaten Taps. Eine unbekannte Variante ist ein Fehler, der die
 Agenten des Namensraums auflistet. Eine Spezialität eines Agenten ist ein Skill, die Variante die Ausnahme; siehe
-[Skill oder Variante](#skill-or-variant).
+[Skill oder Variante](#skill-oder-variante).
 
 Braucht die Rolle Tools zum Verwalten ihrer Konfiguration (`mcp` / `skill` / `capability`), nimm `"runtime"` in `server_refs` auf. Nimm
 `"orchestration"` für `tap`, `schedule` oder `monitor`. Die Planung macht ein Plugin, kein Tool, und `core` braucht es nur für das bedingte
@@ -208,7 +208,7 @@ den Spezialisten oder delegiere an ihn. Siehe [Skills](../usage/15-skills.de.md)
 Skills gibt es **nicht nur in Taps**. Sie werden (der erste Treffer hat Vorrang, nach Name entdoppelt) in dieser Reihenfolge aufgelöst: Taps, dann
 `<workdir>/.agents/skills/`, dann `~/.agents/skills/`. Danach werden Skills aus Agent Plugins durchsucht, dann solche, die ein Plugin wie
 Besydr erzeugt. Spätere Quellen können einen schon per Name gefundenen verfassten Skill nicht verdecken. Die Besitzregel der Taps ändert
-diese Quellen nicht. [Skills über MCP](../usage/07-mcp-tools.de.md#skill--skill-management-from-taps) sind ein eigener Mechanismus: das Tool
+diese Quellen nicht. [Skills über MCP](../usage/07-mcp-tools.de.md#skill--skills-aus-taps-verwalten) sind ein eigener Mechanismus: das Tool
 `skill` lädt sie von verbundenen Servern, nicht aus Tap-Verzeichnissen.
 
 Ein Skill darf im Frontmatter `capabilities: [...]` deklarieren. Die volle Aktivierung lädt deren Server; ein manuelles Laden über
@@ -255,7 +255,7 @@ eingefügt; Ressourcenpfade sind absolut.
 
 ## Manifest-Platzhalter
 
-INPUT- und ENV-Platzhalter werden während der [Auflösungs-Pipeline](#from-the-cli) aufgelöst, vor den Abhängigkeitsskripten und der
+INPUT- und ENV-Platzhalter werden während der [Auflösungs-Pipeline](#über-die-cli) aufgelöst, vor den Abhängigkeitsskripten und der
 MCP-Initialisierung. CWD wird später beim Rendern der Prompts aufgelöst. Maskiere jedes Literal, das nicht ersetzt werden soll, durch
 Verdoppeln der Klammern (`{{{{INPUT:KEY}}}}`).
 
@@ -288,7 +288,7 @@ Ruft ein Agent `tap(action="run", prompt=…)` auf, wählt die Laufzeit den Ziel
 Im Community-Tap ist `assistant` der einzige Agent mit `# Uses: *`; andere Agenten mit `orchestration` listen die Agenten, die einen Teil
 ihrer Arbeit übernehmen. Im Tap-Checkout zeigt `grep -H '^# Uses:' agents/*/default.toml` die aktuellen Übergaben. Ein Agent, der keinen
 anderen erreicht, kann trotzdem Kopien von sich mit `tap` starten (siehe
-[Aus einer Sitzung heraus](#from-within-a-session--the-tap-orchestration-tool)).
+[Aus einer Sitzung heraus](#aus-einer-sitzung-heraus--das-orchestrierungs-tool-tap)).
 
 Nutze zum Beispiel ein gespeichertes Projektlabel und eine per Umgebung gelieferte Service-URL in einem Manifest:
 
@@ -502,22 +502,22 @@ Spezialist hat keine Tools, sofern nicht ausdrücklich gewährt. `tap(action="pe
 Tap, `tap(action="unpersist")` löscht ihn; siehe das [Delegationsbeispiel](../use-cases/05-multi-agent-delegation.de.md).
 
 Um einen Agenten in einer Nur-Lese-Sitzung zu starten (vom Nutzer konfigurierte Skripte wie Guardrail-Hooks laufen trotzdem; `/run` und
-`/workflow` werden verweigert), füge `--readonly` hinzu; siehe [Nur-Lese-Sitzungen](../usage/05-sessions.de.md#read-only-sessions).
+`/workflow` werden verweigert), füge `--readonly` hinzu; siehe [Nur-Lese-Sitzungen](../usage/05-sessions.de.md#nur-lese-sitzungen).
 
 Löst sich ein Name zu einem Tap-Agenten auf, durchläuft Octomind die volle Auflösungs-Pipeline:
 
 1. **Holen** des passenden Agenten-Manifests aus den Taps (der erste Treffer hat Vorrang; lokal gecacht — siehe [Manifest-Caching](#manifest-caching))
 
 2. **Fähigkeiten erweitern** — jedes im Manifest deklarierte `capabilities = [...]` wird aufgelöst und eingefügt (siehe
-  [Fähigkeiten referenzieren](#referencing-capabilities)). Eine Fähigkeit, deren Verdrahtung ein nicht gesetztes oder leeres
+  [Fähigkeiten referenzieren](#fähigkeiten-referenzieren)). Eine Fähigkeit, deren Verdrahtung ein nicht gesetztes oder leeres
   `{{ENV:KEY}}` referenziert, wird samt Abhängigkeiten und Servern übersprungen, dieselbe Schranke wie bei der Auto-Aktivierung; der Agent
   startet also ohne das Tool, statt nach dem Schlüssel zu fragen.
 
 3. **Platzhalter auflösen** — `{{INPUT:KEY}}` (einmal fragen, gecacht) und `{{ENV:KEY}}` (Umgebungswert, auch eine ausdrücklich leere
-  Zeichenkette, oder erfragter `.env`-Fallback) werden ersetzt (siehe [Manifest-Platzhalter](#manifest-placeholders))
+  Zeichenkette, oder erfragter `.env`-Fallback) werden ersetzt (siehe [Manifest-Platzhalter](#manifest-platzhalter))
 
 4. **Abhängigkeitsskripte ausführen** — alle Skripte aus `[deps] require = [...]` laufen vor der MCP-Initialisierung (siehe
-  [Abhängigkeiten](#dependencies-deps))
+  [Abhängigkeiten](#abhängigkeiten-deps))
 
 5. **Das Tag einsetzen** als Rollenname (der Agentenname wird zum `name` der Rolle)
 6. **Zusammenführen** des Manifests mit der Konfiguration und die Sitzung starten
@@ -581,12 +581,12 @@ Jeder `run` gibt eine Lauf-ID der Form `tap-<role-with-dashes>-<word>-<word>` zu
 zwei Läufe bekommen dasselbe Wortpaar, und benachbarte Läufe teilen kein Wort. Nutze die ID, um einen Lauf zu `stop`pen oder fortzusetzen
 (gib sie bei einem späteren `run` als `session` zurück).
 
-Ohne `role` [ordnet](../usage/07-mcp-tools.de.md#agent-matching) `run` den Auftrag zuerst erreichbaren Agenten-Headern zu und dann einer
+Ohne `role` [ordnet](../usage/07-mcp-tools.de.md#agentenzuordnung) `run` den Auftrag zuerst erreichbaren Agenten-Headern zu und dann einer
 Mischung aus Headern und Metadaten eigener Skills im ganzen Katalog. Nur ein erreichbarer Agent kann gewinnen. Ein Urteil eines Plugins
 kann den Scorer nicht überstimmen. Passt keiner der Durchgänge, startet `run` nichts und liefert einen Fehler, der mit
 `No agent was matched to this task.` beginnt und die nächsten erreichbaren Header nennt. Ein ausdrücklich genanntes erreichbares `role`
 umgeht das Matching. Das Matching braucht das lokale Embedding-Modell. Läufe laufen immer im Hintergrund; die Antwort kommt als
-Nutzernachricht im nächsten Zug an. Das volle Schema steht unter [MCP-Tools — `tap`](../usage/07-mcp-tools.de.md#tap-tool-run-agents-from-taps).
+Nutzernachricht im nächsten Zug an. Das volle Schema steht unter [MCP-Tools — `tap`](../usage/07-mcp-tools.de.md#tool-tap-agenten-aus-taps-ausführen).
 
 ## Häufige Fragen
 

@@ -55,7 +55,7 @@ octomind config --validate
 | `log_level` | 字串 | `"info"` | 記錄詳細程度：`"none"`、`"info"`、`"debug"` |
 | `default` | 字串 | `"assistant"` | 單獨執行 `run`、`acp`、`server` 時的預設代理。見下方說明。 |
 | `sandbox` | 布林 | `false` | 限制 `run`、`acp`、`server` 的寫入；這些指令也接受 `--sandbox`。 |
-| `telemetry` | 布林 | `true` | 匿名用量遙測。每次執行可用 `OCTOMIND_TELEMETRY` 覆寫，而 `DO_NOT_TRACK=1` 優先於兩者。確切的欄位清單見[遙測](04-environment-variables.zh-tw.md#telemetry)。 |
+| `telemetry` | 布林 | `true` | 匿名用量遙測。每次執行可用 `OCTOMIND_TELEMETRY` 覆寫，而 `DO_NOT_TRACK=1` 優先於兩者。確切的欄位清單見[遙測](04-environment-variables.zh-tw.md#遙測)。 |
 | `commit_attribution` | 字串 | `"Co-Authored-By: Octomind <345424151+octomindat3am@users.noreply.github.com>"` | 代理在它撰寫的提交上附加的 Git 尾註，除非使用者另有關於署名的指示。`""` 表示不加尾註，也不給系統提示詞指示。 |
 
 > **關於 `default` 的值**：`"assistant"` 是內建預設 tap `muvon/tap`（解析到 GitHub 儲存庫 `github.com/muvon/octomind-tap`）提供的 **tap 代理**，*不是*這個設定檔裡定義的角色。它是全域助理。名稱會先對照你本機的 `[[roles]]` 解析，所以和某個 tap 代理同名的本機角色優先；否則就啟動該名稱的 tap 代理。這個值是一個標籤：`<namespace>` 代表命名空間的基本代理，`<namespace>:<variant>` 代表私有 tap 的變體，而 `<namespace>:default` 就是基本代理。
@@ -141,7 +141,7 @@ plugins = [
 | `install_manifest` | 字串 | 無 | 已簽署發行清單的 `https://` 網址。當 `command` 未安裝時，octomind 從中下載本機適用的程式。僅限 `stdio` 和 `socket`；需要 `command` 和 `install_key`。 |
 | `install_key` | 字串 | 無 | 清單必須用它簽署的 Ed25519 公鑰（32 位元組的 base64）。需要 `install_manifest`；兩者缺一即無效。 |
 
-項目裡的未知鍵會被拒絕。當外掛無法啟動或沒有回應時，octomind 在沒有它的情況下繼續，並顯示通知；連續 3 個事件沒有回應後，外掛暫停 30 秒再重試（見[失敗處理](../integration/05-plugins.zh-tw.md#failures)）。Besydr 自己的設定在 Besydr 的設定檔裡，不在這裡，見 [Besydr 的設定](https://besydr.com/docs/configuration)。
+項目裡的未知鍵會被拒絕。當外掛無法啟動或沒有回應時，octomind 在沒有它的情況下繼續，並顯示通知；連續 3 個事件沒有回應後，外掛暫停 30 秒再重試（見[失敗處理](../integration/05-plugins.zh-tw.md#失敗)）。Besydr 自己的設定在 Besydr 的設定檔裡，不在這裡，見 [Besydr 的設定](https://besydr.com/docs/configuration)。
 
 ## `[model]`
 
@@ -261,7 +261,7 @@ allowed_tools = ["core:*", "orchestration:*", "runtime:*", "filesystem:*"]
 |-------|------|---------|-------------|
 | `allowed_tools` | 字串陣列 | `[]` | 全域工具過濾；角色合併時會用該角色的 `allowed_tools` 取代它（包括空清單）。 |
 | `code_mode` | 布林 | `true` | 開啟：外部 MCP 工具（stdio/http）不以工具定義送給模型；內建 `code` 工具列出它們的簽章，模型從腳本呼叫它們，無論角色授予什麼，每個工作階段皆如此。關閉：每個工具以工具定義送出，沒有 `code` 工具。 |
-| `async_yield_seconds` | 整數 | `0` | 對 MCP 伺服器、專案工具或 `code` 的呼叫最多執行幾秒，之後該回合就不等它先回覆。呼叫以工作階段工作的形式繼續，結束時結果送達模型。`0` = 關閉：呼叫會佔住回合直到返回，工作階段呼叫回傳的伺服器任務仍以背景工作執行。見[長時間執行的工具呼叫](../usage/07-mcp-tools.zh-tw.md#long-running-tool-calls)。 |
+| `async_yield_seconds` | 整數 | `0` | 對 MCP 伺服器、專案工具或 `code` 的呼叫最多執行幾秒，之後該回合就不等它先回覆。呼叫以工作階段工作的形式繼續，結束時結果送達模型。`0` = 關閉：呼叫會佔住回合直到返回，工作階段呼叫回傳的伺服器任務仍以背景工作執行。見[長時間執行的工具呼叫](../usage/07-mcp-tools.zh-tw.md#長時間執行的工具呼叫)。 |
 | `async_max_wait_seconds` | 整數 | `600` | 單次 `wait` 呼叫最多等待進行中呼叫結果的秒數（1 到 86400）。只在 `async_yield_seconds` 不是 `0` 時讀取。 |
 
 ### `[[mcp.servers]]`
@@ -457,7 +457,7 @@ max_retries = 3
 
 ## `[timing]`
 
-`/report` 裡人力時間和精力估計的個人校準值。預設值是起始猜測；模型、來源和校準步驟見[人力時間與精力](../usage/05-sessions.zh-tw.md#human-time-and-energy)。閱讀、審查和打字速度以及旗標門檻是 [timing.rs](../../src/session/timing.rs) 裡固定的研究值，不是設定。
+`/report` 裡人力時間和精力估計的個人校準值。預設值是起始猜測；模型、來源和校準步驟見[人力時間與精力](../usage/05-sessions.zh-tw.md#人的時間與精力)。閱讀、審查和打字速度以及旗標門檻是 [timing.rs](../../src/session/timing.rs) 裡固定的研究值，不是設定。
 
 | 欄位 | 型別 | 預設值 | 說明 |
 |-------|------|---------|-------------|

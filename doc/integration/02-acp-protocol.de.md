@@ -7,10 +7,10 @@ ACP bietet:
 
 - Kommunikation über JSON-RPC auf stdio
 - Tool-Ausführung mit gestreamten Ergebnissen
-- Unterstützung für Slash-Befehle (angekündigte Menge) plus eine programmatische Methode für [Erweiterungsbefehle](#extension-commands)
+- Unterstützung für Slash-Befehle (angekündigte Menge) plus eine programmatische Methode für [Erweiterungsbefehle](#erweiterungsbefehle)
 - Einschleusen von MCP-Servern durch den Host (Stdio/HTTP)
 - Verwaltung des Sitzungslebenszyklus
-- Separate Meldung von [Kosten- und Token-Nutzung](#cost-and-token-usage-side-channel) über `_meta`
+- Separate Meldung von [Kosten- und Token-Nutzung](#seitenkanal-für-kosten-und-token-nutzung) über `_meta`
 
 ## Einen ACP-Agenten starten
 
@@ -48,7 +48,7 @@ RUST_LOG=debug octomind acp --name editor-session 2>acp-startup.log
 Unter Unix stelle sicher, dass der laufende Prozess Octomind 0.80.2 oder neuer ist; ältere Versionen können bei SIGHUP enden.
 Sende dann nach dem Speichern der Konfiguration `kill -HUP <pid>` an den ACP-Prozess. Die stdio-Verbindung bleibt offen, laufende
 Arbeit geht weiter. Neue Sitzungen und der nächste Zug nutzen die übernommenen Änderungen. Eine bestehende Sitzung bekommt ein
-Agenten-Thought-Update, wenn sie das [Neuladen](../usage/03-configuration.de.md#reload-a-running-process-unix) anwendet; prüfe das
+Agenten-Thought-Update, wenn sie das [Neuladen](../usage/03-configuration.de.md#einen-laufenden-prozess-neu-laden-unix) anwendet; prüfe das
 ACP-Log auf abgelehntes Neuladen.
 
 > Die ACP-Ausgabe nutzt dieselbe interne `ServerMessage`-Pipeline wie der WebSocket-Server — die Übersetzung von
@@ -97,7 +97,7 @@ Bei jedem Schritt steht, wer handelt — **(host)** = der Editor bzw. Eltern-Cli
 
 1. **(host)** Startet `octomind acp [TAG]` als Unterprozess.
 2. **(host → agent)** `initialize`: der Host sendet seine Fähigkeiten; der Agent antwortet mit `ProtocolVersion::LATEST`, seinen
-  Fähigkeiten, seiner Identität und einer Erweiterungsmarke `octomind.dev` (siehe [Agentenfähigkeiten](#agent-capabilities)).
+  Fähigkeiten, seiner Identität und einer Erweiterungsmarke `octomind.dev` (siehe [Agentenfähigkeiten](#agentenfähigkeiten)).
 
 3. **(host → agent)** `authenticate`: nur nötig, wenn ein Prompt mit `auth_required` (`-32000`) scheitert. Das passiert, wenn das
   Sitzungsmodell `octohub:*` ist, `OCTOHUB_API_KEY` nicht gesetzt ist und `OCTOHUB_API_URL` nicht auf einen selbst gehosteten Hub
@@ -213,7 +213,7 @@ action/id/name/kind/state/scope, aber der aktuelle octomind-Code erzeugt diese E
 ### Sitzung anlegen: `new_session` und `load_session` im Vergleich
 
 Beide Aufrufe betreiben die Sitzung im Ausgabemodus `websocket`, führen vom Client eingeschleuste MCP-Server zusammen (siehe
-[Einschleusen von MCP-Servern](#mcp-server-injection)) und starten einen [Inbox-Monitor im Hintergrund](#background-inbox-monitor).
+[Einschleusen von MCP-Servern](#einschleusen-von-mcp-servern)) und starten einen [Inbox-Monitor im Hintergrund](#inbox-monitor-im-hintergrund).
 Sie unterscheiden sich darin, wie sie die Sitzung wählen:
 
 - **`session/new`** legt eine neue Sitzung an und verbraucht beim **ersten** Aufruf die einmaligen CLI-Überschreibungen `--name` /
@@ -441,14 +441,14 @@ Die Antwort auf `initialize` kündigt an:
   unterstützt.
 
 - **Prompt**: `image: true` (Inline-Base64-Bilder) und `embeddedContext: true` (eingebettete Textressourcen und Video — siehe
-  [Prompt-Inhalt](#prompt-content)).
+  [Prompt-Inhalt](#prompt-inhalt)).
 
 - **MCP**: `http: true` — der HTTP-Transport wird angekündigt, damit Clients HTTP-MCP-Server anbieten. SSE wird **nicht** unterstützt,
   solche Server werden still übersprungen.
 
 - **Abbruch**: laufende Prompts lassen sich abbrechen.
 - **Erweiterungsbefehle**: `_meta["octomind.dev"] = { commands: true }` signalisiert die Unterstützung der Methode
-  `octomind/command` (siehe [Erweiterungsbefehle](#extension-commands)).
+  `octomind/command` (siehe [Erweiterungsbefehle](#erweiterungsbefehle)).
 
 ## Angekündigte Slash-Befehle
 
@@ -530,7 +530,7 @@ Fallback trägt sie in `initialize`. In beiden Fällen hat `capabilities.experim
 `project` ist die gehashte `octolib::utils::path_to_id` von `workdir`, `workdir` ist das Ankerverzeichnis der Sitzung, `git` sagt, ob
 `workdir` selbst Wurzel eines Git-Repositorys ist, `shell` sagt, ob die Sitzung das `shell`-Tool dieses Servers aufrufen darf, und
 `context_epoch` (nur moderne Anfragen) ändert sich, wann immer das Modell erhaltene Tool-Ergebnisse verliert. Details zu den Feldern
-und Regeln für Server stehen unter [MCP-Server-Entwicklung](../dev/03-mcp-server-development.de.md#session-context-for-external-servers).
+und Regeln für Server stehen unter [MCP-Server-Entwicklung](../dev/03-mcp-server-development.de.md#sitzungskontext-für-externe-server).
 
 ## Siehe auch
 

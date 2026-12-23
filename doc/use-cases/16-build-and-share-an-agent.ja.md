@@ -175,7 +175,7 @@ printf '%s\n' 'Review: Harbor Reports changes a CSV column name. No rollout or r
 2. 基本エージェントに加えて追加のツールが必要ですか。frontmatterの`capabilities:`でそれらを持ち込むスキルを書きます。
 3. 独自のシステムプロンプトとアイデンティティ、独自の機能の組(少ない、または異なるツール)、独自のモデル、独自の安全ルールが必要ですか。バリアントを書きます。
 
-両方の設定は[Tapシステム](../integration/04-tap-system.ja.md#skill-or-variant)を参照してください。
+両方の設定は[Tapシステム](../integration/04-tap-system.ja.md#スキルかバリアントか)を参照してください。
 
 ## 応用
 

@@ -105,7 +105,7 @@ octomind config --model octohub:auto
 ```
 
 현재 TOML 프로필 형태와 상속 규칙은
-[모델 프로필과 제공업체 형식](02-migration-guide.ko.md#model-profile-and-provider-format)을 참고하십시오.
+[모델 프로필과 제공업체 형식](02-migration-guide.ko.md#모델-프로필과-제공업체-형식)을 참고하십시오.
 
 ## 설정
 
@@ -134,7 +134,7 @@ octomind config --show
 ```
 
 Linux/macOS의 기본값은 `~/.local/share/octomind/config/config.toml`입니다.
-Windows와 데이터 루트 재정의는 [경로와 로그](#paths-and-logs)를 참고하십시오.
+Windows와 데이터 루트 재정의는 [경로와 로그](#경로와-로그)를 참고하십시오.
 `config --show`의 경로 제목은 항상 데이터 루트 기본값을 보여 주므로 커스텀
 `OCTOMIND_CONFIG_PATH`를 확인해 주지 않습니다. 커스텀 선택을 확인하려면 아래처럼 검증할 때 경로를 명시하십시오.
 
@@ -220,7 +220,7 @@ MCP 계층을 확인합니다.
 /mcp validate
 ```
 
-시작/핸드셰이크 오류에는 세션을 재시작하기 전에 [디버그 로깅](#debug-mode)을 켜십시오.
+시작/핸드셰이크 오류에는 세션을 재시작하기 전에 [디버그 로깅](#디버그-모드)을 켜십시오.
 
 stdio 서버는 명령이 PATH에 있는지 확인합니다(자신의 서버 바이너리로 바꾸십시오).
 

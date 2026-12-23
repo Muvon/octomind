@@ -22,7 +22,7 @@ octomind server -p 8080
 octomind server -p 8080 --allow-origin http://localhost:3000
 ```
 
-originごとに`--allow-origin`を1回指定します。省略できない理由は[ブラウザのorigin](../integration/01-websocket-server.ja.md#browser-origins)を参照してください。
+originごとに`--allow-origin`を1回指定します。省略できない理由は[ブラウザのorigin](../integration/01-websocket-server.ja.md#ブラウザのorigin)を参照してください。
 
 `https://ai.yourcompany.com`を同じホストで提供する本番プロキシでは、バックエンドはloopbackのままにします：
 
@@ -171,7 +171,7 @@ OCTOMIND_MEDIA_ROOT="$HOME/.octomind-media" \
 }
 ```
 
-IDはASCIIの英数字ちょうど24文字で、`ID.extension`という名前の、シンボリックリンクでない通常ファイル1つだけに一致する必要があります。画像にはモデルの視覚対応、動画には動画対応が必要です。音声の参照は読めるかを確認しますが、モデルには転送しません。ペイロードの詳細は[添付の取り決め](../integration/01-websocket-server.ja.md#client-to-server)を参照してください。
+IDはASCIIの英数字ちょうど24文字で、`ID.extension`という名前の、シンボリックリンクでない通常ファイル1つだけに一致する必要があります。画像にはモデルの視覚対応、動画には動画対応が必要です。音声の参照は読めるかを確認しますが、モデルには転送しません。ペイロードの詳細は[添付の取り決め](../integration/01-websocket-server.ja.md#クライアントからサーバーへ)を参照してください。
 
 ## 複数のセッションを扱う
 

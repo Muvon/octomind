@@ -437,7 +437,7 @@ de forma assíncrona sobre a transcrição de antes da compressão; a lista de a
 
 ## Instruções de projeto
 
-Veja [Configuração](03-configuration.pt-br.md#project-instructions-and-template-variables) para o carregador de `AGENTS.md` e um
+Veja [Configuração](03-configuration.pt-br.md#instruções-de-projeto-e-variáveis-de-template) para o carregador de `AGENTS.md` e um
 exemplo de instruções de projeto.
 
 ## Conectar um cliente ACP ou WebSocket

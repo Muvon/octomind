@@ -45,7 +45,7 @@ octomind server --host 127.0.0.1 --port 8080 --sandbox
 | `OCTOMIND_SERVER_TOKEN` | 共用密鑰，每次握手都必須以 `Authorization: Bearer <token>` 提供它；沒有設定時不做任何認證。它只能透過環境變數設定，因此永遠不會出現在 `ps` 的輸出裡 |
 | `OCTOMIND_MEDIA_ROOT` | `message` 附件的讀取位置（預設 `/home/octo/.octomind/media`） |
 
-在 Unix 上，請先確認執行中的行程是 Octomind 0.80.2 或更新版本，因為舊版本收到 SIGHUP 時可能會直接結束。儲存設定檔之後，再對伺服器行程送出 `kill -HUP <pid>`。現有連線會保持開啟，進行中的回合沿用原本的設定，新的工作階段和之後的回合則使用通過檢查的新設定。監聽位址、允許的來源和連線權杖仍然需要重新啟動伺服器才會生效。詳見[重新載入設定](../usage/03-configuration.zh-tw.md#reload-a-running-process-unix)。
+在 Unix 上，請先確認執行中的行程是 Octomind 0.80.2 或更新版本，因為舊版本收到 SIGHUP 時可能會直接結束。儲存設定檔之後，再對伺服器行程送出 `kill -HUP <pid>`。現有連線會保持開啟，進行中的回合沿用原本的設定，新的工作階段和之後的回合則使用通過檢查的新設定。監聽位址、允許的來源和連線權杖仍然需要重新啟動伺服器才會生效。詳見[重新載入設定](../usage/03-configuration.zh-tw.md#重新載入執行中的行程unix)。
 
 ## 認證
 
@@ -133,11 +133,11 @@ log_level = "debug"
 
 `role` 是選填欄位，可以填代理標籤或角色名稱；由這次綁定**建立**的工作階段會使用它，而不是伺服器的角色。這個標籤只為該工作階段解析（並啟動它的 MCP 伺服器），之後就固定在該工作階段上，往後續接時仍然沿用。續接既有工作階段時，不論綁定內容怎麼寫，它都保留原本使用的角色；如果要切換，請使用 `role` 指令。如果角色無法解析，伺服器會回傳 `error`，而且不會建立任何東西。
 
-`resume` 是選填欄位，格式是 `{"stream": "<id>", "after": <stream_seq>}`，供原本正在讀取這個工作階段輸出、後來斷線的用戶端使用。請參閱[串流位置與續接](#stream-position-and-resume)。
+`resume` 是選填欄位，格式是 `{"stream": "<id>", "after": <stream_seq>}`，供原本正在讀取這個工作階段輸出、後來斷線的用戶端使用。請參閱[串流位置與續接](#串流位置與續接)。
 
 `capabilities` 是選填欄位，用來告訴伺服器這個用戶端實作了哪些功能。每次綁定都要送出。
 
-- `elicitation_v1`：用戶端會回答 MCP 伺服器提出的問題（見下面的 [MCP 詢問](#mcp-elicitation)）。如果沒有宣告它，工作階段會拒絕這些問題。回答問題的資格屬於目前擁有工作階段輸出的連線。
+- `elicitation_v1`：用戶端會回答 MCP 伺服器提出的問題（見下面的 [MCP 詢問](#mcp-詢問)）。如果沒有宣告它，工作階段會拒絕這些問題。回答問題的資格屬於目前擁有工作階段輸出的連線。
 - `commands_v1`：這次綁定的確認訊息會在 `commands` 中列出工作階段可以執行的斜線指令（說明見下文）。
 
 帶有 `resume` 的綁定會接手工作階段的輸出：從此之後，工作階段產生的每個框架都會送到這個連線，包括由另一個連線啟動的回合中尚未送出的部分。不帶 `resume` 的綁定，只有在沒有任何存活的連線擁有輸出時（原擁有者已斷線）才會接手；否則輸出仍留在原處，直到這個連線送出 `message` 或 `command`，此後它就讀取自己啟動的那一回合。
@@ -156,7 +156,7 @@ log_level = "debug"
 {"type": "close", "request_id": "req-006", "session_id": "my-session"}
 ```
 
-**詢問回應**：回答 MCP 伺服器提出的問題（見 [MCP 詢問](#mcp-elicitation)）：
+**詢問回應**：回答 MCP 伺服器提出的問題（見 [MCP 詢問](#mcp-詢問)）：
 
 ```json
 {"type": "elicitation_response", "request_id": "req-007", "session_id": "my-session", "id": "e1", "result": {"action": "accept", "content": {"size": "L"}}}
@@ -231,7 +231,7 @@ OCTOMIND_MEDIA_ROOT="$HOME/.octomind-media" octomind server
 {"type":"command","session_id":"my-session","command":"done","args":["Summarize the remaining work"]}
 ```
 
-**觀察**：讓這個連線成為伺服器上所有工作階段的唯讀觀察者（見[觀察者連線](#observer-connections)）：
+**觀察**：讓這個連線成為伺服器上所有工作階段的唯讀觀察者（見[觀察者連線](#觀察者連線)）：
 
 ```json
 {"type": "observe", "sessions": [{"session_id": "my-session", "stream": "3f9a0c6e2b7d41e8a5c09d6f1b2e7a34", "after": 41}]}
@@ -255,7 +255,7 @@ OCTOMIND_MEDIA_ROOT="$HOME/.octomind-media" octomind server
 
 送出下一個請求之前，請先等上一個請求完成。AI 回合一律以 `cost` 結束，即使它失敗（此時會先送出 `error` 框架）或被停止也一樣；指令則以帶有 `data` 的 `status` 或以 `error` 結束。帶引數的 `done` 會先送出指令狀態，之後才開始後續的 AI 回合，所以你還要等那一回合的 `cost`。如果 `message` 在回合開始前就被拒絕（工作階段不存在或忙碌中、附件無法讀取），只會收到帶有它 `request_id` 的 `error`，不會有費用框架。如果要同時處理不同的工作階段，請使用不同的連線。
 
-回合不會依附於啟動它的連線。即使該用戶端斷線，回合仍會繼續執行，它產生的框架會保留到工作階段下一次綁定時（見[串流位置與續接](#stream-position-and-resume)）；在回合結束之前，送給該工作階段的其他框架都會收到忙碌錯誤。同一時間只有一個連線擁有工作階段的輸出，也就是送出啟動目前回合的 `message` 或 `command` 的那個連線，除非之後有另一個綁定接手（見上面的 `resume`）。背景回合（排程、委派結果）的輸出會串流給這個擁有者；如果沒有任何連線擁有輸出，伺服器就只把它保留下來。
+回合不會依附於啟動它的連線。即使該用戶端斷線，回合仍會繼續執行，它產生的框架會保留到工作階段下一次綁定時（見[串流位置與續接](#串流位置與續接)）；在回合結束之前，送給該工作階段的其他框架都會收到忙碌錯誤。同一時間只有一個連線擁有工作階段的輸出，也就是送出啟動目前回合的 `message` 或 `command` 的那個連線，除非之後有另一個綁定接手（見上面的 `resume`）。背景回合（排程、委派結果）的輸出會串流給這個擁有者；如果沒有任何連線擁有輸出，伺服器就只把它保留下來。
 
 ### 伺服器到用戶端
 
@@ -281,7 +281,7 @@ OCTOMIND_MEDIA_ROOT="$HOME/.octomind-media" octomind server
 - `stream_resume_v1`：工作階段的輸出帶有 `stream_seq`，而且綁定時可以使用 `resume`（說明見下文）。
 - `elicitation_v1`：MCP 伺服器可以在工具呼叫進行中向使用者索取輸入（說明見下文）。用戶端要在 `session` 綁定中列出 `"capabilities": ["elicitation_v1"]` 才會啟用；沒有列出時，工作階段會拒絕所有詢問。
 - `commands_v1`：在 `session` 綁定中列出它的用戶端，會在該次綁定的 ack 收到 `commands`，也就是工作階段可以執行的斜線指令清單。清單依照 `/help` 的順序排列，每一項的格式是 `{"name", "description", "hint"?}`。`name` 開頭不含 `/`，正是 `command` 框架要帶的值（自訂指令以 `run <name>` 列出）。`hint` 說明引數的格式，例如 `[provider:model]`，只有當指令不接受任何引數時才省略。只作用於 CLI 自身終端機的指令（`copy`、`reply`、`clear`、`new`、`image`、`video`、`analyze`、`exit`）不會列入。清單內容取決於工作階段所使用的設定，因此請在每次綁定的 ack 中重新讀取。沒有宣告這項能力時，ack 就不會有 `commands`。
-- `observe_v1`：伺服器接受 `observe` 框架，並把該連線變成唯讀觀察者（見[觀察者連線](#observer-connections)）。這項能力也會列在 `observing` 框架中。
+- `observe_v1`：伺服器接受 `observe` 框架，並把該連線變成唯讀觀察者（見[觀察者連線](#觀察者連線)）。這項能力也會列在 `observing` 框架中。
 
 ```json
 {"type":"ack","message_type":"session","session_id":"my-session","status":"received","capabilities":["…","commands_v1"],"commands":[{"name":"help","description":"Show this help message"},{"name":"model","description":"View or change current AI model","hint":"[provider:model]"}],"stream":"3f9a0c6e2b7d41e8a5c09d6f1b2e7a34","stream_seq":0}
@@ -313,7 +313,7 @@ OCTOMIND_MEDIA_ROOT="$HOME/.octomind-media" octomind server
 
 成功的 AI 回合會以一連串框架的**串流**送達：零個或多個 `thinking`、`tool_use`、`tool_result` 和 `assistant` 框架，最後以一個 `cost` 框架收尾，表示回合結束。
 
-在 `code` 呼叫（程式模式，見 [MCP 工具](../usage/07-mcp-tools.zh-tw.md#calling-external-tools-from-scripts-code-tool)）之後，它的腳本每呼叫一次工具，就會跟著送出一個 `tool_use` 框架和一個 `tool_result` 框架，分別在該次呼叫開始和結束時送出。它們的 `tool_id` 格式是 `<code tool_id>:<n>`，其中 `n` 依照腳本啟動呼叫的順序編號。
+在 `code` 呼叫（程式模式，見 [MCP 工具](../usage/07-mcp-tools.zh-tw.md#從腳本呼叫外部工具code-工具)）之後，它的腳本每呼叫一次工具，就會跟著送出一個 `tool_use` 框架和一個 `tool_result` 框架，分別在該次呼叫開始和結束時送出。它們的 `tool_id` 格式是 `<code tool_id>:<n>`，其中 `n` 依照腳本啟動呼叫的順序編號。
 
 **助理回應：**
 
@@ -517,7 +517,7 @@ OCTOMIND_MEDIA_ROOT="$HOME/.octomind-media" octomind server
 
 `source_kind` 是下列之一：`schedule`、`monitor`、`background_agent`、`background_job`、`tap_run`、`skill`、`skill_validator`、`inject`、`webhook`、`guardrail_hook`、`guardrail_validator`。
 
-工作階段載入之後（不論是透過綁定，還是因為對磁碟上的工作階段送出 `message` 或 `command`），伺服器會為它執行一個背景監控器，直到工作階段卸載（`close`、`/exit`）為止。監控器負責監看工作階段收件匣（排程、背景代理、webhook、委派結果）。這些來源會在**沒有任何使用者提示詞的情況下非同步觸發**，先產生 `injected` 框架，接著是一般的 `thinking`／`tool_use`／`tool_result`／`assistant`／`cost` 串流。監控器屬於工作階段，而不是某個連線：即使所有用戶端都已斷線，定時或閒置排程，以及這之後才送達的委派結果仍然會執行，它們的框架會進入工作階段的串流。之後以 `resume` 綁定的用戶端可以讀到這些框架；[觀察者](#observer-connections)則會即時收到。用戶端應該隨時準備處理伺服器送來的框架，而不只是在直接回應 `message` 的時候。
+工作階段載入之後（不論是透過綁定，還是因為對磁碟上的工作階段送出 `message` 或 `command`），伺服器會為它執行一個背景監控器，直到工作階段卸載（`close`、`/exit`）為止。監控器負責監看工作階段收件匣（排程、背景代理、webhook、委派結果）。這些來源會在**沒有任何使用者提示詞的情況下非同步觸發**，先產生 `injected` 框架，接著是一般的 `thinking`／`tool_use`／`tool_result`／`assistant`／`cost` 串流。監控器屬於工作階段，而不是某個連線：即使所有用戶端都已斷線，定時或閒置排程，以及這之後才送達的委派結果仍然會執行，它們的框架會進入工作階段的串流。之後以 `resume` 綁定的用戶端可以讀到這些框架；[觀察者](#觀察者連線)則會即時收到。用戶端應該隨時準備處理伺服器送來的框架，而不只是在直接回應 `message` 的時候。
 
 #### MCP 詢問
 

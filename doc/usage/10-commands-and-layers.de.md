@@ -11,7 +11,7 @@ Der ausgelieferte Befehl `reduce` komprimiert den Gesprächsverlauf über die lo
 /run reduce
 ```
 
-Unter Unix kannst du die [Konfiguration neu laden](03-configuration.de.md#reload-a-running-process-unix), um Befehle zu laden, die auf vorhandene
+Unter Unix kannst du die [Konfiguration neu laden](03-configuration.de.md#einen-laufenden-prozess-neu-laden-unix), um Befehle zu laden, die auf vorhandene
 Rollen zielen. Fügt die Änderung einen `[[roles]]`-Eintrag hinzu, etwa `analysis` unten, wird das ganze Neuladen abgelehnt; starte Octomind
 stattdessen neu. Ein frischer Start sieht so aus:
 
@@ -37,7 +37,7 @@ Befehle laufen mit `/run <name> [input]` und werden über ACP (Agent Client Prot
 
 Ein als `octomind acp <role>` geschriebener Befehl läuft im Prozess der Sitzung, es wird also nichts gestartet. Jedes andere Programm wird als
 Kindprozess gestartet und muss ACP über stdio sprechen. Die Fälle, in denen `octomind acp` trotzdem einen eigenen Prozess bekommt, stehen unter
-[Delegation an Agenten](../integration/02-acp-protocol.de.md#agent-delegation).
+[Delegation an Agenten](../integration/02-acp-protocol.de.md#delegation-an-agenten).
 
 ### Konfiguration
 

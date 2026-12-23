@@ -36,7 +36,7 @@ OCTOMIND_DATA_DIR="$PWD/.octomind-data" octomind config --show
 ```
 
 파일 병합과 재정의는 [설정](usage/03-configuration.ko.md)을, 직접 제공업체 자격 증명을 넣으려면 [AI
-제공업체](usage/04-providers.ko.md#bring-your-own-keys)를 참고하십시오.
+제공업체](usage/04-providers.ko.md#자신의-키-사용)를 참고하십시오.
 
 ## 운영
 

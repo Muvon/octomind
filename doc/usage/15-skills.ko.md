@@ -53,9 +53,9 @@ octomind run developer
 Octomind는 처음 시작할 때 `~/.config/agents/skills/`의 스킬을 `~/.agents/skills/`로 옮기며, 같은 이름이 이미 있는 스킬은
 이전 폴더에 남기고 충돌을 로그합니다.
 
-에이전트의 전문성은 새 에이전트가 아니라 스킬이며 변형은 예외입니다([스킬 또는 변형](../integration/04-tap-system.ko.md#skill-or-variant) 참고).
+에이전트의 전문성은 새 에이전트가 아니라 스킬이며 변형은 예외입니다([스킬 또는 변형](../integration/04-tap-system.ko.md#스킬-또는-변형) 참고).
 네임스페이스는 tap의 디렉터리 `agents/<namespace>/`입니다. 기본 에이전트의 태그는 `<namespace>`, 변형은
-`<namespace>:<variant>`입니다. [Tap 시스템](../integration/04-tap-system.ko.md#tap-layout)을 참고하십시오. 수동 목록은 설치한
+`<namespace>:<variant>`입니다. [Tap 시스템](../integration/04-tap-system.ko.md#tap-구성)을 참고하십시오. 수동 목록은 설치한
 모든 에이전트 네임스페이스의 tap 스킬을 보여 줍니다. 현재 네임스페이스 스킬은 단순 이름, 다른 네임스페이스는
 `namespace/name`을 사용하십시오. 네임스페이스 간 로드는 지침만 주입합니다. 스킬의 기능을 활성화하지 않고, 번들 리소스를
 노출하지 않으며, 검증기를 실행하지 않습니다. 작업에 그 도구가 필요하면 소유자를 실행하거나 위임하십시오. 네임스페이스를
@@ -63,7 +63,7 @@ Octomind는 처음 시작할 때 `~/.config/agents/skills/`의 스킬을 `~/.age
 네임스페이스 아래로 옮기고 `domains:`를 제거하십시오.
 
 공용 디렉터리의 스킬 팩은 tap 없이 작동합니다. 플러그인 스킬은 나열과 수동/환경 로드를 지원하지만, 자동 활성화 풀은 현재
-tap, 공용 디렉터리, 생성 바인딩만 검색합니다. [Skills over MCP](07-mcp-tools.ko.md#skill--skill-management-from-taps)는
+tap, 공용 디렉터리, 생성 바인딩만 검색합니다. [Skills over MCP](07-mcp-tools.ko.md#skill--tap의-스킬-관리)는
 `skill` 도구가 별도로 검색하며 로드에 대화형 승인이 필요합니다. tap 네임스페이스 소유권은 로컬, 플러그인, MCP 스킬에
 적용하지 않습니다.
 
@@ -170,7 +170,7 @@ frontmatter 뒤 본문은 위의 완전한 `project-review` 예처럼 지침입�
 ## 선언적 활성화 규칙
 
 SKILL.md frontmatter의 `rules:` 필드는 스킬이 자동 활성화되는 때를 정합니다. 충분한 의도가 있는 새 사용자 메시지마다
-규칙을 인프로세스로(스크립트 생성 없이) 평가합니다(아래 [활성화 게이트](#activation-gating) 참고).
+규칙을 인프로세스로(스크립트 생성 없이) 평가합니다(아래 [활성화 게이트](#활성화-게이트) 참고).
 
 ### 논리
 

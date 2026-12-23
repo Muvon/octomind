@@ -60,7 +60,7 @@ Tab 打开补全选择器（Enter 选中，Esc 关闭）。路径在本地补全
 | `/schedule [SUBCOMMAND]` | 安排将来/重复注入的消息 |
 | `/workflow [NAME [INPUT...]]` | 列出 tap 工作流、显示某个定义（仅名称），或以该行其余内容作为输入运行一个 |
 
-[插件](../usage/14-supervisor.zh-cn.md)注册的命令（例如 Besydr 的 `/learning`）列在此表之后；见[插件命令](#commands-from-plugins)。
+[插件](../usage/14-supervisor.zh-cn.md)注册的命令（例如 Besydr 的 `/learning`）列在此表之后；见[插件命令](#插件命令)。
 
 ## 传输支持
 
@@ -267,7 +267,7 @@ tap 运行带实时或持久化的用量记账。`jobs` 对所有 MCP 服务器�
 /report month
 ```
 
-估计原理和校准方法见[人的时间与精力](../usage/05-sessions.zh-cn.md#human-time-and-energy)。
+估计原理和校准方法见[人的时间与精力](../usage/05-sessions.zh-cn.md#人的时间与精力)。
 
 ### `/usage`
 

@@ -23,7 +23,7 @@ rg --version
 ast-grep --version
 ```
 
-Pour la mise en place des bibliothèques natives des tests, voir [Problèmes de build courants](#common-build-problems).
+Pour la mise en place des bibliothèques natives des tests, voir [Problèmes de build courants](#problèmes-de-build-courants).
 
 ## Compiler
 

@@ -11,7 +11,7 @@
 - **工具权限** — 哪些具体工具可用
 - **模型配置档** — 从 `[model]` 继承的可选 `[roles.model]` 覆盖
 
-> **角色与 tap 智能体。** **角色**是你配置中的普通 `[[roles]]` 条目，按名称引用（如 `helper`）。**tap 智能体**是发布在 tap（智能体注册表）中的现成清单，同样按名称引用（如 `developer`）。如果某个名称在你的配置中没有匹配的角色，就会通过注册表解析：拉取清单并合并到你的配置之上。与 tap 智能体同名的配置角色优先于该 tap 智能体。tap 智能体标签的形式是 `<namespace>`（命名空间的基础智能体，如 `developer`）或 `<namespace>:<variant>`（私有 tap 中的变体，如 `acme:reviewer`；专长应做成技能，见 [技能还是变体](../integration/04-tap-system.zh-cn.md#skill-or-variant)）。详见 [Tap 系统](../integration/04-tap-system.zh-cn.md)。
+> **角色与 tap 智能体。** **角色**是你配置中的普通 `[[roles]]` 条目，按名称引用（如 `helper`）。**tap 智能体**是发布在 tap（智能体注册表）中的现成清单，同样按名称引用（如 `developer`）。如果某个名称在你的配置中没有匹配的角色，就会通过注册表解析：拉取清单并合并到你的配置之上。与 tap 智能体同名的配置角色优先于该 tap 智能体。tap 智能体标签的形式是 `<namespace>`（命名空间的基础智能体，如 `developer`）或 `<namespace>:<variant>`（私有 tap 中的变体，如 `acme:reviewer`；专长应做成技能，见 [技能还是变体](../integration/04-tap-system.zh-cn.md#技能还是变体)）。详见 [Tap 系统](../integration/04-tap-system.zh-cn.md)。
 
 ## 随附配置角色与 tap 智能体
 
@@ -40,7 +40,7 @@ tap 智能体不支持通配选择，必须传入确切的智能体名称。启�
 
 ## 定义自定义角色
 
-在自动生成的 `config.toml` 旁边新建 `roles.toml`，添加下面这个完整的角色条目。要使用带 `name` 字段的 `[[roles]]`，而不是以角色名命名的表。请选一个唯一的普通名称；名称冲突时的处理见 [角色优先级](#role-priority)。
+在自动生成的 `config.toml` 旁边新建 `roles.toml`，添加下面这个完整的角色条目。要使用带 `name` 字段的 `[[roles]]`，而不是以角色名命名的表。请选一个唯一的普通名称；名称冲突时的处理见 [角色优先级](#角色优先级)。
 
 ```toml
 [[roles]]
@@ -68,7 +68,7 @@ octomind run helper
 | 字段 | 类型 | 必填 | 说明 |
 |-------|------|----------|-------------|
 | `name` | string | 是 | 角色标识 |
-| `system` | string | 是 | 系统提示词（支持[模板变量](../reference/04-environment-variables.zh-cn.md#template-variables)） |
+| `system` | string | 是 | 系统提示词（支持[模板变量](../reference/04-environment-variables.zh-cn.md#模板变量)） |
 | `welcome` | string | 是 | 会话开始时的欢迎消息 |
 | `model` | table | 否 | 部分模型配置档；省略字段从 `[model]` 继承 |
 | `mcp` | table | 否 | 如果提供该表，须同时包含 `server_refs` 和 `allowed_tools`；如果没有该表，两者一开始都为空 |
@@ -115,7 +115,7 @@ allowed_tools = [
 ]
 ```
 
-四个内置服务器及其工具组见 [配置](03-configuration.zh-cn.md#mcp-servers)。
+四个内置服务器及其工具组见 [配置](03-configuration.zh-cn.md#mcp-服务器)。
 
 默认服务器注册表没有声明 `filesystem`。使用下面的示例之前，你需要通过外部 MCP 配置或 tap 能力来提供它。工具名称由该外部服务器的 schema 决定，因此在选择过滤器之前请先查看：
 
@@ -186,7 +186,7 @@ octomind run developer
 
 ## 示例角色
 
-把这些条目添加到 `roles.toml`。它们假定你已经注册了一个提供 `view` 和 `text_edit` 的 `filesystem` 服务器；请按[外部服务器设置](03-configuration.zh-cn.md#mcp-servers)的说明，用这个服务器名称和你安装的可执行文件进行配置。这些示例演示的是服务器授权，并不构成完整的沙箱。
+把这些条目添加到 `roles.toml`。它们假定你已经注册了一个提供 `view` 和 `text_edit` 的 `filesystem` 服务器；请按[外部服务器设置](03-configuration.zh-cn.md#mcp-服务器)的说明，用这个服务器名称和你安装的可执行文件进行配置。这些示例演示的是服务器授权，并不构成完整的沙箱。
 
 ### 完全开发者访问
 

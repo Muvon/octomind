@@ -50,7 +50,7 @@ Datei nach dem Speichern ausführbar. `command` und `script` sind Pfade zu ausf�
 | `[[validator]]` | Zugende | Skript nach der letzten Nachricht des Assistant ausführen | Exit ungleich null → in `<validation>` verpacktes stdout in die Sitzungs-Inbox |
 
 Alle vier stehen in derselben Datei. Nichts ist Pflicht; ohne Datei gibt es keine selbst verfassten Regeln. Ein Plugin kann für eine Sitzung weitere
-registrieren; Octomind hängt sie hinter die eigenen (siehe [Häufige Fragen](#common-questions)).
+registrieren; Octomind hängt sie hinter die eigenen (siehe [Häufige Fragen](#häufige-fragen)).
 
 **Wer stoppen und wer nur anstupsen kann:** nur `[[pipe]]` und `[[guard]]` können *blockieren* — eine Pipe stoppt die Nachricht, bevor das Modell sie
 sieht, ein Guard stoppt einen Tool-Aufruf vor dem Lauf. `[[hook]]` und `[[validator]]` können nur *anstupsen*: ihr Feedback macht das Tool-Ergebnis

@@ -29,9 +29,9 @@ Wachsen Sitzungen, steigen die Token-Kosten, und die Kontextfenster füllen sich
 Zwei verwandte Sicherheitsnetze liegen über der adaptiven Engine:
 
 - **Die Kontextobergrenze** — der niedrigere Wert aus `max_session_tokens_threshold` (Wurzelkonfiguration, Standard `300000`) und dem nutzbaren Fenster des
-  Sitzungsmodells; das Erreichen ihres Sicherheitsabstands fordert eine erzwungene Komprimierung an (siehe [Die harte Obergrenze](#the-hard-ceiling)).
+  Sitzungsmodells; das Erreichen ihres Sicherheitsabstands fordert eine erzwungene Komprimierung an (siehe [Die harte Obergrenze](#die-harte-obergrenze)).
 - **Cache-Keepalive** — ein optionales Teilsystem, das den Prompt-Cache im Leerlauf warm hält (siehe
-  [Cache-Keepalive](#configure-cache-keepalive)).
+  [Cache-Keepalive](#cache-keepalive-konfigurieren)).
 
 ## Konfiguration
 
@@ -219,7 +219,7 @@ verweigert. Die Wirkung: eine heiße Sitzung (hohes Wachstum, lange vorhergesagt
 auslaufende Sitzung kann eine sanftere Komprimierung bekommen.
 
 (Das erzwungene `/done` überspringt den Regler und nutzt das sanfteste feste 2,0x — es ist eine Aufgabengrenze, also gibt es keine Sitzungsdynamik
-auf die nächste Aufgabe zu projizieren; siehe [Erzwungene und automatische Komprimierung im Vergleich](#forced-vs-automatic-compression).)
+auf die nächste Aufgabe zu projizieren; siehe [Erzwungene und automatische Komprimierung im Vergleich](#erzwungene-und-automatische-komprimierung-im-vergleich).)
 
 ### Die harte Obergrenze
 
@@ -282,7 +282,7 @@ Bereich verwirft sie). Es läuft immer nur eine Komprimierung.
 - **Zugende**: eine fertige Komprimierung wird vor dem Speichern der Sitzung angewendet — nur Ersetzen, nie automatisches Fortsetzen. Eine noch laufende
   bleibt geparkt und wird in der nächsten Runde eingesammelt; das Zugende wartet nie auf sie.
 - **Abstand zur Obergrenze**: auf eine offene Komprimierung wird gewartet und ihr Ergebnis ohne Veto angewendet; ohne offene läuft der Auslöser inline und
-  erzwungen (siehe [Die harte Obergrenze](#the-hard-ceiling)).
+  erzwungen (siehe [Die harte Obergrenze](#die-harte-obergrenze)).
 - **Fehler-Abkühlzeit**: eine gescheiterte, abgebrochene oder verworfene Komprimierung hält unerzwungene Versuche für eine Reichweite von Aufrufen zurück
   (5, 10, 20… auf der Leiter), statt in der nächsten Runde zu wiederholen. Ein langsames oder kaputtes Komprimierungsmodell bekommt also einen
   Versuch je Reichweite, nie einen je Aufruf.

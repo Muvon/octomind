@@ -71,7 +71,7 @@ pub fn get_all_functions() -> Vec<McpFunction> {
 }
 ```
 
-如果函式清單會隨設定而不同，就像[依設定決定的函式](#config-dependent-functions)所示，直接接收 `&Config`。
+如果函式清單會隨設定而不同，就像[依設定決定的函式](#依設定決定的函式)所示，直接接收 `&Config`。
 
 ### 3. 註冊清單、呼叫分派和工具對應表
 

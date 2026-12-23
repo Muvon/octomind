@@ -12,7 +12,7 @@ Jede Sitzung läuft mit einer Rolle. Die Rolle bestimmt:
 - **Tool-Berechtigungen** — welche konkreten Tools nutzbar sind
 - **Modellprofil** — optionale `[roles.model]`-Überschreibungen, die von `[model]` erben
 
-> **Rolle gegen Tap-Agent.** Eine **Rolle** ist ein schlichter `[[roles]]`-Eintrag deiner Konfiguration, angesprochen über seinen Namen (z. B. `helper`). Ein **Tap-Agent** ist ein fertiges, in einem Tap (Registry von Agenten) veröffentlichtes Manifest, angesprochen über seinen Namen (z. B. `developer`). Ein Name ohne passende Rolle in deiner Konfiguration wird über die Registry aufgelöst: das Manifest wird geholt und über deine Konfiguration gelegt. Eine gleichnamige Rolle deiner Konfiguration hat Vorrang. Ein Tag eines Tap-Agenten ist `<namespace>` (Basis-Agent eines Namensraums, etwa `developer`) oder `<namespace>:<variant>` (Variante eines privaten Taps, etwa `acme:reviewer`; ein Spezialgebiet ist ein Skill, siehe [Skill oder Variante](../integration/04-tap-system.de.md#skill-or-variant)). Details unter [Tap-System](../integration/04-tap-system.de.md).
+> **Rolle gegen Tap-Agent.** Eine **Rolle** ist ein schlichter `[[roles]]`-Eintrag deiner Konfiguration, angesprochen über seinen Namen (z. B. `helper`). Ein **Tap-Agent** ist ein fertiges, in einem Tap (Registry von Agenten) veröffentlichtes Manifest, angesprochen über seinen Namen (z. B. `developer`). Ein Name ohne passende Rolle in deiner Konfiguration wird über die Registry aufgelöst: das Manifest wird geholt und über deine Konfiguration gelegt. Eine gleichnamige Rolle deiner Konfiguration hat Vorrang. Ein Tag eines Tap-Agenten ist `<namespace>` (Basis-Agent eines Namensraums, etwa `developer`) oder `<namespace>:<variant>` (Variante eines privaten Taps, etwa `acme:reviewer`; ein Spezialgebiet ist ein Skill, siehe [Skill oder Variante](../integration/04-tap-system.de.md#skill-oder-variante)). Details unter [Tap-System](../integration/04-tap-system.de.md).
 
 ## Ausgelieferte Konfigurationsrollen und Tap-Agenten
 
@@ -43,7 +43,7 @@ Tap-Agenten lassen sich nicht per Platzhalter auswählen: übergib den exakten N
 ## Eigene Rollen definieren
 
 Füge diesen vollständigen Rolleneintrag in `roles.toml` neben der erzeugten `config.toml` ein. Nutze `[[roles]]` mit einem `name`, keine nach der
-Rolle benannte Tabelle. Wähle einen eindeutigen schlichten Namen; zu Kollisionen siehe [Vorrang von Rollen](#role-priority).
+Rolle benannte Tabelle. Wähle einen eindeutigen schlichten Namen; zu Kollisionen siehe [Vorrang von Rollen](#vorrang-von-rollen).
 
 ```toml
 [[roles]]
@@ -71,7 +71,7 @@ octomind run helper
 | Feld | Typ | Erforderlich | Beschreibung |
 |-------|------|----------|-------------|
 | `name` | string | ja | Rollenkennung |
-| `system` | string | ja | System-Prompt (unterstützt [Vorlagenvariablen](../reference/04-environment-variables.de.md#template-variables)) |
+| `system` | string | ja | System-Prompt (unterstützt [Vorlagenvariablen](../reference/04-environment-variables.de.md#vorlagenvariablen)) |
 | `welcome` | string | ja | Willkommensnachricht beim Sitzungsstart |
 | `model` | table | nein | Teilweises Modellprofil; weggelassene Felder erben von `[model]` |
 | `mcp` | table | nein | Wenn vorhanden, `server_refs` und `allowed_tools` angeben; fehlt sie, sind beide leer |
@@ -121,7 +121,7 @@ allowed_tools = [
 ]
 ```
 
-Die vier eingebauten Server und ihre Tool-Gruppen stehen unter [Konfiguration](03-configuration.de.md#mcp-servers).
+Die vier eingebauten Server und ihre Tool-Gruppen stehen unter [Konfiguration](03-configuration.de.md#mcp-server).
 
 `filesystem` ist nicht in der Standard-Registry deklariert. Liefere es über deine externe MCP-Konfiguration oder eine Tap-Fähigkeit, bevor du die
 Beispiele unten nutzt. Die Tool-Namen gehören zum Schema dieses externen Servers; sieh sie dir an, bevor du filterst:
@@ -199,7 +199,7 @@ octomind run developer
 ## Beispielrollen
 
 Füge diese Einträge in `roles.toml` ein. Sie setzen voraus, dass du einen Server `filesystem` mit `view` und `text_edit` registriert hast; nutze die
-[Einrichtung externer Server](03-configuration.de.md#mcp-servers) mit diesem Servernamen und deinem installierten Programm. Sie zeigen Server-Freigaben,
+[Einrichtung externer Server](03-configuration.de.md#mcp-server) mit diesem Servernamen und deinem installierten Programm. Sie zeigen Server-Freigaben,
 keine vollständige Sandbox.
 
 ### Voller Entwicklerzugriff

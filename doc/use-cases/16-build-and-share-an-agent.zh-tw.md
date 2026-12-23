@@ -175,7 +175,7 @@ printf '%s\n' 'Review: Harbor Reports changes a CSV column name. No rollout or r
 2. 它是否需要基本代理以外的工具？那就寫一個技能，用 frontmatter 中的 `capabilities:` 把工具帶進來。
 3. 它是否需要自己的系統提示詞和身分、自己的能力組合（工具較少或不同）、自己的模型，或自己的安全規則？那就寫一個變體。
 
-兩者的目錄配置請參閱 [Tap 系統](../integration/04-tap-system.zh-tw.md#skill-or-variant)。
+兩者的目錄配置請參閱 [Tap 系統](../integration/04-tap-system.zh-tw.md#技能還是變體)。
 
 ## 其他做法
 

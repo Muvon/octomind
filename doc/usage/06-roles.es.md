@@ -15,7 +15,7 @@ Cada sesión se ejecuta con un rol. El rol determina:
 > **Rol frente a agente de tap.** Un **rol** es una entrada simple `[[roles]]` de tu configuración, que se identifica por su nombre (p. ej.
 > `helper`). Un **agente de tap** es un manifiesto listo publicado en un tap (un registro de agentes), que se identifica por su nombre
 > (p. ej. `developer`). Un nombre sin rol coincidente en tu configuración se resuelve a través del registro,
-> obteniendo el manifiesto y fusionándolo encima de tu configuración. Un rol de tu configuración con el mismo nombre que un agente de tap tiene prioridad sobre él. La etiqueta de un agente de tap es `<namespace>` (el agente base de un espacio de nombres, como `developer`) o `<namespace>:<variant>` (una variante de un tap privado, como `acme:reviewer`; una especialidad es una habilidad, ver [Habilidad o variante](../integration/04-tap-system.es.md#skill-or-variant)). Consulta [Sistema de taps](../integration/04-tap-system.es.md) para
+> obteniendo el manifiesto y fusionándolo encima de tu configuración. Un rol de tu configuración con el mismo nombre que un agente de tap tiene prioridad sobre él. La etiqueta de un agente de tap es `<namespace>` (el agente base de un espacio de nombres, como `developer`) o `<namespace>:<variant>` (una variante de un tap privado, como `acme:reviewer`; una especialidad es una habilidad, ver [Habilidad o variante](../integration/04-tap-system.es.md#habilidad-o-variante)). Consulta [Sistema de taps](../integration/04-tap-system.es.md) para
 > los detalles.
 
 ## Roles de la configuración frente a agentes de tap
@@ -47,7 +47,7 @@ Los agentes de tap no son selectores con comodines: pasa un nombre de agente exa
 ## Definir roles propios
 
 Añade esta entrada de rol completa en `roles.toml` junto al `config.toml` generado. Usa `[[roles]]` con un `name`, no una
-tabla con el nombre del rol. Elige un nombre simple único; consulta [Prioridad de roles](#role-priority) para las colisiones.
+tabla con el nombre del rol. Elige un nombre simple único; consulta [Prioridad de roles](#prioridad-de-roles) para las colisiones.
 
 ```toml
 [[roles]]
@@ -76,7 +76,7 @@ octomind run helper
 | Campo | Tipo | Obligatorio | Descripción |
 |-------|------|----------|-------------|
 | `name` | string | sí | Identificador del rol |
-| `system` | string | sí | Prompt de sistema (admite [variables de plantilla](../reference/04-environment-variables.es.md#template-variables)) |
+| `system` | string | sí | Prompt de sistema (admite [variables de plantilla](../reference/04-environment-variables.es.md#variables-de-plantilla)) |
 | `welcome` | string | sí | Mensaje de bienvenida al empezar la sesión |
 | `model` | table | no | Perfil de modelo parcial; lo omitido hereda de `[model]` |
 | `mcp` | table | no | Si está, incluye `server_refs` y `allowed_tools`; si falta, ambos empiezan vacíos |
@@ -130,7 +130,7 @@ allowed_tools = [
 ]
 ```
 
-Consulta [Configuración](03-configuration.es.md#mcp-servers) para los cuatro servidores integrados y sus grupos de herramientas.
+Consulta [Configuración](03-configuration.es.md#servidores-mcp) para los cuatro servidores integrados y sus grupos de herramientas.
 
 `filesystem` no está declarado en el registro de servidores predeterminado. Apórtalo mediante tu configuración MCP externa o una capacidad
 de tap antes de usar los ejemplos de abajo. Los nombres de herramientas pertenecen al esquema de ese servidor externo; inspecciónalos antes de
@@ -214,7 +214,7 @@ octomind run developer
 ## Ejemplos de roles
 
 Añade estas entradas a `roles.toml`. Suponen que registraste un servidor `filesystem` que expone `view` y
-`text_edit`; usa la [configuración de servidor externo](03-configuration.es.md#mcp-servers) con ese nombre de servidor y tu ejecutable
+`text_edit`; usa la [configuración de servidor externo](03-configuration.es.md#servidores-mcp) con ese nombre de servidor y tu ejecutable
 instalado. Muestran concesiones de servidores, no un sandbox completo.
 
 ### Acceso completo de desarrollo

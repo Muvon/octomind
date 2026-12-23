@@ -27,7 +27,7 @@ descoberto automaticamente para scripts de projeto:
 
 | Servidor | Tipo | Descrição |
 |--------|------|-------------|
-| `core` | embutido | Recuperação da memória da sessão (`recall` quando a atenção ou a governança está ativada, `context` em filhos de tap autorizados) e `code` (scripts que chamam ferramentas externas; veja [abaixo](#calling-external-tools-from-scripts-code-tool)) |
+| `core` | embutido | Recuperação da memória da sessão (`recall` quando a atenção ou a governança está ativada, `context` em filhos de tap autorizados) e `code` (scripts que chamam ferramentas externas; veja [abaixo](#chamar-ferramentas-externas-a-partir-de-scripts-ferramenta-code)) |
 | `orchestration` | embutido | Delegação (`tap`), mensagens/chamadas de ferramenta agendadas (`schedule`) e streams de eventos (`monitor`) |
 | `runtime` | embutido | Reconfiguração do harness: registrar servidores MCP, carregar skills, capacidades |
 | `local` | embutido | Ferramentas locais de projeto, scripts com shebang, descobertas automaticamente em `<workdir>/.agents/tools/`. Veja [Ferramentas locais](17-local-tools.pt-br.md). |
@@ -88,7 +88,7 @@ tools = []
 
 Em chamadas de ferramenta, `timeout_seconds` é um prazo de ociosidade, não um limite total de execução: cada notificação de progresso MCP
 o renova. As chamadas ainda têm um teto absoluto de 20 vezes esse valor. Enquanto você responde a uma pergunta do servidor sobre
-a chamada (veja [Perguntas do servidor](#server-questions-elicitation)), os dois prazos ficam suspensos: o de ociosidade recomeça quando
+a chamada (veja [Perguntas do servidor](#perguntas-do-servidor-elicitation)), os dois prazos ficam suspensos: o de ociosidade recomeça quando
 a pergunta se fecha e o teto absoluto se desloca pelo tempo em que ela ficou aberta. Depois de um timeout, a conclusão e os efeitos
 colaterais podem ser desconhecidos, então inspecione o estado antes de tentar de novo; prefira uma operação mais estreita, um fluxo em segundo plano/monitor ou
 uma task MCP para trabalho naturalmente longo.
@@ -248,7 +248,7 @@ Um agente que declara a capacidade `orchestration` também pode iniciar cópias 
 | `create` | Define um especialista privado para a sessão atual e retorna a tag, `<namespace>:<name>`. Um papel base de tap cria no próprio namespace; um papel de configuração local cria no namespace `personal`. Variantes, cópias e execuções somente leitura não podem criar, salvar nem excluir papéis. Criar o mesmo nome de novo na sessão substitui a definição. |
 | `persist` | Salva um papel criado nesta sessão no tap pessoal, sem pedir aprovação (igual a `mcp persist`). Passe a tag que o `create` retornou como `role`. Salvar de novo sobrescreve o anterior. Sessões posteriores encontram o papel salvo: o `run` pode associá-lo e o `role` pode nomeá-lo. É recusado quando outro tap fornece essa tag, quando a tag é um alias ou quando um arquivo que você colocou à mão no tap pessoal tem esse nome. |
 | `unpersist` | Exclui do tap pessoal um papel salvo com `persist`. Passe a tag como `role`. Só papéis do namespace de quem chama podem ser excluídos; arquivos colocados ali à mão são deixados em paz. |
-| `run` | Associa o `prompt` a um agente e o inicia em segundo plano (ou retoma uma execução por `session`, o que reaproveita o papel original sem associação). Com `role`, inicia esse agente sem associação. Retorna `{id, role, title, workdir, message}` na hora e injeta a resposta depois. Se nenhum agente combinar, não inicia nada e retorna um erro listando os mais próximos. Veja [Associação de agentes](#agent-matching). Retomar uma execução que ainda está num turno anterior é rejeitado com erro de ocupado; use `send` para enfileirar um acompanhamento enquanto ela roda. |
+| `run` | Associa o `prompt` a um agente e o inicia em segundo plano (ou retoma uma execução por `session`, o que reaproveita o papel original sem associação). Com `role`, inicia esse agente sem associação. Retorna `{id, role, title, workdir, message}` na hora e injeta a resposta depois. Se nenhum agente combinar, não inicia nada e retorna um erro listando os mais próximos. Veja [Associação de agentes](#associação-de-agentes). Retomar uma execução que ainda está num turno anterior é rejeitado com erro de ocupado; use `send` para enfileirar um acompanhamento enquanto ela roda. |
 | `send` | Enfileira um prompt de usuário para um agente em execução pertencente a esta sessão. Retorna na hora; o filho processa os prompts em ordem nos turnos seguintes, mantendo a conversa e o trabalho atual. Exige `session` e `prompt` não vazios. Execuções terminadas precisam ser retomadas com `run`; workflows não aceitam prompts. Uma fila cheia ou uma execução fechando a entrada retorna erro. |
 | `list` | Mostra toda execução desta sessão: id, papel, workdir, status (`running` / `done` / `failed` / `cancelled`), horário de início. |
 | `stop` | Cancela um papel em execução pelo id. Envia um sinal por watch channel; a execução aborta no próximo ponto de verificação. |
@@ -290,7 +290,7 @@ de ambiente obrigatórias antes de delegar:
 octomind run developer
 ```
 
-As outras ferramentas de orquestração são [`schedule`](#schedule-tool-scheduled-messages-and-tool-calls) e `monitor`. `monitor` roda um
+As outras ferramentas de orquestração são [`schedule`](#ferramenta-schedule-mensagens-e-chamadas-de-ferramenta-agendadas) e `monitor`. `monitor` roda um
 comando de stream de eventos, limita e agrupa as injeções de saída e é inspecionado por `/status monitors`.
 
 Agendamentos (`schedule1-2`), monitores (`monitor2`) e manifestos de skill aprovados (`manifest3`) recebem nomes dentro da
@@ -536,7 +536,7 @@ o possui.
 gatilhos escritos à mão de uma capacidade (correspondência semântica via embedding local, sem LLM no meio). A ativação usa um
 limite de similaridade de 0.68 com margem de abstenção em empate de 0.05 e considera as 3 maiores pontuações de gatilho; o conjunto ativo é
 limitado por uma política de descarte LRU (teto flexível de 4) só quando `mcp.code_mode = false`. Veja [Eficiência de
-tokens](16-token-efficiency.pt-br.md#deterministic-auto-activation) para o algoritmo completo. Em code mode, quando as ferramentas da capacidade
+tokens](16-token-efficiency.pt-br.md#ativação-automática-determinística) para o algoritmo completo. Em code mode, quando as ferramentas da capacidade
 correspondente já podem ser chamadas nos servidores externos configurados do papel, o runtime pula a ativação.
 Chame essas ferramentas num script; um marcador de capacidade inativa não significa que as ferramentas estão indisponíveis.
 
@@ -605,7 +605,7 @@ não há segundo parâmetro para texto.
   o resultado estruturado, tipado a partir desse schema; a lista mostra o tipo depois de `->`. Uma ferramenta que falha lança um
   `Error`, assim como uma que declara um schema de saída mas não retorna resultado estruturado. Uma chamada de uma ferramenta assim
   que o servidor ainda roda em segundo plano lança um erro citando o job, já que ainda não há valor (veja
-  [Chamadas de ferramenta demoradas](#long-running-tool-calls)). `help` lista os campos de um resultado cujo schema os descreve.
+  [Chamadas de ferramenta demoradas](#chamadas-de-ferramenta-demoradas)). `help` lista os campos de um resultado cujo schema os descreve.
 - O valor da última expressão, ou do `return`, é o resultado. `print(...)` acrescenta linhas a ele. Texto é mostrado como
   está, e qualquer outro valor como JSON, com uma exceção: uma lista de textos em que ao menos um ocupa várias linhas (os arquivos que um
   `Promise.all` leu) é mostrada texto a texto, cada um sob uma linha que indica sua posição, como `── 2 of 5 ──`.

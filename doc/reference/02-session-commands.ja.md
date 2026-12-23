@@ -60,7 +60,7 @@ Tabは補完の選択画面を開きます(Enterで選択、Escで閉じる)。�
 | `/schedule [SUBCOMMAND]` | 後の時刻や繰り返しの注入メッセージを予約 |
 | `/workflow [NAME [INPUT...]]` | tapのワークフローを一覧し、定義を表示(名前だけ)するか、残りを入力にして実行 |
 
-[プラグイン](../usage/14-supervisor.ja.md)が登録するコマンド(Besydrの`/learning`など)は、この表の後に列挙します。[プラグインのコマンド](#commands-from-plugins)を参照してください。
+[プラグイン](../usage/14-supervisor.ja.md)が登録するコマンド(Besydrの`/learning`など)は、この表の後に列挙します。[プラグインのコマンド](#プラグインのコマンド)を参照してください。
 
 ## 通信方式の対応
 
@@ -252,7 +252,7 @@ tap実行は、稼働中か保存した使用量の会計を持ちます。`jobs
 /report month
 ```
 
-推定の仕組みと調整は[人の時間と労力](../usage/05-sessions.ja.md#human-time-and-energy)を参照してください。
+推定の仕組みと調整は[人の時間と労力](../usage/05-sessions.ja.md#人の時間と労力)を参照してください。
 
 ### `/usage`
 

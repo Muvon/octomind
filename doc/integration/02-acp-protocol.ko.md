@@ -7,10 +7,10 @@ ACP가 제공하는 것:
 
 - stdio를 통한 JSON-RPC 통신
 - 결과를 스트리밍하는 도구 실행
-- 슬래시 명령 지원(알리는 목록에 있는 명령)과 프로그래밍 방식의 [확장 명령](#extension-commands) 메서드
+- 슬래시 명령 지원(알리는 목록에 있는 명령)과 프로그래밍 방식의 [확장 명령](#확장-명령) 메서드
 - 호스트의 MCP 서버 주입(Stdio/HTTP)
 - 세션 수명 주기 관리
-- `_meta`를 통한 대역 외 [비용/토큰 사용량](#cost-and-token-usage-side-channel) 보고
+- `_meta`를 통한 대역 외 [비용/토큰 사용량](#비용과-토큰-사용량-사이드-채널) 보고
 
 ## ACP 에이전트 시작
 
@@ -48,7 +48,7 @@ RUST_LOG=debug octomind acp --name editor-session 2>acp-startup.log
 Unix에서는 실행 중인 프로세스가 Octomind 0.80.2 이상인지 확인하십시오. 이전 버전은 SIGHUP에 종료될 수 있습니다.
 그런 다음 설정을 저장한 뒤 ACP 프로세스에 `kill -HUP <pid>`를 보냅니다. stdio 연결은 유지되고 진행 중인 작업은
 계속됩니다. 새 세션과 다음 턴은 수락된 변경을 사용합니다. 기존 세션은 [다시
-로드](../usage/03-configuration.ko.md#reload-a-running-process-unix)를 적용할 때 에이전트 thought 업데이트를 받습니다.
+로드](../usage/03-configuration.ko.md#실행-중인-프로세스-다시-로드unix)를 적용할 때 에이전트 thought 업데이트를 받습니다.
 거부된 다시 로드는 ACP 로그에서 확인하십시오.
 
 > ACP 출력은 WebSocket 서버와 같은 내부 `ServerMessage` 파이프라인을 재사용합니다. `ToolCall`/`ToolCallUpdate`
@@ -97,7 +97,7 @@ octomind acp --resume-recent --sandbox
 
 1. **(host)** `octomind acp [TAG]`를 하위 프로세스로 시작합니다.
 2. **(host → agent)** `initialize`: 호스트가 capability를 보내면 에이전트는 `ProtocolVersion::LATEST`, capability,
-  에이전트 신원, `octomind.dev` 확장 표시로 응답합니다([에이전트 기능(capability)](#agent-capabilities) 참고).
+  에이전트 신원, `octomind.dev` 확장 표시로 응답합니다([에이전트 기능(capability)](#에이전트-기능capability) 참고).
 
 3. **(host → agent)** `authenticate`: 프롬프트가 `auth_required`(`-32000`)로 실패할 때만 필요합니다. 세션 모델이
   `octohub:*`이고 `OCTOHUB_API_KEY`가 설정되지 않았으며 `OCTOHUB_API_URL`이 셀프 호스팅 허브를 가리키지 않을 때
@@ -215,7 +215,7 @@ ACP `_meta`를 보존하는 클라이언트는 이 확장을 읽을 수 있습�
 ### 세션 생성: `new_session`과 `load_session`
 
 두 호출 모두 세션을 `websocket` 출력 모드로 실행하고, 클라이언트가 주입한 MCP 서버를 병합하며([MCP 서버
-주입](#mcp-server-injection) 참고), [백그라운드 inbox 모니터](#background-inbox-monitor)를 생성합니다. 세션을 고르는
+주입](#mcp-서버-주입) 참고), [백그라운드 inbox 모니터](#백그라운드-inbox-모니터)를 생성합니다. 세션을 고르는
 방식이 다릅니다.
 
 - **`session/new`** 는 새 세션을 만들며, **첫** 호출에서 일회성 CLI 재정의 `--name` /
@@ -438,14 +438,14 @@ MCP 서버가 도구 호출 중에 사용자에게 입력을 요청하면, Octom
 - **세션 관리**: `loadSession: true` — `session/new`와 `session/load`(세션 ID로 재개)를 모두 지원합니다.
 
 - **프롬프트**: `image: true`(인라인 base64 이미지)와 `embeddedContext: true`(임베디드 텍스트 리소스와 영상.
-  [프롬프트 콘텐츠](#prompt-content) 참고).
+  [프롬프트 콘텐츠](#프롬프트-콘텐츠) 참고).
 
 - **MCP**: `http: true` — 클라이언트가 HTTP MCP 서버를 제공하도록 HTTP 전송을 알립니다. SSE는 지원하지
   **않으며** 그런 서버는 조용히 건너뜁니다.
 
 - **취소**: 진행 중인 프롬프트를 취소할 수 있습니다.
 - **확장 명령**: `_meta["octomind.dev"] = { commands: true }`는 `octomind/command` 확장 메서드 지원을
-  알립니다([확장 명령](#extension-commands) 참고).
+  알립니다([확장 명령](#확장-명령) 참고).
 
 ## 알리는 슬래시 명령
 
@@ -527,7 +527,7 @@ MCP 서버가 도구 호출 중에 사용자에게 입력을 요청하면, Octom
 `project`는 `workdir`의 `octolib::utils::path_to_id` 해시, `workdir`은 세션의 기준 디렉터리,
 `git`은 `workdir` 자체가 git 저장소 루트인지, `shell`은 세션이 그 서버의 `shell` 도구를 호출할 수 있는지,
 `context_epoch`(최신 요청만)는 모델이 제공받은 도구 결과를 잃을 때마다 바뀌는 값입니다. 필드 세부와 서버가 따르는
-규칙은 [MCP 서버 개발](../dev/03-mcp-server-development.ko.md#session-context-for-external-servers)에 있습니다.
+규칙은 [MCP 서버 개발](../dev/03-mcp-server-development.ko.md#외부-서버의-세션-컨텍스트)에 있습니다.
 
 ## 함께 보기
 

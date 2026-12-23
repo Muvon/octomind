@@ -21,7 +21,7 @@ Todos los transportes pasan el rol y un `SessionMode` a `init_session_services` 
 libéralo en `cleanup_session`, no en un solo transporte. El trabajo de sesión que lances también debe entrar en `with_session_id`.
 
 La elicitación de MCP es la excepción: cada transporte fija quién responde según cómo pueda contestar el usuario. La
-CLI interactiva lo vuelve a fijar al cambiar de sesión. Consulta [elicitación MCP](03-mcp-server-development.es.md#elicitation)
+CLI interactiva lo vuelve a fijar al cambiar de sesión. Consulta [elicitación MCP](03-mcp-server-development.es.md#elicitación)
 para la propiedad, el enrutado y la limpieza de quien responde.
 
 La ruta `run` de la CLI posee el escuchador IPC de `octomind send` y los escuchadores de webhooks configurados. ACP y WebSocket

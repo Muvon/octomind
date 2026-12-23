@@ -136,7 +136,7 @@ habilidades usan otra ruta de carga de servidores y recuento de referencias; no 
 de la etiqueta del rol activo sin su `:<variant>` (por ejemplo, `developer` en `developer:acme`). Una capacidad con lista `domains` no vacía solo
 es visible para roles de esos dominios; una lista vacía significa universal. `list` y `discover` omiten en silencio las de fuera
 del dominio, y `enable` **falla en seco** en una (con un error que nombra el rol que habría que ejecutar). Ver [Filtrado por
-dominio](#domain-gating) más abajo.
+dominio](#filtrado-por-dominio) más abajo.
 
 ### Qué hace en realidad «activar»
 
@@ -342,7 +342,7 @@ el mismo paso de desalojo. Desactivar herramientas no desinstala paquetes de dep
   disparadores, descarta puntuaciones en o bajo el suelo de ruido de 0.2 y devuelve hasta 5. `discover` usa solo embeddings: no hay
   respaldo por palabras clave, así que da error si el modelo de embeddings aún se descarga.
 - **Las habilidades pueden traer capacidades.** Las declaradas por habilidades cargan servidores por su propia ruta de recuento, fuera
-  del LRU de ejecución. Ver [Habilidades](15-skills.es.md#capabilities-auto-loading).
+  del LRU de ejecución. Ver [Habilidades](15-skills.es.md#carga-automática-de-capacidades).
 - **Carga forzada en el arranque.** `OCTOMIND_CAPABILITIES=project-read octomind run developer` activa a la fuerza las
   capacidades listadas al empezar la sesión. Cada elemento separado por comas debe ser un nombre de capacidad instalada o una referencia
   cualificada por tap admitida; no hay resolución difusa, por nombre de herramienta ni de proveedor. La activación sigue pasando por las

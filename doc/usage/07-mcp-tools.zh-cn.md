@@ -25,7 +25,7 @@ Octomind 随附三个内置 MCP 服务器（`core`、`orchestration`、`runtime`
 
 | 服务器 | 类型 | 说明 |
 |--------|------|-------------|
-| `core` | builtin | 会话记忆检索（启用 attention 或 governance 时的 `recall`，授权的 tap 子智能体中的 `context`）和 `code`（调用外部工具的脚本；见[下文](#calling-external-tools-from-scripts-code-tool)） |
+| `core` | builtin | 会话记忆检索（启用 attention 或 governance 时的 `recall`，授权的 tap 子智能体中的 `context`）和 `code`（调用外部工具的脚本；见[下文](#从脚本调用外部工具code-工具)） |
 | `orchestration` | builtin | 委派（`tap`）、定时消息/工具调用（`schedule`）和事件流（`monitor`） |
 | `runtime` | builtin | 运行框架重配置：注册 MCP 服务器、加载技能、能力 |
 | `local` | builtin | 从 `<workdir>/.agents/tools/` 自动发现的项目本地 shebang 脚本工具。见[本地工具](17-local-tools.zh-cn.md)。 |
@@ -82,7 +82,7 @@ tools = []
 ```
 
 对工具调用，`timeout_seconds` 是空闲截止时间而不是总运行时限：每个 MCP 进度通知都会重置它。调用仍有 20 倍该值的绝对上限。
-在你回答服务器针对该调用提出的问题期间（见[服务器提问](#server-questions-elicitation)），两个截止时间都暂停：问题关闭时空闲截止时间重新开始，绝对上限按问题开启时长顺延。
+在你回答服务器针对该调用提出的问题期间（见[服务器提问](#服务器提问elicitation)），两个截止时间都暂停：问题关闭时空闲截止时间重新开始，绝对上限按问题开启时长顺延。
 超时后，完成情况和副作用可能未知，重试前先检查状态；对本来就耗时长的工作，优先用范围更窄的操作、后台/monitor 工作流或 MCP 任务。
 
 ### 服务器提问（Elicitation）
@@ -232,7 +232,7 @@ auto_bind = ["developer"]
 | `create` | 为当前会话定义私有专家智能体并返回其标签 `<namespace>:<name>`。基础 tap 角色在自己的命名空间创建；本地配置角色在 `personal` 命名空间创建。变体、副本和只读运行不能创建、保存或删除角色。会话内再次创建同名角色会替换定义。 |
 | `persist` | 把本会话创建的角色保存到个人 tap，不弹确认（同 `mcp persist`）。以 `role` 传 `create` 返回的标签。再次保存覆盖先前的。之后的会话能找到保存的角色：`run` 能匹配它，`role` 能指名它。当另一个 tap 已提供该标签、标签是别名，或你手动放在个人 tap 中的文件同名时被拒绝。 |
 | `unpersist` | 从个人 tap 删除用 `persist` 保存的角色。以 `role` 传其标签。只能删除调用方自己命名空间中的角色；手动放进去的文件不动。 |
-| `run` | 把 `prompt` 匹配到智能体并后台启动（或用 `session` 恢复运行，复用原角色、不再匹配）。带 `role` 时不经匹配直接启动该智能体。立即返回 `{id, role, title, workdir, message}`，回复稍后注入。没有匹配的智能体时什么也不启动，返回列出最接近者的错误。见[智能体匹配](#agent-matching)。恢复仍在执行上一回合的运行会以忙碌错误拒绝；用 `send` 在其运行时排队后续。 |
+| `run` | 把 `prompt` 匹配到智能体并后台启动（或用 `session` 恢复运行，复用原角色、不再匹配）。带 `role` 时不经匹配直接启动该智能体。立即返回 `{id, role, title, workdir, message}`，回复稍后注入。没有匹配的智能体时什么也不启动，返回列出最接近者的错误。见[智能体匹配](#智能体匹配)。恢复仍在执行上一回合的运行会以忙碌错误拒绝；用 `send` 在其运行时排队后续。 |
 | `send` | 为本会话拥有的运行中智能体排队用户提示词。立即返回；子智能体在后续回合按序处理提示词，保留对话和当前工作。要求非空 `session` 和 `prompt`。已结束运行必须用 `run` 恢复；工作流不接受提示词。队列已满或运行正在关闭输入时返回错误。 |
 | `list` | 显示本会话所有运行：id、角色、工作目录、状态（`running` / `done` / `failed` / `cancelled`）、开始时间。 |
 | `stop` | 按 id 取消运行中的角色。发送 watch-channel 信号；运行在下一个检查点中止。 |
@@ -278,7 +278,7 @@ outside what you can do.`
 octomind run developer
 ```
 
-其他编排工具是 [`schedule`](#schedule-tool-scheduled-messages-and-tool-calls) 和 `monitor`。`monitor` 运行事件流命令，
+其他编排工具是 [`schedule`](#schedule-工具定时消息与工具调用) 和 `monitor`。`monitor` 运行事件流命令，
 限量并合并输出注入，用 `/status monitors` 查看。
 
 定时任务（`schedule1-2`）、monitor（`monitor2`）和已批准的技能清单（`manifest3`）在其会话内命名。
@@ -506,7 +506,7 @@ OCTOMIND_SKILLS=code-review octomind run
 
 **自动激活**。当用户消息与能力手写触发短语强匹配时，每次 API 调用前能力也会自动激活（经本地嵌入做语义匹配，环路中没有 LLM）。
 激活使用 0.68 相似度阈值和 0.05 分差阈值（分差小于它视为平手，不做选择），取触发短语得分前 3；仅当 `mcp.code_mode = false` 时活动集合受 LRU 淘汰策略限制（软上限 4）。
-完整算法见 [Token 效率](16-token-efficiency.zh-cn.md#deterministic-auto-activation)。代码模式下，当匹配能力的工具已能在角色已配置的外部服务器上调用时，运行时跳过激活。
+完整算法见 [Token 效率](16-token-efficiency.zh-cn.md#确定性的自动激活)。代码模式下，当匹配能力的工具已能在角色已配置的外部服务器上调用时，运行时跳过激活。
 在脚本中调用这些工具即可；能力标记为未激活并不表示其工具不可用。
 
 **启动时强制**。用 `OCTOMIND_CAPABILITIES` 在启动时强制启用逗号分隔的能力列表。每个值必须是确切的已安装能力目录/名称；
@@ -558,7 +558,7 @@ second line` });
   TypeScript 字面量一样转义。
 - `await server.tool({...})` 解析为工具的文本输出。声明了 MCP `outputSchema` 的工具改为解析为结构化结果，按该 schema 定类型；
   列表在 `->` 后显示类型。工具失败抛 `Error`，声明了输出 schema 却没返回结构化结果也会。服务器仍在后台运行的此类工具调用抛出指明任务的错误，因为还没有值（见
-  [长时间运行的工具调用](#long-running-tool-calls)）。`help` 列出 schema 中有描述的结果字段。
+  [长时间运行的工具调用](#长时间运行的工具调用)）。`help` 列出 schema 中有描述的结果字段。
 - 最后一个表达式或 `return` 的值是结果。`print(...)` 向其添加行。文本原样显示，其他值按 JSON 显示，一个例外：
   文本列表中至少一项跨多行时（`Promise.all` 读取的文件）逐项显示，每项前有指明位置的行，如 `── 2 of 5 ──`。
 - `Promise.all` 同时运行调用。`sleep(ms)` 等待。

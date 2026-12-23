@@ -126,7 +126,7 @@ plugins/
 `agents/` 아래의 각 디렉터리는 **네임스페이스**입니다. 그 `default.toml`은 태그가 `<namespace>`인 네임스페이스의
 **기본 에이전트**입니다. 다른 모든 `<variant>.toml`은 태그가 `<namespace>:<variant>`인 **변형**입니다. 태그
 `<namespace>:default`는 기본 에이전트이며 표준 형식은 `<namespace>`입니다. 네임스페이스에는 `default.toml` 없이
-변형만 있을 수 있습니다. `agents/<namespace>/skills/` 아래 스킬은 그 네임스페이스에 속합니다. [스킬](#skills)을
+변형만 있을 수 있습니다. `agents/<namespace>/skills/` 아래 스킬은 그 네임스페이스에 속합니다. [스킬](#스킬)을
 참고하십시오.
 
 > tap을 다룰 때는 서로 다른 두 파일이 관련됩니다. **디스크의 tap 저장소**(위 트리: `agents/`,
@@ -170,7 +170,7 @@ allowed_tools = ["core:*", "runtime:*", "orchestration:*"]
 
 `octomind run <tag>`는 그 에이전트를 시작합니다. `octomind run developer`는 `agents/developer/default.toml`을,
 `octomind run acme:reviewer`는 비공개 tap의 `agents/acme/reviewer.toml`을 시작합니다. 알 수 없는 변형은 네임스페이스의
-에이전트를 나열하는 오류입니다. 에이전트의 전문 분야는 스킬이고 변형은 예외입니다. [스킬 또는 변형](#skill-or-variant)을
+에이전트를 나열하는 오류입니다. 에이전트의 전문 분야는 스킬이고 변형은 예외입니다. [스킬 또는 변형](#스킬-또는-변형)을
 참고하십시오.
 
 역할이 설정을 관리할 도구(`mcp` / `skill` / `capability`)가 필요하면 `server_refs`에 `"runtime"`을 넣으십시오.
@@ -208,7 +208,7 @@ allowed_tools = ["core:*", "runtime:*", "orchestration:*"]
 스킬은 **tap 전용이 아닙니다**. tap, `<workdir>/.agents/skills/`, `~/.agents/skills/` 순서로 해석합니다(먼저 찾은 것
 우선, 이름으로 중복 제거). 그다음 Agent Plugin 스킬을 찾고, Besydr 같은 플러그인이 생성한 스킬이 뒤따릅니다. 뒤의
 출처는 이름으로 이미 찾은 직접 작성한 스킬을 가릴 수 없습니다. tap 소유 규칙은 이 출처를 바꾸지 않습니다.
-[MCP를 통한 스킬](../usage/07-mcp-tools.ko.md#skill--skill-management-from-taps)은 별개의 메커니즘입니다. `skill` 도구가
+[MCP를 통한 스킬](../usage/07-mcp-tools.ko.md#skill--tap의-스킬-관리)은 별개의 메커니즘입니다. `skill` 도구가
 tap 디렉터리가 아니라 연결된 서버에서 로드합니다.
 
 스킬은 frontmatter에 `capabilities: [...]`를 선언할 수 있습니다. 전체 활성화는 해당 서버를 로드하며, 네임스페이스를
@@ -255,7 +255,7 @@ MCP `skill` 호출은 다음 JSON 인수를 사용합니다. 먼저 스킬을 �
 
 ## 매니페스트 자리표시자
 
-INPUT과 ENV 자리표시자는 [해석 파이프라인](#from-the-cli) 중, 의존성 스크립트와 MCP 초기화 전에 해석합니다. CWD는
+INPUT과 ENV 자리표시자는 [해석 파이프라인](#cli에서) 중, 의존성 스크립트와 MCP 초기화 전에 해석합니다. CWD는
 나중에 프롬프트를 렌더링할 때 해석합니다. 치환하지 않을 리터럴은 중괄호를 두 번 써서
 이스케이프하십시오(`{{{{INPUT:KEY}}}}`).
 
@@ -288,7 +288,7 @@ INPUT과 ENV 자리표시자는 [해석 파이프라인](#from-the-cli) 중, 의
 커뮤니티 tap에서 `# Uses: *`를 가진 에이전트는 `assistant`뿐입니다. `orchestration`이 있는 다른 에이전트는 자기
 업무의 일부를 맡는 에이전트를 나열합니다. tap 체크아웃에서 `grep -H '^# Uses:' agents/*/default.toml`을 실행하면
 현재 인계를 볼 수 있습니다. 다른 에이전트에 도달하지 못하는 에이전트도 `tap`으로 자신의 사본을 시작할 수
-있습니다([세션 안에서](#from-within-a-session--the-tap-orchestration-tool) 참고).
+있습니다([세션 안에서](#세션-안에서--tap-오케스트레이션-도구) 참고).
 
 예를 들어 매니페스트에서 저장한 프로젝트 라벨과 환경 변수의 서비스 URL을 사용합니다.
 
@@ -500,21 +500,21 @@ octomind complete run
 `tap(action="unpersist")`는 삭제합니다. [위임 예제](../use-cases/05-multi-agent-delegation.ko.md)를 참고하십시오.
 
 에이전트를 읽기 전용 세션으로 시작하려면(가드레일 훅 같은 사용자 설정 스크립트는 계속 실행, `/run`과 `/workflow`는
-거부) `--readonly`를 추가하십시오. [읽기 전용 세션](../usage/05-sessions.ko.md#read-only-sessions)을 참고하십시오.
+거부) `--readonly`를 추가하십시오. [읽기 전용 세션](../usage/05-sessions.ko.md#읽기-전용-세션)을 참고하십시오.
 
 이름이 tap 에이전트로 해석되면 Octomind는 전체 해석 파이프라인을 실행합니다.
 
 1. tap에서 일치하는 에이전트 매니페스트를 **가져옵니다**(먼저 찾은 것 우선, 로컬 캐시. [매니페스트
-  캐싱](#manifest-caching) 참고)
+  캐싱](#매니페스트-캐싱) 참고)
 
 2. **기능 확장** — 매니페스트에 선언한 `capabilities = [...]`를 해석해 병합합니다([기능
-  참조](#referencing-capabilities) 참고). 연결 설정이 되지 않았거나 빈 `{{ENV:KEY}}`를 참조하는 기능은 의존성·서버와
+  참조](#기능-참조) 참고). 연결 설정이 되지 않았거나 빈 `{{ENV:KEY}}`를 참조하는 기능은 의존성·서버와
   함께 건너뜁니다. 자동 활성화에 적용하는 것과 같은 게이트이므로, 에이전트는 키를 묻는 대신 그 도구 없이 시작합니다.
 
 3. **자리표시자 해석** — `{{INPUT:KEY}}`(한 번 묻고 캐시)와 `{{ENV:KEY}}`(명시적 빈 문자열을 포함한 환경 값, 또는
-  `.env` 프롬프트 대체)를 치환합니다([매니페스트 자리표시자](#manifest-placeholders) 참고)
+  `.env` 프롬프트 대체)를 치환합니다([매니페스트 자리표시자](#매니페스트-자리표시자) 참고)
 
-4. **의존성 스크립트 실행** — `[deps] require = [...]` 스크립트를 MCP 초기화 전에 실행합니다([의존성](#dependencies-deps)
+4. **의존성 스크립트 실행** — `[deps] require = [...]` 스크립트를 MCP 초기화 전에 실행합니다([의존성](#의존성deps)
   참고)
 
 5. 태그를 역할 이름으로 **주입**합니다(에이전트 이름이 역할의 `name`이 됨)
@@ -578,13 +578,13 @@ octomind complete run
 `tap-my-agents-red-door`). 두 실행은 같은 단어 쌍을 받지 않으며 이웃한 실행은 어느 단어도 공유하지 않습니다. 그 ID로
 실행을 `stop`하거나 재개하십시오(이후 `run`의 `session`으로 다시 전달).
 
-`role` 없이 `run`은 [브리프를 매칭](../usage/07-mcp-tools.ko.md#agent-matching)하는데, 먼저 도달 가능한 에이전트 헤더와,
+`role` 없이 `run`은 [브리프를 매칭](../usage/07-mcp-tools.ko.md#에이전트-매칭)하는데, 먼저 도달 가능한 에이전트 헤더와,
 그다음 카탈로그 전체의 헤더와 소유 스킬 메타데이터의 혼합과 비교합니다. 도달 가능한 에이전트만 이길 수 있습니다. 플러그인의
 판단은 점수기를 뒤집을 수 없습니다. 두 단계 모두 일치하지 않으면 `run`은 아무것도 시작하지 않고
 `No agent was matched to this task.`로 시작하는 오류를 가장 가까운 도달 가능 헤더와 함께 반환합니다. 명시한 도달 가능
 `role`은 매칭을 건너뜁니다. 매칭에는 로컬 임베딩 모델이 필요합니다. 실행은 항상 백그라운드에서 하며, 답은 다음 턴의
 사용자 메시지로 도착합니다. 전체 스키마는 [MCP 도구 —
-`tap`](../usage/07-mcp-tools.ko.md#tap-tool-run-agents-from-taps)을 참고하십시오.
+`tap`](../usage/07-mcp-tools.ko.md#tap-도구-tap의-에이전트-실행)을 참고하십시오.
 
 ## 자주 묻는 질문
 

@@ -55,7 +55,7 @@ Sous Unix, confirmez que le processus en marche est Octomind 0.80.2 ou plus réc
 Après avoir enregistré la configuration, utilisez `kill -HUP <pid>` sur un `octomind run`, `octomind acp` ou `octomind server` en marche.
 Le même processus continue et les tours en cours gardent leur configuration. Les changements acceptés s’appliquent aux nouvelles sessions et au tour
 suivant ; les changements refusés laissent active la dernière configuration acceptée. Windows ne gère pas ce signal. Voir
-[rechargement de la configuration](../usage/03-configuration.fr.md#reload-a-running-process-unix) pour les réglages qui exigent un redémarrage.
+[rechargement de la configuration](../usage/03-configuration.fr.md#recharger-un-processus-en-marche-unix) pour les réglages qui exigent un redémarrage.
 
 ### Résolution du TAG
 
@@ -63,7 +63,7 @@ suivant ; les changements refusés laissent active la dernière configuration ac
 
 - un **nom de rôle** : comparé aux `[[roles]]` de votre configuration. Un rôle du même nom qu’un agent de tap a priorité sur lui.
 - un **nom d’agent de tap** (par exemple `developer`) : résolu par vos [taps](../integration/04-tap-system.fr.md) installés ; l’agent de base d’un espace de noms `<name>` est le fichier `agents/<name>/default.toml` d’un tap. Il en va de même pour `acp` et la commande `/role`. Le paramètre `role` de l’outil `tap` n’atteint que des agents de tap, un rôle de configuration n’y gagne donc jamais.
-- une **variante** `<namespace>:<variant>` (par exemple `acme:reviewer`) : le fichier `agents/<namespace>/<variant>.toml` d’un tap privé. `<namespace>:default` est l’agent de base `<namespace>`. Une variante qu’aucun tap ne possède est une erreur qui liste les agents de son espace de noms. Une variante est l’exception ; une spécialité est une compétence ([Compétence ou variante](../integration/04-tap-system.fr.md#skill-or-variant)).
+- une **variante** `<namespace>:<variant>` (par exemple `acme:reviewer`) : le fichier `agents/<namespace>/<variant>.toml` d’un tap privé. `<namespace>:default` est l’agent de base `<namespace>`. Une variante qu’aucun tap ne possède est une erreur qui liste les agents de son espace de noms. Une variante est l’exception ; une spécialité est une compétence ([Compétence ou variante](../integration/04-tap-system.fr.md#compétence-ou-variante)).
 - omis : utilise le tag `default` de la configuration.
 
 Priorité de résolution du modèle, de la plus haute à la plus basse : surcharge explicite à l’exécution > profil de rôle > correspondance de nom de tap > le
@@ -120,7 +120,7 @@ octomind run -m 'chatgpt:<model>'
 ```
 
 Ajoutez `--force` pour vous reconnecter ou `--no-browser` pour afficher l’URL d’autorisation au lieu de l’ouvrir. Voir la
-[référence des fournisseurs](../usage/04-providers.fr.md#provider-reference) pour le préfixe `chatgpt:`.
+[référence des fournisseurs](../usage/04-providers.fr.md#référence-des-fournisseurs) pour le préfixe `chatgpt:`.
 
 ## `octomind config [OPTIONS]`
 
@@ -221,7 +221,7 @@ Démarrer une session d’IA interactive ou non.
 | `--model MODEL` | `-m` | Remplacer le modèle (format `provider:model`) |
 | `--readonly` | | Démarrer une session en lecture seule : seuls les outils dont l’annotation MCP `readOnlyHint` est vraie sont proposés et peuvent tourner. Un outil sans indice compte comme modifiant, et les exécuteurs de shell déclarent `readOnlyHint: false`, il n’y a donc pas de shell. La session ne peut pas déléguer, et `/run` et `/workflow` sont refusés. Le mode dure toute la session et est restauré à la reprise, avec ou sans l’option ; `--readonly` à la reprise d’une session en écriture la rend en lecture seule à partir de là. En mode code, le catalogue d’outils ne liste que les outils en lecture seule. Cela restreint les outils que le modèle peut appeler ; les scripts que vous avez configurés (scripts `validate` de compétences, scripts de garde-fous, hooks) tournent toujours. |
 | `--daemon` | | Garder la session en vie pour des messages injectés. Associez-le à `--format jsonl` pour un usage sans interface ; en TTY, l’usage reste possible en interactif. |
-| `--sandbox` | | Restreindre les écritures au répertoire de travail. Voir [Bac à sable](#sandbox). |
+| `--sandbox` | | Restreindre les écritures au répertoire de travail. Voir [Bac à sable](#bac-à-sable). |
 | `--hook NAME` | | Activer des hooks de webhooks par leur nom (définis dans la configuration `[[hooks]]`). Répétable. Voir [Démon et hooks](../integration/03-daemon-and-hooks.fr.md). |
 | `--schema PATH` | | Chemin d’un fichier **objet** JSON Schema. Contraint la sortie du modèle à le respecter (sortie structurée). Le modèle résolu doit gérer la sortie structurée, sinon l’exécution échoue aussitôt. Voir la note plus bas. |
 
@@ -284,7 +284,7 @@ Démarrer un serveur WebSocket pour des sessions d’IA à distance.
 | `TAG` | | Nom de rôle ou d’agent de tap |
 | `--host HOST` | | Adresse d’écoute (défaut : `127.0.0.1`) |
 | `--port PORT` | `-p` | Port (défaut : `8080`) |
-| `--sandbox` | | Restreindre les écritures au répertoire de travail. Voir [Bac à sable](#sandbox). |
+| `--sandbox` | | Restreindre les écritures au répertoire de travail. Voir [Bac à sable](#bac-à-sable). |
 | `--allow-origin ORIGIN` | | Autoriser un en-tête `Origin` de navigateur ; répétable. Les origines non listées sont refusées ; les clients natifs sans `Origin` n’ont pas besoin d’entrée. |
 
 **Exemples :**
@@ -309,7 +309,7 @@ Tourner comme agent Agent Client Protocol par stdio (pour l’intégration dans 
 | `--resume-recent` | | Reprendre la session la plus récente |
 | `--model MODEL` | `-m` | Remplacer le modèle (format `provider:model`) |
 | `--effort LEVEL` | | Remplacer le niveau de raisonnement : `none`, `low`, `medium`, `high`, `xhigh` ou `max`. Sans lui, les sessions utilisent le niveau configuré du rôle. Une session reprise sans l’option garde le niveau avec lequel elle a démarré. |
-| `--sandbox` | | Restreindre les écritures au répertoire de travail. Voir [Bac à sable](#sandbox). |
+| `--sandbox` | | Restreindre les écritures au répertoire de travail. Voir [Bac à sable](#bac-à-sable). |
 
 **Exemples :**
 

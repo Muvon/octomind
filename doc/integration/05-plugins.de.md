@@ -38,12 +38,12 @@ Was das Diagramm zeigt:
   über einen lokalen Socket mit dem gemeinsamen Besydr-Server, startet ihn, wenn niemand lauscht, und kopiert Zeilen zwischen Octomind
   und Server in beide Richtungen. Der Server läuft weiter, nachdem dieser Octomind-Prozess endet, und bedient auch andere.
 - Ein `socket`-Plugin wird über einen lokalen Socket erreicht und von Octomind nur gestartet, wenn dort nichts antwortet. Ein
-  `http`-Plugin bekommt jede Nachricht als POST an eine URL. Beide sind im Diagramm weggelassen. Siehe [Verbindungsarten](#connection-types).
+  `http`-Plugin bekommt jede Nachricht als POST an eine URL. Beide sind im Diagramm weggelassen. Siehe [Verbindungsarten](#verbindungsarten).
 - Bei mehreren Plugins fragt der Host sie nacheinander, in der Reihenfolge der `plugins`-Liste.
 
 Das nächste Diagramm folgt einem Zug vom Prompt des Nutzers zur Endantwort. Jeder Pfeil zum Plugin ist ein Ereignis, jeder gepunktete
 Pfeil zurück seine Antwort mit Effekten. Der Text jeder Antwort nennt Beispiele; die vollständige Liste je Ereignis steht unter
-[Ereignisse](#events).
+[Ereignisse](#ereignisse).
 
 ```mermaid
 sequenceDiagram
@@ -113,8 +113,8 @@ args = []
 | `headers` | table | `{}` | Zusätzliche Anfrage-Header für `http`. Werte dürfen `{{ENV:KEY}}` enthalten. |
 | `enabled` | bool | `true` | `false` behält den Eintrag in der Datei und startet ihn nicht. |
 | `roles` | list of strings | `[]` | Rollen, für die das Plugin gilt. Leer heißt alle. Ein Eintrag passt exakt zum Tag des laufenden Agenten oder nennt seinen Namensraum, `developer` deckt also auch `developer:acme` ab. |
-| `timeout_seconds` | integer | keiner | Sekunden, 1 bis 3600. Es ist die Zeit für `initialize` und das Maximum für jedes andere Ereignis. Siehe [Zeitgrenzen](#time-limits). |
-| `install_manifest` | string | keiner | `https://`-URL eines signierten Releases. Siehe [Download beim ersten Einsatz](#first-use-download). |
+| `timeout_seconds` | integer | keiner | Sekunden, 1 bis 3600. Es ist die Zeit für `initialize` und das Maximum für jedes andere Ereignis. Siehe [Zeitgrenzen](#zeitgrenzen). |
+| `install_manifest` | string | keiner | `https://`-URL eines signierten Releases. Siehe [Download beim ersten Einsatz](#download-beim-ersten-einsatz). |
 | `install_key` | string | keiner | Base64 des 32-Byte-Ed25519-Public-Keys, mit dem das Release signiert sein muss. Mit `install_manifest` erforderlich und nur zusammen damit gültig. |
 
 `{{ENV:KEY}}` in `command`, `args` und Header-Werten wird durch die Umgebungsvariable ersetzt. Ist eine nicht gesetzt oder leer, startet
@@ -147,7 +147,7 @@ Details, die beim Schreiben des Programms zählen:
 
 Eine neue Konfiguration führt Besydr als `stdio`-Eintrag mit `command = "besydr"` und `args = ["connect"]`, dazu `install_manifest` und
 `install_key` für den Download beim ersten Einsatz. Eine Verbindungsart namens `connect` gibt es nicht: `besydr connect` ist ein Programm,
-das Octomind wie jedes andere `stdio`-Plugin startet. Siehe [Wie es funktioniert](#how-it-works).
+das Octomind wie jedes andere `stdio`-Plugin startet. Siehe [Wie es funktioniert](#wie-es-funktioniert).
 
 ### Download beim ersten Einsatz
 
@@ -214,7 +214,7 @@ Einträge gekürzt). Ein Plugin kann daraus lernen, was der Host unterstützt. D
 | `options` | object | Optional. Wie viele Daten das Plugin will. Siehe Tabelle unten. |
 | `status_fields` | list | Optional. Felder, die das Plugin der Statuszeile des Agenten hinzufügt: `name`, `instruction` (an den Statuszeilen-Prompt angehängt), `default` (in der Vorlage gezeigt) und optional `example` (in der Beispielzeile, sonst `default`). Der geparste Wert kommt in `status.fields` unter `name` zurück. |
 | `commands` | list | Optional. Slash-Befehle des Plugins: `name` (ohne Schrägstrich), `hint` und `description`. Sie kommen als Ereignis `command` an. |
-| `timeouts` | table | Optional. Sekunden, die Octomind ohne Lebenszeichen auf eine Antwort wartet, je Ereignisname. Siehe [Zeitgrenzen](#time-limits). |
+| `timeouts` | table | Optional. Sekunden, die Octomind ohne Lebenszeichen auf eine Antwort wartet, je Ereignisname. Siehe [Zeitgrenzen](#zeitgrenzen). |
 
 Felder der Anfrage: `protocol` (integer), `host` (`name` und `version`) und `events` (Ereignisname zu Liste der Effektnamen).
 
@@ -254,7 +254,7 @@ Optionen, alle optional. Ohne Option sendet der Host den schlichten Standard.
 | `plan_error` | string, optional | Der Host konnte den letzten `plan`-Effekt nicht anwenden. Das ist der Grund. |
 | `tools` | list, optional | Die Tools der Sitzung. Bei `session.start` immer dabei; danach nur, wenn sich die Liste seit dem letzten beantworteten Ereignis geändert hat. Jedes Tool hat `name`, `server`, `description`, `parameters` (JSON-Schema) und optional `read_only`. |
 | `active_skills` | list of strings | Namen der jetzt aktiven Skills. Gesendet, wenn nicht leer. |
-| `files` | list | Texte der Dateien, die das Plugin mit `read` verlangt hat. Siehe [Dateilesen](#file-reads). |
+| `files` | list | Texte der Dateien, die das Plugin mit `read` verlangt hat. Siehe [Dateilesen](#dateilesen). |
 | `judged` | table | Wie viele Urteile dieses Plugins seit dem letzten Ereignis geändert haben, was der Host tat, nach `purpose`. Gesendet, wenn nicht leer. Siehe [judge](#judge). |
 
 Eine Nachricht hat `role` (`system`, `user`, `assistant` oder `tool`), `content`, `timestamp` (Sekunden seit der Unix-Epoche) und `managed`.
@@ -576,7 +576,7 @@ abgelaufen ist oder der Nutzer Ctrl+C gedrückt hat. Das Plugin stoppt die Arbei
 hätte. Über `http` gibt es keine Verbindung dafür, `cancel` geht also als einzelner POST raus, nach Möglichkeit und ohne Garantie.
 
 `progress` geht in die andere Richtung: eine Benachrichtigung des Plugins mit `params` `{"id": <n>}`, während es noch an Anfrage `n` arbeitet.
-Siehe [Zeitgrenzen](#time-limits). Über `http` gibt es dafür keinen Kanal.
+Siehe [Zeitgrenzen](#zeitgrenzen). Über `http` gibt es dafür keinen Kanal.
 
 ## Effekte
 
@@ -595,7 +595,7 @@ erweitert also die vorige, Anbieter mit Caching nach Prompt-Präfix nutzen ihren
 | `notice` | list of strings | Zeigt jeden Eintrag als gedimmten Hinweis. Ein Eintrag darf mehrere Zeilen haben. |
 | `register` | `{rules, skill_dirs}` | `rules` ist ein TOML-Text im Format von `.agents/guardrails.toml`; jede Regel hat eine `id` und einen `mode`, `apply` oder `observe` (ein Treffer wird erfasst, nichts passiert). `skill_dirs` ist eine Liste von `{id, path, mode}`. Erneutes `register` ersetzt das zuvor Registrierte. |
 | `history` | `true` | Sendet die volle Nachrichtenliste einmal als Benachrichtigung `session.history`. Für ein Plugin, das seinen Zustand verloren hat. |
-| `read` | list of paths or globs | Liest die Dateien für das nächste Ereignis. Siehe [Dateilesen](#file-reads). |
+| `read` | list of paths or globs | Liest die Dateien für das nächste Ereignis. Siehe [Dateilesen](#dateilesen). |
 | `plan` | `{action, ...}` | Ändert den Plan des Hosts. `start` nimmt `title` und `tasks`; `advance` nimmt `summary`; `revise` nimmt `reason` und `tasks`; `finish` nimmt `summary`. Eine Aufgabe ist `{title, done_when}`. Senden mehrere Plugins in einem Ereignis eine Planänderung, hat die erste Vorrang, der Rest wird ignoriert. Kann der Host die Änderung nicht anwenden, erfährt das Plugin den Grund in `plan_error` mit dem nächsten Ereignis. |
 | `note` | list of strings | Reiht jeden Eintrag als vom System verwaltetes Feedback für das Modell ein und schreibt ihn kurz vor der nächsten Modellanfrage in die Historie. In einer mit `plan` gesendeten Notiz wird `{plan_checklist}` zur Checkliste des Hosts nach der Änderung. |
 | `result_note` | list of strings | Wie `note`, aber direkt nach den Ergebnissen der Runde geschrieben, bevor der Host Historie komprimiert oder eigene Erinnerungen ergänzt. Für Feedback, das zu diesen Ergebnissen gehört. |
@@ -608,7 +608,7 @@ erweitert also die vorige, Anbieter mit Caching nach Prompt-Präfix nutzen ihren
 | `continue` | string | Lässt den Zug mit diesem Text als nächster Eingabe weiterlaufen. |
 | `verified` | bool | Das Plugin hat die Arbeit des Zuges geprüft und für vollständig befunden. Der Host reicht es als Urteil des Subagents an eine Elternsitzung weiter. |
 | `inherit` | any JSON | Ein Wert für das `session.start` des Subagents. |
-| `output` | `{text, data, view}` | Das Ergebnis eines Befehls. `text` wird dem Nutzer gezeigt; `data` ist ein strukturiertes Ergebnis für Clients, die selbst rendern; `view` beschreibt die Antwort, sodass Octomind sie im eigenen Stil zeichnet. Siehe [Die Ansicht einer Befehlsantwort](#the-view-of-a-commands-answer). |
+| `output` | `{text, data, view}` | Das Ergebnis eines Befehls. `text` wird dem Nutzer gezeigt; `data` ist ein strukturiertes Ergebnis für Clients, die selbst rendern; `view` beschreibt die Antwort, sodass Octomind sie im eigenen Stil zeichnet. Siehe [Die Ansicht einer Befehlsantwort](#die-ansicht-einer-befehlsantwort). |
 | `rows` | list of `{label, value}` | Paare aus Label und Wert für `/info`. |
 | `judgements` | table of id to `{type, ...}` | Die Antworten auf ein `judge`-Ereignis. Siehe [judge](#judge). |
 
@@ -708,7 +708,7 @@ Shell-Befehle, gibt dem Modell eine Daueranweisung, kürzt lange Tool-Ergebnisse
 zurück an die Arbeit. Es nutzt nur die Python-Standardbibliothek. Das fertige Programm steht am Ende.
 
 Starte nach jedem Schritt Octomind neu. Ein `stdio`-Plugin startet einmal je Octomind-Prozess und behält seinen Code bis zu dessen Ende. Starte eine
-Sitzung im Terminal mit `octomind run`; Hinweise erscheinen nur in einem interaktiven Terminal (siehe [Fehlschläge](#failures)).
+Sitzung im Terminal mit `octomind run`; Hinweise erscheinen nur in einem interaktiven Terminal (siehe [Fehlschläge](#fehlschläge)).
 
 ### Wo du suchst, wenn nichts passiert
 
@@ -716,7 +716,7 @@ Jeder Schritt endet mit eigenen Prüfungen. Die folgenden gelten für alle Schri
 
 - Die Standardfehlerausgabe des Plugins geht ins Debug-Log, je Zeile als `Plugin 'tutorial' stderr: ...`. Schalte das Debug-Log mit
   `log_level = "debug"` in `config.toml` ein (nötig, um den Handshake zu sehen) oder mit `/loglevel debug` in einer laufenden Sitzung. Siehe
-  [Debug-Modus](../troubleshooting/01-common-issues.de.md#debug-mode).
+  [Debug-Modus](../troubleshooting/01-common-issues.de.md#debug-modus).
 - Ein gescheitertes Ereignis steht im Debug-Log als `Plugin 'tutorial' did not answer EVENT: reason` und erscheint als Hinweis im interaktiven Terminal.
 - Dieses Programm deklariert 5 Sekunden je Ereignis. Eine langsamere Antwort ist ein Fehlschlag, und Octomind sendet `cancel` zu der Anfrage.
 - Octomind sendet nur die Ereignisse in `subscribe`. Ein Name darin, der kein Ereignis ist, wird verworfen, und nur das Debug-Log sagt es.

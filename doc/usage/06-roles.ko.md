@@ -17,7 +17,7 @@ AI 에이전트의 시스템 프롬프트, 모델 설정, 도구 허가를 고�
 > 일치하는 역할이 없는 이름은 레지스트리로 해석해, 매니페스트를 가져와 설정 위에 병합합니다. tap 에이전트와 같은 이름의
 > 설정 역할은 tap 에이전트보다 우선합니다. tap 에이전트 태그는 `<namespace>`(`developer` 같은 네임스페이스의 기본
 > 에이전트) 또는 `<namespace>:<variant>`(`acme:reviewer` 같은 비공개 tap의 변형. 전문성은 스킬입니다.
-> [스킬 또는 변형](../integration/04-tap-system.ko.md#skill-or-variant) 참고)입니다. 자세한 내용은
+> [스킬 또는 변형](../integration/04-tap-system.ko.md#스킬-또는-변형) 참고)입니다. 자세한 내용은
 > [Tap 시스템](../integration/04-tap-system.ko.md)을 참고하십시오.
 
 ## 기본 제공 설정 역할과 tap 에이전트
@@ -50,7 +50,7 @@ tap 에이전트는 와일드카드 선택자가 아니므로 정확한 에이�
 ## 커스텀 역할 정의
 
 생성된 `config.toml` 옆의 `roles.toml`에 이 완전한 역할 항목을 추가합니다. 역할 이름의 테이블이 아니라 `name`이 있는
-`[[roles]]`를 사용하십시오. 고유한 일반 이름을 고르고, 충돌은 [역할 우선순위](#role-priority)를 참고하십시오.
+`[[roles]]`를 사용하십시오. 고유한 일반 이름을 고르고, 충돌은 [역할 우선순위](#역할-우선순위)를 참고하십시오.
 
 ```toml
 [[roles]]
@@ -79,7 +79,7 @@ octomind run helper
 | 필드 | 타입 | 필수 | 설명 |
 |-------|------|----------|-------------|
 | `name` | string | 예 | 역할 식별자 |
-| `system` | string | 예 | 시스템 프롬프트([템플릿 변수](../reference/04-environment-variables.ko.md#template-variables) 지원) |
+| `system` | string | 예 | 시스템 프롬프트([템플릿 변수](../reference/04-environment-variables.ko.md#템플릿-변수) 지원) |
 | `welcome` | string | 예 | 세션 시작 시 환영 메시지 |
 | `model` | table | 아니요 | 부분 모델 프로필. 생략 필드는 `[model]`에서 상속 |
 | `mcp` | table | 아니요 | 있으면 `server_refs`와 `allowed_tools`를 모두 포함. 없으면 둘 다 비어 시작 |
@@ -131,7 +131,7 @@ allowed_tools = [
 ]
 ```
 
-내장 서버 네 개와 도구 그룹은 [설정](03-configuration.ko.md#mcp-servers)을 참고하십시오.
+내장 서버 네 개와 도구 그룹은 [설정](03-configuration.ko.md#mcp-서버)을 참고하십시오.
 
 `filesystem`은 기본 서버 레지스트리에 선언되어 있지 않습니다. 아래 예를 쓰기 전에 외부 MCP 설정이나 tap 기능으로
 공급하십시오. 도구 이름은 그 외부 서버의 스키마에 속하므로, 필터를 고르기 전에 확인하십시오.
@@ -211,7 +211,7 @@ octomind run developer
 ## 역할 예제
 
 다음 항목을 `roles.toml`에 추가합니다. `view`와 `text_edit`를 노출하는 `filesystem` 서버를 등록했다고 가정하며,
-그 서버 이름과 설치한 실행 파일로 [외부 서버 설정](03-configuration.ko.md#mcp-servers)을 사용하십시오. 서버 허가를
+그 서버 이름과 설치한 실행 파일로 [외부 서버 설정](03-configuration.ko.md#mcp-서버)을 사용하십시오. 서버 허가를
 보여 주는 예이며 완전한 샌드박스는 아닙니다.
 
 ### 전체 개발자 접근

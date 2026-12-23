@@ -143,7 +143,7 @@ tarefa.
 > marcadores embutidos (`{{DATE}}`, `{{CWD}}`, `{{GIT_STATUS}}`, …). A validação prévia (`src/workflow/validate.rs`,
 > que roda até com `--dry-run`) rejeita **qualquer outra** `{{var}}` antes de o workflow rodar. Você também pode incluir um arquivo com
 > um bloco `<context>path</context>` / `<context>path:start:end</context>`. Veja [Workflows → Substituição de
-> variáveis](../usage/09-workflows.pt-br.md#variable-substitution).
+> variáveis](../usage/09-workflows.pt-br.md#substituição-de-variáveis).
 
 ## Adicionar um loop de validação limitado
 
@@ -212,10 +212,10 @@ Sessões continuadas se comportam assim:
 
 O reuso de nomes de sessões continuadas é **limitado a uma única invocação de `octomind workflow`** — os nomes gerados
 (`wf-<workflow>-<step>-<uuid>`) são criados de novo a cada execução; o histórico persistido não é apagado automaticamente.
-Para a referência completa desse comportamento, veja [Workflows → Modos de sessão](../usage/09-workflows.pt-br.md#session-modes).
+Para a referência completa desse comportamento, veja [Workflows → Modos de sessão](../usage/09-workflows.pt-br.md#modos-de-sessão).
 
 Atingir `max_iterations` sem correspondência avisa e segue para `execute` com as últimas saídas. É um loop de refinamento
-limitado, não uma barreira de aprovação obrigatória. Use [roteamento condicional ou em grafo](../usage/09-workflows.pt-br.md#step-types)
+limitado, não uma barreira de aprovação obrigatória. Use [roteamento condicional ou em grafo](../usage/09-workflows.pt-br.md#tipos-de-etapa)
 quando a implementação precisar depender de um veredito.
 
 ## Perguntas comuns

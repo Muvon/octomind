@@ -37,7 +37,7 @@ OCTOMIND_DATA_DIR="$PWD/.octomind-data" octomind config --show
 ```
 
 Use [Configuração](usage/03-configuration.pt-br.md) para a mesclagem de arquivos e sobrescritas, ou [Provedores
-de IA](usage/04-providers.pt-br.md#bring-your-own-keys) para fornecer você mesmo as credenciais dos provedores.
+de IA](usage/04-providers.pt-br.md#use-suas-próprias-chaves) para fornecer você mesmo as credenciais dos provedores.
 
 ## Operar
 

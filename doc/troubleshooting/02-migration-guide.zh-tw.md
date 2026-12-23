@@ -73,7 +73,7 @@ request_timeout_seconds = 300
 | `[roles.model]` | 該角色主要請求的部分覆寫；省略的欄位沿用主要設定 |
 | `[compression.model]` | 壓縮決策與摘要；省略的欄位沿用主要設定 |
 
-第 `12` 版的遷移會把 `[compression.decision]` 改名為 `[compression.model]`，把其中的 `model` 鍵改名為 `name`。原本巢狀放在 `[supervisor.model]` 裡的監督器模型設定，在第 32 版隨著監督器一起移除了，詳見[第 32 版參考](#version-32-supervisor-moved-to-a-plugin)。遷移後的壓縮區塊會從範本補上缺少的參數；如果你原本希望它跟著主要設定的變動，請檢查這些明確寫出的值。
+第 `12` 版的遷移會把 `[compression.decision]` 改名為 `[compression.model]`，把其中的 `model` 鍵改名為 `name`。原本巢狀放在 `[supervisor.model]` 裡的監督器模型設定，在第 32 版隨著監督器一起移除了，詳見[第 32 版參考](#第-32-版監督器移到外掛)。遷移後的壓縮區塊會從範本補上缺少的參數；如果你原本希望它跟著主要設定的變動，請檢查這些明確寫出的值。
 
 如果想沿用主要設定、只覆寫壓縮模型的名稱，請把現有區塊換成：
 
@@ -105,7 +105,7 @@ octomind login
 export OPENROUTER_API_KEY="your-provider-issued-key"
 ```
 
-專案的 `.env` 值會覆蓋使用者層級的 `.env` 值，而後者又覆蓋行程的環境變數。如果舊金鑰一直生效，請看[常見問題](01-common-issues.zh-tw.md#key-not-found)。
+專案的 `.env` 值會覆蓋使用者層級的 `.env` 值，而後者又覆蓋行程的環境變數。如果舊金鑰一直生效，請看[常見問題](01-common-issues.zh-tw.md#找不到金鑰)。
 
 ## 角色設定
 
@@ -214,7 +214,7 @@ auto_bind = ["developer"]
 
 `auto_bind` 裡要寫完全相符的角色名稱；如果是上面的本機角色，就改成 `["developer"]`。當角色的允許清單非空時，自動綁定的伺服器也會取得萬用字元授權。
 
-TOML 裡的伺服器類型是 `"stdio"`，絕不是 `"stdin"`。升級鏈不會改寫伺服器類型，也不會取代內建的檔案系統宣告。靜態角色的接線方式請參閱[常見問題](01-common-issues.zh-tw.md#tool-not-found)。
+TOML 裡的伺服器類型是 `"stdio"`，絕不是 `"stdin"`。升級鏈不會改寫伺服器類型，也不會取代內建的檔案系統宣告。靜態角色的接線方式請參閱[常見問題](01-common-issues.zh-tw.md#找不到工具)。
 
 ## 指令設定
 

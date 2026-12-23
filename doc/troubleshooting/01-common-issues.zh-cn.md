@@ -102,7 +102,7 @@ octomind config --model octohub:auto
 ```
 
 关于当前 TOML 配置档的结构和继承规则，请参阅
-[模型配置档与提供商格式](02-migration-guide.zh-cn.md#model-profile-and-provider-format)。
+[模型配置档与提供商格式](02-migration-guide.zh-cn.md#模型配置档与提供商格式)。
 
 ## 配置
 
@@ -130,7 +130,7 @@ octomind config --show
 ```
 
 在 Linux/macOS 上，默认位置是 `~/.local/share/octomind/config/config.toml`。
-Windows 上的位置以及覆盖数据根目录的方法，请参阅[路径与日志](#paths-and-logs)。
+Windows 上的位置以及覆盖数据根目录的方法，请参阅[路径与日志](#路径与日志)。
 `config --show` 中的路径标题始终显示数据根目录下的默认值，因此无法用它确认自定义的 `OCTOMIND_CONFIG_PATH` 是否生效。
 要验证自定义的选择，请按下文所示，在校验时显式设置该路径。
 
@@ -211,7 +211,7 @@ octomind run octocode-reviewer
 /mcp validate
 ```
 
-遇到启动或握手错误时，请先开启[调试日志](#debug-mode)，再重启会话。
+遇到启动或握手错误时，请先开启[调试日志](#调试模式)，再重启会话。
 
 对于 stdio 服务器，请确认它的命令在 PATH 中（把示例换成你的服务器的二进制名称）：
 

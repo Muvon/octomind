@@ -914,6 +914,7 @@ Use an authenticated TLS proxy for remote deployment and a process boundary per 
 
 - `message.session_id` and `command.session_id` must be non-empty strings; `session.session_id` is optional and is
   passed to session setup when present
+- `session_id` must be a plain name: anything with `/` or `\`, and the names `.` and `..`, is rejected
 
 - `content` must be non-empty unless the message carries at least one attachment
 - `request_id` is optional, but when provided must be non-empty and no more than 256 bytes

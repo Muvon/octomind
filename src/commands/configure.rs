@@ -315,10 +315,7 @@ fn setup_labels(providers: &[(ProviderSetupInfo, Option<KeySource>)], hub_signed
 				format!("{name} — {}", format!("Ollama Cloud, needs {env}").dimmed())
 			}
 			(_, None) if provider.name == LOCAL_PROVIDER => {
-				format!(
-					"{name} — {}",
-					"a model server on this computer, no key".cyan()
-				)
+				format!("{name} — {}", "a model server on this computer, no key".cyan())
 			}
 			(Some(env), None) if key_required(provider) => format!("{name} — {}", format!("needs {env}").dimmed()),
 			(None, _) if provider.name == "chatgpt" => {

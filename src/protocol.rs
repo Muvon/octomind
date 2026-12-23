@@ -16,9 +16,9 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::path::Path;
 #[cfg(feature = "server")]
 use std::path::PathBuf;
+use std::path::{Component, Path};
 
 /// The largest WebSocket message either side of this protocol sends or accepts.
 /// A relay in between (the cloud API) must accept this much, so every reply
@@ -373,6 +373,17 @@ pub enum ClientMessage {
 	Observe(ObserveMessage),
 }
 
+/// Whether `name` stays inside the directory it is joined to. `\` separates paths
+/// only on Windows, but is refused everywhere so a name means the same on every OS.
+fn is_single_path_component(name: &str) -> bool {
+	let mut components = Path::new(name).components();
+	let single = matches!(
+		(components.next(), components.next()),
+		(Some(Component::Normal(component)), None) if component == name
+	);
+	single && !name.contains('\\')
+}
+
 impl ClientMessage {
 	/// Semantic validation beyond what serde already enforces structurally.
 	pub fn validate(&self) -> Result<(), String> {
@@ -397,6 +408,15 @@ impl ClientMessage {
 			ClientMessage::RunLog(c) => validate_request_id(&c.request_id)?,
 			ClientMessage::ElicitationResponse(c) => validate_request_id(&c.request_id)?,
 			ClientMessage::OAuthResponse(_) | ClientMessage::Observe(_) => {}
+		}
+
+		// The session name becomes a file name under the sessions directory, so a
+		// path in it would read or write outside of it. Blank names are handled
+		// per frame below.
+		if let Some(id) = self.session_id() {
+			if !id.trim().is_empty() && !is_single_path_component(id) {
+				return Err("session_id must be a plain name, not a path".to_string());
+			}
 		}
 
 		match self {

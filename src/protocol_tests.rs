@@ -605,6 +605,49 @@ fn cancel_and_close_frames_parse_validate_and_ack_with_their_own_type() {
 }
 
 #[test]
+fn session_id_that_is_a_path_is_rejected_on_every_frame() {
+	for id in [
+		"../outside",
+		"..",
+		".",
+		"a/b",
+		"a/",
+		"./a",
+		"/tmp/a",
+		"..\\outside",
+		"a\\b",
+	] {
+		for frame in [
+			serde_json::json!({"type": "session", "session_id": id}),
+			serde_json::json!({"type": "message", "session_id": id, "content": "hi"}),
+			serde_json::json!({"type": "command", "session_id": id, "command": "help"}),
+			serde_json::json!({"type": "cancel", "session_id": id}),
+			serde_json::json!({"type": "close", "session_id": id}),
+		] {
+			let msg: ClientMessage = serde_json::from_value(frame.clone()).expect("frame parses");
+			assert_eq!(
+				msg.validate().unwrap_err(),
+				"session_id must be a plain name, not a path",
+				"{frame}"
+			);
+		}
+	}
+	for id in [
+		"my-session",
+		"261129-octomind-1706-25a5",
+		"v1.2",
+		"..a",
+		"a..",
+		"with space",
+		"сессия",
+	] {
+		let msg: ClientMessage =
+			serde_json::from_value(serde_json::json!({"type": "session", "session_id": id})).expect("frame parses");
+		assert_eq!(msg.validate(), Ok(()), "{id}");
+	}
+}
+
+#[test]
 fn session_bind_carries_an_optional_role_that_must_not_be_blank() {
 	let msg: ClientMessage =
 		serde_json::from_str(r#"{"type":"session","session_id":"s","role":"octoweb:assistant"}"#).unwrap();

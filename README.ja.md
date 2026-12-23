@@ -94,13 +94,13 @@ Besydrは、`/plan`が表示する計画も作り、進めます。新しい設�
 
 あなたが席を離れた後も続く仕事のために作りました。
 
-- **承認のポップアップではなく、コードで書くポリシー。**決定的な[ガードレール](doc/usage/18-guardrails.ja.md)(呼び出し前のガード、結果後のフック、ターン後のバリデーター)はTOMLとスクリプトに置くので、CI、デーモン、定期実行でも働きます。
-- **公開ベンチマーク。**タスク、周ごとの記録、再現の手引きは[ベンチマーク](#ベンチマーク)からたどれます。
+- **承認のポップアップではなく、コードで書くポリシー**。決定的な[ガードレール](doc/usage/18-guardrails.ja.md)(呼び出し前のガード、結果後のフック、ターン後のバリデーター)はTOMLとスクリプトに置くので、CI、デーモン、定期実行でも働きます。
+- **公開ベンチマーク**。タスク、周ごとの記録、再現の手引きは[ベンチマーク](#ベンチマーク)からたどれます。
 - **すぐ使えるエージェント。**`octomind run developer`は、パッケージ化されたエージェント(プロンプト、モデル、MCPサーバー、ツールの権限)を[tap](doc/integration/04-tap-system.ja.md)から取得します。エージェントは1つのファイル`agents/<name>/default.toml`で、専門分野はリクエストが一致すると読み込まれるスキルです。非公開のtapは`acme:reviewer`のような派生を追加できます。リポジトリ1つで自分のものを公開できます。
-- **鈍らないセッション。**適応型の[圧縮](doc/usage/08-compression.ja.md)は、タスクや直近のメッセージを忘れずに、長いタスクを進め続けます。
+- **鈍らないセッション**。適応型の[圧縮](doc/usage/08-compression.ja.md)は、タスクや直近のメッセージを忘れずに、長いタスクを進め続けます。
 - **作業しながらプロジェクトを学ぶ。**[Besydr](https://besydr.com)を通じて、あなたの訂正や述べたルールは、あなた自身の言葉を引用した教訓になり、プロジェクトとロールに限定されて、後のセッションに戻ってきます。[学習](doc/usage/13-learning.ja.md)
-- **どのモデルでも、どの予算でも。**Octomind Cloudか自分のキー(OpenRouter、Anthropic、OpenAI、DeepSeek、Ollamaなど)を使い、ロールごとにモデルを選び、リクエストごと、セッションごとに支出の上限を設定できます。予算を超えると、ターミナルのセッションはy/Nを尋ね、非対話の実行は終了コード75で止まります。
-- **設定は1つ。**モデル、ツール、ロール、ガードレール、予算はすべてTOMLで、フレームワークのコードはありません。
+- **どのモデルでも、どの予算でも**。Octomind Cloudか自分のキー(OpenRouter、Anthropic、OpenAI、DeepSeek、Ollamaなど)を使い、ロールごとにモデルを選び、リクエストごと、セッションごとに支出の上限を設定できます。予算を超えると、ターミナルのセッションはy/Nを尋ね、非対話の実行は終了コード75で止まります。
+- **設定は1つ**。モデル、ツール、ロール、ガードレール、予算はすべてTOMLで、フレームワークのコードはありません。
 
 ```bash
 # 対話モード
@@ -134,7 +134,7 @@ macOSでは、Homebrewでもインストールできます。
 brew install muvon/tap/octomind
 ```
 
-**2. モデルの取得元を選ぶ。**ターミナルでoctomindを一度起動します。
+**2. モデルの取得元を選ぶ**。ターミナルでoctomindを一度起動します。
 
 ```bash
 octomind
@@ -177,11 +177,11 @@ octobenchのGOLDスイートは、13の1回完結のタスクと、モデルの�
 | gpt-6.3-astra | Freehand | 54/65 | 140/140 | 1.7M | $1.45 |
 | | Octomind | 54/65 | 137/140 | 1.7M | $1.37 |
 
-- **Codex CLIと同じ解決数で、トークンは少ない。**gpt-6.1-solでは、どちらのクライアントも1回完結の実行65件中38件を解決し、採点した系列ターン140すべてに合格しました。1周で使ったトークンは、Octomindが76.6M、Codex CLIが122.4Mでした。
-- **gpt-6.2-astraの解決数の差は、明確な差ではない。**1回完結の実行の解決は、Codex CLIが56件、Octomindが53件でした。octobenchの対になった検定ではp=0.45です。1周で使ったトークンは、Octomindが54.5M、Codex CLIが114.8Mでした。
-- **gpt-6.3-astraではFreehandに近い。**どちらも1回完結の実行65件中54件を解決しました。1周の費用はOctomindが$52.47、Freehandが$56.05でした。合計トークンは近いものの、Freehandは入力の全額料金を払うトークンが多く、出力も多く書きました([費用が違う理由](https://octomind.run/blog/octomind-vs-freehand))。Octomindは系列の3ターンを落とし、Freehandは1つも落としませんでした。3つの失敗はいずれも、元の依頼が触れていない確認でのものでした([プロトコルの修正](https://github.com/Muvon/octobench/blob/0cb33dad4f6f36f5c92d0c05705c345885e916ad/docs/gold/PROTOCOL.md#amendments))。
-- **最も長い系列ではOctomindが、他の大半の項目ではFreehandがトークンが少ない。**DuckDBの系列の中央値は、Octomindが16.3M、Freehandが29.9Mでした。ESLintの系列(2.4M対5.6M)と、13の1回完結のタスクのうち12では、Freehandが少なくなりました。両者が解決した仕事を項目ごとに見ると、Freehandは費用も安く(相対費用指数0.82対1.09)、1周のエージェント時間も短くなりました(2.8時間対3.6時間)。
-- **すべての周を公開しています。**スコアカード: [gpt-6.1-sol](https://github.com/Muvon/octobench/blob/0cb33dad4f6f36f5c92d0c05705c345885e916ad/BENCHMARK.md#gpt-61-sol) · [gpt-6.2-astra](https://github.com/Muvon/octobench/blob/0cb33dad4f6f36f5c92d0c05705c345885e916ad/BENCHMARK.md#gpt-62-astra) · [gpt-6.3-astra](https://github.com/Muvon/octobench/blob/0cb33dad4f6f36f5c92d0c05705c345885e916ad/BENCHMARK.md#gpt-63-astra)。周ごとの記録: Codex CLI [gpt-6.1-sol](https://github.com/Muvon/octobench/blob/0cb33dad4f6f36f5c92d0c05705c345885e916ad/docs/gold/results/codex-gpt-6.1-sol.md) · [gpt-6.2-astra](https://github.com/Muvon/octobench/blob/0cb33dad4f6f36f5c92d0c05705c345885e916ad/docs/gold/results/codex-gpt-6.2-astra.md)、Freehand [gpt-6.3-astra](https://github.com/Muvon/octobench/blob/0cb33dad4f6f36f5c92d0c05705c345885e916ad/docs/gold/results/freehand-gpt-6.3-astra.md)、Octomind [gpt-6.1-sol](https://github.com/Muvon/octobench/blob/0cb33dad4f6f36f5c92d0c05705c345885e916ad/docs/gold/results/octomind-gpt-6.1-sol.md) · [gpt-6.2-astra](https://github.com/Muvon/octobench/blob/0cb33dad4f6f36f5c92d0c05705c345885e916ad/docs/gold/results/octomind-gpt-6.2-astra.md) · [gpt-6.3-astra](https://github.com/Muvon/octobench/blob/0cb33dad4f6f36f5c92d0c05705c345885e916ad/docs/gold/results/octomind-gpt-6.3-astra.md)。スイートの選び方: [GOLD.md](https://github.com/Muvon/octobench/blob/0cb33dad4f6f36f5c92d0c05705c345885e916ad/docs/GOLD.md)。
+- **Codex CLIと同じ解決数で、トークンは少ない**。gpt-6.1-solでは、どちらのクライアントも1回完結の実行65件中38件を解決し、採点した系列ターン140すべてに合格しました。1周で使ったトークンは、Octomindが76.6M、Codex CLIが122.4Mでした。
+- **gpt-6.2-astraの解決数の差は、明確な差ではない**。1回完結の実行の解決は、Codex CLIが56件、Octomindが53件でした。octobenchの対になった検定ではp=0.45です。1周で使ったトークンは、Octomindが54.5M、Codex CLIが114.8Mでした。
+- **gpt-6.3-astraではFreehandに近い**。どちらも1回完結の実行65件中54件を解決しました。1周の費用はOctomindが$52.47、Freehandが$56.05でした。合計トークンは近いものの、Freehandは入力の全額料金を払うトークンが多く、出力も多く書きました([費用が違う理由](https://octomind.run/blog/octomind-vs-freehand))。Octomindは系列の3ターンを落とし、Freehandは1つも落としませんでした。3つの失敗はいずれも、元の依頼が触れていない確認でのものでした([プロトコルの修正](https://github.com/Muvon/octobench/blob/0cb33dad4f6f36f5c92d0c05705c345885e916ad/docs/gold/PROTOCOL.md#amendments))。
+- **最も長い系列ではOctomindが、他の大半の項目ではFreehandがトークンが少ない**。DuckDBの系列の中央値は、Octomindが16.3M、Freehandが29.9Mでした。ESLintの系列(2.4M対5.6M)と、13の1回完結のタスクのうち12では、Freehandが少なくなりました。両者が解決した仕事を項目ごとに見ると、Freehandは費用も安く(相対費用指数0.82対1.09)、1周のエージェント時間も短くなりました(2.8時間対3.6時間)。
+- **すべての周を公開しています**。スコアカード: [gpt-6.1-sol](https://github.com/Muvon/octobench/blob/0cb33dad4f6f36f5c92d0c05705c345885e916ad/BENCHMARK.md#gpt-61-sol) · [gpt-6.2-astra](https://github.com/Muvon/octobench/blob/0cb33dad4f6f36f5c92d0c05705c345885e916ad/BENCHMARK.md#gpt-62-astra) · [gpt-6.3-astra](https://github.com/Muvon/octobench/blob/0cb33dad4f6f36f5c92d0c05705c345885e916ad/BENCHMARK.md#gpt-63-astra)。周ごとの記録: Codex CLI [gpt-6.1-sol](https://github.com/Muvon/octobench/blob/0cb33dad4f6f36f5c92d0c05705c345885e916ad/docs/gold/results/codex-gpt-6.1-sol.md) · [gpt-6.2-astra](https://github.com/Muvon/octobench/blob/0cb33dad4f6f36f5c92d0c05705c345885e916ad/docs/gold/results/codex-gpt-6.2-astra.md)、Freehand [gpt-6.3-astra](https://github.com/Muvon/octobench/blob/0cb33dad4f6f36f5c92d0c05705c345885e916ad/docs/gold/results/freehand-gpt-6.3-astra.md)、Octomind [gpt-6.1-sol](https://github.com/Muvon/octobench/blob/0cb33dad4f6f36f5c92d0c05705c345885e916ad/docs/gold/results/octomind-gpt-6.1-sol.md) · [gpt-6.2-astra](https://github.com/Muvon/octobench/blob/0cb33dad4f6f36f5c92d0c05705c345885e916ad/docs/gold/results/octomind-gpt-6.2-astra.md) · [gpt-6.3-astra](https://github.com/Muvon/octobench/blob/0cb33dad4f6f36f5c92d0c05705c345885e916ad/docs/gold/results/octomind-gpt-6.3-astra.md)。スイートの選び方: [GOLD.md](https://github.com/Muvon/octobench/blob/0cb33dad4f6f36f5c92d0c05705c345885e916ad/docs/GOLD.md)。
 
 ### 25タスクでの4つのエージェント
 
@@ -194,9 +194,9 @@ octobenchのGOLDスイートは、13の1回完結のタスクと、モデルの�
 | codex + gpt-5.6-sol | 21/25 | 2127 | $14.86 | 1.0h |
 | opencode + glm-5.2 | 19/25 | 2093 | $129.54 | 3.3h |
 
-- **ハーネスが効きます。**opencodeは同じモデルとエンドポイントを使いましたが、octomindは24対19で多く解決し、費用はおよそ半分でした。4つのエージェントはすべて調整なしの標準の起動なので、個々の機能ではなくハーネス全体を測っています。
-- **最も不利な料金でも上回りました。**glm-5.2はプロンプトキャッシュなしで実行し、Opusはコンテキストの再読み込みの約97%がキャッシュ料金でした。それでもoctomindは解決数、費用、実時間で上回りました。
-- **再現できます。**ケースごとの表、成果物、再現の手引き: [BENCHMARK.md](https://github.com/Muvon/octobench/blob/8aa39684ff6103782aacb1bd79ea98e96e50d6cf/BENCHMARK.md)。背景: [ブログ記事](https://octomind.run/blog/coding-agent-benchmark-real-prs)。
+- **ハーネスが効きます**。opencodeは同じモデルとエンドポイントを使いましたが、octomindは24対19で多く解決し、費用はおよそ半分でした。4つのエージェントはすべて調整なしの標準の起動なので、個々の機能ではなくハーネス全体を測っています。
+- **最も不利な料金でも上回りました**。glm-5.2はプロンプトキャッシュなしで実行し、Opusはコンテキストの再読み込みの約97%がキャッシュ料金でした。それでもoctomindは解決数、費用、実時間で上回りました。
+- **再現できます**。ケースごとの表、成果物、再現の手引き: [BENCHMARK.md](https://github.com/Muvon/octobench/blob/8aa39684ff6103782aacb1bd79ea98e96e50d6cf/BENCHMARK.md)。背景: [ブログ記事](https://octomind.run/blog/coding-agent-benchmark-real-prs)。
 
 ## ガードレール: コードで書くポリシー
 
@@ -386,7 +386,7 @@ export OCTOMIND_TELEMETRY=0    # このシェルの以降のコマンド向け
 
 ## コントリビューション
 
-最も影響の大きい貢献はコードではなく、**エージェントとスキルです。**心臓専門医が`doctor-medication-info`スキルを公開する。税務弁護士が`lawyer-us-law`を公開する。セキュリティ研究者が`security-code-review`を公開する。`SKILL.md`ファイル1つで、同じ問題を抱える誰もが、その分野を知るエージェントを使えます。
+最も影響の大きい貢献はコードではなく、**エージェントとスキルです**。心臓専門医が`doctor-medication-info`スキルを公開する。税務弁護士が`lawyer-us-law`を公開する。セキュリティ研究者が`security-code-review`を公開する。`SKILL.md`ファイル1つで、同じ問題を抱える誰もが、その分野を知るエージェントを使えます。
 
 - [tapエージェントの書き方](https://github.com/muvon/octomind-tap)
 - [未解決のIssue](https://github.com/muvon/octomind/issues)

@@ -458,7 +458,7 @@ validation_timeout = 60
 max_retries = 3
 ```
 
-> **`auto_validation` 范围：**此标志只控制 `SKILL.md` 文件内声明的 `validate` 脚本。它**不**控制 `.agents/guardrails.toml` 中独立的护栏 `[[validator]]` 系统——那些回合末验证器无论此设置如何都无条件运行。
+> **`auto_validation` 范围**：此标志只控制 `SKILL.md` 文件内声明的 `validate` 脚本。它**不**控制 `.agents/guardrails.toml` 中独立的护栏 `[[validator]]` 系统——那些回合末验证器无论此设置如何都无条件运行。
 
 ## `[timing]`
 

@@ -104,7 +104,7 @@ Apply that rule to a proposed cleanup of customer_label. Explain the constraint 
 /exit
 ```
 
-在 macOS 和 Linux 上，Besydr 資料目錄預設是 `__BESYDR_DIR__`。本練習中，限定範圍的經驗位於 `learning/octomind-learning-demo/memory_demo/` 底下；全域經驗位於 `learning/_/` 底下。`BESYDR_DATA_DIR` 可移動 Besydr 的資料目錄。`OCTOMIND_DATA_DIR` 和這裡使用的設定路徑覆寫不會移動它。
+在 macOS 和 Linux 上，Besydr 資料目錄預設是 `~/.local/share/besydr`。本練習中，限定範圍的經驗位於 `learning/octomind-learning-demo/memory_demo/` 底下；全域經驗位於 `learning/_/` 底下。`BESYDR_DATA_DIR` 可移動 Besydr 的資料目錄。`OCTOMIND_DATA_DIR` 和這裡使用的設定路徑覆寫不會移動它。
 
 執行這個指令，印出實際的目錄和熱 Markdown 紀錄路徑，不必猜測產生的檔名：
 
@@ -113,7 +113,7 @@ python3 - <<'PY'
 import os
 from pathlib import Path
 
-root = Path(os.environ.get("BESYDR_DATA_DIR", str(Path.home() / "__BESYDR_DIR__")))
+root = Path(os.environ.get("BESYDR_DATA_DIR", str(Path.home() / ".local/share/besydr")))
 scoped = root / "learning" / Path.cwd().name / "memory_demo"
 global_rules = root / "learning" / "_"
 for directory in (scoped, global_rules):

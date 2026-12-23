@@ -104,7 +104,7 @@ Apply that rule to a proposed cleanup of customer_label. Explain the constraint 
 /exit
 ```
 
-在 macOS 和 Linux 上，Besydr 默认数据目录是 `__BESYDR_DIR__`。本练习中，限定范围的经验位于 `learning/octomind-learning-demo/memory_demo/` 下；全局经验位于 `learning/_/` 下。`BESYDR_DATA_DIR` 可移动 Besydr 的数据目录。这里使用的 `OCTOMIND_DATA_DIR` 和配置路径覆盖不会移动它。
+在 macOS 和 Linux 上，Besydr 默认数据目录是 `~/.local/share/besydr`。本练习中，限定范围的经验位于 `learning/octomind-learning-demo/memory_demo/` 下；全局经验位于 `learning/_/` 下。`BESYDR_DATA_DIR` 可移动 Besydr 的数据目录。这里使用的 `OCTOMIND_DATA_DIR` 和配置路径覆盖不会移动它。
 
 运行下面的命令打印实际目录和热 Markdown 记录路径，无需猜测生成的文件名：
 
@@ -113,7 +113,7 @@ python3 - <<'PY'
 import os
 from pathlib import Path
 
-root = Path(os.environ.get("BESYDR_DATA_DIR", os.path.expanduser("__BESYDR_DIR__")))
+root = Path(os.environ.get("BESYDR_DATA_DIR", os.path.expanduser("~/.local/share/besydr")))
 scoped = root / "learning" / Path.cwd().name / "memory_demo"
 global_rules = root / "learning" / "_"
 for directory in (scoped, global_rules):

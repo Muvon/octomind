@@ -131,7 +131,7 @@ la fin.
 /exit
 ```
 
-Sur macOS et Linux, le dossier de données par défaut de Besydr est `__BESYDR_DIR__`. Pour cet exercice, les leçons à portée
+Sur macOS et Linux, le dossier de données par défaut de Besydr est `~/.local/share/besydr`. Pour cet exercice, les leçons à portée
 limitée se trouvent sous `learning/octomind-learning-demo/memory_demo/` ; les leçons globales sous `learning/_/`.
 `BESYDR_DATA_DIR` déplace le dossier de données de Besydr. `OCTOMIND_DATA_DIR` et le remplacement du chemin de
 configuration utilisé ici ne le déplacent pas.
@@ -144,7 +144,7 @@ python3 - <<'PY'
 import os
 from pathlib import Path
 
-root = Path(os.environ.get("BESYDR_DATA_DIR", str(Path.home() / "__BESYDR_DIR__")))
+root = Path(os.environ.get("BESYDR_DATA_DIR", str(Path.home() / ".local/share/besydr")))
 scoped = root / "learning" / Path.cwd().name / "memory_demo"
 global_rules = root / "learning" / "_"
 for directory in (scoped, global_rules):

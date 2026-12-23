@@ -126,7 +126,7 @@ wenn eine Sitzung normal endet, doch ein abruptes Schließen des Terminals kann 
 /exit
 ```
 
-Unter macOS und Linux ist `__BESYDR_DIR__` das Standard-Datenverzeichnis von Besydr. In dieser Übung liegen projektbezogene Lehren
+Unter macOS und Linux ist `~/.local/share/besydr` das Standard-Datenverzeichnis von Besydr. In dieser Übung liegen projektbezogene Lehren
 unter `learning/octomind-learning-demo/memory_demo/`; globale Lehren liegen unter `learning/_/`.
 `BESYDR_DATA_DIR` verschiebt das Datenverzeichnis von Besydr. `OCTOMIND_DATA_DIR` und die hier genutzte Überschreibung des Konfigurationspfads
 verschieben es nicht.
@@ -138,7 +138,7 @@ python3 - <<'PY'
 import os
 from pathlib import Path
 
-root = Path(os.environ.get("BESYDR_DATA_DIR", str(Path.home() / "__BESYDR_DIR__")))
+root = Path(os.environ.get("BESYDR_DATA_DIR", str(Path.home() / ".local/share/besydr")))
 scoped = root / "learning" / Path.cwd().name / "memory_demo"
 global_rules = root / "learning" / "_"
 for directory in (scoped, global_rules):

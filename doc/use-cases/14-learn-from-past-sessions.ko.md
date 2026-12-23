@@ -124,7 +124,7 @@ Apply that rule to a proposed cleanup of customer_label. Explain the constraint 
 /exit
 ```
 
-macOS와 Linux에서 Besydr의 기본 데이터 디렉터리는 `__BESYDR_DIR__`입니다. 이 실습에서 범위가 지정된 교훈은
+macOS와 Linux에서 Besydr의 기본 데이터 디렉터리는 `~/.local/share/besydr`입니다. 이 실습에서 범위가 지정된 교훈은
 `learning/octomind-learning-demo/memory_demo/` 아래에, 전역 교훈은 `learning/_/` 아래에 있습니다.
 `BESYDR_DATA_DIR`은 Besydr의 데이터 디렉터리를 옮깁니다. `OCTOMIND_DATA_DIR`과 여기서 사용한 설정 경로 재정의는
 이 디렉터리를 옮기지 않습니다.
@@ -136,7 +136,7 @@ python3 - <<'PY'
 import os
 from pathlib import Path
 
-root = Path(os.environ.get("BESYDR_DATA_DIR", str(Path.home() / "__BESYDR_DIR__")))
+root = Path(os.environ.get("BESYDR_DATA_DIR", str(Path.home() / ".local/share/besydr")))
 scoped = root / "learning" / Path.cwd().name / "memory_demo"
 global_rules = root / "learning" / "_"
 for directory in (scoped, global_rules):

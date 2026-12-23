@@ -125,7 +125,7 @@ quando uma sessão termina normalmente, mas fechar o terminal abruptamente pode 
 /exit
 ```
 
-No macOS e no Linux, o diretório de dados padrão do Besydr é `__BESYDR_DIR__`. Neste exercício, as lições com escopo ficam
+No macOS e no Linux, o diretório de dados padrão do Besydr é `~/.local/share/besydr`. Neste exercício, as lições com escopo ficam
 em `learning/octomind-learning-demo/memory_demo/`; as lições globais ficam em `learning/_/`.
 `BESYDR_DATA_DIR` muda o diretório de dados do Besydr. `OCTOMIND_DATA_DIR` e a sobrescrita do caminho de configuração usada aqui
 não o mudam.
@@ -137,7 +137,7 @@ python3 - <<'PY'
 import os
 from pathlib import Path
 
-root = Path(os.environ.get("BESYDR_DATA_DIR", str(Path.home() / "__BESYDR_DIR__")))
+root = Path(os.environ.get("BESYDR_DATA_DIR", str(Path.home() / ".local/share/besydr")))
 scoped = root / "learning" / Path.cwd().name / "memory_demo"
 global_rules = root / "learning" / "_"
 for directory in (scoped, global_rules):

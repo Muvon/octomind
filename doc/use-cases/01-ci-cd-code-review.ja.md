@@ -88,7 +88,9 @@ stream=$(printf 'Review this diff for issues. Return the requested structured re
 review=$(printf '%s\n' "$stream" | jq -esc '
   [.[] | select(.type == "assistant") | .content] | last | fromjson
   | if (.approval == "approve" or .approval == "request_changes") and (.issues | type == "array")
-    then . else error("missing review fields") end')
+    then . else error("missing review fields") end
+  | if all(.issues[]; type == "object" and (.severity | . == "error" or . == "warning" or . == "info"))
+    then . else error("missing or invalid issue severity") end')
 
 # Read the checked fields used by this gate.
 approval=$(echo "$review" | jq -r '.approval')

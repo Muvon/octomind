@@ -244,15 +244,16 @@ printf '%s\n' \
 템플릿의 여러 줄 정규식보다 엄격합니다.
 
 ```bash
-python3 -m unittest -v test_slug.py
-python3 - <<'PY'
+python3 -m unittest -v test_slug.py && python3 - <<'PY'
 import json
 from pathlib import Path
 with Path("review.jsonl").open(encoding="utf-8") as stream:
     events = [json.loads(line) for line in stream]
 verdicts = [e["content"] for e in events if e["type"] == "assistant" and e["step"] == "verdict"]
-assert verdicts and verdicts[-1].strip() == "PASS", verdicts
-assert events[-1]["type"] == "cost"
+if not verdicts or verdicts[-1].strip() != "PASS":
+    raise SystemExit(f"Expected a final PASS verdict, got {verdicts!r}")
+if events[-1]["type"] != "cost":
+    raise SystemExit("Missing final cost event")
 print(f"Accepted after {len(verdicts)} evaluation(s)")
 PY
 ```

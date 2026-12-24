@@ -143,8 +143,13 @@ cat release-draft/plain.txt
 #!/usr/bin/env bash
 set -euo pipefail
 
-git log -10 --reverse --format='commit %H%nsubject %s%nbody %b%n---' > release-draft/history.txt
-git log -10 --format='%H' > release-draft/commits.txt
+git rev-list --reverse -10 HEAD > release-draft/commits.txt
+if [[ ! -s release-draft/commits.txt ]]; then
+  echo 'No commits in the selected range' >&2
+  exit 1
+fi
+git log --no-walk=unsorted --stdin --format='commit %H%nsubject %s%nbody %b%n---' \
+  < release-draft/commits.txt > release-draft/history.txt
 {
   printf '%s\n' 'Return a release-note draft matching the supplied schema. Use only these commit hashes.'
   cat release-draft/history.txt
@@ -199,8 +204,7 @@ PY
 некорректный ответ или неизвестный хэш останавливают его с ненулевым кодом завершения:
 
 ```bash
-bash release-draft/draft.sh
-python3 -m json.tool release-draft/notes.json
+bash release-draft/draft.sh && python3 -m json.tool release-draft/notes.json
 ```
 
 ## Проверьте, что всё работает
@@ -227,9 +231,8 @@ PY
 
 ## Варианты
 
-- **Используйте диапазон релиза.** Замените `-10` в обеих командах истории на один и тот же существующий диапазон
-  ревизий `previous-tag..HEAD`. Реальные имена тегов найдите командой `git tag --list`; проверьте диапазон локально,
-  прежде чем генерировать черновик.
+- **Используйте диапазон релиза.** В команде `git rev-list` в скрипте замените `-10 HEAD` на `previous-tag..HEAD`.
+  Узнайте имена тегов с помощью `git tag --list` и проверьте, какие коммиты входят в диапазон.
 - **Запустите в CI.** Выполните `bash release-draft/draft.sh` после checkout на раннере, где уже подготовлены Octomind,
   Git, Python, конфигурация роли и учётные данные провайдера. Сохраните `notes.json` и `events.jsonl` как артефакты
   задачи с помощью документированного механизма артефактов вашего CI. Этот скрипт готовит черновик заметок; шага

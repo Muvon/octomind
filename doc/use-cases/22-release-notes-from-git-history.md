@@ -138,8 +138,13 @@ It requires no external JSON validator: the Python code checks every constraint 
 #!/usr/bin/env bash
 set -euo pipefail
 
-git log -10 --reverse --format='commit %H%nsubject %s%nbody %b%n---' > release-draft/history.txt
-git log -10 --format='%H' > release-draft/commits.txt
+git rev-list --reverse -10 HEAD > release-draft/commits.txt
+if [[ ! -s release-draft/commits.txt ]]; then
+  echo 'No commits in the selected range' >&2
+  exit 1
+fi
+git log --no-walk=unsorted --stdin --format='commit %H%nsubject %s%nbody %b%n---' \
+  < release-draft/commits.txt > release-draft/history.txt
 {
   printf '%s\n' 'Return a release-note draft matching the supplied schema. Use only these commit hashes.'
   cat release-draft/history.txt
@@ -194,8 +199,7 @@ Expect the script's `Validated draft saved to release-draft/notes.json` message 
 malformed answer, or unknown hash stops it with a nonzero exit status:
 
 ```bash
-bash release-draft/draft.sh
-python3 -m json.tool release-draft/notes.json
+bash release-draft/draft.sh && python3 -m json.tool release-draft/notes.json
 ```
 
 ## Verify it works
@@ -222,8 +226,8 @@ PY
 
 ## Variations
 
-- **Use a release range.** Replace `-10` in both history commands with the same existing `previous-tag..HEAD` revision
-  range. Find your actual tag names with `git tag --list`; verify the range locally before generating a draft.
+- **Use a release range.** In the script’s `git rev-list` command, replace `-10 HEAD` with `previous-tag..HEAD`.
+  Find your tag names with `git tag --list` and check that the range contains the commits you want.
 - **Run in CI.** Run `bash release-draft/draft.sh` after checkout in a runner with Octomind, Git, Python, the role config,
   and provider credentials already provisioned. Retain `notes.json` and `events.jsonl` as job artifacts using your CI's
   documented artifact mechanism. This script drafts notes; it has no publish step.

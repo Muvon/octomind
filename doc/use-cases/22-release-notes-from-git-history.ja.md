@@ -127,8 +127,13 @@ cat release-draft/plain.txt
 #!/usr/bin/env bash
 set -euo pipefail
 
-git log -10 --reverse --format='commit %H%nsubject %s%nbody %b%n---' > release-draft/history.txt
-git log -10 --format='%H' > release-draft/commits.txt
+git rev-list --reverse -10 HEAD > release-draft/commits.txt
+if [[ ! -s release-draft/commits.txt ]]; then
+  echo 'No commits in the selected range' >&2
+  exit 1
+fi
+git log --no-walk=unsorted --stdin --format='commit %H%nsubject %s%nbody %b%n---' \
+  < release-draft/commits.txt > release-draft/history.txt
 {
   printf '%s\n' 'Return a release-note draft matching the supplied schema. Use only these commit hashes.'
   cat release-draft/history.txt
@@ -180,8 +185,7 @@ PY
 成功時は、スクリプトの`Validated draft saved to release-draft/notes.json`が表示されます。拒否されたスキーマ経路、不正な回答、不明なハッシュは、0以外の終了状態で停止します：
 
 ```bash
-bash release-draft/draft.sh
-python3 -m json.tool release-draft/notes.json
+bash release-draft/draft.sh && python3 -m json.tool release-draft/notes.json
 ```
 
 ## 動作を確認する
@@ -206,7 +210,8 @@ PY
 
 ## 応用
 
-- **リリースの範囲を使う。** 両方の履歴コマンドの`-10`を、同じ既存の`previous-tag..HEAD`の範囲に置き換えます。実際のタグ名は`git tag --list`で調べ、下書きを作る前に範囲をローカルで確認してください。
+- **リリースの範囲を使う。** スクリプトの `git rev-list` で `-10 HEAD` を `previous-tag..HEAD` に置き換えます。
+  `git tag --list` で実際のタグ名を調べ、範囲に含まれるコミットを確認してください。
 - **CIで実行する。** Octomind、Git、Python、ロールの設定、プロバイダーの認証情報を用意済みのランナーで、チェックアウト後に`bash release-draft/draft.sh`を実行します。`notes.json`と`events.jsonl`は、CIの文書化された仕組みでジョブの成果物として保存します。このスクリプトは下書きを作るもので、公開の手順はありません。
 - **スキーマ対応のモデルを選ぶ。** プロバイダーを設定した後、スクリプトの`octomind run`コマンドに`--model openai:gpt-5.6-sol`を追加します。渡すスキーマとローカルの回答検証は保ちます。
 

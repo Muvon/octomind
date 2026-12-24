@@ -132,8 +132,13 @@ cat release-draft/plain.txt
 #!/usr/bin/env bash
 set -euo pipefail
 
-git log -10 --reverse --format='commit %H%nsubject %s%nbody %b%n---' > release-draft/history.txt
-git log -10 --format='%H' > release-draft/commits.txt
+git rev-list --reverse -10 HEAD > release-draft/commits.txt
+if [[ ! -s release-draft/commits.txt ]]; then
+  echo 'No commits in the selected range' >&2
+  exit 1
+fi
+git log --no-walk=unsorted --stdin --format='commit %H%nsubject %s%nbody %b%n---' \
+  < release-draft/commits.txt > release-draft/history.txt
 {
   printf '%s\n' 'Return a release-note draft matching the supplied schema. Use only these commit hashes.'
   cat release-draft/history.txt
@@ -187,8 +192,7 @@ PY
 脚本以非零状态停止：
 
 ```bash
-bash release-draft/draft.sh
-python3 -m json.tool release-draft/notes.json
+bash release-draft/draft.sh && python3 -m json.tool release-draft/notes.json
 ```
 
 ## 验证是否生效
@@ -214,8 +218,8 @@ PY
 
 ## 变体
 
-- **使用发布范围**。把两条历史命令中的 `-10` 换成同一个现有的 `previous-tag..HEAD` 修订范围。
-  用 `git tag --list` 找到实际标签名；生成草稿前先在本地核实范围。
+- **使用发布范围**。在脚本的 `git rev-list` 命令中，把 `-10 HEAD` 换成 `previous-tag..HEAD`。
+  用 `git tag --list` 查找实际的标签名，并检查该范围包含哪些提交。
 - **在 CI 中运行**。在已备好 Octomind、Git、Python、角色配置和提供商凭据的运行器中，检出代码后执行
   `bash release-draft/draft.sh`。按 CI 文档的产物机制把 `notes.json` 和 `events.jsonl` 保留为任务产物。
   本脚本只起草说明，没有发布步骤。

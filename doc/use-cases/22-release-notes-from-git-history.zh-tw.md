@@ -126,8 +126,13 @@ cat release-draft/plain.txt
 #!/usr/bin/env bash
 set -euo pipefail
 
-git log -10 --reverse --format='commit %H%nsubject %s%nbody %b%n---' > release-draft/history.txt
-git log -10 --format='%H' > release-draft/commits.txt
+git rev-list --reverse -10 HEAD > release-draft/commits.txt
+if [[ ! -s release-draft/commits.txt ]]; then
+  echo 'No commits in the selected range' >&2
+  exit 1
+fi
+git log --no-walk=unsorted --stdin --format='commit %H%nsubject %s%nbody %b%n---' \
+  < release-draft/commits.txt > release-draft/history.txt
 {
   printf '%s\n' 'Return a release-note draft matching the supplied schema. Use only these commit hashes.'
   cat release-draft/history.txt
@@ -179,8 +184,7 @@ PY
 成功時，你應該會看到腳本印出 `Validated draft saved to release-draft/notes.json`。如果路由拒絕了結構描述、回答格式錯誤，或出現未知的雜湊值，腳本就會停下來並以非零狀態碼結束：
 
 ```bash
-bash release-draft/draft.sh
-python3 -m json.tool release-draft/notes.json
+bash release-draft/draft.sh && python3 -m json.tool release-draft/notes.json
 ```
 
 ## 確認它運作正常
@@ -205,7 +209,8 @@ PY
 
 ## 變化做法
 
-- **使用一個版本範圍。** 把兩處歷史指令裡的 `-10` 都換成同一個實際存在的 `previous-tag..HEAD` 修訂範圍。用 `git tag --list` 找出你實際的標籤名稱，並在產生草稿前先在本機確認這個範圍。
+- **使用版本範圍。** 在腳本的 `git rev-list` 指令中，將 `-10 HEAD` 換成 `previous-tag..HEAD`。
+  用 `git tag --list` 找出實際的標籤名稱，並確認範圍內包含哪些提交。
 - **在 CI 裡執行。** 在已經備妥 Octomind、Git、Python、角色設定和供應商憑證的執行器上，於簽出程式碼之後執行 `bash release-draft/draft.sh`。再依照你的 CI 文件所說明的成品機制，保留 `notes.json` 和 `events.jsonl` 作為工作成品。這個腳本只負責起草，沒有任何發布步驟。
 - **選用支援結構描述的模型。** 先設定好該模型的供應商，然後在腳本的 `octomind run` 指令後面加上 `--model openai:gpt-5.6-sol`。所提供的結構描述和本機的回答驗證都要保留。
 

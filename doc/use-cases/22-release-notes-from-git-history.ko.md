@@ -136,8 +136,13 @@ cat release-draft/plain.txt
 #!/usr/bin/env bash
 set -euo pipefail
 
-git log -10 --reverse --format='commit %H%nsubject %s%nbody %b%n---' > release-draft/history.txt
-git log -10 --format='%H' > release-draft/commits.txt
+git rev-list --reverse -10 HEAD > release-draft/commits.txt
+if [[ ! -s release-draft/commits.txt ]]; then
+  echo 'No commits in the selected range' >&2
+  exit 1
+fi
+git log --no-walk=unsorted --stdin --format='commit %H%nsubject %s%nbody %b%n---' \
+  < release-draft/commits.txt > release-draft/history.txt
 {
   printf '%s\n' 'Return a release-note draft matching the supplied schema. Use only these commit hashes.'
   cat release-draft/history.txt
@@ -191,8 +196,7 @@ PY
 답, 알 수 없는 해시는 0이 아닌 종료 상태로 멈춥니다.
 
 ```bash
-bash release-draft/draft.sh
-python3 -m json.tool release-draft/notes.json
+bash release-draft/draft.sh && python3 -m json.tool release-draft/notes.json
 ```
 
 ## 작동 확인
@@ -219,8 +223,8 @@ PY
 
 ## 응용
 
-- **릴리스 범위 사용.** 두 기록 명령의 `-10`을 같은 기존 `previous-tag..HEAD` 리비전 범위로 바꾸십시오. 실제 태그 이름은
-  `git tag --list`로 찾고, 초안을 생성하기 전에 로컬에서 범위를 확인하십시오.
+- **릴리스 범위 사용.** 스크립트의 `git rev-list` 명령에서 `-10 HEAD`를 `previous-tag..HEAD`로 바꾸십시오.
+  `git tag --list`로 실제 태그 이름을 찾고 범위에 포함된 커밋을 확인하십시오.
 - **CI에서 실행.** Octomind, Git, Python, 역할 설정, 제공업체 자격 증명이 이미 준비된 러너에서 체크아웃 뒤
   `bash release-draft/draft.sh`를 실행하십시오. CI의 문서화한 아티팩트 장치로 `notes.json`과 `events.jsonl`을 job
   아티팩트로 보관하십시오. 이 스크립트는 노트 초안을 만들 뿐 게시 단계가 없습니다.

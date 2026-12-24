@@ -137,8 +137,13 @@ Python-Code prüft jede Vorgabe dieses Schemas.
 #!/usr/bin/env bash
 set -euo pipefail
 
-git log -10 --reverse --format='commit %H%nsubject %s%nbody %b%n---' > release-draft/history.txt
-git log -10 --format='%H' > release-draft/commits.txt
+git rev-list --reverse -10 HEAD > release-draft/commits.txt
+if [[ ! -s release-draft/commits.txt ]]; then
+  echo 'No commits in the selected range' >&2
+  exit 1
+fi
+git log --no-walk=unsorted --stdin --format='commit %H%nsubject %s%nbody %b%n---' \
+  < release-draft/commits.txt > release-draft/history.txt
 {
   printf '%s\n' 'Return a release-note draft matching the supplied schema. Use only these commit hashes.'
   cat release-draft/history.txt
@@ -192,8 +197,7 @@ Erwarte bei Erfolg die Meldung `Validated draft saved to release-draft/notes.jso
 oder ein unbekannter Hash stoppt es mit Exit-Status ungleich null:
 
 ```bash
-bash release-draft/draft.sh
-python3 -m json.tool release-draft/notes.json
+bash release-draft/draft.sh && python3 -m json.tool release-draft/notes.json
 ```
 
 ## Prüfen, ob es funktioniert
@@ -220,7 +224,8 @@ PY
 
 ## Varianten
 
-- **Einen Release-Bereich nutzen.** Ersetze `-10` in beiden Verlaufsbefehlen durch denselben vorhandenen Revisionsbereich `previous-tag..HEAD`. Finde deine Tag-Namen mit `git tag --list`; prüfe den Bereich lokal, bevor du einen Entwurf erzeugst.
+- **Einen Release-Bereich nutzen.** Ersetze im Skript bei `git rev-list` den Ausdruck `-10 HEAD` durch
+  `previous-tag..HEAD`. Finde deine Tag-Namen mit `git tag --list` und prüfe, welche Commits der Bereich enthält.
 - **In der CI ausführen.** Führe `bash release-draft/draft.sh` nach dem Checkout in einem Runner mit Octomind, Git, Python, Rollenkonfiguration und Anbieterschlüsseln aus. Behalte `notes.json` und `events.jsonl` als Job-Artefakte über den dokumentierten Mechanismus deiner CI. Dieses Skript entwirft Notizen; veröffentlichen tut es nicht.
 - **Ein schemafähiges Modell wählen.** Füge nach Einrichtung seines Anbieters `--model openai:gpt-5.6-sol` zum Befehl `octomind run` des Skripts hinzu. Behalte Schema und lokale Antwortprüfung.
 

@@ -138,8 +138,13 @@ No requiere un validador JSON externo: el código Python comprueba todas las res
 #!/usr/bin/env bash
 set -euo pipefail
 
-git log -10 --reverse --format='commit %H%nsubject %s%nbody %b%n---' > release-draft/history.txt
-git log -10 --format='%H' > release-draft/commits.txt
+git rev-list --reverse -10 HEAD > release-draft/commits.txt
+if [[ ! -s release-draft/commits.txt ]]; then
+  echo 'No commits in the selected range' >&2
+  exit 1
+fi
+git log --no-walk=unsorted --stdin --format='commit %H%nsubject %s%nbody %b%n---' \
+  < release-draft/commits.txt > release-draft/history.txt
 {
   printf '%s\n' 'Return a release-note draft matching the supplied schema. Use only these commit hashes.'
   cat release-draft/history.txt
@@ -194,8 +199,7 @@ Si va bien, espera el mensaje `Validated draft saved to release-draft/notes.json
 una respuesta mal formada o un hash desconocido lo detienen con estado de salida distinto de cero:
 
 ```bash
-bash release-draft/draft.sh
-python3 -m json.tool release-draft/notes.json
+bash release-draft/draft.sh && python3 -m json.tool release-draft/notes.json
 ```
 
 ## Comprobar que funciona
@@ -222,8 +226,8 @@ PY
 
 ## Variaciones
 
-- **Usar un rango de versión.** Sustituye `-10` en los dos comandos de historial por el mismo rango de revisiones `previous-tag..HEAD`
-  existente. Busca tus nombres de etiqueta reales con `git tag --list`; verifica el rango en local antes de generar un borrador.
+- **Usar un rango de versión.** En el comando `git rev-list` del script, sustituye `-10 HEAD` por `previous-tag..HEAD`.
+  Consulta las etiquetas con `git tag --list` y comprueba qué commits incluye el rango.
 - **Ejecutar en CI.** Ejecuta `bash release-draft/draft.sh` tras el checkout en un ejecutor que ya tenga Octomind, Git, Python, la configuración del rol
   y las credenciales del proveedor. Conserva `notes.json` y `events.jsonl` como artefactos del trabajo con el mecanismo documentado
   de tu CI. Este script redacta notas; no tiene paso de publicación.

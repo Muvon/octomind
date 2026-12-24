@@ -230,15 +230,16 @@ printf '%s\n' \
 執行獨立檢查。預期四個測試通過和 `OK`；接著檢視最後的評估者回答。下面的精確 `PASS` 檢查比工作流程範本的多行正規表示式更嚴格。
 
 ```bash
-python3 -m unittest -v test_slug.py
-python3 - <<'PY'
+python3 -m unittest -v test_slug.py && python3 - <<'PY'
 import json
 from pathlib import Path
 with Path("review.jsonl").open(encoding="utf-8") as stream:
     events = [json.loads(line) for line in stream]
 verdicts = [e["content"] for e in events if e["type"] == "assistant" and e["step"] == "verdict"]
-assert verdicts and verdicts[-1].strip() == "PASS", verdicts
-assert events[-1]["type"] == "cost"
+if not verdicts or verdicts[-1].strip() != "PASS":
+    raise SystemExit(f"Expected a final PASS verdict, got {verdicts!r}")
+if events[-1]["type"] != "cost":
+    raise SystemExit("Missing final cost event")
 print(f"Accepted after {len(verdicts)} evaluation(s)")
 PY
 ```

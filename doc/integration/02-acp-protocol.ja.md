@@ -2,6 +2,8 @@
 
 Agent Client Protocol(ACP)により、Octomindはエディター連携とエージェント間の委任向けに、stdio経由のJSON-RPCのサブエージェントとして動きます。
 
+このページでは、Octomindは別のプログラムに動かされるエージェントです。逆方向、つまりOctomindがあなたのアプリのためにClaude Code、Codexなどのプログラムを動かす場合は、[外部エンジン](06-outside-engines.ja.md)を参照してください。
+
 ACPが提供するもの：
 
 - stdio経由のJSON-RPC通信
@@ -25,7 +27,8 @@ octomind acp --name editor-session
 | `--resume`、`-r` | `new_session`で名前の特定のセッションを再開 |
 | `--resume-recent` | `new_session`でCWDの直近のセッションを再開 |
 | `--model`、`-m` | すべてのセッションのモデルを上書き |
-| `--sandbox` | ファイルシステムの書き込みをCWDに制限 |
+| `--effort` | すべてのセッションの推論の強さを上書き：`none`、`low`、`medium`、`high`、`xhigh`、`max` |
+| `--sandbox` | ファイルシステムの書き込みを現在の作業ディレクトリと、`~/.local/share`、`~/.npm`、一時フォルダーなどの一部のパスに制限 |
 
 エージェントはstdinからJSON-RPCメッセージを読み、応答をstdoutに書きます。初期化したACPランタイムは、診断をデータディレクトリ下のファイルに送ります：
 
@@ -44,7 +47,7 @@ RUST_LOG=debug octomind acp --name editor-session 2>acp-startup.log
 Unixでは、実行中のプロセスがOctomind 0.80.2以降であることを確認してください。古いバージョンはSIGHUPで終了することがあります。
 設定を保存した後、ACPプロセスに`kill -HUP <pid>`を送ります。stdio接続は開いたままで、実行中の作業は続きます。新しいセッションと次のターンは受け付けた変更を使います。既存のセッションは[再読み込み](../usage/03-configuration.ja.md#実行中のプロセスを再読み込みするunix)を適用すると、エージェントの思考の更新を受け取ります。拒否された再読み込みはACPのログを確認してください。
 
-> ACPの出力は、WebSocketサーバーと同じ内部の`ServerMessage`の流れを再利用します。`ToolCall`/`ToolCallUpdate`の変換はWebSocketのメッセージ型と対応します。共有するメッセージの形は[WebSocketサーバー](01-websocket-server.ja.md)を参照してください。
+> WebSocketサーバーとACPエージェントは同じ内部イベントを出発点にするため、ツール呼び出しはどちらでも同じ情報を持ちます。ACPはそれを`session/update`通知として送ります。イベントについては[WebSocketサーバー](01-websocket-server.ja.md)を参照してください。
 
 たとえば、名前つきセッションを再開してモデルを上書きします：
 
@@ -66,7 +69,7 @@ octomind acp --resume-recent --sandbox
 
 - **通信方式**：`Stdio`と`HTTP`のサーバーを受け付けます(タイムアウトは30秒固定、サーバーごとのツールフィルターは空。ロールのツールフィルターは引き続き適用)。`SSE`と未知の通信方式はログを1行残して黙って飛ばします。
 
-- **設定のスナップショット**：注入は元の設定を変えません。MCPのプロセスとツール登録はエージェントプロセス内で共有のままで、認証情報やプロセスの別の境界ではありません。
+- **セッションごと**：注入は設定ファイルや基本設定を変えません。MCPのプロセスとツールのレジストリはエージェントプロセス内で共有のままなので、認証情報やプロセスは分離されません。
 
 - **名前で重複除去**：同名のサーバーがすでにあれば再追加しません。
 - **無視する項目**：注入したStdioの`env`とHTTPの`headers`はOctomindのサーバー設定にコピーしません。認証情報はエージェントの環境か設定済みMCPサーバーで用意してください。
@@ -276,7 +279,7 @@ ACPは、`octomind run`が使う`octomind send`やwebhookの待ち受けは起�
 
 プロンプトの経路も、新しいユーザープロンプトの前に、待ち行列のinbox作業を発生元ラベル付きのユーザーチャンクとして示します。
 
-監視はポーリングではなくイベント駆動です。ループごとに期限やアイドルの予約項目をinboxに流し、次の予約タイマー(`next_schedule_sleep`)かinboxの通知を`tokio::select!`で待ちます。セッションが破棄されると終了します。
+監視はポーリングしません。期限が来た予約とアイドル時の予約をキューに入れ、次の予約タイマーか新しいinboxメッセージを待ちます。セッションが破棄されると終了します。
 
 ## MCPのelicitation
 
@@ -286,7 +289,7 @@ MCPサーバーがツール呼び出しの途中でユーザーに入力を求�
 
 プロンプトとして送るスラッシュコマンドのほかに、ホストは`octomind/command`というACP拡張メソッドでセッションコマンドをプログラムから呼べます。
 
-> ACPライブラリはルーティング前にメソッド名の先頭の`_`を取り除くため、エージェントはアンダースコアの接頭辞のないメソッド名で照合します。
+> 先頭の`_`は、通信上のメソッド名の一部です。エージェントは`_octomind/command`で照合します。
 
 通信上は、先頭のアンダースコアと、コマンドの先頭のスラッシュを含めます(WebSocketのコマンドとは異なります)：
 
@@ -322,10 +325,10 @@ MCPサーバーがツール呼び出しの途中でユーザーに入力を求�
 |----------------|----------|
 | 処理済み | `success: true`、`output: null`、`error: null` |
 | 出力つきの処理済み | `success: true`、`output`はコマンドのJSON |
-| 終了 | `success: true`、`output`は`{ "action": "exit" }` |
+| 終了、または`/new`などのセッション切り替え | `success: true`、`output`は`{ "action": "exit" }` |
 | ユーザー入力扱い(未知のコマンド) | `success: false`、`error`は`"Unknown command: <command>"` |
 
-拡張メソッドの`/done`は圧縮だけで、後ろの`args`は後続のプロンプトになりません。後ろの指示を処理したい場合は`session/prompt`で`/done`を使ってください。`/status`などセッションのコンテキストに依存するコマンドも`session/prompt`を使ってください。拡張の振り分け部は、それらのハンドラーが必要とするタスク内のセッションコンテキストを作りません。
+拡張メソッドの`/done`は圧縮だけを行い、後ろの`args`は無視します。後ろの指示を処理したい場合は`session/prompt`で`/done`を送ってください。`/status`など他のセッションコマンドは、どちらの経路でも動きます：
 
 ```json
 {"jsonrpc":"2.0","id":10,"method":"session/prompt","params":{"sessionId":"editor-session","prompt":[{"type":"text","text":"/status agents"}]}}
@@ -333,7 +336,7 @@ MCPサーバーがツール呼び出しの途中でユーザーに入力を求�
 
 ## キャンセル
 
-`session/cancel`の通知は対象セッションの`SessionCancellation::shutdown()`を起こし、実行中の操作に停止を伝えます。成功した実行中のAPI呼び出しは、`StopReason::EndTurn`ではなく`StopReason::Cancelled`を返します。エージェントは`LocalSet`内の単一スレッドで動くため、キャンセルはプロンプトの次のawaitの地点で効きます。
+`session/cancel`の通知は、対象セッションに実行中の操作を止めるよう伝えます。保留中のプロンプトは`StopReason::EndTurn`ではなく`StopReason::Cancelled`を返します。エージェントは単一スレッドで動くため、停止が効くのは、実行中の操作が次に待ちに入ったとき(たとえばネットワーク待ち)です。
 
 プロンプトの実行中は、JSON-RPCのリクエストIDなしでキャンセルを送ります：
 
@@ -347,7 +350,7 @@ MCPサーバーがツール呼び出しの途中でユーザーに入力を求�
 
 | 症状 | 確認すること |
 |---------|---------------|
-| コマンドがエディターに出るが失敗する | 通知される`session`、`workflow`、`agents`の項目にはハンドラーがない。 |
+| コマンドがエディターに出るが、そちらでは何も起きない | `/clear`と`/copy`はエージェントのマシンに作用する。`/new`は終了要求を報告するだけ。 |
 | `/exit`の後もホストが待ち続ける | `/exit`は終了の意図を伝えるだけ。ACPを終えるにはサブプロセスのstdinを閉じる。 |
 | webhookがリクエストを受け取らない | ACPには`--hook`フラグがなくHTTP待ち受けを起動しない。runのデーモンを使う。 |
 | 拡張メソッドが見つからない | 通信では`_octomind/command`と`/info`などスラッシュ付きのコマンドを送る。 |
@@ -382,12 +385,14 @@ MCPサーバーがツール呼び出しの途中でユーザーに入力を求�
 | `done` | — | 会話のコンテキストを強制圧縮。セッションから学ぶプラグインがあれば教訓の抽出もバックグラウンドで開始 |
 | `info` | — | このセッションのトークンと費用の内訳を表示 |
 | `clear` | — | 画面を消す |
-| `copy` | — | 直近の応答をクリップボードにコピー |
+| `copy` | `[last\|assistant\|user\|all]` | 直近の応答をクリップボードにコピー |
 | `context` | `[all\|assistant\|user\|tool\|large]` | セッションのコンテキストを表示 |
 | `list` | `[page]` | 使える全セッションを一覧 |
-| `session` | `[session_name]` | クライアント互換のため通知するが、セッションコマンドの振り分け部は未実装 |
-| `run` | `<command_name>` | コマンドを実行 |
-| `workflow` | `<workflow_name> [input]` | クライアント互換のため通知するが未実装。代わりに`octomind workflow <name-or-file>`でワークフローを実行 |
+| `new` | `[title]` | 終了要求を報告するだけ。セッションは`session/new`で作成する |
+| `rename` | `[title]` | セッションの表示タイトルを設定(タイトルなしで解除) |
+| `reply` | `[N\|words]` | 以前の返答を引用した文章として返す |
+| `run` | `<command_name>` | コマンドレイヤーを実行 |
+| `workflow` | `<workflow_name> [input]` | tapのワークフローを一覧表示、または実行 |
 | `mcp` | `[info\|list\|full\|health\|dump\|validate]` | MCPサーバーの管理 |
 | `plan` | — | 現在の計画を表示 |
 | `prompt` | `[template_name]` | プロンプトテンプレートの管理 |
@@ -396,9 +401,11 @@ MCPサーバーがツール呼び出しの途中でユーザーに入力を求�
 | `loglevel` | `[none\|info\|debug]` | ログレベルを設定 |
 | `report` | `[day\|week\|month] [here]` | このセッションの詳細な使用量レポート。`day`、`week`、`month`は対話CLIセッションを日とプロジェクトごとに、`here`は現在のプロジェクトだけ |
 | `skill` | `[name\|pattern\|page]` | スキルを一覧、絞り込み、切り替え |
-| `effort` | `[low\|medium\|high]` | 推論の強さの表示や変更 |
+| `effort` | `[none\|low\|medium\|high\|xhigh\|max]` | 推論の強さの表示や変更 |
 | `schedule` | `[list\|add\|remove\|edit] [<id>] [when=...] [message=...] [every=...]` | 後の時刻に注入するメッセージを予約 |
-| `agents` | `[session]` | 通知するが共有の振り分けは未対応。非同期作業には`/status`を使う |
+| `status` | `[agents\|monitors\|jobs]` | 実行中のエージェント、MCPジョブ、コマンドmonitorを表示 |
+| `share` | — | セッションをアップロードして共有URLを表示 |
+| `analyze` | — | セッションのWebビューアーのURLを表示(エージェントのマシンでのみ開ける) |
 | `usage` | — | サインイン中のOctomindアカウントの利用額と割り当てを表示 |
 | `login` | — | Octomindアカウントのサインインを開始 |
 | `exit` | — | 終了要求を報告。サブプロセスの終了はホストの担当 |
@@ -411,7 +418,7 @@ MCPサーバーがツール呼び出しの途中でユーザーに入力を求�
 {"jsonrpc":"2.0","id":5,"method":"session/prompt","params":{"sessionId":"editor-session","prompt":[{"type":"text","text":"/mcp list"}]}}
 ```
 
-引数の例は[セッションコマンド](../reference/02-session-commands.ja.md)のリファレンスを参照してください。通知される一覧は振り分けの保証ではありません。`session`、`workflow`、`agents`は未対応です。`/done`は圧縮し、プラグインが提供すれば教訓の抽出を始めることがあります。通知される説明にかかわらず、このハンドラーは自動コミットしません。リモートの`clear`/`copy`コマンドはエージェントのホストで実行し、エディターを消したりそのクリップボードにコピーしたりしません。通知しない`/reply`は引用した返答をJSONの文章で返します。エディターの入力欄は埋められません。
+引数の例は[セッションコマンド](../reference/02-session-commands.ja.md)のリファレンスを参照してください。プラグインは独自のコマンドを一覧に追加できます。`/done`は会話を圧縮し、セッションから学習するプラグインがあれば教訓の抽出も始まります。`clear`と`copy`はエージェントのマシンで実行され、エディターの画面を消したり、エディター側のクリップボードにコピーしたりはしません。`/reply`は引用した返答をJSONの文章で返します。エディターの入力欄は埋められません。
 
 ## 下流のMCPサーバーに渡すセッションのコンテキスト
 

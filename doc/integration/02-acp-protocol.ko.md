@@ -3,6 +3,8 @@
 Agent Client Protocol(ACP)을 사용하면 Octomind를 stdio 위의 JSON-RPC 서브에이전트로 실행해 편집기 연동과
 에이전트 간 위임에 사용할 수 있습니다.
 
+이 페이지에서 Octomind는 다른 프로그램이 실행하는 에이전트입니다. 반대 방향, 즉 Octomind가 앱을 위해 Claude Code, Codex 등의 프로그램을 실행하는 경우는 [외부 엔진](06-outside-engines.ko.md)을 참고하세요.
+
 ACP가 제공하는 것:
 
 - stdio를 통한 JSON-RPC 통신
@@ -26,7 +28,8 @@ octomind acp --name editor-session
 | `--resume`, `-r` | `new_session`에서 이름으로 특정 세션 재개 |
 | `--resume-recent` | `new_session`에서 CWD의 가장 최근 세션 재개 |
 | `--model`, `-m` | 모든 세션의 모델 재정의 |
-| `--sandbox` | 파일 시스템 쓰기를 CWD로 제한 |
+| `--effort` | 모든 세션의 추론 effort 재정의: `none`, `low`, `medium`, `high`, `xhigh`, `max` 중 하나 |
+| `--sandbox` | 파일 시스템 쓰기를 현재 작업 디렉터리와 `~/.local/share`, `~/.npm`, 임시 폴더 같은 몇몇 다른 경로로 제한 |
 
 에이전트는 stdin에서 JSON-RPC 메시지를 읽고 stdout에 응답을 씁니다. 초기화된 ACP 런타임은 진단을 데이터 디렉터리의
 파일로 보냅니다.
@@ -51,9 +54,8 @@ Unix에서는 실행 중인 프로세스가 Octomind 0.80.2 이상인지 확인�
 로드](../usage/03-configuration.ko.md#실행-중인-프로세스-다시-로드unix)를 적용할 때 에이전트 thought 업데이트를 받습니다.
 거부된 다시 로드는 ACP 로그에서 확인하십시오.
 
-> ACP 출력은 WebSocket 서버와 같은 내부 `ServerMessage` 파이프라인을 재사용합니다. `ToolCall`/`ToolCallUpdate`
-> 변환은 WebSocket 메시지 유형을 따릅니다. 공유 메시지 형태는 [WebSocket 서버](01-websocket-server.ko.md)를
-> 참고하십시오.
+> WebSocket 서버와 ACP 에이전트는 같은 내부 이벤트에서 출발하므로 도구 호출이 같은 정보를 담습니다. ACP는 이를
+> `session/update` 알림으로 보냅니다. 이벤트는 [WebSocket 서버](01-websocket-server.ko.md)를 참고하십시오.
 
 예를 들어 이름 있는 세션을 재개하고 모델을 재정의합니다.
 
@@ -78,8 +80,8 @@ octomind acp --resume-recent --sandbox
 - **전송**: `Stdio`와 `HTTP` 서버를 받습니다(제한 시간은 30초로 고정, 서버별 도구 필터는 비어 있음; 역할 도구 필터는
   그대로 적용). `SSE`와 알 수 없는 전송은 로그 한 줄만 남기고 건너뜁니다.
 
-- **설정 스냅샷**: 주입은 기본 설정을 바꾸지 않습니다. MCP 프로세스/도구 등록은 에이전트 프로세스 안에서 공유되며,
-  별도의 자격 증명이나 프로세스 경계가 아닙니다.
+- **세션별**: 주입은 설정 파일이나 기본 설정을 바꾸지 않습니다. MCP 프로세스와 도구 레지스트리는 여전히 에이전트 프로세스
+  안에서 공유되므로, 자격 증명이나 프로세스가 분리되지는 않습니다.
 
 - **이름으로 중복 제거**: 같은 이름의 서버가 이미 있으면 다시 추가하지 않습니다.
 - **무시하는 필드**: 주입한 Stdio `env`와 HTTP `headers`는 Octomind의 서버 설정에 복사하지 않습니다. 대신 에이전트
@@ -338,8 +340,8 @@ ACP 세션은 스케줄과 세션 inbox에서 내부적으로 대기열에 들�
 
 프롬프트 경로도 새 사용자 프롬프트 전에 대기 중인 inbox 작업을 출처 라벨이 붙은 사용자 청크로 보여 줍니다.
 
-모니터는 폴링이 아니라 이벤트 기반입니다. 루프마다 기한/유휴 스케줄 항목을 inbox로 비운 뒤, 다음 스케줄
-타이머(`next_schedule_sleep`)나 inbox 알림을 `tokio::select!`로 기다립니다. 세션이 파기되면 종료합니다.
+모니터는 폴링하지 않습니다. 기한이 되었거나 유휴 상태인 스케줄 항목을 큐에 넣은 뒤, 다음 스케줄 타이머나 새 inbox
+메시지를 기다립니다. 세션이 파기되면 종료합니다.
 
 ## MCP Elicitation
 
@@ -354,8 +356,7 @@ MCP 서버가 도구 호출 중에 사용자에게 입력을 요청하면, Octom
 프롬프트로 보내는 슬래시 명령 외에, 호스트는 `octomind/command` ACP 확장 메서드로 세션 명령을 프로그래밍 방식으로
 호출할 수 있습니다.
 
-> ACP 라이브러리는 라우팅 전에 메서드 이름의 앞 `_`를 제거하므로, 에이전트는 밑줄 접두어가 없는 메서드 이름과
-> 일치시킵니다.
+> 앞의 `_`는 전송되는 메서드 이름의 일부입니다. 에이전트는 `_octomind/command`와 일치시킵니다.
 
 전송 형식에는 앞 밑줄과 명령의 앞 슬래시를 포함합니다(WebSocket 명령과 다름).
 
@@ -391,12 +392,11 @@ MCP 서버가 도구 호출 중에 사용자에게 입력을 요청하면, Octom
 |----------------|----------|
 | Handled | `success: true`, `output: null`, `error: null` |
 | Handled with output | `success: true`, `output` = 명령의 JSON |
-| Exit | `success: true`, `output` = `{ "action": "exit" }` |
+| Exit, 또는 `/new` 같은 세션 전환 | `success: true`, `output` = `{ "action": "exit" }` |
 | 사용자 입력으로 취급(알 수 없는 명령) | `success: false`, `error` = `"Unknown command: <command>"` |
 
-확장 메서드의 `/done`은 압축만 합니다. 뒤의 `args`는 후속 프롬프트가 되지 않습니다. 뒤의 지시를 처리하려면
-`session/prompt`에서 `/done`을 사용하십시오. `/status`처럼 세션 컨텍스트에 의존하는 명령도 `session/prompt`를
-사용해야 합니다. 확장 디스패처는 그 핸들러가 요구하는 태스크 로컬 세션 컨텍스트를 설정하지 않습니다.
+확장 메서드의 `/done`은 압축만 하며 뒤의 `args`는 무시합니다. 뒤의 지시를 처리하려면 `session/prompt`에서 `/done`을
+보내십시오. `/status` 같은 다른 세션 명령은 두 채널 모두에서 동작합니다.
 
 ```json
 {"jsonrpc":"2.0","id":10,"method":"session/prompt","params":{"sessionId":"editor-session","prompt":[{"type":"text","text":"/status agents"}]}}
@@ -404,9 +404,9 @@ MCP 서버가 도구 호출 중에 사용자에게 입력을 요청하면, Octom
 
 ## 취소
 
-`session/cancel` 알림은 대상 세션에 `SessionCancellation::shutdown()`을 호출해 진행 중인 작업에 중지를 알립니다.
-진행 중이던 API 호출이 성공적으로 취소되면 `StopReason::EndTurn`이 아닌 `StopReason::Cancelled`를 반환합니다.
-에이전트는 `LocalSet` 안에서 단일 스레드로 실행되므로 취소는 프롬프트의 다음 await 지점에서만 효력이 있습니다.
+`session/cancel` 알림은 대상 세션에 진행 중인 작업을 멈추라고 알립니다. 그러면 대기 중인 프롬프트는
+`StopReason::EndTurn` 대신 `StopReason::Cancelled`를 반환합니다. 에이전트는 스레드 하나에서 실행되므로, 중지는 실행 중인
+작업이 다음에 대기할 때(예: 네트워크 응답)에야 효력이 있습니다.
 
 프롬프트 실행 중에 JSON-RPC 요청 ID 없이 취소를 보냅니다.
 
@@ -421,7 +421,7 @@ MCP 서버가 도구 호출 중에 사용자에게 입력을 요청하면, Octom
 
 | 증상 | 확인할 것 |
 |---------|---------------|
-| 편집기에 명령이 나오지만 실패함 | 알린 `session`, `workflow`, `agents` 항목에는 핸들러가 없습니다. |
+| 편집기에 명령이 나오지만 거기서는 아무 일도 안 함 | `/clear`와 `/copy`는 에이전트 머신에서 동작합니다. `/new`는 종료 요청을 알리기만 합니다. |
 | `/exit` 후 호스트가 계속 기다림 | `/exit`는 의도만 알립니다. ACP를 끝내려면 하위 프로세스 stdin을 닫으십시오. |
 | 웹훅이 요청을 받지 못함 | ACP에는 `--hook` 플래그가 없고 HTTP 리스너를 시작하지 않습니다. run 데몬을 사용하십시오. |
 | 확장 메서드를 찾을 수 없음 | 전송에는 `_octomind/command`를, 명령은 `/info` 등 슬래시 접두 명령을 보내십시오. |
@@ -461,12 +461,14 @@ MCP 서버가 도구 호출 중에 사용자에게 입력을 요청하면, Octom
 | `done` | — | 대화 컨텍스트 강제 압축. 세션에서 학습하는 플러그인이 있으면 백그라운드에서 교훈 추출도 시작 |
 | `info` | — | 이 세션의 토큰·비용 내역 표시 |
 | `clear` | — | 화면 지우기 |
-| `copy` | — | 마지막 응답을 클립보드에 복사 |
+| `copy` | `[last\|assistant\|user\|all]` | 마지막 응답을 클립보드에 복사 |
 | `context` | `[all\|assistant\|user\|tool\|large]` | 세션 컨텍스트 표시 |
 | `list` | `[page]` | 사용 가능한 모든 세션 나열 |
-| `session` | `[session_name]` | 클라이언트 호환을 위해 알리지만 세션 명령 디스패처에 구현되지 않음 |
-| `run` | `<command_name>` | 명령 실행 |
-| `workflow` | `<workflow_name> [input]` | 호환을 위해 알리지만 구현되지 않음. 대신 `octomind workflow <name-or-file>`로 워크플로를 실행하십시오 |
+| `new` | `[title]` | 종료 요청을 알리기만 함. 세션은 `session/new`로 만드십시오 |
+| `rename` | `[title]` | 세션 표시 제목 설정(제목이 없으면 지움) |
+| `reply` | `[N\|words]` | 이전 답변을 인용 텍스트로 반환 |
+| `run` | `<command_name>` | 명령 레이어 실행 |
+| `workflow` | `<workflow_name> [input]` | tap 워크플로 목록을 보거나 하나를 실행 |
 | `mcp` | `[info\|list\|full\|health\|dump\|validate]` | MCP 서버 관리 |
 | `plan` | — | 현재 계획 표시 |
 | `prompt` | `[template_name]` | 프롬프트 템플릿 관리 |
@@ -475,9 +477,11 @@ MCP 서버가 도구 호출 중에 사용자에게 입력을 요청하면, Octom
 | `loglevel` | `[none\|info\|debug]` | 로깅 수준 설정 |
 | `report` | `[day\|week\|month] [here]` | 이 세션의 상세 사용 보고서 생성. `day`, `week`, `month`는 대화형 CLI 세션을 일·프로젝트별로, `here`는 현재 프로젝트만 |
 | `skill` | `[name\|pattern\|page]` | 스킬 목록, 필터, 전환 |
-| `effort` | `[low\|medium\|high]` | 추론 effort 수준 확인 또는 변경 |
+| `effort` | `[none\|low\|medium\|high\|xhigh\|max]` | 추론 effort 수준 확인 또는 변경 |
 | `schedule` | `[list\|add\|remove\|edit] [<id>] [when=...] [message=...] [every=...]` | 미래 시점에 주입할 메시지 예약 |
-| `agents` | `[session]` | 알리지만 공유 디스패치가 지원하지 않음. 비동기 작업에는 `/status`를 사용 |
+| `status` | `[agents\|monitors\|jobs]` | 활성 에이전트, MCP 작업, 명령 모니터 표시 |
+| `share` | — | 세션을 업로드하고 공유 URL 출력 |
+| `analyze` | — | 세션의 웹 뷰어 URL 출력. 에이전트 머신에서만 동작 |
 | `usage` | — | 로그인한 Octomind 계정의 지출과 할당량 표시 |
 | `login` | — | Octomind 계정 로그인 흐름 시작 |
 | `exit` | — | 종료 요청을 알림. 하위 프로세스 종료는 호스트가 담당 |
@@ -493,10 +497,9 @@ MCP 서버가 도구 호출 중에 사용자에게 입력을 요청하면, Octom
 {"jsonrpc":"2.0","id":5,"method":"session/prompt","params":{"sessionId":"editor-session","prompt":[{"type":"text","text":"/mcp list"}]}}
 ```
 
-인수 예제는 [세션 명령](../reference/02-session-commands.ko.md) 레퍼런스를 참고하십시오. 알리는 목록이 디스패치를 보장하지는
-않습니다. `session`, `workflow`, `agents`는 지원되지 않습니다. `/done`은 압축하며 플러그인이 제공하면 교훈 추출을
-시작할 수 있습니다. 알리는 설명과 달리 이 핸들러는 자동 커밋하지 않습니다. 원격 `clear`/`copy` 명령은 에이전트 호스트에서
-실행되며 편집기를 지우거나 편집기 클립보드에 복사하지 않습니다. 알리지 않는 `/reply`는 인용한 답을 JSON 텍스트로
+인수 예제는 [세션 명령](../reference/02-session-commands.ko.md) 레퍼런스를 참고하십시오. 플러그인은 목록에 자체 명령을 추가할
+수 있습니다. `/done`은 대화를 압축하며, 세션에서 학습하는 플러그인은 교훈 추출도 시작합니다. `clear`와 `copy`는 에이전트
+머신에서 실행되므로 편집기를 지우거나 편집기 클립보드에 복사하지 않습니다. `/reply`는 인용한 답을 JSON 텍스트로
 반환하며 편집기 입력란을 채울 수는 없습니다.
 
 ## 하위 MCP 서버에 전달하는 세션 컨텍스트

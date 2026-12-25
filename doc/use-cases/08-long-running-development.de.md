@@ -5,7 +5,7 @@ Die Anleitung erklärt auch, was eine fortgesetzte Sitzung rekonstruieren kann.
 
 ## Eine Aufgabe beginnen und fortsetzen
 
-Benannte Sitzungen speichern rekonstruierbaren Gesprächszustand auf der Disk. Setze dieselbe Sitzung fort, um ihre Aufgabe weiterzuführen; starte
+Octomind speichert eine benannte Sitzung auf der Disk. Setze dieselbe Sitzung fort, um ihre Aufgabe weiterzuführen; starte
 eine andere, wenn du ein unabhängiges Gespräch brauchst.
 
 ### Tag 1: die Aufgabe beginnen
@@ -53,9 +53,9 @@ Den genauen Sitzungsnamen vergessen? Nutze `--resume-recent`:
 octomind run --resume-recent
 ```
 
-Das wählt die zuletzt geänderte Sitzung, deren Name den Basisnamen des aktuellen Verzeichnisses als **durch Bindestriche begrenztes Segment**
-enthält, etwa `-myproject-`. Ein eigener Name wie `auth-refactor` passt vielleicht gar nicht; nutze dafür `--resume auth-refactor`. Verzeichnisse mit
-gleichem Basisnamen können dieselben gespeicherten Sitzungen treffen.
+Das wählt die zuletzt geänderte Sitzung, die Octomind nach einem Verzeichnis mit demselben Basisnamen benannt hat, etwa
+`<date>-myproject-<time>-<id>`. Ein eigener Name wie `auth-refactor` passt nicht; nutze dafür `--resume auth-refactor`.
+Verzeichnisse mit gleichem Basisnamen teilen sich diese Treffer.
 
 Für eine interaktive Auswahl gespeicherter Sitzungen nutze `--resume` ohne Argument (braucht ein Terminal):
 
@@ -179,11 +179,11 @@ Jede Sitzung hat eigenen Gesprächszustand. Sie erzeugt keinen Git-Branch und is
 
 ### Mit Agenten kombinieren
 
-Delegiere bei großen Aufgaben gezielte Recherche und halte die Hauptsitzung als Aufgabenprotokoll. Mit dem konfigurierten Agenten
-`context_gatherer` der Standardvorlage bitte:
+Delegiere bei großen Aufgaben gezielte Recherche und halte die Hauptsitzung als Aufgabenprotokoll. Hat deine Rolle das Tool `tap`, wie der Standard-Agent
+`assistant`, bitte:
 
 ```text
-Use context_gatherer to inspect the authentication tests. Report what their assertions cover and identify
+Delegate this to another agent: inspect the authentication tests. Report what their assertions cover and identify
 missing cases before we change the implementation.
 ```
 

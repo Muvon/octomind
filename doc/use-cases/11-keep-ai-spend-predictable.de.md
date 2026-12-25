@@ -219,7 +219,7 @@ unabhängige externe Dienste werden auch nicht Teil einer gemeinsamen harten Obe
 ## Varianten
 
 - Prüfe mit eigenem OpenAI-Schlüssel `test -n "$OPENAI_API_KEY"` und nutze `openai:gpt-5.6-sol` als Modellnamen der Rolle oder der Zuordnung `"spend-brief"`. Folge der [Anbietereinrichtung](../usage/04-providers.de.md); vergleiche gemessene Berichte.
-- Entferne die `plugins`-Überschreibung, um das Plugin Besydr für Aufgaben mit Abschlussprüfung wieder laufen zu lassen, und nimm seine Modellaufrufe in den Ausgabenvergleich auf. Siehe [Supervisor](../usage/14-supervisor.de.md).
+- Entferne die `plugins`-Überschreibung, um das Plugin Besydr für Aufgaben mit Abschlussprüfung wieder laufen zu lassen, und nimm seine Modellaufrufe in den Ausgabenvergleich auf. Siehe [Besydr-Plugin](../usage/14-supervisor.de.md).
 - Aktiviere `cache_keepalive_enabled = true` nur, wenn du Cache-Auffrischungen bei unterstützten Anbietern willst; das Ping-Budget leitet sich aus dem Modellpreis ab und stoppt von selbst. Anbieter ohne Keepalive-Regel werden übersprungen.
 
 ## Fehlersuche

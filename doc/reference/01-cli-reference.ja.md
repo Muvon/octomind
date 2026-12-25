@@ -40,7 +40,7 @@ octomind -c max_identical_rounds=0 run
 octomind run -c max_identical_rounds=0 -c log_level=debug
 ```
 
-グローバル設定ファイルは、macOSとLinuxでは`~/.local/share/octomind/config/config.toml`(Windowsは`%LOCALAPPDATA%\octomind\config\config.toml`)にあります。読み込みパスは`OCTOMIND_CONFIG_PATH`で上書きし、データディレクトリ全体は`OCTOMIND_DATA_DIR`で移せます。読み込みと保存のパスの違いは[環境変数](04-environment-variables.ja.md)を参照してください。
+グローバル設定ファイルは、macOSとLinuxでは`~/.local/share/octomind/config/config.toml`(Windowsは`%LOCALAPPDATA%\octomind\config\config.toml`)にあります。読み込みパスは`OCTOMIND_CONFIG_PATH`で上書きし、データディレクトリ全体は`OCTOMIND_DATA_DIR`で移せます。読み込みと保存でこれらのパスがどう使われるかは、[環境変数](04-environment-variables.ja.md)を参照してください。
 
 ### 設定の再読み込み(Unix)
 
@@ -62,7 +62,7 @@ Unixでは、実行中のプロセスがOctomind 0.80.2以降であることを�
 
 ## `octomind configure`
 
-1つの画面に、最初にOctomind hub(推奨)、次に対応する全プロバイダー、次に「Skip for now」を並べます。入力で絞り込み、Enterで選び、EscはSkipと同じです。hubの設定は`octomind login`を再利用し、3つのモデルすべてを`octohub:auto`にします。キーがすでにあるプロバイダーは先頭に並びます。直接のプロバイダーでは、キーと他の不足する必須変数を隠し入力で尋ね(空の入力は再度尋ねる)、次にモデルIDを入力する「other」の行がある絞り込み可能なモデル一覧を出します。OpenRouterとOllama Cloudの一覧は公開モデルカタログから取得し、失敗したらIDを入力します。メインモデルの後、`Use <model> for compression too? It shortens long conversations; a cheaper model often fits. [Y/n]`と尋ねます。Enterは両方に使い、`n`は圧縮モデルの選択画面を開きます。
+1つの画面に、最初にOctomind hub(推奨)、次に対応する全プロバイダー、次に「Skip for now」を並べます。入力で絞り込み、Enterで選び、EscはSkipと同じです。hubの設定は`octomind login`を再利用し、メインと圧縮の両方のモデルを`octohub:auto`にします。キーがすでにあるプロバイダーは先頭に並びます。直接のプロバイダーでは、キーと他の不足する必須変数を隠し入力で尋ね(空の入力は再度尋ねる)、次にモデルIDを入力する「other」の行がある絞り込み可能なモデル一覧を出します。OpenRouterとOllama Cloudの一覧は公開モデルカタログから取得し、失敗したらIDを入力します。メインモデルの後、`Use <model> for compression too? It shortens long conversations; a cheaper model often fits. [Y/n]`と尋ねます。Enterは両方に使い、`n`は圧縮モデルの選択画面を開きます。
 
 ```bash
 octomind configure
@@ -76,7 +76,7 @@ Skipは既存の設定を変えず、初回は既定のテンプレートを書�
 
 ## `octomind login`
 
-ブラウザで確認するデバイスフローでサインインし、発行されたOctoHubのキーをOctomindの環境ファイルに保存します。
+Octomindのhubにサインインします。ブラウザでコードを確認すると、Octomindがhubキーを自分の`.env`ファイルに保存します。
 
 | フラグ | 説明 |
 |------|-------------|
@@ -99,9 +99,9 @@ octomind run -m 'chatgpt:<model>'
 
 ## `octomind config [OPTIONS]`
 
-設定の作成、検証、表示、アップグレードをします。フラグなしは下の例の注記を参照してください。
+設定の作成、検証、表示、アップグレードをします。フラグなしの場合は、設定がなければ既定の設定を作成し、あればコマンド自体は何も変更しません。
 
-読み込みはコマンドの振り分け前に行われ、`--show`や`--validate`でも設定を作成や移行することがあります。
+Octomindはサブコマンドを実行する前に設定を読み込むため、`--show`や`--validate`でも設定の作成や移行が起こることがあります。
 
 **変更するフラグ**(変更を適用し、読み込んだ設定のパスに保存)：
 
@@ -124,7 +124,7 @@ octomind run -m 'chatgpt:<model>'
 | `--list-themes` | 使えるmarkdownのテーマを一覧。 |
 | `--upgrade` | 移行が必要な場合に標準の設定ファイルをアップグレードして書き直す。 |
 
-**`--api-key`の注記：** パーサーは`--api-key provider:key`引数を受け付けますが、変更の経路は実行時に拒否します。APIキーはセキュリティ上、設定ファイルに保存できません。代わりに、[環境変数](04-environment-variables.ja.md)の認証情報の例を使ってプロバイダーの環境変数を設定してください。認証情報の変数は[環境変数](04-environment-variables.ja.md)を参照してください。
+**`--api-key`の注記：** パーサーは`--api-key provider:key`引数を受け付けますが、変更の経路は実行時に拒否します。APIキーはセキュリティ上、設定ファイルに保存できません。代わりにプロバイダーの環境変数を設定してください。認証情報の変数の一覧と例は[環境変数](04-environment-variables.ja.md)にあります。
 
 `--list-themes`、`--show`、`--validate`、`--upgrade`は単独で実行します。互いや変更フラグ(`--api-key`を含む)との併用は使い方のエラーとして拒否します。値のオプションは値を1つ取ります。`--markdown-enable`は`true`か`false`が必要で、`--system default`は古いプロンプトを消します。
 
@@ -132,7 +132,7 @@ octomind run -m 'chatgpt:<model>'
 octomind config --model octohub:auto --log-level debug
 octomind config --markdown-enable true --markdown-theme dark
 octomind config --system default
-octomind config --mcp-providers core,runtime,orchestration,agent
+octomind config --mcp-providers core,runtime,orchestration
 octomind config --upgrade
 ```
 
@@ -343,7 +343,7 @@ octomind untap myorg/my-tap
 | `--preview` | `-p` | 各プレースホルダー値の短いプレビュー(最大3行)を表示 |
 | `--expand` | `-e` | プレースホルダーの展開値の全体を表示 |
 
-フラグがなければ`vars`は**一覧**モード(名前と説明)で動きます。両方指定した場合は`--expand`が`--preview`より優先します。
+フラグがなければ`vars`は**一覧**モード(名前と説明)で動きます。`--preview`と`--expand`は併用できません。
 
 ```bash
 octomind vars
@@ -429,15 +429,19 @@ octomind completion zsh > ~/.zfunc/_octomind
 
 シェル設定の`compinit`より前で、`~/.zfunc`をZshの`fpath`に追加します。
 
-`octomind run <TAB>`の動的なエージェントタグ補完と`octomind workflow <TAB>`のtapワークフロー補完は、隠しの`complete`補助を通して**bash**、**zsh**、**fish**のスクリプトにだけ入ります。PowerShellとElvishは静的なままです。
+`octomind run <TAB>`でのエージェントタグ、`octomind workflow <TAB>`でのtapワークフロー、`octomind untap <TAB>`でのインストール済みtapを補完するのは、**bash**、**zsh**、**fish**のスクリプトだけです。名前は隠しコマンド`complete`から取得します。PowerShellとElvishのスクリプトは、これらの名前を補完しません。
 
 ## 隠しの内部コマンド
 
-これらのコマンドは通常のヘルプに出ませんが呼び出せます。`complete`はキャッシュしたtapのデータを読み、未知のサブコマンドは何も出力しません。
+通常のヘルプには出ませんが、呼び出すことはできます。Octomindやシェルが代わりに実行します。`complete`はキャッシュしたtapのデータを読み、未知のサブコマンドは何も出力しません。
 
 | コマンド / 引数 | 必須 / 既定 | 意味 |
 |---|---|---|
-| `complete SUBCOMMAND` | 必須 | `run`はエージェントのタグと設定済みロールを一覧し、`workflow`は公開ワークフローを一覧する。 |
+| `complete SUBCOMMAND` | 必須 | `run`はエージェントのタグと設定済みロールを一覧し、`workflow`は公開ワークフローを一覧し、`untap`はインストール済みのtapを一覧する。 |
+| `compact --fold PATH --session-file PATH` | 両方必須 | ワンショットの`run`が終了時に起動し、保留中の圧縮をバックグラウンドで終える。 |
+| `engine-tools` | 引数なし。`server`を含むビルドのみ | 外部エンジンが、自分のセッションのツールを使うために起動する。 |
+| `acp --copy` | オフ | 自分のコピーを起動するセッションが設定する。コピーはさらにコピーを起動できない。 |
+| `acp --bound-tap` | オフ。`TAG`と`--name`が必要 | tap実行が、その実行に固定したマニフェストをそのまま読み込むために設定する。 |
 
 ```bash
 octomind complete run
@@ -460,7 +464,7 @@ octomind run developer --sandbox
 | `1` | コマンドが失敗し、エラーをstderrに表示。非デーモンの`run`はプロバイダー呼び出しの失敗でも`1`で終了。 |
 | `2` | 不正なコマンドライン引数(何かを実行する前に引数パーサーが報告)。 |
 | `75` | 非対話の`run`が利用額の閾値(`max_request_spending_threshold`か`max_session_spending_threshold`)で停止した。stderrは`Stopped: request spending threshold reached`か`Stopped: session spending threshold reached`で終わる。セッションは保存されるので、実行を再開できる(`EX_TEMPFAIL`)。 |
-| `130` | `run`セッションが強制停止された(2回目のCtrl+C、UnixのSIGTERM)。最初のCtrl+Cは現在の操作をキャンセルするだけ。 |
+| `130` | `run`セッションが強制停止された(2回目のCtrl+C、UnixのSIGTERM)。最初のCtrl+Cは現在の操作をキャンセルするだけ。`server`も、2回目の停止要求でシャットダウンが途中で打ち切られると`130`で終了する。 |
 
 対話TTYでは、セッションの利用額の閾値はプロセスを`75`で止めず、`Do you want to continue? (y/N)`と尋ねます。
 

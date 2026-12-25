@@ -12,7 +12,8 @@ deixa lacunas. Você precisa de instruções permanentes do projeto, uma skill q
 
 - Instruções [`AGENTS.md` do projeto](../usage/03-configuration.pt-br.md) carregadas no início da sessão.
 - Uma [skill com dono por namespace e regras de ativação por conteúdo](../usage/15-skills.pt-br.md).
-- Um [tap local](../integration/04-tap-system.pt-br.md) com a skill e o validator executável dela.
+- Um [tap local](../integration/04-tap-system.pt-br.md) (uma pasta de agentes e skills que o Octomind carrega) com a skill
+  e o validator dela, um script que verifica o resultado.
 - [Inspeção e alternância com `/skill`](../reference/02-session-commands.pt-br.md).
 - Um [servidor MCP](../usage/07-mcp-tools.pt-br.md) configurado explicitamente para ler arquivos e rodar comandos.
 
@@ -140,8 +141,9 @@ test -s project-tap/agents/conventions/skills/customer-domain/SKILL.md
 Salve o script com o comando abaixo. Validators de skill recebem `assistant` como primeiro argumento e o texto final
 do assistente no stdin. Este validator consome esse texto e depois confere o projeto real.
 
-O código de saída diferente de zero mais stderr não vazio produz feedback de correção. No sucesso, retorna 0 e zera o contador de
-falhas da skill. O `skill-validation.json` salvo permite observar qual verificação de fato rodou.
+Quando ele sai com código diferente de zero e imprime um erro no stderr (ou no stdout, se o stderr estiver vazio), o
+Octomind devolve esse texto ao agente para corrigir. Exit 0 zera o contador de falhas da skill. O `skill-validation.json`
+mostra qual verificação rodou.
 
 ```bash
 cat > project-tap/agents/conventions/skills/customer-domain/validate <<'EOF'
@@ -199,8 +201,8 @@ timeout_seconds = 300
 tools = []
 ```
 
-Registre o diretório da skill como um tap local. `tutorial/conventions` é o registro local que você cria aqui.
-O runner de validators hoje procura em taps; colocar este mesmo validator só em `.agents/skills` não o rodaria.
+Registre `project-tap` como um tap local com o nome `tutorial/conventions`. O Octomind hoje só roda validators de skills que
+estão em taps. O mesmo script em `.agents/skills` não rodaria.
 
 ```bash
 octomind tap tutorial/conventions ./project-tap
@@ -210,8 +212,8 @@ octomind run conventions
 
 ### 6. Confira a ativação automática e faça o reparo
 
-Envie o pedido como uma única mensagem. Ele tem mais de oito caracteres que não são espaço e a palavra `customer`,
-então pode passar no filtro de intenção e casar a regra da skill. O corpo da skill ativa entra no contexto do modelo.
+Envie o pedido como uma única mensagem. A ativação automática precisa de ao menos oito caracteres que não são espaço, e esta
+regra precisa da palavra `customer`. Quando a skill ativa, as instruções dela são adicionadas ao contexto do modelo.
 
 Depois da resposta, `/skill` deve mostrar `customer-domain` como ativa. Procure a saída da ferramenta da verificação de convenções
 e depois inspecione o resultado salvo do validator em "Verifique se funciona".
@@ -264,7 +266,8 @@ python3 -c 'import json; r=json.load(open("skill-validation.json")); print(r["ex
 ## Solução de problemas
 
 **A skill é listada, mas nunca ativa.** Confira o diretório dono, a regra e a coincidência entre nome do diretório e do frontmatter.
-Reinicie depois de adicionar a skill. Confirmações curtas como "ok" não passam no filtro de intenção da ativação automática.
+Reinicie depois de adicionar a skill. A ativação automática pula mensagens com menos de oito caracteres que não são
+espaço, como "ok".
 
 **O validator nunca roda.** Mantenha `validate` dentro do tap registrado, ative `auto_validation` e torne o script
 executável. `/loglevel debug` mostra erros de início e timeout; esses erros não geram feedback de correção sozinhos.

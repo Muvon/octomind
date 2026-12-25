@@ -72,8 +72,8 @@ octomind acp assistant --model octohub:auto --sandbox
 Lebensdauer des ACP-Prozesses angelegt oder geladen werden. Starte den Prozess im Projektverzeichnis; `session/new` liefert außerdem ein
 Arbeitsverzeichnis der Sitzung.
 
-Konfigurationsformate von Editor-Plugins sind in diesem Repository nicht implementiert. Nutze in der Einrichtung externer Agenten deines Clients das
-obige Programm und die Argumentliste; die Protokollbeispiele unten definieren die Octomind-Seite der Verbindung.
+Dein Editor-Plugin legt sein eigenes Konfigurationsformat fest. Nutze in seiner Einrichtung externer Agenten das obige Programm
+und die Argumentliste; die Protokollbeispiele unten zeigen, was Octomind erwartet und zurückgibt.
 
 ## Neovim
 
@@ -228,19 +228,19 @@ Ressource; der Handler verbraucht `blob`. Das gewählte Modell muss die gesendet
 
 ## Verfügbare Slash-Befehle
 
-Der ACP-Agent kündigt derzeit während der Sitzung **26 Befehlsnamen** an. Die Namen gehen **ohne führendes `/`** raus — der Client stellt es beim
-Anzeigen voran:
+Der ACP-Agent kündigt während der Sitzung **30 Befehlsnamen** an, danach alle Befehle verbundener Plugins. Die Namen gehen
+**ohne führendes `/`** raus; dein Client stellt es beim Anzeigen voran:
 
-`help`, `role`, `model`, `done`, `info`, `clear`, `copy`, `context`, `list`, `session`, `run`, `workflow`, `mcp`, `plan`, `prompt`, `image`, `video`,
-`loglevel`, `report`, `skill`, `effort`, `schedule`, `agents`, `usage`, `login`, `exit`
+`help`, `role`, `model`, `done`, `info`, `clear`, `copy`, `context`, `list`, `new`, `rename`, `reply`, `run`, `workflow`,
+`mcp`, `plan`, `prompt`, `image`, `video`, `loglevel`, `report`, `skill`, `effort`, `schedule`, `status`, `share`, `analyze`,
+`usage`, `login`, `exit`
 
 Hinweise:
 
-- Das Menü lässt einige registrierte Befehle aus und enthält zwei nicht unterstützte Namen. Befehle wie `/share`, `/analyze`, `/rename`, `/reply` und `/status` werden über ACP nicht angekündigt. `/reply` läuft getippt trotzdem, liefert aber das Zitat als JSON-Text, statt das Eingabefeld zu füllen.
+- `/reply` liefert das Zitat als JSON-Text, statt das Eingabefeld des Editors zu füllen.
 - `/done` wird in ACP besonders behandelt: es komprimiert das Gespräch und meldet das Ergebnis. Mit nachfolgenden Anweisungen (`/done <instructions>`) komprimiert der Agent zuerst, sendet den Komprimierungsstatus und verarbeitet dann die Anweisungen als normalen Prompt.
-- Zwei angekündigte Namen sind nicht an den gemeinsamen Dispatcher angeschlossen: `session` und `agents`. ACP meldet sie beim Aufruf als nicht unterstützt. Nutze ACP `session/new`/`session/load` für die Sitzungsverwaltung und `/status agents` für Aktivität.
 - `/workflow` führt Tap-Workflows per Name aus: `/workflow` ohne Argument listet sie, `/workflow <name>` zeigt eine Definition, ohne zu laufen, und `/workflow <name> <input>` führt ihn aus und liefert Ausgabe und Kosten. Workflow-Dateien auf der Disk laufen weiter über die CLI `octomind workflow`.
-- `/effort` akzeptiert `low`, `medium`, `high`, `xhigh` oder `max` (der angekündigte Eingabehinweis zeigt nur die ersten drei).
+- `/effort` akzeptiert `none`, `low`, `medium`, `high`, `xhigh` oder `max`.
 - Editoren mit beliebiger Slash-Eingabe können andere registrierte Befehle senden, auch wenn sie nicht im Menü stehen; unbekannte Slash-Befehle bekommen eine Antwort „nicht unterstützt“, statt das Modell zu erreichen.
 
 Für Clients mit beliebiger Slash-Eingabe:
@@ -253,8 +253,8 @@ Für Clients mit beliebiger Slash-Eingabe:
 /done Review the next requirement.
 ```
 
-Die angekündigte Beschreibung von `/done` erwähnt Auto-Commit, doch ihr Handler komprimiert das Gespräch (und startet mit einem aus Sitzungen
-lernenden Plugin die Extraktion von Lehren); er committet keine Änderungen. `/done` mit nachfolgenden Anweisungen gibt es nur auf dem Prompt-Weg.
+`/done` komprimiert das Gespräch (und startet mit einem aus Sitzungen lernenden Plugin die Extraktion von Lehren);
+es committet keine Änderungen. `/done` mit nachfolgenden Anweisungen gibt es nur auf dem Prompt-Weg.
 
 ### Befehle programmatisch ausführen
 
@@ -273,7 +273,7 @@ einen Fehler melden. Die Erweiterungsmethode wendet das Folgeverhalten `/done <i
 
 Während eine Sitzung läuft, sendet der Agent eine Meldung `SessionInfoUpdate` mit einer Nutzlast `_meta["octomind.usage"]` an der Sitzungsmeldung,
 mit `session_tokens`, `session_cost`, `input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_write_tokens` und `reasoning_tokens`. Clients, die
-`_meta` durchreichen, können Kosten und Token-Verbrauch live zeigen. Der Nutzungsblock hat diese Form (Werte beispielhaft):
+`_meta` durchreichen, können Kosten und Token-Verbrauch live zeigen. Der Nutzungsblock hat diese Form (Werte beispielhaft; seine Felder `model` und `supervisor_accounting` sind ausgelassen):
 
 ```json
 {"octomind.usage":{"session_tokens":1200,"session_cost":0.01,"input_tokens":1000,"output_tokens":200,"cache_read_tokens":0,"cache_write_tokens":0,"reasoning_tokens":0}}
@@ -296,7 +296,7 @@ octomind acp --help
 
 **Keine Antwort / hängt:**
 
-- Für das ausgelieferte Profil `octohub:auto`: führe `octomind login` aus; sorge bei einem direkten Anbietermodell dafür, dass dessen Variable den Editor-Prozess erreicht
+- Für das Standardmodell `octohub:auto` (vom Octomind-Hub bedient): führe `octomind login` aus; sorge bei einem direkten Anbietermodell dafür, dass dessen Variable den Editor-Prozess erreicht
 - Der Editor muss vielleicht die Shell-Umgebung erben
 - Prüfe `~/.local/share/octomind/logs/acp-debug.log` auf Laufzeitfehler
 

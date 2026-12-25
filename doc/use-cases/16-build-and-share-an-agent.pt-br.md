@@ -1,7 +1,7 @@
 # Dê à sua equipe um agente de revisão de release reutilizável
 
-Empacote um agente de revisão de release como um tap que toda a equipe instala, para cada revisão seguir uma só lista,
-com rollout e rollback incluídos.
+Empacote um agente de revisão de release como um tap (uma pasta ou repositório Git de agentes) que toda a equipe instala,
+para cada revisão de release seguir uma só lista, com rollout e rollback incluídos.
 
 ## O problema
 
@@ -62,9 +62,11 @@ octomind tap init "$TAP_OWNER/release-kit" --agent release-reviewer
 
 ### 2. Localize onde o agente fica
 
-O agente inicial é `agents/release-reviewer/default.toml` dentro do tap. O diretório `release-reviewer` é o namespace do agente, e o arquivo `default.toml` é o agente base, então a tag é `release-reviewer`. Adicione skills de revisão de release sob `agents/release-reviewer/skills/`. Capacidades, instaladores de dependências, workflows
-e Agent Plugins têm os próprios diretórios de nível superior. Este agente só precisa do manifesto, porque você vai informar a
-nota de release na conversa.
+O agente inicial é `agents/release-reviewer/default.toml` dentro do tap. O diretório `release-reviewer` é o namespace do
+agente (o nome que as skills e variantes dele compartilham). O arquivo `default.toml` é o agente base, então a tag que você
+roda é `release-reviewer`. Adicione skills de revisão de release sob `agents/release-reviewer/skills/`. Capacidades,
+instaladores de dependências, workflows e Agent Plugins têm os próprios diretórios de nível superior. Este agente só precisa
+do manifesto, porque você vai informar a nota de release na conversa.
 
 Inspecione o agente inicial gerado antes de substituí-lo:
 
@@ -77,8 +79,8 @@ cat octomind-release-kit/agents/release-reviewer/default.toml
 Substitua `octomind-release-kit/agents/release-reviewer/default.toml` por este manifesto completo. Salve-o antes de rodar o
 agente pela primeira vez, para a cópia em cache inicial conter as suas instruções.
 
-Os cabeçalhos de título e descrição descrevem o agente para descoberta. O diretório do namespace fornece a tag de runtime, que
-o Octomind injeta no `name` do primeiro papel. Mantenha o nome explícito coerente com o caminho.
+As linhas de comentário `Title` e `Description` descrevem o agente quando alguém procura por um. O Octomind define o `name`
+do primeiro papel como a tag do diretório, então mantenha o nome que você escreve coerente com o caminho.
 
 `TEAM_PRODUCT` é uma entrada não secreta. A substituição coloca o valor direto no prompt; não use esse campo para
 credenciais. Omita o perfil de modelo para cada pessoa que instalar escolher o próprio modelo.
@@ -114,7 +116,7 @@ allowed_tools = []
 Use o valor de produto de exemplo na primeira execução. Cada colega pode exportar um valor diferente sem editar o tap.
 A mesma entrada aparece na mensagem de boas-vindas, o que dá uma verificação visível da substituição antes de enviar um pedido.
 
-Se a variável faltar, a resolução do manifesto pode pedir o valor e salvar um fallback no `.env` do diretório atual.
+Se a variável não estiver definida, o Octomind pode pedir um valor e salvá-lo no `.env` do diretório atual.
 Exportá-la antes também evita pedidos de entrada em execuções por pipe. Use texto simples, sem caracteres delimitadores de TOML.
 
 ```bash
@@ -198,7 +200,7 @@ pela mensagem de boas-vindas interativa. Compare a mesma entrada na segunda máq
 
 Um agente cobre um campo inteiro de trabalho e faz o trabalho ele mesmo. Uma especialidade dentro do campo (um procedimento, um formato, uma
 jurisdição, uma plataforma) é uma skill do namespace do agente. Esse é o padrão, e é como o tap da comunidade é
-construído: 34 agentes base, centenas de skills com dono por namespace, nenhuma variante.
+construído: 36 agentes base, centenas de skills com dono por namespace, nenhuma variante.
 
 Uma variante (`<namespace>:<variant>`) é a exceção. É para um tap privado, e só quando uma skill não resolve.
 Escolha perguntando, nesta ordem:

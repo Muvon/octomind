@@ -3,8 +3,8 @@
 Use `.agents/guardrails.toml` to set AI agent guardrails: transform session input, deny matching tool calls, and run
 feedback scripts. This guide is for project authors configuring those rules and checking their execution boundaries.
 
-For semantic checks against the user's request, the Besydr plugin offers an optional tool admission check (off by
-default). It runs before tools execute; see [Supervisor](14-supervisor.md) and
+For semantic checks against the user's request, the Besydr plugin has a tool admission check (on by
+default). It runs before tools execute; see [Besydr plugin](14-supervisor.md) and
 [Besydr mechanics](https://besydr.com/docs/mechanics).
 
 ## Get started
@@ -101,7 +101,7 @@ capability(arg_name=regex)       # regex matched against a specific arg
 > - In `match` / `when` targets and in the hook payload (`capability` field / `OCTOMIND_CAPABILITY` env) it means a
 > **capability name** — the resolved tap-capability that owns the tool (e.g. `shell`, `filesystem-read`).
 > - In `[[guard]] has` it means an **MCP server name** — the name of a configured `[[mcp.servers]]` entry active for the
-> role (e.g. `core`, `runtime`, `agent`, `filesystem`). These are *not* capability names, so `has = "filesystem-read"`
+> role (e.g. `core`, `runtime`, `orchestration`, `filesystem`). These are *not* capability names, so `has = "filesystem-read"`
 > works only if that is also an actual configured server name.
 
 ### How a tool call resolves to a capability
@@ -290,7 +290,7 @@ message = "rm -rf blocked."              # required: shown to the model
   - every `has` entry is the name of an MCP **server** in the merged role config, AND
   - every `when` item is satisfied against the session call log.
 - **`has` uses MCP server names, not capability names.** It is checked against the set of configured `[[mcp.servers]]`
-  entries active for the current role (e.g. `core`, `runtime`, `agent`, `filesystem`) — *not* the capability vocabulary
+  entries active for the current role (e.g. `core`, `runtime`, `orchestration`, `filesystem`) — *not* the capability vocabulary
   used by `match`/`when`. The check reads the merged config’s server names; it does not verify a live connection or
   include every dynamically registered server.
 - When the rule fires, the call is **blocked** before the executor runs. The model receives a synthetic tool error:
@@ -544,8 +544,8 @@ These conditions track attempted calls, not outcomes. A `+shell(command=cargo te
 failing test or an earlier allowed call in the same batch. Use actual script checks or tool results to establish
 success.
 
-The main-session single-call `tap` action `capability` has a special inline path that bypasses ordinary batch checks,
-call-log recording, and result hooks. Guardrails are not a complete process or filesystem sandbox.
+The main-session single-call `tap` action `capability` runs inline. `[[guard]]` rules apply to it and it enters the
+call log, but `[[hook]]` scripts do not run for it. Guardrails are not a complete process or filesystem sandbox.
 
 ---
 
@@ -602,7 +602,7 @@ Inbox source kinds (the `source_kind` field in JSONL/WebSocket output) emitted b
 | `guardrail_validator` | a `[[validator]]` script exited non-zero (with non-empty trimmed stdout) |
 
 These two values let you distinguish guardrail injections from the other inbox sources sharing the same queue —
-`skill_validator`, `schedule`, `webhook`, `background_agent`, `tap_run`, `skill`, and `inject`. Grep the JSONL/WebSocket
+`skill_validator`, `schedule`, `monitor`, `background_job`, `webhook`, `tap_run`, `skill`, and `inject`. Grep the JSONL/WebSocket
 stream by `source_kind` to filter for just guardrail output. See [WebSocket
 Server](../integration/01-websocket-server.md) for the full structured-output schema.
 
@@ -665,7 +665,7 @@ failure does not inject repair feedback. Check executable permissions and the sc
 timeout; descendant process cleanup is not guaranteed.
 
 **Do generated rules overwrite this file?** No. A plugin can register rules for a session, and Octomind appends them
-after the authored rules. The Besydr plugin does this for its generated rules, which are off by default; manage them
+after the authored rules. The Besydr plugin does this for its generated rules, which are on by default; manage them
 with its `/learning evolution` command. See [Learning](13-learning.md).
 
 ## Source reference

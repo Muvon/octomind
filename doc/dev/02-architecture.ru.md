@@ -1,7 +1,7 @@
 # Архитектура рантайма AI-агента Octomind
 
 Это руководство для контрибьюторов: оно помогает проследить запрос от конфигурации CLI через сессии, MCP-инструменты и
-супервизию в рантайме Octomind. Здесь описаны границы рантайма, которые нужно сохранять при изменении кода.
+плагины в рантайме Octomind. Здесь описаны границы рантайма, которые нужно сохранять при изменении кода.
 
 ## Точки входа и настройка сессии
 
@@ -15,10 +15,17 @@
 | ACP stdio | `src/commands/acp.rs` | `src/acp/agent.rs` |
 | Внешний воркфлоу | `src/commands/workflow.rs` | дочерние процессы `octomind run --format jsonl`, которыми управляет `src/workflow/proc.rs` |
 
-Каждая точка входа сессии инициализирует сервисы с ключом по сессии через `session::context::init_session_services`, затем
-восстанавливает состояние плана и расписания для выбранной сессии. Путь CLI `run` дополнительно владеет IPC-слушателем
-`octomind send` и настроенными слушателями вебхуков. ACP и WebSocket используют собственные транспорты и запускают
-мониторы входящих сообщений для асинхронных событий расписания и заданий.
+Все транспорты передают роль и `SessionMode` в `init_session_services` из `src/session/context.rs` внутри
+`with_session_id`. Вызывающие: `init_session_runtime` в CLI (интерактивный и конвейерный режимы), `new_session` и
+`load_session` в ACP (но не `initialize`), а в WebSocket — привязка и повторная загрузка с диска. Состояние с ключом по сессии добавляйте там и
+освобождайте в `cleanup_session`, а не в отдельном транспорте. Порождённая работа сессии тоже должна входить в `with_session_id`.
+
+Исключение — MCP-elicitation: каждый транспорт задаёт своего отвечающего в зависимости от того, как может ответить пользователь.
+Интерактивный CLI задаёт его заново при переключении сессий. О владении отвечающим, маршрутизации и очистке см.
+[MCP-elicitation](03-mcp-server-development.ru.md#elicitation).
+
+Путь CLI `run` владеет IPC-слушателем `octomind send` и настроенными слушателями вебхуков. ACP и WebSocket
+используют собственные транспорты и запускают мониторы входящих сообщений для асинхронных событий расписания и заданий.
 
 Запустите сессию или выберите транспорт с помощью этих точек входа (запускайте каждую отдельно):
 
@@ -116,9 +123,10 @@ Octomind делает запросы к модели для двух назна�
 
 | Сервер | Набор инструментов |
 |--------|--------------------|
-| `core` | `code`; `recall`, когда включено внимание или управление вниманием; планирование выполняет плагин, а не инструмент |
+| `core` | Режим кода (`code` и поиск по каталогу); `recall`, когда включено внимание или управление вниманием; `context` в делегированной сессии |
 | `orchestration` | `tap`, `schedule`, `monitor` |
 | `runtime` | управление `mcp`, `skill`, `capability` |
+| `local` | Исполняемые инструменты проекта в `<workdir>/.agents/tools/` |
 
 `initialize_servers_for_role_with_callback` запускает настроенные stdio- и HTTP-серверы и сообщает о ходе. Затем
 `tool_map::initialize_tool_map` сопоставляет имя каждого видимого инструмента с конфигурацией его сервера. Вызов проходит
@@ -128,8 +136,11 @@ Octomind делает запросы к модели для двух назна�
 Существуют два перечня. `get_available_functions` возвращает все вызываемые инструменты и служит для маршрутизации и
 отображения. `get_model_functions` возвращает то, что отправляется модели. При включённом `[mcp] code_mode` (по умолчанию)
 это встроенные инструменты и `code`, который идёт с каждой сессией, где есть внешний инструмент; внешние инструменты
-становятся каталогом сигнатур скриптов внутри описания `code` (`src/mcp/code/`). Вызовы инструментов из скрипта
-возвращаются через `execute_tool_call`, поэтому ограничители (guardrails) и проверка `tool.before` применяются к каждому из них.
+становятся каталогом сигнатур скриптов внутри описания `code` (`src/mcp/code/`). Если этот каталог длиннее
+`mcp_response_tokens_threshold` токенов (20000 по умолчанию, `0` снимает ограничение), `src/mcp/code/mod.rs` отправляет
+вместо него список серверов и добавляет инструмент `search_tools`; скрипты также могут посмотреть сервер через
+`help("server")`. Вызовы инструментов из скрипта возвращаются через `execute_tool_call`, поэтому ограничители
+(guardrails) и проверка `tool.before` применяются к каждому из них.
 
 Динамические MCP-серверы обновляют карту инструментов во время работы. Их реестры привязаны к сессии, когда активен
 контекст сессии, а проверки при выполнении отклоняют динамический инструмент, принадлежащий другой сессии. Локальные
@@ -173,7 +184,7 @@ Unix IPC-сокеты находятся в `$XDG_RUNTIME_DIR/octomind` или �
 `run_validators` — с `src/session/chat/response.rs`.
 
 Вызовы инструментов, для которых разрешён фоновый режим, могут продолжиться как фоновые задания, если длятся
-дольше `mcp.async_yield_seconds`. Модуль `src/session/chat/response/async_calls.rs` отвечает за возврат
+дольше `mcp.async_yield_seconds` (`0`, значение по умолчанию, отключает это). Модуль `src/session/chat/response/async_calls.rs` отвечает за возврат
 управления, перевод вызова в фон, уведомление о том, что задание ещё выполняется, и логику `wait`. Результаты
 хранятся в `src/session/background_jobs.rs` и возвращаются в историю диалога через `add_late_tool_results` в
 `src/session/chat/response/tool_execution.rs`. Функция `project_async_results` в `src/providers.rs` формирует
@@ -197,13 +208,16 @@ JSON WebSocket в stdout.
 знания. Модули плана и расписания отдельно восстанавливают свои снимки из того же журнала.
 
 Оркестратор сжатия — `check_and_compress_conversation` в `src/session/chat/conversation_compression/`. Автоматические
-вызовы учитывают адаптивную линию срабатывания и паузы; `/done` использует тот же движок с
-`CompressionTrigger::Done`. Успешное сворачивание записывает `COMPRESSION_POINT`, сохраняет состояние после сжатия,
-удерживает ограниченный объём критически важных знаний и обычно хранит архив без потерь для деталей, не попавших в
-активную сводку. В `conversation_compression/apply.rs` необязательное сжатие PACT прерывается, если проверка архива не
-проходит; принудительное сжатие после сбоя хранилища может продолжиться без точного воспроизведения на этом цикле.
+запуски обычно ждут, пока контекст не превысит порог в токенах, который Octomind подстраивает (линия срабатывания).
+Завершённая задача плана или истёкший кэш промптов в момент отправки нового сообщения могут запустить сжатие раньше.
+Пауза может отложить запуск, но не дальше предела контекста. `/done` использует тот же движок с `CompressionTrigger::Done`.
+Успешное сжатие записывает `COMPRESSION_POINT`, сохраняет новое состояние, удерживает ограниченный объём критически
+важных знаний и обычно хранит архив без потерь для того, что не попало в сводку. PACT — это режим сжатия, который
+включают `compression.attention.enabled` или `compression.attention.governance.enabled` (второй включён по умолчанию). В `conversation_compression/apply.rs` необязательное
+сжатие PACT прерывается, если проверка архива не проходит; принудительное может продолжиться после сбоя хранилища,
+но без точного воспроизведения на этом цикле.
 
-В интерактивной сессии `architecture-notes` выше завершите задачу, запросите сворачивание и выйдите:
+В интерактивной сессии `architecture-notes` выше завершите задачу, сожмите разговор и выйдите:
 
 ```text
 /done
@@ -227,7 +241,7 @@ octomind run --resume architecture-notes
 `src/acp/handback.rs` и `src/plugins/workdir.rs`. Сторону для пользователя см. в [плагине Besydr](../usage/14-supervisor.ru.md) и
 разделе [Обучение](../usage/13-learning.ru.md).
 
-`src/session/accounting/` хранит то, что плагины и фоновые сворачивания потратили от имени сессии; это показывает `/info`.
+`src/session/accounting/` хранит то, что плагины и фоновое сжатие потратили от имени сессии; это показывает `/info`.
 Сохраняемый учёт сессии находится в `SessionInfo`; анонимная телеметрия имеет собственную явную схему в
 `src/telemetry.rs`. Не делайте выводов о содержимом одного приёмника по другому.
 
@@ -266,15 +280,17 @@ src/
   config/                         TOML loading, merge, validation, migrations, roles
   agent/                          tap registry, manifests, capabilities, dependencies
   acp/                            ACP stdio agent and extension commands
-  websocket/                      WebSocket protocol and server
+  protocol.rs                     shared JSONL, WebSocket and ACP event frames
+  websocket/                      WebSocket transport and server
   engine/                         outside coding programs that can run a WebSocket session
   workflow/                       external workflow schema, validation, execution
   mcp/
     mod.rs                        initialization and builtin/external tool routing
-    tool_map.rs                   process-global tool-to-server map
+    tool_map.rs                   process and per-session tool-to-server maps
     process.rs                    external process state and notification bridges
     server.rs                     stdio and HTTP MCP clients
-    core/                         recall, plan state, local project tools
+    core/                         recall and local project tools
+    code/                         code mode and catalog search
     orchestration/                tap, schedule, monitor
     runtime/                      mcp, skill, capability management
     oauth/                        OAuth discovery, PKCE, callback, token storage
@@ -315,6 +331,7 @@ src/
 
 - [Сборка из исходников](01-building-from-source.ru.md)
 - [Разработка MCP-серверов](03-mcp-server-development.ru.md)
+- [Добавление движка](06-adding-an-engine.ru.md)
 - [Справочник по конфигурации](../reference/03-config-reference.ru.md)
 - [Интеграция ACP](../integration/02-acp-protocol.ru.md)
 - [WebSocket-сервер](../integration/01-websocket-server.ru.md)

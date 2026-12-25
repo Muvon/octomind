@@ -146,10 +146,11 @@ Sende auf einer bestehenden Verbindung nur den Befehlsnamen ohne `/`. Für eine 
 {"type":"command","request_id":"info-1","session_id":"dev-session","command":"info","args":[]}
 ```
 
-Warte auf ein `status` mit `data`, um einen Befehl wie `info` abzuschließen; Befehle senden in der Regel kein `cost`. Eine normale erfolgreiche
-Vordergrundnachricht endet mit `cost`; bei Fehlschlag behandle `error`, ohne auf Kosten zu warten. `request_id` erscheint bei Bestätigungen und
-einigen Fehlern, nicht bei `assistant`-, `cost`- oder Befehlsstatus-Ereignissen. Verfolge eine offene Operation je Verbindung und nimm nicht an, dass
-jeder Fehler eine Korrelations-ID hat.
+Warte auf ein `status` mit `data`, um einen Befehl wie `info` abzuschließen; Befehle senden in der Regel kein `cost`. Der Zug einer
+Nachricht endet mit `cost`, nach einem `error`, falls er gescheitert ist; eine vor ihrem Zug abgelehnte Nachricht bekommt nur
+`error`. `request_id` erscheint bei Bestätigungen, einigen Fehlern und dem `cost`-Frame, der deinen Zug beendet, nicht bei
+`assistant`- oder Befehlsstatus-Ereignissen. Verfolge eine offene Operation je Verbindung und nimm nicht an, dass jeder Fehler
+eine Korrelations-ID hat.
 
 ## Medienverweise senden
 
@@ -157,7 +158,7 @@ Eine `session`-Bestätigung kündigt `message_attachments_v1` an. Lade Medien ü
 und Anhangsverweisen sendest; dieser Server hat keinen Upload-Endpunkt. Die Medienwurzel ist `OCTOMIND_MEDIA_ROOT` (Standard
 `/home/octo/.octomind/media`), unabhängig von `OCTOMIND_DATA_DIR`.
 
-Für ein lokales Testbild nutze eine vorhandene `screenshot.png` (höchstens 5 MiB). Stoppe den früheren Server und starte ihn mit derselben
+Um mit einem lokalen Bild zu testen, nutze eine vorhandene `screenshot.png` (höchstens 5 MiB). Stoppe den früheren Server und starte ihn mit derselben
 Medienwurzel neu:
 
 ```bash
@@ -192,7 +193,7 @@ zur Nutzlast stehen im [Anhangsvertrag](../integration/01-websocket-server.de.md
 
 ## Mehrere Sitzungen betreiben
 
-Nutze getrennte Verbindungen für gleichzeitige Vordergrundarbeit; die Verbindungsschleife wartet jede Anfrage ab, bevor sie die nächste liest. Der
+Nutze getrennte Verbindungen für gleichzeitige Vordergrundarbeit, denn eine Verbindung bearbeitet eine Anfrage nach der anderen. Der
 Helfer oben öffnet je Aufruf eine Verbindung und lässt den Sitzungsnamen weg, um getrennte Sitzungen zu bekommen:
 
 ```javascript
@@ -211,7 +212,7 @@ konfigurierte Tools des Serverprozesses.
 
 - **Warum liefert der Browser-Handshake 403?** Erlaube den exakten Origin der Seite samt Schema und Port. Native Clients ohne Header `Origin` umgehen diese Prüfung; eine Positivliste authentifiziert sie nicht.
 - **Warum kam eine Bestätigung vor einem Fehlschlag?** `ack` heißt, eine geparste, geprüfte Eingabe wurde empfangen, nicht, dass ihre Sitzung existiert, eine Sperre erhielt oder die Ausführung gelang. Ungültiges JSON oder semantische Prüffehler bekommen kein `ack`.
-- **Warum ist eine Antwort unvollständig?** Behandle `error`, frühes Schließen des Sockets und einen Client-Timeout. Assistant-Ereignisse enthalten Antwortblöcke, keine garantierten Token-Deltas. Konsumiere bei Sitzungen mit Hintergrundproduzenten weiter Ereignisse.
+- **Warum ist eine Antwort unvollständig?** Behandle `error`, frühes Schließen des Sockets und einen Client-Timeout. Ein `assistant`-Ereignis enthält einen Block der Antwort, nicht unbedingt ein Token. Lies bei Sitzungen, die Hintergrundarbeit ausführen, weiter Ereignisse.
 - **Warum trennte eine große Nutzlast die Verbindung?** Frame-/Nachrichtengrenzen und Inhaltsprüfung nutzen beide 10 MiB. Die serialisierte Hülle zählt zum Transportlimit; zu große Frames können die Verbindung ohne Anwendungsfehler schließen.
 
 ## Protokollnachrichten
@@ -226,13 +227,13 @@ konfigurierte Tools des Serverprozesses.
 | Server -> Client | `thinking` | Extended Thinking (`content`, falls das Modell es unterstützt) |
 | Server -> Client | `tool_use` | Aufgerufenes Tool (`tool`, `tool_id`, `server`, `params`) |
 | Server -> Client | `tool_result` | Ergebnis der Tool-Ausführung (`tool`, `tool_id`, `server`, `content`, `success`) |
-| Server -> Client | `cost` | Kumulierter Verbrauch und Kosten der Sitzung; schließt eine erfolgreiche Vordergrundnachricht ab, auch von der Hintergrundverarbeitung gesendet |
-| Server -> Client | `status` | Freier Statustext in `message` (z. B. Willkommensgruß, `Session created: <id>` / `Session resumed: <id>`, Befehlshinweise, `Session ended`, `Conversation compressed`). Status zum Abschluss eines Befehls tragen `data`; erfolgreiche Vordergrundnachrichten enden mit `cost`. Optional mit `session_id`. |
+| Server -> Client | `cost` | Kumulierter Verbrauch und Kosten der Sitzung; beendet den Zug einer Nachricht (auch einen gescheiterten oder abgebrochenen) und jeden Zug, den die Sitzung von selbst startet |
+| Server -> Client | `status` | Freier Statustext in `message` (z. B. Willkommensgruß, `Session created: <id>` / `Session resumed: <id>`, Befehlshinweise, `Session ended`, `Conversation compressed`). Status zum Abschluss eines Befehls tragen `data`; Nachrichtenzüge enden mit `cost`. Optional mit `session_id`. |
 | Server -> Client | `error` | Fehlertext in `message`, auf manchen Wegen mit `request_id`; nicht garantiert |
 | Server -> Client | `mcp_notification` | Von einem MCP-Server weitergeleitete Meldung (`server`, `method`, `params`, optional `tool_id`) |
 | Server -> Client | `skill` | Lebenszyklus-Ereignis eines Skills (`action` = activate/use/forget, `name`, optional `trigger`) |
-| Server -> Client | `evolution` | Lebenszyklus-Ereignis belegten Verhaltens (`action`, `id`, `name`, `kind`, `state`, `scope`) |
-| Server -> Client | `injected` | Inbox-Eingabe, die ins Gespräch kommt (`source_kind` = schedule/monitor/background_agent/background_job/tap_run/skill/skill_validator/inject/webhook/guardrail_hook/guardrail_validator, `source_label`, `content`); unmittelbar vor der KI-Antwort gesendet, damit die UI zeigt, was sie auslöste |
+| Server -> Client | `evolution` | Lebenszyklus-Ereignis belegten Verhaltens (`action`, `id`, `name`, `kind`, `state`, `scope`); definiert, wird derzeit aber nicht gesendet |
+| Server -> Client | `injected` | Inbox-Eingabe, die ins Gespräch kommt (`source_kind` = schedule/monitor/background_job/tap_run/skill/skill_validator/inject/webhook/guardrail_hook/guardrail_validator, `source_label`, `content`); unmittelbar vor der KI-Antwort gesendet, damit die UI zeigt, was sie auslöste |
 
 Jedes Frame einer Sitzung trägt außerdem `stream_seq` (1, 2, 3 … je Stream), ein neu verbundenes Dashboard kann also mit `resume` binden und nur das
 Verpasste anzeigen.

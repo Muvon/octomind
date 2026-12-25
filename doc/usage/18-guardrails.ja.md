@@ -2,7 +2,7 @@
 
 `.agents/guardrails.toml`でAIエージェントのガードレールを設定します。セッションの入力の変換、一致するツール呼び出しの拒否、フィードバックスクリプトの実行ができます。このガイドは、これらのルールを設定して実行の境界を確認するプロジェクトの開発者向けです。
 
-ユーザーの依頼に照らした意味の確認には、Besydrプラグインが任意のツール許可確認を提供します(既定でオフ)。ツールの実行前に動きます。[スーパーバイザー](14-supervisor.ja.md)と[Besydrの仕組み](https://besydr.com/docs/mechanics)を参照してください。
+ユーザーの依頼に照らした意味の確認には、Besydrプラグインがツール許可確認があります(既定でオン)。ツールの実行前に動きます。[Besydrプラグイン](14-supervisor.ja.md)と[Besydrの仕組み](https://besydr.com/docs/mechanics)を参照してください。
 
 ## 始める
 
@@ -75,7 +75,7 @@ capability(arg_name=regex)       # regex matched against a specific arg
 
 > **1つの言葉、2つの名前空間。** 「capability」は3か所に現れ、**2つの別の意味**を持つので注意してください：
 > - `match` / `when`の対象とhookのペイロード(`capability`項目 / `OCTOMIND_CAPABILITY`環境変数)では**機能名**(ツールを所有する解決済みのtap機能。例：`shell`、`filesystem-read`)です。
-> - `[[guard]] has`では**MCPサーバー名**(ロールで有効な設定済み`[[mcp.servers]]`項目の名前。例：`core`、`runtime`、`agent`、`filesystem`)です。機能名ではないため、`has = "filesystem-read"`はそれが実際の設定サーバー名でもある場合にだけ動きます。
+> - `[[guard]] has`では**MCPサーバー名**(ロールで有効な設定済み`[[mcp.servers]]`項目の名前。例：`core`、`runtime`、`orchestration`、`filesystem`)です。機能名ではないため、`has = "filesystem-read"`はそれが実際の設定サーバー名でもある場合にだけ動きます。
 
 ### ツール呼び出しが機能に解決される仕組み
 
@@ -246,7 +246,7 @@ message = "rm -rf blocked."              # required: shown to the model
   - `match`の対象が現在の呼び出しに一致し、かつ
   - すべての`has`項目が、マージされたロール設定のMCP**サーバー**名であり、かつ
   - すべての`when`項目がセッションの呼び出しログに対して満たされる。
-- **`has`は機能名ではなくMCPサーバー名です。** 現在のロールで有効な設定済み`[[mcp.servers]]`項目の集合(例：`core`、`runtime`、`agent`、`filesystem`)に照らします。`match`/`when`の機能の語彙ではありません。マージ設定のサーバー名を読むもので、接続の稼働は確認せず、動的に登録されたすべてのサーバーは含みません。
+- **`has`は機能名ではなくMCPサーバー名です。** 現在のロールで有効な設定済み`[[mcp.servers]]`項目の集合(例：`core`、`runtime`、`orchestration`、`filesystem`)に照らします。`match`/`when`の機能の語彙ではありません。マージ設定のサーバー名を読むもので、接続の稼働は確認せず、動的に登録されたすべてのサーバーは含みません。
 - ルールが発火すると、呼び出しは実行部の前で**ブロック**されます。モデルは合成のツールエラー`[guardrail] <message>`を受け取ります。
 
 ### 項目
@@ -473,7 +473,7 @@ printf '%s' '{"validator":"validation-statement","role":"developer","assistant_t
 
 これらの条件は試した呼び出しを追うもので、結果ではありません。`+shell(command=cargo test)`の条件は、失敗したテストや同じまとまりの前の許可した呼び出しでも満たされます。成功を確認するには、実際のスクリプトの確認かツール結果を使ってください。
 
-メインセッションの単一呼び出し`tap`の`capability`アクションは、通常のまとまりの確認、呼び出しログの記録、結果のhookを飛ばす特別な経路です。ガードレールはプロセスやファイルシステムの完全なサンドボックスではありません。
+メインセッションの単一呼び出し`tap`の`capability`アクションはインラインで実行します。`[[guard]]`ルールは適用され、呼び出しログにも記録されますが、`[[hook]]`スクリプトは実行されません。ガードレールはプロセスやファイルシステムの完全なサンドボックスではありません。
 
 ---
 
@@ -527,7 +527,7 @@ hookと検証器の注入は**セッションのinbox**に入ります。スキ�
 | `guardrail_hook` | `[[hook]]`のスクリプトが0以外で終了(空白除去後のstdoutが空でない) |
 | `guardrail_validator` | `[[validator]]`のスクリプトが0以外で終了(空白除去後のstdoutが空でない) |
 
-この2つの値で、同じ待機列を共有する他の発生元(`skill_validator`、`schedule`、`webhook`、`background_agent`、`tap_run`、`skill`、`inject`)とガードレールの注入を区別できます。ガードレールの出力だけを取り出すには、JSONL/WebSocketのストリームを`source_kind`でgrepします。構造化出力のスキーマは[WebSocketサーバー](../integration/01-websocket-server.ja.md)を参照してください。
+この2つの値で、同じ待機列を共有する他の発生元(`skill_validator`、`schedule`、`monitor`、`background_job`、`webhook`、`tap_run`、`skill`、`inject`)とガードレールの注入を区別できます。ガードレールの出力だけを取り出すには、JSONL/WebSocketのストリームを`source_kind`でgrepします。構造化出力のスキーマは[WebSocketサーバー](../integration/01-websocket-server.ja.md)を参照してください。
 
 ---
 
@@ -574,7 +574,7 @@ octomind run developer
 
 **スクリプトのフィードバックがないのはなぜですか。** hookと検証器は、0以外の終了で空でないstdoutだけを注入します。タイムアウトや起動失敗は修正のフィードバックを注入しません。実行権限とスクリプトのパスを確認してください。タイムアウトでは直接の子を終了させ、子孫プロセスの後片付けは保証しません。
 
-**生成されたルールはこのファイルを上書きしますか。** いいえ。プラグインはセッション用のルールを登録でき、Octomindはそれを手書きのルールの後に追加します。Besydrプラグインは生成ルールでこれを行います(既定はオフ)。`/learning evolution`コマンドで管理します。[学習](13-learning.ja.md)を参照してください。
+**生成されたルールはこのファイルを上書きしますか。** いいえ。プラグインはセッション用のルールを登録でき、Octomindはそれを手書きのルールの後に追加します。Besydrプラグインは生成ルールでこれを行います(既定はオン)。`/learning evolution`コマンドで管理します。[学習](13-learning.ja.md)を参照してください。
 
 ## ソースの参照先
 

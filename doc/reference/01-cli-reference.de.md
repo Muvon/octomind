@@ -46,7 +46,7 @@ octomind run -c max_identical_rounds=0 -c log_level=debug
 
 Die globale Konfigurationsdatei liegt unter `~/.local/share/octomind/config/config.toml` auf macOS und Linux
 (`%LOCALAPPDATA%\octomind\config\config.toml` unter Windows). Den Ladepfad überschreibst du mit `OCTOMIND_CONFIG_PATH`, den Datenbaum
-verlegst du mit `OCTOMIND_DATA_DIR`. Zu Unterschieden zwischen Lade- und Speicherpfad siehe [Umgebungsvariablen](04-environment-variables.de.md).
+verlegst du mit `OCTOMIND_DATA_DIR`. Wie Laden und Speichern diese Pfade verwenden, steht unter [Umgebungsvariablen](04-environment-variables.de.md).
 
 ### Konfiguration neu laden (Unix)
 
@@ -73,7 +73,7 @@ Nur `run` und `workflow` akzeptieren `--format`. Beide nehmen nur `plain` oder `
 ## `octomind configure`
 
 Ein Bildschirm listet zuerst den Octomind-Hub (empfohlen), dann jeden unterstützten Anbieter, dann „Skip for now“. Tippe zum Filtern, Enter
-zum Wählen, Esc wirkt wie Skip. Die Hub-Einrichtung nutzt `octomind login` und setzt alle drei Modelle auf `octohub:auto`. Anbieter mit
+zum Wählen, Esc wirkt wie Skip. Die Hub-Einrichtung nutzt `octomind login` und setzt sowohl das Haupt- als auch das Komprimierungsmodell auf `octohub:auto`. Anbieter mit
 schon vorhandenem Schlüssel stehen zuerst. Bei einem direkten Anbieter fragt die Einrichtung verdeckt nach dem Schlüssel und weiteren
 fehlenden Variablen (leere Eingabe fragt erneut) und bietet dann eine filterbare Modellliste mit einer Zeile „other“ zum Tippen einer
 Modell-ID. Die Listen von OpenRouter und Ollama Cloud kommen aus deren öffentlichen Katalogen; scheitert das, tippst du die ID. Nach dem
@@ -97,7 +97,8 @@ Automatisierung nutze `octomind config --model provider:model` und bearbeite `co
 
 ## `octomind login`
 
-Meldet über den im Browser bestätigten Device-Flow an und speichert den erzeugten OctoHub-Schlüssel in der Umgebungsdatei von Octomind.
+Meldet dich beim Octomind-Hub an: Du bestätigst einen Code im Browser, und Octomind speichert deinen Hub-Schlüssel in seiner
+`.env`-Datei.
 
 | Flag | Beschreibung |
 |------|-------------|
@@ -122,9 +123,11 @@ die [Anbieter-Referenz](../usage/04-providers.de.md#anbieterreferenz).
 
 ## `octomind config [OPTIONS]`
 
-Konfiguration anlegen, prüfen, anzeigen oder aktualisieren. Ohne Flags siehe die Beispielnotiz unten.
+Konfiguration anlegen, prüfen, anzeigen oder aktualisieren. Ohne Flags legt der Befehl eine
+Standardkonfiguration an, falls keine existiert; sonst ändert der Befehl selbst nichts.
 
-Das Laden geschieht vor dem Befehls-Dispatch und kann auch bei `--show` oder `--validate` eine Konfiguration anlegen oder migrieren.
+Octomind lädt die Konfiguration, bevor es den Unterbefehl ausführt, deshalb kann auch `--show` oder `--validate` eine
+Konfiguration anlegen oder migrieren.
 
 **Verändernde Flags** (Änderungen anwenden, dann in den geladenen Konfigurationspfad speichern):
 
@@ -148,8 +151,8 @@ Das Laden geschieht vor dem Befehls-Dispatch und kann auch bei `--show` oder `--
 | `--upgrade` | Die Standard-Konfigurationsdatei bei nötiger Migration aktualisieren und neu schreiben. |
 
 **Hinweis zu `--api-key`:** der Parser nimmt ein Argument `--api-key provider:key` an, der Änderungspfad lehnt es aber zur Laufzeit ab —
-API-Schlüssel werden aus Sicherheitsgründen nie in der Konfigurationsdatei gespeichert. Setze stattdessen die Umgebungsvariable des Anbieters,
-mit dem Zugangsdaten-Beispiel unter [Umgebungsvariablen](04-environment-variables.de.md). Zu den Variablen siehe [Umgebungsvariablen](04-environment-variables.de.md).
+API-Schlüssel werden aus Sicherheitsgründen nie in der Konfigurationsdatei gespeichert. Setze stattdessen die Umgebungsvariable des Anbieters;
+[Umgebungsvariablen](04-environment-variables.de.md) listet die Zugangsdaten-Variablen und enthält ein Beispiel.
 
 `--list-themes`, `--show`, `--validate` und `--upgrade` laufen allein: eine Kombination untereinander oder mit einem verändernden Flag (auch
 `--api-key`) wird als Bedienfehler abgelehnt. Wertoptionen nehmen einen Wert. `--markdown-enable` braucht `true` oder `false`;
@@ -159,7 +162,7 @@ mit dem Zugangsdaten-Beispiel unter [Umgebungsvariablen](04-environment-variable
 octomind config --model octohub:auto --log-level debug
 octomind config --markdown-enable true --markdown-theme dark
 octomind config --system default
-octomind config --mcp-providers core,runtime,orchestration,agent
+octomind config --mcp-providers core,runtime,orchestration
 octomind config --upgrade
 ```
 
@@ -383,7 +386,7 @@ Alle Platzhaltervariablen und ihre aktuellen Werte zeigen.
 | `--preview` | `-p` | Kurze Vorschau (bis 3 Zeilen) jedes Platzhalterwerts zeigen |
 | `--expand` | `-e` | Volle aufgelöste Werte zeigen |
 
-Ohne Flag läuft `vars` im Modus **list** (Namen und Beschreibungen). Sind beide Flags angegeben, hat `--expand` Vorrang vor `--preview`.
+Ohne Flag läuft `vars` im Modus **list** (Namen und Beschreibungen). `--preview` und `--expand` lassen sich nicht kombinieren.
 
 ```bash
 octomind vars
@@ -479,16 +482,22 @@ octomind completion zsh > ~/.zfunc/_octomind
 
 Füge in deiner Shell-Konfiguration `~/.zfunc` vor `compinit` zum `fpath` von Zsh hinzu.
 
-Die dynamische Vervollständigung von Agenten-Tags für `octomind run <TAB>` und von Tap-Workflows für `octomind workflow <TAB>` wird über den
-versteckten Helfer `complete` nur in die Skripte von **bash**, **zsh** und **fish** eingefügt. PowerShell und Elvish bleiben statisch.
+Nur die Skripte für **bash**, **zsh** und **fish** vervollständigen Agenten-Tags für `octomind run <TAB>`, Tap-Workflows für
+`octomind workflow <TAB>` und installierte Taps für `octomind untap <TAB>`. Die Namen holen sie vom versteckten Befehl
+`complete`. Die Skripte für PowerShell und Elvish vervollständigen diese Namen nicht.
 
 ## Versteckte interne Befehle
 
-Diese Befehle fehlen in der normalen Hilfe, sind aber aufrufbar. `complete` liest gecachte Tap-Daten; ein unbekannter Unterbefehl gibt nichts aus.
+Diese Befehle fehlen in der normalen Hilfe, sind aber aufrufbar. Octomind und deine Shell führen sie für dich aus. `complete` liest gecachte
+Tap-Daten; ein unbekannter Unterbefehl gibt nichts aus.
 
 | Befehl / Argument | Erforderlich / Standard | Bedeutung |
 |---|---|---|
-| `complete SUBCOMMAND` | Erforderlich | `run` listet Agenten-Tags und konfigurierte Rollen; `workflow` listet öffentliche Workflows. |
+| `complete SUBCOMMAND` | Erforderlich | `run` listet Agenten-Tags und konfigurierte Rollen; `workflow` listet öffentliche Workflows; `untap` listet installierte Taps. |
+| `compact --fold PATH --session-file PATH` | Beide erforderlich | Ein One-Shot-`run` startet es beim Beenden, um eine ausstehende Komprimierung im Hintergrund abzuschließen. |
+| `engine-tools` | Keine Argumente; nur in Builds mit `server` | Eine externe Engine startet es, um die Tools ihrer Sitzung zu erreichen. |
+| `acp --copy` | Aus | Wird von einer Sitzung gesetzt, die eine Kopie ihrer selbst startet; die Kopie kann keine weiteren Kopien starten. |
+| `acp --bound-tap` | Aus; braucht `TAG` und `--name` | Wird von einem Tap-Lauf gesetzt, um genau das für diesen Lauf festgelegte Manifest zu laden. |
 
 ```bash
 octomind complete run
@@ -514,7 +523,7 @@ octomind run developer --sandbox
 | `1` | Der Befehl ist gescheitert; der Fehler geht auf stderr. Ein `run` ohne Daemon endet auch bei gescheitertem Anbieteraufruf mit `1`. |
 | `2` | Ungültige Befehlszeilenargumente (vom Argument-Parser gemeldet, bevor etwas läuft). |
 | `75` | Ein nicht-interaktives `run` stoppte an einer Ausgabenschwelle (`max_request_spending_threshold` oder `max_session_spending_threshold`). stderr endet mit `Stopped: request spending threshold reached` oder `Stopped: session spending threshold reached`. Die Sitzung ist gespeichert, der Lauf kann fortgesetzt werden (`EX_TEMPFAIL`). |
-| `130` | Eine `run`-Sitzung wurde zwangsweise gestoppt: ein zweites Ctrl+C oder SIGTERM unter Unix. Das erste Ctrl+C bricht nur die laufende Operation ab. |
+| `130` | Eine `run`-Sitzung wurde zwangsweise gestoppt: ein zweites Ctrl+C oder SIGTERM unter Unix. Das erste Ctrl+C bricht nur die laufende Operation ab. Auch ein `server` endet mit `130`, wenn eine zweite Stopp-Anforderung sein Herunterfahren abbricht. |
 
 Im interaktiven TTY fragt eine Sitzungs-Ausgabenschwelle `Do you want to continue? (y/N)`, statt den Prozess mit `75` zu beenden.
 

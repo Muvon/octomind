@@ -144,9 +144,10 @@ askOctomind('ws://127.0.0.1:8080', 'Explain how authentication works')
 {"type":"command","request_id":"info-1","session_id":"dev-session","command":"info","args":[]}
 ```
 
-等到一个带 `data` 的 `status`，即表示 `info` 之类的命令完成；命令一般不发出 `cost`。正常成功的前台消息以
-`cost` 结束；失败时处理 `error`，不要等 cost。`request_id` 出现在确认和部分错误上，但不出现在 assistant、cost
-或命令状态事件上。每个连接只跟踪一个未完成的操作，并且不要假定每个错误都带关联 ID。
+等到一个带 `data` 的 `status`，即表示 `info` 之类的命令完成；命令一般不发出 `cost`。一个消息回合以
+`cost` 结束，如果失败，之前会有 `error`；在回合开始前就被拒绝的消息只收到 `error`。
+`request_id` 出现在确认、部分错误和结束你的回合的 `cost` 帧上，不出现在 `assistant` 或命令的 `status` 事件上。
+每个连接只跟踪一个未完成的操作，并且不要假定每个错误都带关联 ID。
 
 ## 发送媒体引用
 
@@ -154,7 +155,7 @@ askOctomind('ws://127.0.0.1:8080', 'Explain how authentication works')
 `message`；本服务器没有上传端点。媒体根目录是 `OCTOMIND_MEDIA_ROOT`（默认 `/home/octo/.octomind/media`），
 与 `OCTOMIND_DATA_DIR` 无关。
 
-用本地图片试验时，使用现有的 `screenshot.png`（最大 5 MiB）。停掉之前的服务器，用同一个媒体根目录重新启动：
+要用本地图片做测试，使用现有的 `screenshot.png`（最大 5 MiB）。停掉之前的服务器，用同一个媒体根目录重新启动：
 
 ```bash
 mkdir -p "$HOME/.octomind-media"
@@ -188,7 +189,7 @@ ID 必须恰好是 24 个 ASCII 字母/数字，并且恰好匹配一个名为 `
 
 ## 操作多个会话
 
-并发的前台工作使用单独的连接；连接循环会等当前请求完成后才读下一个。上面的辅助函数每次调用打开一个连接，
+并发的前台工作使用单独的连接，因为一个连接一次只处理一个请求。上面的辅助函数每次调用打开一个连接，
 并省略会话名以得到不同的会话：
 
 ```javascript
@@ -208,7 +209,7 @@ Promise.all([
   白名单并不对它们做认证。
 - **为什么先收到确认，后来才失败**？ack 表示收到了已解析并通过校验的输入，不表示其会话存在、拿到了锁或执行成功。
   无效 JSON 或语义校验错误不会得到 ack。
-- **为什么回复不完整**？要处理 `error`、套接字提前关闭和客户端超时。assistant 事件包含响应块，不保证是 token 增量。
+- **为什么回复不完整**？要处理 `error`、套接字提前关闭和客户端超时。一个 `assistant` 事件包含回复的一个块，不一定是一个 token。对运行后台工作的会话要持续读取事件。
   对有后台生产者的会话要持续消费事件。
 - **为什么大载荷导致断连**？帧/消息限制和内容校验都使用 10 MiB。序列化后的信封计入传输限制；超大帧可能直接关闭连接，
   而不返回应用层错误。
@@ -225,13 +226,13 @@ Promise.all([
 | Server -> Client | `thinking` | 扩展思考（`content`，如果模型支持） |
 | Server -> Client | `tool_use` | 正在调用的工具（`tool`、`tool_id`、`server`、`params`） |
 | Server -> Client | `tool_result` | 工具执行结果（`tool`、`tool_id`、`server`、`content`、`success`） |
-| Server -> Client | `cost` | 会话累计用量/成本；标志成功的前台消息完成，后台处理也会发出 |
-| Server -> Client | `status` | `message` 中的自由格式状态文本（例如连接欢迎语、`Session created: <id>` / `Session resumed: <id>`、命令已执行通知、`Session ended`、`Conversation compressed`）。命令完成状态带 `data`；成功的前台消息以 `cost` 结束。可能带可选的 `session_id`。 |
+| Server -> Client | `cost` | 会话累计用量/成本；结束一个消息回合（包括失败或取消的回合），以及会话自行启动的每个回合 |
+| Server -> Client | `status` | `message` 中的自由格式状态文本（例如连接欢迎语、`Session created: <id>` / `Session resumed: <id>`、命令已执行通知、`Session ended`、`Conversation compressed`）。命令完成状态带 `data`；消息回合以 `cost` 结束。可能带可选的 `session_id`。 |
 | Server -> Client | `error` | `message` 中的错误文本，部分失败路径带 `request_id`；不保证一定有 |
 | Server -> Client | `mcp_notification` | 从 MCP 服务器转发的通知（`server`、`method`、`params`、可选 `tool_id`） |
 | Server -> Client | `skill` | 技能生命周期事件（`action` = activate/use/forget、`name`、可选 `trigger`） |
-| Server -> Client | `evolution` | 有据可依的行为生命周期事件（`action`、`id`、`name`、`kind`、`state`、`scope`） |
-| Server -> Client | `injected` | 正在加入对话的收件箱输入（`source_kind` = schedule/monitor/background_agent/background_job/tap_run/skill/skill_validator/inject/webhook/guardrail_hook/guardrail_validator、`source_label`、`content`）；在 AI 回复之前发出，让界面能显示是什么触发了它 |
+| Server -> Client | `evolution` | 有据可依的行为生命周期事件（`action`、`id`、`name`、`kind`、`state`、`scope`）；已定义，但目前不发送 |
+| Server -> Client | `injected` | 正在加入对话的收件箱输入（`source_kind` = schedule/monitor/background_job/tap_run/skill/skill_validator/inject/webhook/guardrail_hook/guardrail_validator、`source_label`、`content`）；在 AI 回复之前发出，让界面能显示是什么触发了它 |
 
 会话产生的每一帧还带有 `stream_seq`（每个流内为 1、2、3 …），因此重新连接的仪表盘可以带 `resume` 绑定，
 只渲染错过的部分。

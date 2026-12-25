@@ -16,8 +16,9 @@ octomind run --name project-monitor
 /schedule
 ```
 
-Interactive CLI roles always receive the `orchestration` server's `schedule` and `monitor` tools. Non-interactive, ACP,
-and WebSocket sessions use their normal role grants; the template's `assistant` role includes `orchestration:*`.
+In an interactive CLI session your role gets the `orchestration` server's `schedule` and `monitor` tools, unless the
+role was made with `tap create` or your global `mcp.allowed_tools` excludes them. Non-interactive, ACP, and WebSocket
+sessions give only what the role grants; the default `assistant` tap agent includes orchestration.
 `/schedule` dispatches directly to the scheduler, without requiring the AI to call a tool.
 
 For the AI tool, `command="add"` requires `message`. Omitting both `when` and `every` defaults to a one-shot on the next
@@ -26,13 +27,13 @@ idle. A timed `every`, such as `"10m"`, also requires `when` to specify the firs
 ## Schedule Follow-Up Work
 
 The following transcripts illustrate prompts and AI tool arguments, not literal shell commands. A scheduled message
-enters the session inbox and is processed when the response loop can handle it; it does not interrupt an in-flight model
+enters the session inbox (the queue of pending messages) and is processed when the response loop can handle it; it does not interrupt an in-flight model
 response. It retains schedule-source metadata and does not replace the active human task.
 
 ### Basic: Fire on Next Idle (default)
 
-The simplest schedule has no time at all — it fires as soon as the session goes idle (no running taps, detached shell
-jobs, or background agent jobs):
+The simplest schedule has no time at all — it fires as soon as the session goes idle (no running taps or detached shell
+jobs):
 
 ```text
 > When you're done with the current work, summarize everything we did today
@@ -196,7 +197,7 @@ octomind run --resume project-monitor
 ```
 
 **Why won't a piped run exit?** Without `--daemon`, a non-interactive run waits while schedules, monitors, tap runs,
-background agents, or detached shell jobs remain. A recurring schedule can therefore keep it alive indefinitely.
+or detached shell jobs remain. A recurring schedule can therefore keep it alive indefinitely.
 Interactive sessions and daemon runs stay alive independently of the schedule queue. Remove unwanted repeats using the
 ID from `/schedule` or `schedule(command="list")`.
 
@@ -206,12 +207,12 @@ ID from `/schedule` or `schedule(command="list")`.
 **Why does an idle repeat keep prompting?** It can fire again after its own response settles; it is an autonomous loop,
 not a timer. Remove it or use `edit ... every="none"` to leave only its next idle firing.
 
-**Can I change a timed entry into an idle entry?** The current `edit` handler accepts clock times and numeric intervals,
-but does not change trigger mode or accept `when="idle"`/`every="idle"`. Remove and re-add the entry:
+**Can I change a timed entry into an idle entry?** Yes, `edit` accepts `when="idle"`. If the entry repeats on a timer,
+also pass `every="idle"` or `every="none"`:
 
 ```text
-/schedule remove abc12345
-/schedule add when="idle" message="Summarize the completed work"
+/schedule edit abc12345 when="idle"
+/schedule edit def67890 when="idle" every="idle"
 ```
 
 **Which timezone is used?** The running process's local timezone. A time-of-day in the past moves to tomorrow; an
@@ -224,7 +225,7 @@ connection/process alive; scheduling is not an external cron service.
 
 | Format | Example | Description |
 |--------|---------|-------------|
-| Idle | `idle` | Fires the next time the session is idle (no running taps, shell jobs, or agents) |
+| Idle | `idle` | Fires the next time the session is idle (no running taps or shell jobs) |
 | Immediate | `now` | Fires on the next scheduler tick |
 | Relative | `in 5m` | Minutes from now |
 | Relative | `in 2h` | Hours from now |

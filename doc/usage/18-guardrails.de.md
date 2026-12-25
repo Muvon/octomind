@@ -3,8 +3,8 @@
 Mit `.agents/guardrails.toml` setzt du Leitplanken für KI-Agenten: Sitzungseingaben umformen, passende Tool-Aufrufe ablehnen und
 Feedback-Skripte ausführen. Diese Anleitung richtet sich an Projektautoren, die solche Regeln konfigurieren und ihre Ausführungsgrenzen prüfen.
 
-Für semantische Prüfungen gegen die Anfrage des Nutzers bietet das Plugin Besydr eine optionale Tool-Zulassungsprüfung (standardmäßig aus). Sie läuft
-vor der Tool-Ausführung; siehe [Supervisor](14-supervisor.de.md) und [Mechanik von Besydr](https://besydr.com/docs/mechanics).
+Für semantische Prüfungen gegen die Anfrage des Nutzers hat das Plugin Besydr eine Tool-Zulassungsprüfung (standardmäßig an). Sie läuft
+vor der Tool-Ausführung; siehe [Besydr-Plugin](14-supervisor.de.md) und [Mechanik von Besydr](https://besydr.com/docs/mechanics).
 
 ## Loslegen
 
@@ -91,7 +91,7 @@ capability(arg_name=regex)       # regex matched against a specific arg
 
 > **Zwei Namensräume, ein Wort.** „capability“ kommt an drei Stellen mit **zwei Bedeutungen** vor, also Vorsicht:
 > - In Zielen von `match` / `when` und in der Hook-Nutzlast (Feld `capability` / Variable `OCTOMIND_CAPABILITY`) heißt es **Fähigkeitsname** — die aufgelöste Tap-Fähigkeit, der das Tool gehört (z. B. `shell`, `filesystem-read`).
-> - In `[[guard]] has` heißt es **MCP-Servername** — der Name eines für die Rolle aktiven Eintrags `[[mcp.servers]]` (z. B. `core`, `runtime`, `agent`, `filesystem`). Das sind *keine* Fähigkeitsnamen; `has = "filesystem-read"` wirkt also nur, wenn es auch ein konfigurierter Servername ist.
+> - In `[[guard]] has` heißt es **MCP-Servername** — der Name eines für die Rolle aktiven Eintrags `[[mcp.servers]]` (z. B. `core`, `runtime`, `orchestration`, `filesystem`). Das sind *keine* Fähigkeitsnamen; `has = "filesystem-read"` wirkt also nur, wenn es auch ein konfigurierter Servername ist.
 
 ### Wie ein Tool-Aufruf zu einer Fähigkeit aufgelöst wird
 
@@ -270,7 +270,7 @@ message = "rm -rf blocked."              # required: shown to the model
   - das `match`-Ziel den aktuellen Aufruf trifft, UND
   - jeder `has`-Eintrag der Name eines MCP-**Servers** der zusammengeführten Rollenkonfiguration ist, UND
   - jeder `when`-Eintrag gegen das Aufrufprotokoll der Sitzung erfüllt ist.
-- **`has` nutzt MCP-Servernamen, keine Fähigkeitsnamen.** Geprüft wird gegen die für die aktuelle Rolle aktiven Einträge `[[mcp.servers]]` (z. B. `core`, `runtime`, `agent`, `filesystem`) — *nicht* gegen das Fähigkeitsvokabular von `match`/`when`. Gelesen werden die Servernamen der zusammengeführten Konfiguration; eine Live-Verbindung wird nicht geprüft und nicht jeder dynamisch registrierte Server erfasst.
+- **`has` nutzt MCP-Servernamen, keine Fähigkeitsnamen.** Geprüft wird gegen die für die aktuelle Rolle aktiven Einträge `[[mcp.servers]]` (z. B. `core`, `runtime`, `orchestration`, `filesystem`) — *nicht* gegen das Fähigkeitsvokabular von `match`/`when`. Gelesen werden die Servernamen der zusammengeführten Konfiguration; eine Live-Verbindung wird nicht geprüft und nicht jeder dynamisch registrierte Server erfasst.
 - Greift die Regel, wird der Aufruf **blockiert**, bevor der Ausführer läuft. Das Modell bekommt einen künstlichen Tool-Fehler: `[guardrail] <message>`.
 
 ### Felder
@@ -509,8 +509,9 @@ erfasst, weil sie nie laufen.
 Diese Bedingungen verfolgen versuchte Aufrufe, nicht Ergebnisse. Eine Bedingung `+shell(command=cargo test)` kann durch einen fehlschlagenden Test oder
 einen früheren erlaubten Aufruf desselben Stapels erfüllt werden. Stelle Erfolg mit echten Skriptprüfungen oder Tool-Ergebnissen fest.
 
-Die Aktion `capability` von `tap` als Einzelaufruf der Hauptsitzung hat einen besonderen Inline-Weg, der gewöhnliche Stapelprüfungen,
-Aufrufprotokoll und Ergebnis-Hooks umgeht. Guardrails sind keine vollständige Prozess- oder Dateisystem-Sandbox.
+Die Aktion `capability` von `tap` als Einzelaufruf der Hauptsitzung läuft inline. `[[guard]]`-Regeln gelten für sie, und sie kommt
+ins Aufrufprotokoll, `[[hook]]`-Skripte laufen für sie aber nicht. Guardrails sind keine vollständige Prozess- oder
+Dateisystem-Sandbox.
 
 ---
 
@@ -566,8 +567,8 @@ Von Guardrails ausgegebene Quellarten der Inbox (das Feld `source_kind` in JSONL
 | `guardrail_hook` | ein `[[hook]]`-Skript endete ungleich null (mit nicht leerem getrimmtem stdout) |
 | `guardrail_validator` | ein `[[validator]]`-Skript endete ungleich null (mit nicht leerem getrimmtem stdout) |
 
-Mit diesen Werten unterscheidest du Guardrail-Einfügungen von den anderen Quellen derselben Warteschlange — `skill_validator`, `schedule`, `webhook`,
-`background_agent`, `tap_run`, `skill` und `inject`. Filtere den JSONL-/WebSocket-Strom nach `source_kind`, um nur Guardrail-Ausgaben zu sehen. Das
+Mit diesen Werten unterscheidest du Guardrail-Einfügungen von den anderen Quellen derselben Warteschlange — `skill_validator`, `schedule`, `monitor`,
+`background_job`, `webhook`, `tap_run`, `skill` und `inject`. Filtere den JSONL-/WebSocket-Strom nach `source_kind`, um nur Guardrail-Ausgaben zu sehen. Das
 vollständige Schema der strukturierten Ausgabe steht unter [WebSocket-Server](../integration/01-websocket-server.de.md).
 
 ---
@@ -624,7 +625,7 @@ kein Reparatur-Feedback ein. Prüfe Ausführbar-Rechte und Skriptpfad. Das direk
 nicht garantiert.
 
 **Überschreiben erzeugte Regeln diese Datei?** Nein. Ein Plugin kann Regeln für eine Sitzung registrieren, und Octomind hängt sie hinter die eigenen.
-Das Plugin Besydr macht das für seine erzeugten Regeln, die standardmäßig aus sind; verwalte sie mit seinem Befehl `/learning evolution`. Siehe
+Das Plugin Besydr macht das für seine erzeugten Regeln, die standardmäßig an sind; verwalte sie mit seinem Befehl `/learning evolution`. Siehe
 [Lernen](13-learning.de.md).
 
 ## Quellenverweise

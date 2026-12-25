@@ -1,7 +1,7 @@
 # 토큰 효율: LLM 토큰 사용량과 비용 줄이기
 
 필요 시 기능으로 도구 스키마를 집중시키고 세션이 보내는 컨텍스트를 확인해 LLM 토큰 사용량을 줄이는 가이드입니다. 런타임
-활성화, 도구 축출, 그 장치의 한계를 다룹니다.
+활성화, 도구 축출(도구를 다시 언로드하기), 그 장치의 한계를 다룹니다.
 
 ## 시작하기
 
@@ -36,7 +36,7 @@ max_session_tokens_threshold = 300000
 | `max_session_tokens_threshold` | `300000` | 설정 세션 컨텍스트 상한. 모델 용량으로도 제한 |
 
 기록 압축은 [압축](08-compression.ko.md)을 참고하십시오. 너무 큰 도구 결과의 응축은 Octomind가 아니라 Besydr 플러그인이
-합니다. [Supervisor](14-supervisor.ko.md)와 [Besydr mechanics](https://besydr.com/docs/mechanics)를 참고하십시오.
+합니다. [Besydr 플러그인](14-supervisor.ko.md)과 [Besydr mechanics](https://besydr.com/docs/mechanics)를 참고하십시오.
 기능 축출은 이전 대화 텍스트를 줄이지 않습니다.
 
 ### 기능의 구조
@@ -99,9 +99,9 @@ project-read = "default"
 
 ## `capability` 도구
 
-내장 `runtime` MCP 도구입니다. `runtime` 서버는 `mcp`, `agent`, `skill`, `capability`를, `orchestration`은
+내장 `runtime` MCP 도구입니다. `runtime` 서버는 `mcp`, `skill`, `capability`를, `orchestration`은
 `tap`, `schedule`, `monitor`를 호스팅하고, `core`는 조건부로 `recall`을 노출합니다. 계획은 도구가 아니라 플러그인이
-소유합니다([Supervisor](14-supervisor.ko.md) 참고).
+소유합니다([Besydr 플러그인](14-supervisor.ko.md) 참고).
 
 | Action | 설명 |
 |--------|-------------|
@@ -130,7 +130,8 @@ project-read = "default"
 ```
 
 `enable`과 `disable`은 멱등입니다. 자동 활성화와 환경 사전 로드는 이 런타임 레지스트리를 씁니다. 스킬이 선언한 기능은 별도
-서버 로드/참조 수 경로를 쓰며 직접 모드 LRU가 관리하지 않습니다.
+서버 로드/참조 수 경로를 씁니다. 직접 모드(`mcp.code_mode = false`, [LRU 축출](#lru-축출) 참고)의 활성 기능 4개 제한은
+이들을 관리하지 않습니다. LRU는 가장 오래전에 사용한 항목(least recently used)을 뜻합니다.
 
 **도메인.** 나열, 검색, 새 이름 활성화는 현재 세션의 *도메인*, 즉 `:<variant>` 없는 활성 역할 태그 이름(예:
 `developer:acme`는 `developer`)으로 한정합니다. `domains` 목록이 비어 있지 않은 기능은 그 도메인의 역할에만 보이며,
@@ -167,7 +168,7 @@ project-read = "default"
 
 ```text
 user message arrives
-  → skill activation on the CLI input path
+  → skill activation
   → optional input pipe
   → prepare_for_api_call
        ├─ compression check
@@ -237,8 +238,8 @@ user message arrives
 
 설명은 사람용이라 추상적 도메인 언어("PostgreSQL adapter for relational queries")를 쓰는 경향이 있습니다. 사용자 메시지는
 구체적이고 말투입니다("I want to look at the slow query in our Postgres prod"). 수작업 예시 트리거("query a postgres
-database", "EXPLAIN ANALYZE a slow postgres query", "look at the postgres schema")에 대한 상위 K 코사인 평균은 기능 중심을
-사용자가 실제로 쓰는 말에 가깝게 둡니다.
+database", "EXPLAIN ANALYZE a slow postgres query", "look at the postgres schema")에 대한 상위 K 코사인 평균을 쓰는 것은,
+이런 문장이 사용자가 입력하는 말처럼 들려 더 잘 일치하기 때문입니다.
 
 ## 도메인 게이트
 

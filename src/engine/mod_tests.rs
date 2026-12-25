@@ -29,10 +29,10 @@ pub(super) fn transcript(name: &str) -> Vec<(bool, Value)> {
 		.collect()
 }
 
-pub(super) fn event_channel() -> (Events, mpsc::UnboundedReceiver<Event>) {
+pub(super) fn event_channel() -> (EventSender, mpsc::UnboundedReceiver<Event>) {
 	let (sender, receiver) = mpsc::unbounded_channel();
 	let arrived = Arc::default();
-	(Events { sender, arrived }, receiver)
+	(EventSender { sender, arrived }, receiver)
 }
 
 /// The events so far, one short line each. Text and thoughts that follow each other
@@ -64,7 +64,7 @@ pub(super) fn told(events: &mut mpsc::UnboundedReceiver<Event>) -> Vec<String> {
 			}
 			Event::Background(background) => (
 				String::new(),
-				format!("background {} {}", background.running, background.reports),
+				format!("background {} {}", background.running, background.will_start_turn),
 			),
 			Event::TurnEnded {
 				prompted,

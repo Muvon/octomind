@@ -10,7 +10,7 @@ um planejador que identifique as investigações, rode um ramo por item e produz
 
 ## O que você vai configurar
 
-- [Fan-out dinâmico de workflow](../usage/09-workflows.pt-br.md) conduzido pela lista marcada de um planejador.
+- [Fan-out dinâmico de workflow](../usage/09-workflows.pt-br.md): um ramo para cada item da lista marcada de um planejador.
 - [Papéis locais](../usage/06-roles.pt-br.md) que separam a evidência fornecida da inferência.
 - [Execução pelo stdin](../reference/01-cli-reference.pt-br.md) com um pacote de pesquisa reutilizável.
 - [Resultados em JSONL](../usage/11-structured-output.pt-br.md) com o plano, as descobertas e a síntese.
@@ -181,7 +181,7 @@ octomind workflow research.toml --dry-run
 
 ### 5. Rode o pacote de pesquisa pelo stdin
 
-O orquestrador apara o stdin e rejeita um pacote vazio. O progresso aparece no stderr enquanto o JSONL vai para o arquivo.
+O Octomind apara o stdin e rejeita um pacote vazio. O progresso aparece no stderr enquanto o JSONL vai para o arquivo.
 O orçamento é conferido depois do trabalho concluído; não consegue parar ramos de pesquisa já em execução num valor exato em dólares.
 
 ```bash

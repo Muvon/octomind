@@ -12,7 +12,8 @@ des trous. Il vous faut des instructions de projet permanentes, une compétence 
 
 - Les [instructions de projet `AGENTS.md`](../usage/03-configuration.fr.md), chargées au démarrage de la session.
 - Une [compétence rattachée à un espace de noms, avec des règles d’activation sur le contenu](../usage/15-skills.fr.md).
-- Un [tap local](../integration/04-tap-system.fr.md) contenant la compétence et son validateur exécutable.
+- Un [tap local](../integration/04-tap-system.fr.md) (un dossier d’agents et de compétences qu’Octomind charge) contenant la compétence
+  et son validateur, un script qui vérifie le résultat.
 - [L’inspection et la bascule avec `/skill`](../reference/02-session-commands.fr.md).
 - Un [serveur MCP](../usage/07-mcp-tools.fr.md) configuré explicitement pour lire des fichiers et lancer des commandes.
 
@@ -140,8 +141,8 @@ test -s project-tap/agents/conventions/skills/customer-domain/SKILL.md
 Enregistrez le script avec la commande ci-dessous. Les validateurs de compétences reçoivent `assistant` en premier argument et le texte final
 de l’assistant sur stdin. Ce validateur consomme ce texte, puis vérifie le projet réel.
 
-Sa sortie non nulle plus un stderr non vide produit un retour de réparation. En cas de succès, il renvoie 0 et réinitialise le compteur d’échecs
-de la compétence. Le `skill-validation.json` enregistré permet d’observer quel contrôle a réellement tourné.
+Quand il quitte avec un code non nul et écrit une erreur sur stderr (ou sur stdout, si stderr est vide), Octomind renvoie ce texte à
+l’agent pour qu’il corrige. La sortie 0 réinitialise le compteur d’échecs de la compétence. `skill-validation.json` montre quel contrôle a tourné.
 
 ```bash
 cat > project-tap/agents/conventions/skills/customer-domain/validate <<'EOF'
@@ -199,8 +200,8 @@ timeout_seconds = 300
 tools = []
 ```
 
-Enregistrez le répertoire de la compétence comme tap local. `tutorial/conventions` est l’enregistrement local que vous créez ici.
-Le lanceur de validateurs ne cherche aujourd’hui que dans les taps ; placer ce même validateur seulement sous `.agents/skills` ne le lancerait pas.
+Enregistrez `project-tap` comme tap local sous le nom `tutorial/conventions`. Octomind n’exécute aujourd’hui les validateurs que pour les
+compétences des taps. Le même script sous `.agents/skills` ne serait pas lancé.
 
 ```bash
 octomind tap tutorial/conventions ./project-tap
@@ -210,8 +211,8 @@ octomind run conventions
 
 ### 6. Vérifier l’activation automatique et faire la réparation
 
-Envoyez la demande en un seul message. Elle contient plus de huit caractères non blancs et le mot-clé `customer`,
-elle peut donc passer le filtre d’intention et correspondre à la règle de la compétence. Le corps de la compétence active rejoint le contexte du modèle.
+Envoyez la demande en un seul message. L’activation automatique exige au moins huit caractères non blancs, et cette règle
+exige le mot `customer`. Quand la compétence s’active, ses instructions sont ajoutées au contexte du modèle.
 
 Après la réponse, `/skill` doit montrer `customer-domain` comme active. Cherchez la sortie de l’outil de contrôle des conventions,
 puis examinez le résultat enregistré du validateur sous « Vérifier que ça marche ».
@@ -264,7 +265,8 @@ python3 -c 'import json; r=json.load(open("skill-validation.json")); print(r["ex
 ## Dépannage
 
 **La compétence est listée mais ne s’active jamais.** Vérifiez son répertoire propriétaire, la règle et la concordance du nom de répertoire et de frontmatter.
-Redémarrez après avoir ajouté la compétence. De brefs acquiescements comme « ok » ne passent pas le filtre d’intention de l’activation automatique.
+Redémarrez après avoir ajouté la compétence. L’activation automatique ignore les messages de moins de huit caractères non blancs,
+comme « ok ».
 
 **Le validateur ne tourne jamais.** Gardez `validate` dans le tap enregistré, activez `auto_validation` et rendez le script
 exécutable. `/loglevel debug` montre les erreurs de lancement et de délai ; ces erreurs ne génèrent pas elles-mêmes de retour de réparation.

@@ -1,6 +1,6 @@
 # Octomind AI 에이전트 런타임의 아키텍처
 
-이 기여자 가이드로 CLI 설정에서 세션, MCP 도구, supervisor까지 Octomind 런타임의 요청 흐름을 추적하십시오. 코드를 바꿀 때
+이 기여자 가이드로 CLI 설정에서 세션, MCP 도구, 플러그인까지 Octomind 런타임의 요청 흐름을 추적하십시오. 코드를 바꿀 때
 지켜야 할 런타임 경계를 정리합니다.
 
 ## 진입점과 세션 설정
@@ -124,7 +124,7 @@ Octomind는 두 용도로 모델 요청을 하며, `src/providers.rs`의 `ModelP
 
 | 서버 | 제공 도구 |
 |--------|--------------|
-| `core` | 코드 모드(`code`와 카탈로그 검색); 어텐션이나 어텐션 거버넌스를 켜면 `recall` |
+| `core` | 코드 모드(`code`와 카탈로그 검색); 어텐션이나 어텐션 거버넌스를 켜면 `recall`; 위임된 세션에서는 `context` |
 | `orchestration` | `tap`, `schedule`, `monitor` |
 | `runtime` | `mcp`, `skill`, `capability` 관리 |
 | `local` | `<workdir>/.agents/tools/` 아래의 실행 가능한 프로젝트 도구 |
@@ -136,8 +136,9 @@ Octomind는 두 용도로 모델 요청을 하며, `src/providers.rs`의 `ModelP
 
 두 개의 목록이 있습니다. `get_available_functions`는 호출 가능한 모든 도구를 반환해 라우팅과 표시에 씁니다.
 `get_model_functions`는 모델에 보내는 것을 반환합니다. `[mcp] code_mode`가 켜져 있으면(기본값) 내장 도구와, 세션에
-외부 도구가 있으면 `code`입니다. 외부 도구 이름은 `code` 설명의 카탈로그가 됩니다. 색인이 MCP 응답 토큰 임계값(양수일 때)을
-넘으면 `src/mcp/code/mod.rs`는 대신 서버 색인을 보내고 `search_tools`를 노출합니다. 스크립트는
+외부 도구가 있으면 `code`입니다. 외부 도구 이름은 `code` 설명의 카탈로그가 됩니다. 그 카탈로그가
+`mcp_response_tokens_threshold` 토큰(기본값 20000, `0`이면 제한 없음)보다 길면 `src/mcp/code/mod.rs`는 대신
+서버 목록을 보내고 `search_tools` 도구를 추가합니다. 스크립트는
 `help("server")`로 서버를 조회할 수도 있습니다. 스크립트의 도구 호출은 다시 `execute_tool_call`을 거치므로
 가드레일과 `tool.before` 검사가 각각에 적용됩니다.
 
@@ -179,7 +180,8 @@ Unix IPC 소켓은 `$XDG_RUNTIME_DIR/octomind`이나 UID 접미사가 붙은 시
 `src/session/chat/session/api_executor.rs`에서, 응답 처리와 도구 루프, `run_validators`는
 `src/session/chat/response.rs`에서 시작하십시오.
 
-`mcp.async_yield_seconds`보다 오래 걸리는 적격 도구 호출은 백그라운드 작업으로 계속될 수 있습니다.
+`mcp.async_yield_seconds`보다 오래 걸리는 적격 도구 호출은 백그라운드 작업으로 계속될 수 있습니다(기본값 `0`이면
+이 기능은 꺼져 있습니다).
 yield, 인계, 실행 중 알림, `wait` 로직은 `src/session/chat/response/async_calls.rs`에 있습니다.
 결과는 `src/session/background_jobs.rs`에 저장되고 `src/session/chat/response/tool_execution.rs`의
 `add_late_tool_results`를 통해 대화 기록에 다시 합류합니다. `src/providers.rs`의 `project_async_results`는 네이티브
@@ -204,12 +206,15 @@ ACP는 stdout에 WebSocket JSON을 직렬화하지 않고, 같은 내부 이벤�
 모듈은 같은 로그에서 각자의 스냅샷을 따로 복원합니다.
 
 압축 오케스트레이터는 `src/session/chat/conversation_compression/`의 `check_and_compress_conversation`입니다.
-자동 호출은 적응형 발동선과 쿨다운을 따르며, `/done`은 `CompressionTrigger::Done`으로 같은 엔진을 사용합니다.
-압축(fold)에 성공하면 `COMPRESSION_POINT`를 쓰고 압축 후 상태를 저장하며, 제한된 중요 지식을 유지하고 보통 활성 요약에서
-생략한 세부 사항을 위해 무손실 아카이브를 보관합니다. `conversation_compression/apply.rs`에서 선택적 PACT 압축은
-아카이브 검증이 실패하면 중단합니다. 강제 압축은 저장 실패 후 해당 주기의 정확한 recall 없이 계속할 수 있습니다.
+자동 실행은 보통 컨텍스트가 Octomind가 조정하는 토큰 수준(발동선)을 넘을 때까지 기다립니다. 계획 작업이 끝나거나, 새 메시지를
+보낼 때 프롬프트 캐시가 만료되어 있으면 더 일찍 시작할 수 있습니다. 쿨다운 때문에 늦춰질 수 있지만 컨텍스트 한도를 넘기면서까지
+늦춰지지는 않습니다. `/done`은 `CompressionTrigger::Done`으로 같은 엔진을 사용합니다.
+압축에 성공하면 `COMPRESSION_POINT`를 쓰고 새 상태를 저장하며, 제한된 양의 중요 지식을 유지하고
+보통 요약에서 빠진 내용을 무손실 아카이브에 보관합니다. PACT는 `compression.attention.enabled`나
+`compression.attention.governance.enabled`를 켜면 동작하는 압축 모드입니다(후자는 기본으로 켜져 있음). `conversation_compression/apply.rs`에서 선택적 PACT 압축은
+아카이브 검증이 실패하면 중단합니다. 강제 압축은 저장 실패 후에도 계속할 수 있지만 해당 주기에는 정확한 recall이 없습니다.
 
-위의 대화형 `architecture-notes` 세션에서 작업을 마치고 압축(fold)을 요청한 뒤 종료합니다.
+위의 대화형 `architecture-notes` 세션에서 작업을 마치고 대화를 압축한 뒤 종료합니다.
 
 ```text
 /done
@@ -333,6 +338,7 @@ src/
 
 - [소스에서 빌드](01-building-from-source.ko.md)
 - [MCP 서버 개발](03-mcp-server-development.ko.md)
+- [엔진 추가](06-adding-an-engine.ko.md)
 - [설정 레퍼런스](../reference/03-config-reference.ko.md)
 - [ACP 연동](../integration/02-acp-protocol.ko.md)
 - [WebSocket 서버](../integration/01-websocket-server.ko.md)

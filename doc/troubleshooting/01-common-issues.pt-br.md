@@ -44,13 +44,13 @@ uname -m
 ### Login padrão no OctoHub
 
 Os perfis de modelo principal e de compressão distribuídos usam por padrão
-`octohub:auto`. Autentique-os com o fluxo de dispositivo:
+`octohub:auto`, um modelo do hub do Octomind. Entre nele:
 
 ```bash
 octomind login
 ```
 
-O login bem-sucedido guarda a credencial de gateway de modelos gerada como
+Um login bem-sucedido guarda sua chave do hub do Octomind como
 `OCTOHUB_API_KEY` no `.env` de escopo do usuário do Octomind. Use `octomind login --force`
 para substituir um login existente. Numa máquina sem navegador, imprima a URL de confirmação:
 
@@ -159,8 +159,8 @@ falha, siga o [Guia de migração](02-migration-guide.pt-br.md).
 
 Selecione servidores estáticos com `server_refs` ou uma correspondência exata de `auto_bind`.
 Sessões interativas da CLI também recebem `schedule` e `monitor`; essa concessão implícita não adiciona `tap`.
-Ferramentas e capacidades MCP em execução podem acrescentar ferramentas durante uma sessão. A configuração distribuída declara quatro servidores
-embutidos: `core`, `orchestration`, `runtime` e `agent`. `filesystem` é um servidor companheiro externo, não um embutido;
+Ferramentas e capacidades MCP em execução podem acrescentar ferramentas durante uma sessão. A configuração distribuída declara três servidores
+embutidos: `core`, `orchestration` e `runtime`. `filesystem` é um servidor companheiro externo, não um embutido;
 uma referência de papel sozinha não o configura. Confira o conjunto de ferramentas resolvido:
 
 ```text
@@ -356,7 +356,7 @@ threshold = 120000
 ```
 
 `0` desativa a compressão automática; `/done` ainda ignora as guardas de limite/cooldown. As verificações automáticas rodam nas
-fronteiras de chamada de API e de resultado de ferramenta; ser elegível não garante uma compactação imediata. Veja
+fronteiras de chamada de API e de resultado de ferramenta; atingir o gatilho não garante que a compressão rode na hora. Veja
 [Compressão](../usage/08-compression.pt-br.md) para o comportamento completo.
 
 ### Não dá para enviar a uma sessão em execução
@@ -441,8 +441,8 @@ O Landlock exige kernel 5.13+:
 uname -r  # Check kernel version
 ```
 
-Em kernels mais antigos, o sandbox roda em modo best-effort e registra um aviso em vez
-de falhar.
+Em kernels mais antigos, o Octomind não falha. Ele roda com restrições parciais, ou sem nenhuma se o kernel não aplicar o
+Landlock. O log no nível info diz qual dos casos.
 
 ### macOS: permissões do sandbox
 

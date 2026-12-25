@@ -250,7 +250,7 @@ The `[profile.release]` section in `Cargo.toml` applies to `cargo build --releas
 - **macOS**: Seatbelt sandbox support
 - **Windows**: `%LOCALAPPDATA%/octomind` is the default data directory
 
-These sandbox backends are selected when sandboxing is enabled, for example:
+`--sandbox` turns on the Linux or macOS sandbox, for example:
 
 ```bash
 ./target/debug/octomind run --sandbox

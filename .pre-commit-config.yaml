@@ -31,6 +31,18 @@ repos:
         files: \.rs$
         args: ['--all-targets', '--all-features']
 
+  # Docs
+  - repo: local
+    hooks:
+      # Every page ships in all languages; the website build refuses a missing one.
+      # Always runs, because a commit that only deletes a translation has no files to match.
+      - id: doc-translations
+        name: doc translations
+        entry: python .github/scripts/check_doc_translations.py
+        language: python
+        always_run: true
+        pass_filenames: false
+
   # General hooks
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v4.4.0

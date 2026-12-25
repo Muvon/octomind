@@ -35,7 +35,7 @@ Mettez une espace au début pour envoyer un `!` littéral en discussion. Un text
 | `/exit` (`/quit`) | Quitter la session |
 | `/clear` | Effacer l’écran du terminal |
 | `/list [PAGE]` | Lister les sessions enregistrées |
-| `/new [TITLE]` | Démarrer une session neuve au nommage unifié (titre optionnel) |
+| `/new [TITLE]` | Démarrer une session neuve avec un nom généré (titre optionnel) |
 | `/rename [TITLE]` | Définir ou effacer le titre de la session courante |
 | `/info` | Afficher les statistiques de session (tokens, coût, cache, compression) |
 | `/status [agents [ID]\|monitors\|jobs]` | Afficher l’activité en cours du processus pour cette session |
@@ -67,9 +67,9 @@ cette table ; voir [Commandes des plugins](#commandes-des-plugins).
 
 ## Prise en charge par transport
 
-Chaque commande du résumé atteint le distributeur partagé par la saisie CLI, les prompts ACP ou
-`_octomind/command`, et les messages WebSocket `type: "command"`. La table ci-dessous liste les exceptions à un comportement identique ;
-toutes les autres commandes exécutent leur gestionnaire partagé sur le serveur et renvoient sa sortie typée. La CLI affiche cette
+Vous pouvez envoyer chaque commande du résumé depuis la CLI, comme prompt ACP ou par `_octomind/command`, et dans un message
+WebSocket `type: "command"`. La table ci-dessous liste les commandes qui se comportent différemment d’un canal à l’autre ;
+toutes les autres s’exécutent de la même façon sur le serveur et renvoient la même sortie typée. La CLI affiche cette
 sortie en texte de terminal. Les prompts ACP l’envoient en texte JSON dans un message d’agent ; les extensions ACP renvoient `success`,
 `output` et `error`. WebSocket renvoie `status.data` avec `command_type`. Une sortie traitée peut elle-même contenir une erreur
 ou `success: false` ; examinez-la, pas seulement l’enveloppe de transport.
@@ -84,10 +84,9 @@ ou `success: false` ; examinez-la, pas seulement l’enveloppe de transport.
 | `/done [INSTRUCTIONS]` | Compresse, puis traite les instructions fournies. | La voie du prompt poursuit avec les instructions ; l’extension ne fait que compresser et ne renvoie aucune sortie. | Statut de compression, puis traite les args joints comme un message. |
 | `/analyze` | Affiche l’URL du pont en loopback. | L’URL pointe vers le loopback de l’hôte de l’agent. | L’URL pointe vers le loopback de l’hôte du serveur. |
 
-La découverte ACP annonce exactement les commandes que le distributeur route (`build_available_commands()` est
-vérifiée contre `COMMANDS` dans `acp/agent_tests.rs`), un client peut donc se fier à la liste annoncée, qui comprend
+Les clients ACP reçoivent la liste de toutes les commandes du résumé (sans les alias `/?` et `/quit`), dont
 `/reply`, `/new`, `/rename`, `/status`, `/share`, `/analyze` et `/workflow`. Les commandes des plugins connectés sont
-annoncées aussi, une fois que le plugin a répondu à sa négociation.
+listées aussi, une fois que le plugin a répondu à sa négociation.
 
 Pour une session existante dont l’ID est `demo`, voici des enveloppes de commande complètes :
 
@@ -138,7 +137,7 @@ En cas de succès, la session est enregistrée ; en cas d’échec, le rôle pr�
 ### `/effort [LEVEL]`
 
 Afficher ou changer le niveau de raisonnement. Sans argument, affiche le niveau courant. Avec argument, règle le niveau
-sur l’un de : `low`, `medium`, `high`, `xhigh`, `max`. Le changement est **enregistré dans le fichier de session** (pas la configuration globale) et
+sur l’un de : `none`, `low`, `medium`, `high`, `xhigh`, `max`. Le changement est **enregistré dans le fichier de session** (pas la configuration globale) et
 est ignoré par les modèles sans raisonnement.
 
 ```text
@@ -220,8 +219,7 @@ Effacer l’écran du terminal.
 
 ### `/status [agents [ID]|monitors|jobs]`
 
-La seule surface d’activité des processus pour la session courante. Les anciennes commandes `/agents` et `/monitor` ont été
-retirées.
+Montre ce qui tourne pour la session courante. Remplace les commandes `/agents` et `/monitor`, qui ont été retirées.
 
 | Usage | Description |
 |-------|-------------|
@@ -231,12 +229,12 @@ retirées.
 | `/status monitors` | Configuration complète et temps écoulé des moniteurs de commandes actifs |
 | `/status jobs` | État complet en direct et sortie bornée des jobs actifs adossés à des ressources MCP |
 
-Les exécutions de tap portent une comptabilité d’usage en direct ou persistée. `jobs` est commun à tous les serveurs MCP : un
+Les exécutions de tap conservent leurs compteurs d’usage, en direct ou enregistrés. `jobs` fonctionne avec n’importe quel serveur MCP : un
 outil doit renvoyer un `ResourceLink` standard depuis un serveur qui annonce la capacité standard `resources.subscribe`,
 car seul un tel serveur peut signaler qu’un job est terminé. Les liens d’autres serveurs sont de simples références et
-ne sont pas suivis. Octomind conserve le serveur d’origine et traite l’URI comme opaque. La vue complète des jobs fait un
-appel `resources/read` borné par ressource active. L’achèvement reste piloté par événements via `resources/updated` et est
-injecté automatiquement.
+ne sont pas suivis. Octomind retient quel serveur a envoyé le lien et n’interprète pas l’URI. La vue complète des jobs fait un
+appel `resources/read` borné par ressource active. Quand un job se termine, le serveur envoie `resources/updated` et
+Octomind ajoute le résultat à la conversation.
 
 Tout l’état de statut est local au processus et limité à la session. Un processus repris ne peut pas se rattacher au travail du processus
 précédent.
@@ -312,7 +310,7 @@ au lieu d’échouer.
 
 Démarrer la connexion à Octomind confirmée dans le navigateur. Dans les clients de type ACP, elle renvoie aussitôt l’URL de vérification et le code
 tout en interrogeant en arrière-plan ; un processus déjà connecté signale le compte sans lancer un autre
-flux. À l’achèvement, l’identifiant OctoHub stocké utilisé par `octohub:auto` est mis à jour.
+flux. Quand vous avez fini de vous connecter, la clé du hub Octomind enregistrée qu’utilise `octohub:auto` est mise à jour.
 
 ```text
 /login
@@ -423,7 +421,7 @@ Forcer la compression du contexte de conversation **en contournant tous les seui
 les plugins connectés que la session repart. Utilisez-la pour récupérer du contexte à la main après une unité de travail.
 
 - La compression forcée ne préserve aucune compétence injectée, y compris celles chargées par l’environnement.
-- Avant de replier quoi que ce soit, octomind envoie un avis aux plugins connectés ; après un repli réussi, il redémarre la session du plugin. Octomind n’extrait plus lui-même de leçons ; voir [Apprentissage](../usage/13-learning.fr.md).
+- Avant de compresser, Octomind envoie un avis aux plugins connectés ; après une compression réussie, il redémarre la session du plugin. Octomind n’extrait plus lui-même de leçons ; voir [Apprentissage](../usage/13-learning.fr.md).
 - Elle ne touche **pas** au plan actif et ne fait pas de commit automatique.
 
 ```text
@@ -531,7 +529,7 @@ aucune substitution de variables dans les gabarits.
 
 ### `/plan [ACTION]`
 
-Afficher le plan de tâches structuré géré à l’exécution.
+Afficher le plan de tâches courant.
 
 | Usage | Description |
 |-------|-------------|
@@ -576,8 +574,8 @@ Cet exemple exige que `code-review` figure dans votre liste de compétences.
 
 ### `/schedule [SUBCOMMAND] [ARGS]`
 
-Contrôle direct de l’outil MCP intégré `schedule` : planifier un message à injecter comme message utilisateur plus tard
-ou à la prochaine inactivité. Mêmes opérations que l’outil MCP, mais pilotées depuis la saisie. Voir [Tâches
+Utilisez vous-même l’outil MCP intégré `schedule` : mettre en file un message qui arrive comme message utilisateur à une heure future
+ou quand la session est ensuite inactive. Il fait les mêmes choses que l’outil pour le modèle. Voir [Tâches
 planifiées](../use-cases/07-scheduled-tasks.fr.md) pour le cas d’usage plus large.
 
 | Usage | Description |

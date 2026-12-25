@@ -38,7 +38,7 @@ plugins = [
   den alle deine Clients teilen, und startet ihn, wenn er nicht läuft.
 - Ist das Programm `besydr` nicht installiert, lädt Octomind es beim ersten Einsatz aus dem signierten Release, das `install_manifest` nennt. Das
   Release muss mit `install_key` signiert sein, sonst wird nichts installiert. Octomind aktualisiert das Programm nie von selbst.
-- Anbieterschlüssel: Besydr liest den von `octomind login` gespeicherten OctoHub-Schlüssel, ein angemeldeter Nutzer muss also nichts setzen.
+- Anbieterschlüssel: Besydr liest den von `octomind login` gespeicherten Octomind-Hub-Schlüssel, ein angemeldeter Nutzer muss also nichts setzen.
 
 Konfigurationen von vor Version 32 bekommen diesen Eintrag beim Upgrade durch Octomind, außer sie führen schon ein Plugin namens `besydr`.
 
@@ -54,7 +54,7 @@ Um einzelne Teile von Besydr abzuschalten (etwa Verdichten oder Lernen), ändere
 Mit oder ohne Plugin führt Octomind weiter aus:
 
 - die Agentenschleife, Tools und MCP-Server, Sitzungen und Kostenabrechnung;
-- das Verdichten langer Gespräche, auch `/done`;
+- das Komprimieren langer Gespräche, auch `/done`;
 - die Regeln in `.agents/guardrails.toml` (siehe [Guardrails](18-guardrails.de.md));
 - Speicherung und Anzeige des Plans (`/plan`). Der Agent hat kein Tool zum Ändern des Plans; ein Plugin legt ihn an und führt ihn fort;
 - die Statuszeile: der Agent beendet jede Antwort mit einer versteckten Zeile, die seinen Zustand meldet; Octomind liest und entfernt sie vor der
@@ -63,9 +63,9 @@ Mit oder ohne Plugin führt Octomind weiter aus:
   seit dem letzten neuen Ergebnis schon gesehene Aufrufe und Ergebnisse, endet der Zug mit einem Hinweis, der den wiederholten Aufruf nennt. `0`
   schaltet den Stopp ab. Es ist ein Wurzelschlüssel von `config.toml`, und `-c max_identical_rounds=0` setzt ihn für einen Lauf;
 - eigene Regeln dazu, welchen Skill und welche Fähigkeit eine Anfrage aktiviert, welcher Agent eine delegierte Aufgabe bekommt und welche
-  Tool-Ergebnisse eine Verdichtung zusammenfasst.
+  Tool-Ergebnisse eine Komprimierung zusammenfasst.
 
-Octomind kann Plugins um Urteile zur Skill- und Fähigkeitsaktivierung und zur Verdichtung bitten. Ohne Antwort bleibt das Ergebnis der Regel.
+Octomind kann Plugins um Urteile zur Skill- und Fähigkeitsaktivierung und zur Komprimierung bitten. Ohne Antwort bleibt das Ergebnis der Regel.
 Die automatische Agentenzuordnung bittet nicht um ein Plugin-Urteil. Siehe [Plugins: judge](../integration/05-plugins.de.md#judge).
 
 Ohne Plugin gibt es keine Fertigstellungsprüfung, keine Zulassungsprüfung für Tools, kein Lernen über Sitzungen, kein Verdichten von

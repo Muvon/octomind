@@ -82,7 +82,7 @@ Your Script (any language, any logic)
 AI Agent Session (processes message with its configured role and tool grants)
 ```
 
-You control everything between the HTTP request and what the AI sees.
+Your script decides what the AI sees from each request.
 
 **The listener accepts POST only.** A GET, PUT, or any other method returns `405 Method Not Allowed` and your script is
 never run. The script cannot set the response body: stdout goes to the session inbox. If your event source requires a
@@ -381,7 +381,7 @@ printf '%s\n' 'Standby for adapter events.' | \
   --hook slack
 ```
 
-One AI agent, four event sources, each with its own script in its own language. Each hook binds a distinct port (the
+This runs one agent with four event sources, each handled by a script in a different language. Each hook binds a distinct port (the
 `bind` addresses must be unique). Events enter the same conversation, subject to its normal context and compression
 limits. Scripts may run concurrently; do not depend on HTTP arrival order to serialize side effects.
 
@@ -522,7 +522,7 @@ timeout = 120
 
 Replace the earlier `deploy` entry; do not append a duplicate. The timeout covers writing script stdin and waiting for
 output, not the AI's response or the preceding HTTP body upload. On expiry the listener returns `504` and kills the
-direct child process; it does not guarantee cleanup of descendants launched by the script.
+script along with the processes it started.
 
 ## Common Questions
 

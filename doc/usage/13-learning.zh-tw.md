@@ -4,7 +4,7 @@
 
 ## 功能來源
 
-Besydr 是一個獨立的程式，由 Octomind 以外掛的方式執行。新建立的設定會在根層級的鍵 `plugins` 中列出它；如果電腦上還沒有安裝，Octomind 會在第一次使用時下載。Octomind 如何列出和啟動外掛，以及外掛失敗時會發生什麼事，請見 [監督器](14-supervisor.zh-tw.md)。
+Besydr 是一個獨立的程式，由 Octomind 以外掛的方式執行。新建立的設定會在根層級的鍵 `plugins` 中列出它；如果電腦上還沒有安裝，Octomind 會在第一次使用時下載。Octomind 如何列出和啟動外掛，以及外掛失敗時會發生什麼事，請見 [Besydr 外掛](14-supervisor.zh-tw.md)。
 
 Besydr 的學習功能預設是開啟的。儲存哪些內容、經驗如何萃取、回想和淘汰，以及如何檢視這些經驗，都在 Besydr 自己的頁面中說明：
 
@@ -15,7 +15,7 @@ Besydr 的學習功能預設是開啟的。儲存哪些內容、經驗如何萃�
 
 連接 Besydr 之後，這個外掛會在工作階段中註冊 `/learning` 指令，它的子指令有 `list`、`show`、`delete`、`clear` 和 `evolution`，說明列在上面的 Besydr 頁面中。如果沒有安裝這個外掛，Octomind 就沒有 `/learning` 指令；原本隱藏的 `octomind distill` 指令也已經移除。
 
-經驗的萃取仍然配合你的工作階段進行：當你執行 `/done` 要求 Octomind 壓縮對話時，Octomind 會在折疊任何內容之前先通知外掛。
+經驗的萃取仍然配合你的工作階段進行：當你執行 `/done` 要求 Octomind 壓縮對話時，Octomind 會在移除任何內容之前先通知外掛。
 
 ## 關閉學習功能
 
@@ -29,7 +29,7 @@ Octomind 先前學到的經驗，會由 Besydr 在第一次執行時匯入。此
 
 ## 另請參閱
 
-- [監督器](14-supervisor.zh-tw.md)
+- [Besydr 外掛](14-supervisor.zh-tw.md)
 - [技能](15-skills.zh-tw.md)
 - [防護規則](18-guardrails.zh-tw.md)
 - [工作階段指令](../reference/02-session-commands.zh-tw.md)

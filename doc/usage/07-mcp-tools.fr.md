@@ -26,13 +26,13 @@ automatiquement pour les scripts du projet :
 
 | Serveur | Type | Description |
 |--------|------|-------------|
-| `core` | intégré | Récupération de la mémoire de session (`recall` quand l’attention ou la gouvernance est activée, `context` dans les enfants de tap autorisés) et `code` (des scripts qui appellent les outils externes ; voir [plus bas](#appeler-des-outils-externes-depuis-des-scripts-outil-code)) |
+| `core` | intégré | Récupération de la mémoire de session (`recall` quand l’attention ou la gouvernance est activée, `context` dans les agents démarrés par `tap`) et `code` (des scripts qui appellent les outils externes ; voir [plus bas](#appeler-des-outils-externes-depuis-des-scripts-outil-code)) |
 | `orchestration` | intégré | Délégation (`tap`), messages et appels d’outils planifiés (`schedule`) et flux d’événements (`monitor`) |
-| `runtime` | intégré | Reconfiguration du harnais : enregistrer des serveurs MCP, charger des compétences et des capacités |
+| `runtime` | intégré | Modifier la session en cours : ajouter des serveurs MCP (`mcp`), charger des compétences (`skill`), activer des capacités (`capability`) |
 | `local` | intégré | Outils en scripts shebang propres au projet, découverts automatiquement dans `<workdir>/.agents/tools/`. Voir [Outils locaux](17-local-tools.fr.md). |
 
-Les outils de système de fichiers viennent de serveurs externes comme `octofs` ; Octomind ne les implémente pas. Utilisez vos manifestes
-de capacités installés ou une configuration de serveur explicite pour les activer.
+Les outils de système de fichiers viennent de serveurs externes comme `octofs` ; Octomind ne les implémente pas. Pour les activer, utilisez une capacité
+installée (un ensemble nommé de serveurs MCP provenant d’un tap) ou configurez le serveur vous-même.
 
 Le plan est fait par un plugin (Besydr, quand il est installé et activé) plutôt que par un outil MCP. Octomind garde l’état du plan
 qu’écrit le plugin et le montre avec `/plan`. Voir [le plugin Besydr](14-supervisor.fr.md).
@@ -191,8 +191,9 @@ liste courante :
 ### `recall` : récupérer les blocs de compression archivés
 
 `recall` n’est annoncé que lorsque l’attention de compression ou sa couche de gouvernance est activée. Il accepte `ids`, un tableau
-d’un ou deux identifiants de session comme `block17` (ou les anciens ID `b:<hex>`) cités par des unités compressées `<folded_state>`, les vérifie dans le
-registre annexe de la session courante et renvoie leurs libellés de rôle et leur texte d’origine (espaces de bord retirés). Les ID inconnus et
+d’un ou deux identifiants de session comme `block17` (ou les anciens ID `b:<hex>`) cités par des unités compressées `<folded_state>`,
+les cherche dans l’archive de la session courante et renvoie leurs libellés de rôle et leur texte d’origine (espaces de
+bord retirés). Les ID inconnus et
 les sessions sans archive renvoient des erreurs ; des rappels plus gros demandent un autre appel. Copiez un ID réel de votre résumé dans
 cette charge :
 
@@ -206,14 +207,14 @@ L’ID montré illustre le format ; remplacez-le par un ID de bloc cité dans vo
 
 ### `context` : chercher dans la conversation derrière une délégation
 
-Les agents `tap run` du même espace de travail peuvent chercher dans les décisions antérieures de l’utilisateur, les échanges de l’assistant et des preuves choisies
-chez leurs ancêtres autorisés. Passez `query` et éventuellement `scope` (`ancestors`, `parent` ou `root`) et `limit`
-(5 par défaut, 12 au maximum). Les résultats comprennent un libellé de source, la profondeur de l’ancêtre, une référence et l’extrait exact.
-Vérifiez les indicateurs de couverture lexicale et sémantique avant de tenir un résultat vide pour concluant.
+Un agent démarré par `tap run` dans le même espace de travail peut chercher dans ce qu’ont vu les agents au-dessus de lui : vos décisions antérieures,
+les échanges de l’assistant et des preuves choisies. Passez `query` et éventuellement `scope` (`ancestors`, `parent` ou `root`)
+et `limit` (5 par défaut, 12 au maximum). Les résultats comprennent un libellé de source, la profondeur de l’ancêtre, une référence et
+l’extrait exact. Vérifiez les indicateurs de couverture lexicale et sémantique avant de tenir un résultat vide pour concluant.
 
-Chaque ancêtre est figé à sa limite de dispatch. Reprendre une exécution existante garde les mêmes limites. Utilisez `tap send` pour
-envoyer de nouvelles instructions à un agent en cours. Utilisez `recall` avec un ID de bloc de compression pour récupérer la matière
-archivée exacte de la session courante.
+La recherche ne voit la conversation de chaque ancêtre que jusqu’au moment où il a lancé l’exécution. Reprendre une exécution conserve cette
+limite. Utilisez `tap send` pour envoyer de nouvelles instructions à un agent en cours. Utilisez `recall` avec un ID de bloc de compression pour
+récupérer la matière archivée exacte de la session courante.
 
 Si le parent annule et retire un tour, la recherche chez les ancêtres l’exclut, y compris pour les autorisations déjà accordées.
 
@@ -250,8 +251,8 @@ Un agent qui déclare la capacité `orchestration` peut aussi démarrer des copi
 | `run` | Faire correspondre `prompt` à un agent et le lancer en arrière-plan (ou reprendre une exécution par `session`, qui réutilise le rôle d’origine sans correspondance). Avec `role`, démarrer cet agent sans correspondance. Renvoie aussitôt `{id, role, title, workdir, message}` et injecte la réponse plus tard. Si aucun agent ne correspond, ne démarre rien et renvoie une erreur listant les plus proches. Voir [Correspondance des agents](#correspondance-des-agents). Reprendre une exécution encore sur un tour précédent est refusé avec une erreur d’occupation ; utilisez `send` pour mettre une suite en file pendant qu’elle tourne. |
 | `send` | Mettre en file un prompt utilisateur pour un agent en cours de cette session. Retourne aussitôt ; l’enfant traite les prompts dans l’ordre aux tours suivants, en gardant sa conversation et son travail. Exige `session` et `prompt` non vides. Les exécutions terminées doivent être reprises avec `run` ; les workflows n’acceptent pas de prompts. Une file pleine ou une exécution qui ferme sa saisie renvoient une erreur. |
 | `list` | Montrer toutes les exécutions de la session : id, rôle, workdir, statut (`running` / `done` / `failed` / `cancelled`), heure de début. |
-| `stop` | Annuler un rôle en cours par son id. Envoie un signal par canal de surveillance ; l’exécution s’interrompt à son prochain point de contrôle. |
-| `capability` | Passer le prompt par la même voie d’activation automatique des compétences et capacités que les messages utilisateur. |
+| `stop` | Annuler un rôle en cours par son id. L’exécution s’arrête à son prochain point de contrôle. |
+| `capability` | Activer les capacités (ensembles d’outils) qui correspondent au prompt, comme cela se fait automatiquement pour vos propres messages. |
 | `workflow` | Lancer en arrière-plan un workflow de tap installé (`name` + `input`) ; la sortie de la dernière étape est injectée plus tard. Sans `name`, liste les workflows installés. `stop` avec l’id renvoyé l’annule. |
 
 ```jsonl
@@ -415,7 +416,7 @@ Gérer les serveurs MCP à l’exécution sans modifier la configuration.
 |--------|-------------|
 | `list` | Montrer tous les serveurs avec leur état et leur persistance |
 | `add` | Enregistrer un nouveau serveur (sans le connecter) |
-| `enable` | Connecter un serveur enregistré et activer ses outils. Accepte un tableau `tools` optionnel pour un filtre propre à cette activation (remplace le filtre enregistré ; vide ou omis = tous les outils annoncés). |
+| `enable` | Connecter un serveur enregistré et activer ses outils. Accepte un tableau `tools` optionnel pour un filtre propre à cette activation (remplace le filtre enregistré ; vide ou omis = tous les outils annoncés). Sur un serveur déjà activé, les outils nouvellement retenus s’ajoutent à ceux qu’il expose. |
 | `disable` | Désactiver les outils du serveur (la configuration reste) |
 | `remove` | Désenregistrer complètement |
 | `persist` | Enregistrer la configuration dans le répertoire de configuration. Si le serveur est activé, le lie au rôle courant ; sinon efface `auto_bind` (le fichier persiste sans chargement automatique). |
@@ -480,7 +481,7 @@ une session capable de répondre à une élicitation. Les permissions d’outils
 **Ressources de compétences :** une compétence peut inclure des sous-répertoires `scripts/`, `references/` et `assets/`. À son activation, un
 catalogue de ressources avec des chemins absolus est fourni pour les activations locales et dans l’espace de noms du propriétaire.
 
-> **Note interne :** `use_silent` gère les préchargements limités au propriétaire ; `use_manual_silent` gère `/skill`. Aucun des deux n’est exposé dans le schéma d’outil.
+> **Note :** la commande `/skill` et les préchargements au démarrage chargent des compétences sans appel d’outil par le modèle.
 
 Pour charger de force une compétence installée au démarrage de la session, utilisez son nom exact :
 

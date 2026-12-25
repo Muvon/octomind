@@ -48,12 +48,12 @@ octomind run developer
 2. **프로젝트 공용 디렉터리** — `<workdir>/.agents/skills/<name>/SKILL.md`
 3. **전역 공용 디렉터리** — `~/.agents/skills/<name>/SKILL.md`
 4. **Agent plugin** — 검색한 플러그인 루트 아래 스킬(`plugins/<plugin>/skills/<name>/SKILL.md`)
-5. **생성 evolution 스킬** — 적격 머신 로컬 trial/active 산출물. 항상 최하위 권한
+5. **플러그인이 등록하는 스킬** — 예: Besydr 플러그인이 과거 세션에서 생성하는 스킬. 항상 최하위 우선순위
 
-Octomind는 처음 시작할 때 `~/.config/agents/skills/`의 스킬을 `~/.agents/skills/`로 옮기며, 같은 이름이 이미 있는 스킬은
-이전 폴더에 남기고 충돌을 로그합니다.
+Octomind는 시작할 때 `~/.config/agents/skills/`에 아직 남아 있는 스킬을 `~/.agents/skills/`로 옮기며, 같은 이름이 이미 있는
+스킬은 이전 폴더에 남기고 충돌을 로그합니다.
 
-에이전트의 전문성은 새 에이전트가 아니라 스킬이며 변형은 예외입니다([스킬 또는 변형](../integration/04-tap-system.ko.md#스킬-또는-변형) 참고).
+에이전트를 특화하려면 새 에이전트가 아니라 스킬을 추가하십시오. 변형은 예외입니다([스킬 또는 변형](../integration/04-tap-system.ko.md#스킬-또는-변형) 참고).
 네임스페이스는 tap의 디렉터리 `agents/<namespace>/`입니다. 기본 에이전트의 태그는 `<namespace>`, 변형은
 `<namespace>:<variant>`입니다. [Tap 시스템](../integration/04-tap-system.ko.md#tap-구성)을 참고하십시오. 수동 목록은 설치한
 모든 에이전트 네임스페이스의 tap 스킬을 보여 줍니다. 현재 네임스페이스 스킬은 단순 이름, 다른 네임스페이스는
@@ -63,18 +63,19 @@ Octomind는 처음 시작할 때 `~/.config/agents/skills/`의 스킬을 `~/.age
 네임스페이스 아래로 옮기고 `domains:`를 제거하십시오.
 
 공용 디렉터리의 스킬 팩은 tap 없이 작동합니다. 플러그인 스킬은 나열과 수동/환경 로드를 지원하지만, 자동 활성화 풀은 현재
-tap, 공용 디렉터리, 생성 바인딩만 검색합니다. [Skills over MCP](07-mcp-tools.ko.md#skill--tap의-스킬-관리)는
+tap, 공용 디렉터리, 플러그인이 등록한 스킬만 검색합니다. [Skills over MCP](07-mcp-tools.ko.md#skill--tap의-스킬-관리)는
 `skill` 도구가 별도로 검색하며 로드에 대화형 승인이 필요합니다. tap 네임스페이스 소유권은 로컬, 플러그인, MCP 스킬에
 적용하지 않습니다.
 
 ## 설정
 
-기본 제공 템플릿에는 이 필수 `[skills]` 섹션이 있습니다. 해석된 설정에 다섯 필드가 모두 필요하며, 전체 설정을 부분 조각으로
-바꾸지 말고 기존 섹션을 편집하십시오.
+기본 제공 템플릿에는 다음 `[skills]` 섹션이 있습니다. `activation_advice`를 뺀 모든 필드가 필수입니다. 전체 설정을 부분
+조각으로 바꾸지 말고 기존 섹션을 편집하십시오.
 
 ```toml
 [skills]
 auto_activation = true       # enable/disable auto-activation via declarative rules
+activation_advice = true     # suggest relevant skills when none activated and the model can use the skill tool
 auto_validation = false      # enable/disable auto-validation via validate scripts (default: false)
 activation_timeout = 3       # reserved (rules are in-process, no timeout needed)
 validation_timeout = 60      # seconds per script; 0 uses a one-hour timeout
@@ -209,7 +210,7 @@ rules:
 
 ### 활성화 게이트
 
-자동 활성화는 모든 메시지에서 실행하지 않으며, 비싼 오탐 MCP 서버 로드를 피하도록 게이트를 둡니다.
+자동 활성화는 일부 메시지를 건너뛰어, 지나가는 단어 하나가 필요 없는 MCP 서버를 시작하지 않게 합니다.
 
 - **의도 게이트** — 사용자 메시지에는 (XML 제거 후) **공백이 아닌 문자 8자 이상**이 필요합니다. `try`, `ok`, `do it`,
   `fix bug` 같은 짧은 응답은 스킬(이나 기능) 자동 활성화를 일으키지 않습니다.

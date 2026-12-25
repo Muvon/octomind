@@ -3,8 +3,8 @@
 Consommez l’activité d’une session Octomind en JSONL et demandez des réponses de modèle conformes à un JSON Schema, lisibles par machine.
 Ce guide s’adresse aux scripts et aux clients.
 
-Le flux d’activité et la réponse du modèle sont deux surfaces distinctes : `--format jsonl` structure les événements de session ; `--schema`
-joint un JSON Schema aux requêtes au modèle. WebSocket et ACP exposent l’activité par leurs propres protocoles.
+Les deux options font des choses différentes : `--format jsonl` affiche ce que fait la session sous forme d’événements JSON ; `--schema`
+demande au modèle de répondre selon la forme de votre JSON Schema. WebSocket et ACP exposent l’activité par leurs propres protocoles.
 
 ## Prendre en main le JSONL
 
@@ -41,8 +41,8 @@ Remarques :
 
 ## Ce que contient le flux JSONL
 
-Chaque ligne est un objet JSON unique avec un champ `"type"` qui indique le genre d’événement. Ce sont les mêmes variantes
-`ServerMessage` qu’émet le serveur WebSocket, sérialisées une par ligne. Les variantes sont :
+Chaque ligne est un objet JSON unique avec un champ `"type"` qui indique le genre d’événement. Le serveur
+WebSocket envoie les mêmes événements. Les types sont :
 
 | `type` | Signification | Champs principaux |
 |--------|---------|-----------|
@@ -53,6 +53,7 @@ Chaque ligne est un objet JSON unique avec un champ `"type"` qui indique le genr
 | `cost` | Comptage des tokens et du coût | `session_tokens`, `session_cost`, `input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_write_tokens`, `reasoning_tokens`, `session_id` |
 | `status` | État ou information non critique (porte aussi les résultats de commandes dans `data`) | `message`, `session_id?`, `data?` |
 | `error` | Message d’erreur | `message`, `request_id?` |
+| `retry` | Un appel au modèle qui a échoué va être retenté ; le tour n’est pas terminé | `purpose`, `provider`, `model`, `attempt`, `max_retries`, `delay_ms`, `reason`, `message`, `session_id?` |
 | `mcp_notification` | Notification transmise par un serveur MCP | `server`, `method`, `params`, `tool_id?` |
 | `skill` | Événement du cycle de vie d’une compétence (`activate` / `use` / `forget`) | `action`, `name`, `trigger?`, `session_id` |
 | `evolution` | Événement du cycle de vie d’un comportement généré | `action`, `id`, `name`, `kind`, `state`, `scope`, `session_id` |
@@ -111,8 +112,8 @@ printf '%s\n' 'List three follow-up tasks for a completed deployment' | octomind
 
 - Le schéma est joint aux requêtes au modèle pendant tout ce processus, y compris les suites après les outils et les tours démon.
   Les événements d’activité gardent leur forme externe habituelle ; une chaîne `assistant.content` porte la réponse du modèle.
-- Le fournisseur résolu doit signaler `supports_structured_output(model)` au démarrage, sinon l’exécution échoue. Cette capacité est
-  fournie par la bibliothèque de fournisseurs installée ; elle n’établit pas une application stricte du schéma sur toutes les routes.
+- Le fournisseur de votre modèle doit déclarer la prise en charge de la sortie structurée, sinon l’exécution échoue au démarrage. Cette déclaration vient de
+  la bibliothèque de fournisseurs avec laquelle Octomind est construit ; elle ne garantit pas que toutes les routes appliquent le schéma.
 - Comme `--model`, le schéma est une **surcharge à l’exécution** : il n’est pas persisté avec la session, repassez-le à la
   reprise.
 - Le fichier doit s’analyser comme du JSON avec un objet à la racine ; Octomind ne compile pas le schéma complet au chargement. Un
@@ -138,11 +139,11 @@ printf '%s\n' 'List deployment follow-up tasks' | octomind run --format jsonl --
 printf '%s\n' 'List remaining tasks' | octomind run --name deployment --format jsonl --schema todos.schema.json
 ```
 
-Validez les réponses consommées contre votre schéma dans l’application appelante. La vérification de capacité de la CLI et l’analyse JSON ne sont
-pas une garantie indépendante que chaque réponse renvoyée respecte le schéma.
+Validez les réponses contre votre schéma dans votre propre application. La vérification au démarrage et l’analyse JSON ne garantissent pas
+que chaque réponse respecte le schéma.
 
-La compression utilise une vérification de capacité distincte, `enforces_response_schema(model)` : elle envoie un schéma JSON strict quand cette
-garantie est annoncée, et sinon un prompt XML avec analyse structurelle locale. Voir [Compression
+La compression vérifie cela séparément : si le fournisseur indique qu’il applique les schémas pour le modèle, la compression envoie un schéma JSON
+strict ; sinon elle demande du XML et l’analyse localement. Voir [Compression
 du contexte](08-compression.fr.md) pour la configuration.
 
 ## Clients bidirectionnels

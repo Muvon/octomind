@@ -47,7 +47,8 @@ octomind run -c max_identical_rounds=0 -c log_level=debug
 
 O arquivo global de configuração fica em `~/.local/share/octomind/config/config.toml` no macOS e Linux
 (`%LOCALAPPDATA%\octomind\config\config.toml` no Windows). Sobrescreva o caminho de carga com `OCTOMIND_CONFIG_PATH`, ou
-mude a árvore de dados com `OCTOMIND_DATA_DIR`. Veja [Variáveis de ambiente](04-environment-variables.pt-br.md) para as diferenças entre os caminhos de carga/gravação.
+mude a árvore de dados com `OCTOMIND_DATA_DIR`. Veja [Variáveis de ambiente](04-environment-variables.pt-br.md) para saber como
+a carga e a gravação usam esses caminhos.
 
 ### Recarregar a configuração (Unix)
 
@@ -75,8 +76,8 @@ outro valor.
 ## `octomind configure`
 
 Uma tela lista primeiro o hub do Octomind (recomendado), depois todo provedor suportado, depois "Skip for now". Digite para
-filtrar, Enter para escolher, Esc funciona como Skip. A configuração pelo hub reaproveita o `octomind login` e define os três
-modelos como `octohub:auto`. Provedores cuja chave já existe aparecem primeiro. Num provedor direto, a configuração pede
+filtrar, Enter para escolher, Esc funciona como Skip. A configuração pelo hub reaproveita o `octomind login` e define tanto o
+modelo principal quanto o de compressão como `octohub:auto`. Provedores cuja chave já existe aparecem primeiro. Num provedor direto, a configuração pede
 com entrada oculta a chave dele e qualquer outra variável obrigatória ausente (entrada vazia pergunta de novo), depois oferece uma
 lista filtrável de modelos com uma linha "other" para digitar um ID de modelo. As listas do OpenRouter e do Ollama Cloud são buscadas nos
 catálogos públicos de modelos deles; se isso falhar, você digita o ID. Depois do modelo principal, a configuração pergunta `Use <model> for compression too? It shortens long conversations; a cheaper model often fits. [Y/n]`; Enter o mantém para os dois, `n` abre um seletor do modelo de compressão.
@@ -99,7 +100,7 @@ para automação, use `octomind config --model provider:model` e edite o `config
 
 ## `octomind login`
 
-Entre pelo fluxo de dispositivo confirmado no navegador e guarde a chave OctoHub gerada no arquivo de ambiente do Octomind.
+Entre no hub do Octomind: você confirma um código no navegador, e o Octomind guarda sua chave do hub no próprio arquivo `.env`.
 
 | Flag | Descrição |
 |------|-------------|
@@ -124,9 +125,10 @@ Adicione `--force` para entrar de novo ou `--no-browser` para imprimir a URL de 
 
 ## `octomind config [OPTIONS]`
 
-Cria, valida, exibe ou atualiza a configuração. Sem flags, veja a nota do exemplo abaixo.
+Cria, valida, exibe ou atualiza a configuração. Sem flags, cria uma configuração padrão se não existir nenhuma; caso
+contrário, o comando em si não muda nada.
 
-A carga acontece antes do despacho do comando e pode criar ou migrar a configuração mesmo com `--show` ou `--validate`.
+O Octomind carrega a configuração antes de rodar o subcomando, então até `--show` ou `--validate` pode criá-la ou migrá-la.
 
 **Flags que modificam** (aplicam as mudanças e salvam no caminho de configuração carregado):
 
@@ -151,8 +153,7 @@ A carga acontece antes do despacho do comando e pode criar ou migrar a configura
 
 **Nota sobre `--api-key`:** o parser aceita um argumento `--api-key provider:key`, mas o caminho de modificação o rejeita em
 execução — chaves de api nunca podem ser guardadas no arquivo de configuração por segurança. Defina a variável de ambiente do provedor
-no lugar, usando o exemplo de credencial em [Variáveis de ambiente](04-environment-variables.pt-br.md). Veja [Variáveis de
-ambiente](04-environment-variables.pt-br.md) para as variáveis de credencial.
+no lugar; [Variáveis de ambiente](04-environment-variables.pt-br.md) lista as variáveis de credencial e tem um exemplo.
 
 `--list-themes`, `--show`, `--validate` e `--upgrade` rodam sozinhas: combinar uma com outra delas ou com uma
 flag que modifica (inclusive `--api-key`) é rejeitado como erro de uso. Opções com valor recebem um valor. `--markdown-enable` exige
@@ -162,7 +163,7 @@ flag que modifica (inclusive `--api-key`) é rejeitado como erro de uso. Opçõe
 octomind config --model octohub:auto --log-level debug
 octomind config --markdown-enable true --markdown-theme dark
 octomind config --system default
-octomind config --mcp-providers core,runtime,orchestration,agent
+octomind config --mcp-providers core,runtime,orchestration
 octomind config --upgrade
 ```
 
@@ -387,8 +388,7 @@ Mostra todas as variáveis de marcador e os valores atuais.
 | `--preview` | `-p` | Mostra uma prévia curta (até 3 linhas) de cada valor de marcador |
 | `--expand` | `-e` | Mostra os valores completos expandidos dos marcadores |
 
-Sem flag, `vars` roda no modo **lista** (nomes + descrições). Se as duas flags forem dadas, `--expand` tem precedência
-sobre `--preview`.
+Sem flag, `vars` roda no modo **lista** (nomes + descrições). Não é possível combinar `--preview` e `--expand`.
 
 ```bash
 octomind vars
@@ -486,18 +486,22 @@ octomind completion zsh > ~/.zfunc/_octomind
 
 Adicione `~/.zfunc` ao `fpath` do Zsh antes do `compinit` na configuração do shell.
 
-O autocompletar dinâmico de tags de agente em `octomind run <TAB>` e de workflows de tap em `octomind workflow <TAB>` é
-injetado só nos scripts de **bash**, **zsh** e **fish**, pelo auxiliar oculto `complete`. PowerShell e
-Elvish continuam estáticos.
+Só os scripts de **bash**, **zsh** e **fish** completam tags de agente em `octomind run <TAB>`, workflows de tap em
+`octomind workflow <TAB>` e taps instalados em `octomind untap <TAB>`. Eles obtêm os nomes pelo comando oculto
+`complete`. Os scripts de PowerShell e Elvish não completam esses nomes.
 
 ## Comandos internos ocultos
 
-Estes comandos ficam fora da ajuda normal, mas podem ser chamados. `complete` lê dados de tap em cache; um subcomando desconhecido
-não imprime nada.
+A ajuda normal não lista estes comandos, mas você ainda pode chamá-los. O Octomind e o seu shell os rodam por você.
+`complete` lê dados de tap em cache; um subcomando desconhecido não imprime nada.
 
 | Comando / argumento | Obrigatório / padrão | Significado |
 |---|---|---|
-| `complete SUBCOMMAND` | Obrigatório | `run` lista tags de agentes e papéis configurados; `workflow` lista workflows públicos. |
+| `complete SUBCOMMAND` | Obrigatório | `run` lista tags de agentes e papéis configurados; `workflow` lista workflows públicos; `untap` lista taps instalados. |
+| `compact --fold PATH --session-file PATH` | Ambos obrigatórios | Um `run` de uma só execução o inicia ao sair para terminar em segundo plano uma compressão pendente. |
+| `engine-tools` | Sem argumentos; só em builds com `server` | Um engine externo o inicia para acessar as ferramentas da sessão dele. |
+| `acp --copy` | Desligado | Definido por uma sessão que inicia uma cópia de si mesma; a cópia não pode iniciar outras cópias. |
+| `acp --bound-tap` | Desligado; exige `TAG` e `--name` | Definido por uma execução de tap para carregar o manifesto exato fixado nessa execução. |
 
 ```bash
 octomind complete run
@@ -523,7 +527,7 @@ octomind run developer --sandbox
 | `1` | O comando falhou; o erro vai para o stderr. Um `run` sem daemon também sai com `1` quando uma chamada ao provedor falha. |
 | `2` | Argumentos de linha de comando inválidos (informado pelo parser de argumentos antes de qualquer coisa rodar). |
 | `75` | Um `run` não interativo parou num limite de gasto (`max_request_spending_threshold` ou `max_session_spending_threshold`). O stderr termina com `Stopped: request spending threshold reached` ou `Stopped: session spending threshold reached`. A sessão é salva, então a execução pode ser retomada (`EX_TEMPFAIL`). |
-| `130` | Uma sessão `run` foi parada à força: um segundo Ctrl+C, ou SIGTERM no Unix. O primeiro Ctrl+C só cancela a operação atual. |
+| `130` | Uma sessão `run` foi parada à força: um segundo Ctrl+C, ou SIGTERM no Unix. O primeiro Ctrl+C só cancela a operação atual. Um `server` também sai com `130` se um segundo pedido de parada interromper o encerramento dele. |
 
 Num TTY interativo, um limite de gasto de sessão pergunta `Do you want to continue? (y/N)` em vez de parar o
 processo com `75`.

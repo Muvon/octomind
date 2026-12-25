@@ -10,7 +10,7 @@
 ## 你将搭建什么
 
 - 通过显式的本地 `OLLAMA_API_URL` 做 [Ollama 提供商路由](../usage/04-providers.zh-cn.md)。
-- 一套[隔离配置](../usage/03-configuration.zh-cn.md)：主模型和压缩都用本地配置档，并关闭 Besydr 插件。
+- 一套[隔离配置](../usage/03-configuration.zh-cn.md)：一个本地主模型、一个用于压缩（缩短很长的对话）的本地模型，并关闭 Besydr 插件。
 - 为私有和公开对话做[按角色的模型选择](../usage/06-roles.zh-cn.md)。
 - 给本地编写的智能体做 [tap 模型映射](../integration/04-tap-system.zh-cn.md)。
 - 用 `-m` 和 `/info` 做[运行时覆盖和查看](../reference/02-session-commands.zh-cn.md)。
@@ -59,8 +59,8 @@ OLLAMA_NO_CLOUD=1 ollama serve
 按 `ollama ls` 列出的名称原样输入模型名，不带 `ollama:` 提供商前缀。shell 会为 Octomind 加上前缀。
 例如 `ollama:glm-5.3` 出现在提供商指南中，但只有你的服务器真能托管该模型时才可用。选你已经有的模型。
 
-Octolib 的 `ollama:` 适配器默认使用 `https://ollama.com/v1/chat/completions`。因此需要显式设置本地 Chat Completions 接口的完整
-URL。Ollama 在 [OpenAI 兼容性](https://docs.ollama.com/api/openai-compatibility)中说明了该 API。
+默认情况下，`ollama:` 模型把请求发到 `https://ollama.com/v1/chat/completions`，也就是 Ollama 的云端。请自己设置本地 Chat
+Completions 接口的完整 URL。Ollama 在 [OpenAI 兼容性](https://docs.ollama.com/api/openai-compatibility)中说明了该 API。
 
 ```bash
 printf 'Installed local Ollama model name: '
@@ -91,8 +91,8 @@ unset OCTOMIND_CAPABILITIES OCTOMIND_SKILLS
 把下面完整的覆盖文件保存到 `octomind-private-lab/settings/privacy.toml`。它与生成的 `config.toml` 合并。
 下一步会在任何对话开始前，把示例本地名称换成你实际的选择。
 
-作为基线的主模型配置档和压缩配置档都使用本地模型。Besydr 插件被关闭：它用自己的模型（默认是云端网关 `octohub:auto`）发起模型调用，并把会话文本发给它们。
-私有角色有自己的模型表；公开角色显式使用 OctoHub。服务器引用为空、自动激活关闭，使本示例专注于粘贴进来的文本。
+主模型和压缩模型都留在本地。Besydr 插件被关闭：它用自己的模型（默认是 `octohub:auto`，即云端的 Octomind hub）发起模型调用，并把会话文本发给它们。
+私有角色有自己的模型表；公开角色使用 Octomind hub。服务器引用为空、自动激活关闭，使本示例专注于粘贴进来的文本。
 在这个新目录中启动，不带项目本地工具和指令。
 
 ```toml
@@ -167,7 +167,7 @@ octomind config --validate
 
 ### 6. 粘贴私有代码前先验证本地回答
 
-请使用一个全新的会话。显式的 `-m` 覆盖参数会指定本次调用的主模型，而两个内部配置档仍由你刚刚保存的覆盖文件决定。
+请使用一个全新的会话。`-m` 指定本次运行的主模型。压缩仍使用你刚刚保存的覆盖文件中的模型。
 
 ```bash
 octomind run private_review --name local-code-check -m "$PRIVATE_MODEL"
@@ -193,8 +193,8 @@ Explain this Python function: def total(items): return sum(items[:-1])
 mkdir -p octomind-private-notes/agents/private-notes-review
 ```
 
-该角色省略 `[roles.model]`，让 `privacy.toml` 中的 `[taps]` 映射选择它的主模型。环境输入是一个非机密的工作区标签，
-在清单加载时解析。
+该角色没有 `[roles.model]`，所以由 `privacy.toml` 中的 `[taps]` 条目选择它的主模型。`PRIVATE_WORKSPACE` 是一个非机密的
+标签，Octomind 在加载清单时填入。
 
 ```toml
 # Title: Private Code Notes
@@ -258,7 +258,7 @@ Reply with the word local.
   `[decision] model`（见 [Besydr 的配置](https://besydr.com/docs/configuration)）。在去掉 `plugins` 覆盖之前，
   把两者都指向 `ollama:` 模型，并运行 `besydr config`，它会打印 Besydr 将使用的模型。
   Octomind 自身的设置并不控制 Besydr 把文本发到哪里。
-- **纯私有配置**。删掉 `public_brief` 角色声明及其嵌套表即可省去云端示例。所有内部配置档保持本地。
+- **纯私有配置**。删掉 `public_brief` 角色声明及其嵌套表即可省去云端示例。压缩模型保持本地。
 - **恢复常规设置**。新 shell 中没有导出的配置路径。在当前 shell 中，下次运行前执行
   `unset OCTOMIND_CONFIG_PATH` 即可回到默认配置位置。
 
@@ -273,7 +273,7 @@ cloud-disabled 日志。改完设置后重启服务器。
 **tap 映射似乎被忽略**。清单中显式指定的角色模型优先于 `[taps]`；`-m` 优先于两者。示例清单有意省略角色模型。
 如果你在首次运行之后改过清单，请按照 tap 指南中的缓存步骤，检查该标签缓存下来的清单。
 
-**第一次本地回复正常，后续请求用了别的模型**。检查压缩配置档名称、角色覆盖、所选配置目录，以及 `besydr` 插件条目是否禁用。
+**第一次本地回复正常，后续请求用了别的模型**。检查压缩模型名称、角色覆盖、所选配置目录，以及 `besydr` 插件条目是否禁用。
 绝不要用 `/model` 把私有对话切到云端提供商。公开工作请在不含私有指令和文件的全新对话中开始。
 
 ## 另请参阅
@@ -284,4 +284,4 @@ cloud-disabled 日志。改完设置后重启服务器。
 - [Tap 系统](../integration/04-tap-system.zh-cn.md)
 - [会话命令](../reference/02-session-commands.zh-cn.md)
 - [压缩](../usage/08-compression.zh-cn.md)
-- [监督器](../usage/14-supervisor.zh-cn.md)
+- [Besydr 插件](../usage/14-supervisor.zh-cn.md)

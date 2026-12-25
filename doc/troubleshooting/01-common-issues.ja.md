@@ -42,13 +42,13 @@ uname -m
 
 ### 既定のOctoHubサインイン
 
-同梱のメインと圧縮のモデルプロファイルは、どちらも既定で`octohub:auto`です。デバイスフローで認証します：
+同梱のメインと圧縮のモデルプロファイルは、どちらも既定で`octohub:auto`(Octomind hubのモデル)です。サインインします：
 
 ```bash
 octomind login
 ```
 
-ログインに成功すると、発行されたモデルゲートウェイの認証情報をOctomindのユーザー範囲の`.env`に`OCTOHUB_API_KEY`として保存します。既存のサインインを置き換えるには`octomind login --force`を使います。ブラウザのないマシンでは、確認URLを表示します：
+ログインに成功すると、Octomind hubのキーをOctomindのユーザー範囲の`.env`に`OCTOHUB_API_KEY`として保存します。既存のサインインを置き換えるには`octomind login --force`を使います。ブラウザのないマシンでは、確認URLを表示します：
 
 ```bash
 octomind login --force --no-browser
@@ -144,7 +144,7 @@ OCTOMIND_CONFIG_PATH="$HOME/.local/share/octomind/config/config.toml" octomind c
 
 静的サーバーは`server_refs`か正確な`auto_bind`の一致で選びます。
 対話CLIセッションは`schedule`と`monitor`も受け取ります。この暗黙の付与は`tap`を追加しません。
-実行時のMCPツールと機能は、セッション中にツールを追加できます。同梱の設定は4つの組み込みサーバー(`core`、`orchestration`、`runtime`、`agent`)を宣言します。`filesystem`は組み込みではなく外部の付随サーバーで、ロールの参照だけでは設定されません。解決されたツール設定を確認します：
+実行時のMCPツールと機能は、セッション中にツールを追加できます。同梱の設定は3つの組み込みサーバー(`core`、`orchestration`、`runtime`)を宣言します。`filesystem`は組み込みではなく外部の付随サーバーで、ロールの参照だけでは設定されません。解決されたツール設定を確認します：
 
 ```text
 /mcp list
@@ -320,7 +320,7 @@ printf '%s\n' 'Explain the project structure.' | octomind run --format plain
 threshold = 120000
 ```
 
-`0`は自動圧縮を無効にします。`/done`は引き続きその閾値とクールダウンの保護を飛ばします。自動の確認はAPI呼び出しとツール結果の境界で実行し、対象になってもすぐ折りたたむとは限りません。詳しい動作は[圧縮](../usage/08-compression.ja.md)を参照してください。
+`0`は自動圧縮を無効にします。`/done`は引き続きその閾値とクールダウンの保護を飛ばします。自動の確認はAPI呼び出しとツール結果の境界で実行し、発火点に達してもすぐ圧縮されるとは限りません。詳しい動作は[圧縮](../usage/08-compression.ja.md)を参照してください。
 
 ### 実行中のセッションに送れない
 
@@ -395,7 +395,7 @@ Landlockにはカーネル5.13以上が必要です：
 uname -r  # Check kernel version
 ```
 
-古いカーネルでは、サンドボックスは可能な範囲で動き、失敗せず警告を記録します。
+古いカーネルでもOctomindは失敗しません。一部の制限だけで実行し、カーネルがLandlockを強制しない場合は制限なしで実行します。どちらになったかはinfoログでわかります。
 
 ### macOS：サンドボックスの権限
 

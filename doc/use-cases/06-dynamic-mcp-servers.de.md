@@ -6,10 +6,10 @@ brauchst. Diese Anleitung ist für alle, die entscheiden wollen, welche Verbindu
 ## Loslegen
 
 Das Tool `mcp` liegt im eingebauten MCP-Server `runtime`. Deine Rolle muss diesen Server enthalten und `runtime:mcp` oder `runtime:*` erlauben; die
-Rolle `assistant` der Vorlage erlaubt `runtime:*`.
+Aus dem eingebauten Tap hat es der Agent `octomind`; der Standard-Agent `assistant` hat es nicht.
 
 ```bash
-octomind run assistant
+octomind run octomind
 ```
 
 Bitte die KI, ihre Server anzusehen, bevor du einen hinzufügst:
@@ -128,7 +128,8 @@ dieses Tool:
 }
 ```
 
-Ein nachgestelltes `*` passt auf ein Namenspräfix; `tools: []` zeigt das ganze Inventar:
+Ein nachgestelltes `*` passt auf ein Namenspräfix; `tools: []` zeigt das ganze Inventar. Jedes `enable` kommt zu den schon offengelegten Tools hinzu; um die Menge zu verkleinern,
+mach zuerst `disable` für den Server:
 
 ```json
 {
@@ -195,7 +196,7 @@ Das Konfigurationsverzeichnis ist `~/.local/share/octomind/config` unter macOS/L
 anderes Verzeichnis laden lässt. Nutze beim Testen der Persistenz das normale Datenverzeichnis:
 
 ```bash
-OCTOMIND_DATA_DIR="$PWD/.octomind-data" octomind run assistant
+OCTOMIND_DATA_DIR="$PWD/.octomind-data" octomind run octomind
 ```
 
 Gespeicherte Dateien `mcp-*.toml` laden nach den gewöhnlichen Konfigurationsdateien und überschreiben gleichnamige Server. Das Deaktivieren betrifft
@@ -243,7 +244,8 @@ Um den Server nicht mehr zu nutzen und die gespeicherte Überschreibung zu entfe
 
 **Warum scheiterte das Aktivieren oder zeigte es keine Tools?** Prüfe bei stdio Programm und Argumente, bei HTTP den echten MCP-Endpunkt und die
 Authentifizierung. Nutze `/mcp health` und `/mcp full` und vergleiche Filterstrings mit den gelieferten Tool-Namen. Fehlt `mcp` selbst, prüfe
-`server_refs` und `allowed_tools` der Rolle auf `runtime`-Zugriff.
+`server_refs` und `allowed_tools` der Rolle auf `runtime`-Zugriff. Ein Tap-Agent braucht die
+Fähigkeit `runtime`.
 
 **Warum war der Server in der nächsten Sitzung wieder da?** `disable` und `remove` ändern die gespeicherte Konfiguration nicht. Entferne die
 gespeicherte Überschreibung mit `unpersist` und suche nach weiteren Deklarationen oder ausdrücklichen Rollenverweisen.
@@ -260,7 +262,7 @@ gespeicherte Überschreibung mit `unpersist` und suche nach weiteren Deklaration
 | `persist` | `name` | Registrierte Konfiguration speichern, `auto_bind` setzen oder leeren |
 | `unpersist` | `name` | Die zugehörige Überschreibung `mcp-<name>.toml` löschen |
 
-Dynamische Agenten haben ihr eigenes Verwaltungstool `agent`; zu Einrichtung und Ausführung siehe
+Um während einer Sitzung Agenten anzulegen, nutze `tap` mit `action="create"`; zu Einrichtung und Ausführung siehe
 [Delegation an mehrere Agenten](05-multi-agent-delegation.de.md).
 
 Implementierung: [Verwaltung der Laufzeitserver](../../src/mcp/runtime/dynamic.rs), [Tool-Inventar und Filterung](../../src/mcp/server.rs) und

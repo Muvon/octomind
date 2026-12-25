@@ -1,12 +1,12 @@
 # AI 제공업체: 다중 LLM 모델 라우팅과 로컬 모델
 
-`provider:model`로 모델을 고르고 인증합니다. OctoHub, 직접 제공업체, 로컬 엔드포인트, CLI 기반 모델을 설정하는 사용자를
+`provider:model`로 모델을 고르고 인증합니다. Octomind 허브, 직접 제공업체, 로컬 엔드포인트, CLI 기반 모델을 설정하는 사용자를
 위한 가이드입니다.
 
 ## OctoHub로 시작
 
-OctoHub는 기본 제공 설정의 기본 제공업체입니다. 가장 짧은 설정은 터미널에서 `octomind`를 실행해 첫 실행 화면에서 허브를
-고르거나, 직접 로그인하는 것입니다.
+기본 제공 설정은 기본적으로 Octomind 허브(`octohub:` 모델)를 사용합니다. 가장 짧은 설정은 터미널에서 `octomind`를
+실행해 첫 실행 화면에서 허브를 고르거나, 직접 로그인하는 것입니다.
 
 ```bash
 octomind login
@@ -14,20 +14,20 @@ octomind
 ```
 
 `octomind login`은 기기 인증 흐름을 시작해 짧은 코드를 표시하고 브라우저 승인 페이지를 엽니다. 승인 후 Octomind는
-`OCTOHUB_API_KEY`를 `<data-dir>/config/.env`에, 계정 세션을 `<data-dir>/config/auth.json`에 저장합니다. 그 게이트웨이로
-접근하는 모델에는 별도 자격 증명이 필요 없습니다.
+`OCTOHUB_API_KEY`를 `<data-dir>/config/.env`에, 계정 세션을 `<data-dir>/config/auth.json`에 저장합니다. 허브를 통해
+쓰는 모델에는 별도 자격 증명이 필요 없습니다.
 
-기본 모델은 `octohub:auto`입니다. 한 세션에서 게이트웨이가 노출하는 다른 모델을 쓰려면 명시적 모델 재정의를
+기본 모델은 `octohub:auto`입니다. 한 세션에서 허브가 제공하는 다른 모델을 쓰려면 명시적 모델 재정의를
 넘기십시오.
 
 ```bash
 octomind run -m 'octohub:<model>'
 ```
 
-`<model>`을 게이트웨이 모델 식별자로 바꾸십시오. OctoHub 클라이언트는 비어 있지 않은 모델 이름이면 받으며, 그 자격
-증명에 모델이 사용 가능한지는 게이트웨이가 결정합니다.
+`<model>`을 허브가 제공하는 모델 이름으로 바꾸십시오. Octomind는 비어 있지 않은 이름이면 그대로 보내며, 사용자의 키로
+그 모델을 쓸 수 있는지는 허브가 결정합니다.
 
-기존의 다른 OctoHub 배포는 `OCTOHUB_API_URL`을 기본 URL로, `OCTOHUB_API_KEY`를 그 배포가 발급한 자격 증명으로
+다른 OctoHub 게이트웨이 배포를 쓰려면 `OCTOHUB_API_URL`을 기본 URL로, `OCTOHUB_API_KEY`를 그 배포가 발급한 자격 증명으로
 설정하십시오. 예를 들어 게이트웨이가 로컬 8080 포트에서 수신한다면:
 
 ```bash
@@ -38,8 +38,8 @@ octomind run -m octohub:auto
 
 ### `octohub:auto`의 용도별 라우팅
 
-Octomind는 게이트웨이가 `octohub:auto`를 용도별로 라우팅할 수 있도록 제공업체 요청에 `X-Model-Purpose`를 붙입니다.
-값은 두 가지 중 하나입니다.
+Octomind는 요청의 용도를 `X-Model-Purpose` 헤더로 알리므로, 게이트웨이가 `octohub:auto`에 대해 용도별로 모델을 고를 수
+있습니다. 값은 두 가지 중 하나입니다.
 
 | 용도 | Octomind 프로필 |
 |---------|------------------|
@@ -57,9 +57,9 @@ name = "octohub:auto"
 name = "octohub:auto"
 ```
 
-헤더 규약에는 `supervisor` 값도 예약되어 있지만 octomind는 더 이상 보내지 않습니다. supervisor 작업은 이제 Besydr
-플러그인에서 실행되며, 자체 설정으로 자체 요청을 합니다. 라우팅과 모델 사용 가능 여부는 게이트웨이가 제어하며,
-Octomind는 라우팅 정책을 구현하지 않습니다.
+헤더에는 `supervisor` 값도 예약되어 있지만 Octomind는 더 이상 보내지 않습니다. 그 작업은 이제 Besydr 플러그인이 자체
+요청과 설정으로 수행합니다. 라우팅과 모델 사용 가능 여부는 게이트웨이가 제어하며, Octomind는 라우팅 정책을 구현하지
+않습니다.
 
 ## 자신의 키 사용
 
@@ -81,7 +81,7 @@ export OPENAI_API_KEY="your_key"
 ```
 
 `your_key`를 자격 증명으로 바꾸십시오. 생성된 설정에서 다른 설정은 유지하면서 기존 두 프로필의 `name`을 바꿉니다.
-메인 모델만 재정의하면 기본 제공 압축 프로필은 OctoHub에 남습니다.
+메인 모델만 재정의하면 기본 제공 압축 프로필은 Octomind 허브에 남습니다.
 
 ```toml
 [model]
@@ -169,7 +169,7 @@ export CODEX_SKIP_GIT_CHECK="false"
 octomind run -m cli:codex/gpt-5.6-sol
 ```
 
-`CLI_CODEX_COMMAND`와 `CLI_CODEX_REASONING_EFFORT`는 `CODEX_` 별칭보다 우선합니다. 내부 프로필에는 여전히 작동하는
+`CLI_CODEX_COMMAND`와 `CLI_CODEX_REASONING_EFFORT`는 `CODEX_` 별칭보다 우선합니다. 압축에는 여전히 작동하는
 자체 제공업체가 필요합니다.
 
 ## 모델 전환
@@ -208,8 +208,8 @@ Google/AWS 변수 이름을 포함하므로, 실제 입력은 아래 제공업�
 
 - `Invalid model format`: `provider:model`의 두 부분을 모두 넣으십시오.
 - `Unsupported provider`: 아래 제공업체 레퍼런스의 접두사를 사용하십시오.
-- 자격 증명 없음: 선택한 접두사의 변수를 설정하거나 기본 OctoHub 경로는 `octomind login`을 실행하십시오.
-- OctoHub 인증 거부: 머신에 저장된 게이트웨이 자격 증명을 바꾸도록 새 로그인을 강제하십시오.
+- 자격 증명 없음: 선택한 접두사의 변수를 설정하거나, 기본 Octomind 허브라면 `octomind login`을 실행하십시오.
+- Octomind 허브가 키를 거부: 머신에 저장된 자격 증명을 바꾸도록 새 로그인을 강제하십시오.
 
 ```bash
 octomind login --force
@@ -217,7 +217,7 @@ octomind login --force
 
 ## 제공업체 레퍼런스
 
-표는 `Cargo.lock`에 고정한 `octolib` 0.43.1을 반영합니다. 엔드포인트 변수는 선택적 재정의입니다.
+표는 `Cargo.lock`에 고정한 `octolib` 0.62.3을 반영합니다. 엔드포인트 변수는 선택적 재정의입니다.
 
 | 제공업체 | 접두사 | 자격 증명과 라우팅 변수 | 엔드포인트 재정의 |
 |----------|--------|----------------------------------|-------------------|
@@ -229,17 +229,17 @@ octomind login --force
 | Google AI Studio | `google-studio` | `GOOGLE_STUDIO_API_KEY` | `GOOGLE_STUDIO_API_URL` |
 | Amazon Bedrock | `amazon` | `AWS_BEARER_TOKEN_BEDROCK`. 선택 `AWS_BEDROCK_REGION` | `AWS_BEDROCK_API_URL` |
 | Cloudflare Workers AI | `cloudflare` | `CLOUDFLARE_API_KEY`와 `CLOUDFLARE_ACCOUNT_ID` | `CLOUDFLARE_API_URL` |
-| DeepSeek | `deepseek` | `DEEPSEEK_API_KEY` | — |
+| DeepSeek | `deepseek` | `DEEPSEEK_API_KEY` | `DEEPSEEK_API_URL` |
 | Cerebras | `cerebras` | `CEREBRAS_API_KEY` | `CEREBRAS_API_URL` |
 | Groq | `groq` | `GROQ_API_KEY` | `GROQ_API_URL` |
-| Together | `together` | `TOGETHER_API_KEY` | — |
+| Together | `together` | `TOGETHER_API_KEY` | `TOGETHER_API_URL` |
 | Fireworks | `fireworks` | `FIREWORKS_API_KEY` | `FIREWORKS_API_URL` |
 | NVIDIA | `nvidia` | `NVIDIA_API_KEY` | `NVIDIA_API_URL` |
 | MiniMax | `minimax` | `MINIMAX_API_KEY` | `MINIMAX_API_URL` |
-| Moonshot / Kimi | `moonshot` 또는 `kimi` | `MOONSHOT_API_KEY` | — |
+| Moonshot / Kimi | `moonshot` 또는 `kimi` | `MOONSHOT_API_KEY` | `MOONSHOT_API_URL` |
 | Z.AI | `zai` | `ZAI_API_KEY` | `ZAI_API_URL` |
 | BytePlus | `byteplus` | `BYTEPLUS_API_KEY` | `BYTEPLUS_API_URL` |
-| Alibaba Model Studio | `alibaba` | `ALIBABA_API_KEY` | `ALIBABA_API_URL` |
+| Alibaba Model Studio | `alibaba` | `ALIBABA_API_KEY`; 선택 `ALIBABA_WORKSPACE_ID` | `ALIBABA_API_URL` |
 | Featherless | `featherless` | `FEATHERLESS_API_KEY` | `FEATHERLESS_API_URL` |
 | Hetzner | `hetzner` | `HETZNER_API_KEY` | `HETZNER_API_URL` |
 | Meta | `meta` | `META_API_KEY`. 없으면 `MODEL_API_KEY`로 대체 | `META_API_URL` |
@@ -248,6 +248,9 @@ octomind login --force
 | xAI | `xai` | `XAI_API_KEY` | `XAI_API_URL` |
 | Inception Labs | `inception` | `INCEPTION_API_KEY` | `INCEPTION_API_URL` |
 | Tinker | `tinker` | `TINKER_API_KEY` | `TINKER_API_URL` |
+| Isoquant | `isoquant` | `ISOQUANT_API_KEY` | `ISOQUANT_API_URL` |
+| Reflection | `reflection` | `REFLECTION_API_KEY` | `REFLECTION_API_URL` |
+| Xiaomi MiMo | `xiaomi` | `XIAOMI_API_KEY` | `XIAOMI_API_URL` |
 | OctoHub | `octohub` | 필요할 때 `OCTOHUB_API_KEY` | `OCTOHUB_API_URL` |
 | WebWright | `webwright` | `WEBWRIGHT_API_KEY` | `WEBWRIGHT_API_URL` |
 | Ollama | `ollama` | `OLLAMA_API_KEY`는 선택 | `OLLAMA_API_URL` |

@@ -53,7 +53,7 @@ printf '%s' '{"message":"hello","uppercase":true}' | \
 | Aspecto | Regla |
 |---|---|
 | **Ruta** | `<workdir>/.agents/tools/<tool-name>` (sin extensión) |
-| **Nombre de herramienta** | El nombre del archivo. Debe coincidir con `[A-Za-z0-9_-]+`. Los que empiezan por `-` o `.` también se omiten, igual que cualquier otro carácter no válido (p. ej. una extensión con `.`). |
+| **Nombre de herramienta** | El nombre del archivo. Debe coincidir con `[A-Za-z0-9_-]+`. Octomind omite los archivos cuyo nombre empieza por `-` o contiene otros caracteres, como el `.` de una extensión. |
 | **Ejecutable** | En Unix debe tener `chmod +x`; los no ejecutables se omiten (se registra en debug). En plataformas no Unix (p. ej. Windows) se salta la comprobación del bit ejecutable: cualquier archivo existente se trata como ejecutable y el sistema decide si puede correr. |
 | **Shebang** | La línea 1 puede ser un shebang `#!...`. Se omite al analizar la cabecera. Usa un shebang de intérprete en scripts de texto de Unix; el lanzamiento directo en Windows no aporta adaptador de Bash o shebang. |
 | **Cabecera** | Bloque de comentarios inicial. Se reconocen los prefijos `#`, `//`, `--`. El análisis se detiene en el código, en la primera línea en blanco tras empezar los comentarios o tras 80 líneas. |
@@ -143,7 +143,7 @@ Cuando el modelo invoca la herramienta, octomind lanza el script con:
 | **env `OCTOMIND_WORKDIR`** | El directorio de trabajo de la sesión (también el `cwd`). |
 | **stdout** | Contenido del resultado que ve el modelo. |
 | **stderr** | El stderr con contenido se añade al resultado bajo una marca `[stderr]`, incluso en una ejecución correcta (salida 0). Usa stderr solo para lo que quieras que vea el modelo; no viertas ahí mensajes de progreso. |
-| **código de salida** | Distinto de cero → error de herramienta. El mensaje es `local tool '<name>' exited with status <code>`, seguido (si no está vacío) de un bloque `[stderr]` y otro `[stdout]`. |
+| **código de salida** | Distinto de cero → error de herramienta. El mensaje es `local tool '<name>' exited with status <status>`, seguido (si no está vacío) de un bloque `[stderr]` y otro `[stdout]`. |
 
 Elige el estilo de entrada que encaje con el lenguaje. Los scripts de Bash suelen leer variables de entorno; los de Python, el JSON de stdin.
 La carga JSON y las variables de parámetros aportadas llegan en cada llamada. El hijo hereda además el entorno padre,
@@ -223,11 +223,11 @@ printf '%s' '{"text":"hello"}' | .agents/tools/capitalize
 
 - **Cuándo**: cada vez que Octomind reconstruye la lista de funciones disponibles, y de nuevo al enrutar o ejecutar una herramienta local.
   El descubrimiento es un `read_dir` más el análisis de cabeceras; no hay caché.
-- **Dónde**: el **directorio de trabajo actual de la sesión**. Si la herramienta de workdir cambia de directorio a mitad de sesión, la
-  lista de herramientas del siguiente turno refleja la nueva ubicación.
+- **Dónde**: el **directorio de trabajo actual de la sesión**: el directorio donde arrancaste Octomind, o el que
+  haya fijado tu cliente ACP o WebSocket.
 - **Siempre activas**: se añaden automáticamente a la lista de herramientas de todos los roles. No hay entrada `[[mcp.servers]]` que añadir ni
-  filtro `allowed_tools`: las herramientas locales son independientes del rol a propósito (la misma forma que `OCTOMIND_SKILLS`, pero guiada por
-  la presencia de archivos en vez del entorno).
+  filtro `allowed_tools`. Excepciones: las sesiones de solo lectura, los roles creados con `tap create` y los roles sin servidores MCP
+  no reciben herramientas locales.
 - **Choques de nombres**: si una herramienta local se llama como una de un servidor del rol, el arranque de la sesión falla
   con `Duplicate tool names` y nombra ambos orígenes; renombra el script. Si el nombre coincide con una herramienta añadida durante la
   sesión, gana la añadida. No puedes secuestrar `shell` por accidente llamando `shell` a un script.
@@ -242,12 +242,12 @@ printf '%s' '{"text":"hello"}' | .agents/tools/capitalize
 | La herramienta no aparece bajo el servidor `local` en `/mcp` | A la cabecera le falta `@description` | Añade la línea; el registro de depuración muestra `parse … failed: missing @description` |
 | La herramienta no aparece bajo el servidor `local` en `/mcp` | El nombre tiene `.` (p. ej. `mytool.sh`) o empieza por `-`/`.` | Quita la extensión y la puntuación inicial: `mytool` |
 | La salida tiene caracteres de sustitución | El stdout binario o no UTF-8 se decodifica con pérdidas | Devuelve texto UTF-8; el JSON es opcional |
-| La herramienta agota el tiempo | Límite de espera de salida de 300 segundos tras entregar stdin; no configurable en herramientas locales | Haz el script más rápido o divídelo en varias llamadas |
+| La herramienta agota el tiempo | Límite de 300 segundos para enviar la entrada y esperar la salida; no configurable en herramientas locales | Haz el script más rápido o divídelo en varias llamadas |
 | Los valores de parámetros parecen erróneos | El script supuso presencia o tipo sin validar | Marca los campos obligatorios en el esquema y valida las entradas en el script |
 
-El temporizador de 300 segundos cubre la espera de salida, no los reintentos de lanzamiento ni las escrituras en stdin. Al agotarse o cancelarse, el proceso
-hijo directo se termina al liberar su manejador (drop); no se garantiza limpiar el árbol de procesos descendientes. Mantén los scripts acotados y lee stdin cuando
-aceptes cargas JSON grandes.
+El temporizador de 300 segundos cubre la escritura en stdin y la espera de salida, no los reintentos de lanzamiento. Cuando una
+llamada termina, agota el tiempo o se cancela, Octomind mata el script y los procesos que arrancó. Mantén los scripts acotados y
+lee stdin cuando aceptes cargas JSON grandes.
 
 Para ver por qué se omitieron archivos concretos en el descubrimiento, sube el nivel de registro con `log_level = "debug"` en la configuración, el
 comando de sesión `/loglevel debug` o la configuración de rastreo. `--log-level` pertenece a `octomind config` y persiste
@@ -267,8 +267,8 @@ octomind config --log-level debug
 
 ## Notas de seguridad
 
-Las herramientas locales son **código arbitrario en disco**: por definición se ejecutan con los mismos privilegios que octomind. La intención es
-que «el autor del proyecto escribió estos scripts y los subió al repositorio». Trata `.agents/tools/` como los
+Las herramientas locales son **código arbitrario en disco** y se ejecutan con los mismos privilegios que octomind. Están pensadas
+para scripts que los autores del proyecto escribieron y subieron al repositorio. Trata `.agents/tools/` como los
 `scripts:` de `package.json` o un `Makefile`: confía en el origen.
 
 Si descargas un proyecto de terceros que traiga herramientas locales, audítalas antes de dejar que el modelo las llame.

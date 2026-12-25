@@ -4,8 +4,9 @@ Ein Plugin ist ein eigenes Programm, das an jedem festen Punkt der Agentenschlei
 die Octomind anwendet. Die Punkte sind: eine Sitzung beginnt, der Nutzer sendet einen Prompt, Tools laufen gleich, ein Zug endet
 und so weiter. Die Effekte sind: Text in den Modellkontext einfügen, eine Notiz für das Modell, einen Tool-Aufruf verweigern, ein
 Ergebnis ersetzen, einen Zug fortsetzen und einige mehr. Ein Plugin ruft Octomind nie auf; es antwortet nur. Diese Seite ist für
-Leute, die ein Plugin schreiben. Besydr, der in [Supervisor](../usage/14-supervisor.de.md) beschriebene Supervisor, ist ein Plugin und
-das einzige, das eine neue Konfiguration aufführt.
+Leute, die ein Plugin schreiben. Besydr, das Abschlussprüfungen, Pläne und Lehren
+übernimmt (siehe [Besydr-Plugin](../usage/14-supervisor.de.md)), ist ein Plugin und das einzige, das eine neue Konfiguration
+aufführt.
 
 Die Typen des Übertragungsprotokolls stehen in `src/plugins/protocol.rs`. Jeder Feldname auf dieser Seite stammt aus dieser Datei.
 
@@ -427,7 +428,7 @@ ignoriert weitere. Eine mit `turn.end` gesendete `note` wird sofort in die Histo
 
 ### compact.before
 
-Bevor eine Komprimierung Nachrichten zusammenfasst.
+Bevor die Komprimierung ältere Nachrichten aus der Historie entfernt.
 
 | Feld | Typ | Bedeutung |
 |-------|------|---------|
@@ -547,7 +548,7 @@ antwortet ohne, und das Regelergebnis bleibt. Das erste Plugin mit Urteilen hat 
 |-----------|-----------|-------------------------|
 | `skills` | Eine Nutzernachricht passte per Regel zu keinem Skill. Eine Auswahl unter den inaktiven Skills und `none`. | Der gewählte Skill wird aktiviert, wenn seine Wahrscheinlichkeit mindestens 0,6 ist. |
 | `capabilities` | Eine Nutzernachricht, nachdem die Fähigkeiten nach Textähnlichkeit geordnet wurden. Eine Auswahl unter den 5 besten und `none`. | Eine per Ähnlichkeit gewählte Fähigkeit fällt weg, wenn die Auswahl ihr weniger als 0,05 gibt. Ohne gewählte wird die ausgewählte ab 0,6 aktiviert. |
-| `compression` | Eine Komprimierung der Historie, einmal je Komprimierung. `items` enthält die Tool-Ergebnisse, die die Komprimierung zusammenfassen würde. | Ein Ergebnis, dessen Wahrscheinlichkeit, noch gebraucht zu werden, unter 0,5 liegt, fällt aus der Eingabe der Komprimierung und bleibt im Archiv lesbar. |
+| `compression` | Octomind will gleich die Historie komprimieren. Wird einmal je Komprimierung gefragt. `items` enthält die Tool-Ergebnisse, die zusammengefasst würden. | Ein Ergebnis, dessen Wahrscheinlichkeit, noch gebraucht zu werden, unter 0,5 liegt, wird nicht mit zusammengefasst und bleibt im Archiv lesbar. |
 
 Das automatische Tap-Routing nutzt einen eigenen Scorer und sendet kein `judge`-Ereignis.
 
@@ -588,8 +589,8 @@ erweitert also die vorige, Anbieter mit Caching nach Prompt-Präfix nutzen ihren
 
 | Effekt | Wert | Was Octomind tut |
 |--------|-------|--------------------|
-| `context` | list of `{name, text}` | Behält den Block nach `name` und schreibt seinen Text kurz vor der nächsten Modellanfrage als vom System verwaltete Nachricht namens `plugin_context:<plugin>:<name>` in die Historie. Der Text wird erst wieder geschrieben, wenn er sich ändert oder eine Komprimierung die frühere Kopie beim Komprimieren entfernt hat. Ein Block mit gleichem `name` wird ersetzt. Ohne `text` wird der Block entfernt und nichts in die Historie geschrieben; schon geschriebene Kopien bleiben. |
-| `pin` | list of `{name, text, items, standing}` | Hält Text durch jede Komprimierung und rezitiert ihn nahe am Kontextende. Ein Block mit `standing: true` wird nicht rezitiert: octomind sendet ihn als eigene Nachricht, wenn er sich ändert und nachdem eine Komprimierung ihn entfernt hat, und wiederholt ihn nie nach Volumen. `items` sind Zeilen, die der Host beim Komprimieren als einzelne Einträge behält. Ein Eintrag ist eine Zeichenkette oder `{text, label, from_request}`: die Komprimierung listet ihn als `label: text` (ohne Label `constraint: text`), und mit `from_request` nennt es die Nutzernachricht als Quelle, wenn sie den Text enthält. Ohne `text` wird der Block entfernt. Angepinnte Blöcke eines Plugins werden in der Reihenfolge des ersten Setzens aneinandergehängt. Pins werden mit der Sitzung gespeichert. |
+| `context` | list of `{name, text}` | Behält den Block nach `name` und schreibt seinen Text kurz vor der nächsten Modellanfrage als vom System verwaltete Nachricht namens `plugin_context:<plugin>:<name>` in die Historie. Der Text wird erst wieder geschrieben, wenn er sich ändert oder eine Komprimierung die frühere Kopie entfernt hat. Ein Block mit gleichem `name` wird ersetzt. Ohne `text` wird der Block entfernt und nichts in die Historie geschrieben; schon geschriebene Kopien bleiben. |
+| `pin` | list of `{name, text, items, standing}` | Hält Text durch jede Komprimierung und rezitiert ihn nahe am Kontextende. Ein Block mit `standing: true` wird nicht rezitiert: octomind sendet ihn als eigene Nachricht, wenn er sich ändert und nachdem eine Komprimierung ihn entfernt hat, und wiederholt ihn nie nach Volumen. `items` sind Zeilen, die der Host beim Komprimieren als einzelne Einträge behält. Ein Eintrag ist eine Zeichenkette oder `{text, label, from_request}`: die komprimierte Zusammenfassung listet ihn als `label: text` (ohne Label `constraint: text`), und mit `from_request` nennt es die Nutzernachricht als Quelle, wenn sie den Text enthält. Ohne `text` wird der Block entfernt. Angepinnte Blöcke eines Plugins werden in der Reihenfolge des ersten Setzens aneinandergehängt. Pins werden mit der Sitzung gespeichert. |
 | `usage` | list of `{label, calls, input_tokens, output_tokens, reasoning_tokens, cost, wall_ms, blocking}` | Bucht die Ausgaben unter dem Plugin in die Sitzungskosten. `label` steht in `/info`, `cost` in US-Dollar, `wall_ms` in Millisekunden, `blocking` sagt, dass der Agent auf die Aufrufe gewartet hat. |
 | `report` | `{mechanics, totals}` | Speichert die Buchhaltung des Plugins für die Sitzung als Daten für die maschinenlesbare Kostenausgabe. Ein neuer Report ersetzt den vorigen. `mechanics` bildet Namen auf beliebiges JSON ab; `totals` enthält `chat_calls`, `decision_calls`, `wall_blocking_ms`, `wall_background_ms` (weglassen, wenn nicht bestimmbar), `api_ms`, `input_tokens`, `output_tokens`, `reasoning_tokens` und `cost`. |
 | `notice` | list of strings | Zeigt jeden Eintrag als gedimmten Hinweis. Ein Eintrag darf mehrere Zeilen haben. |

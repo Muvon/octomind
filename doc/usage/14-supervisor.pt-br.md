@@ -40,7 +40,7 @@ plugins = [
 - Quando o programa `besydr` não está instalado, o Octomind o baixa no primeiro uso da release assinada que
   `install_manifest` indica. A release precisa ser assinada com `install_key`, ou nada é instalado. O Octomind nunca
   atualiza o programa sozinho.
-- Chaves de provedor: o Besydr lê a chave OctoHub que o `octomind login` guarda, então um usuário logado não configura nada.
+- Chaves de provedor: o Besydr lê a chave do hub do Octomind que o `octomind login` guarda, então um usuário logado não configura nada.
 
 Configurações escritas antes da versão 32 ganham essa entrada quando o Octomind as atualiza, a menos que já listem um plugin
 chamado `besydr`.
@@ -58,7 +58,7 @@ Octomind.
 Com ou sem plugin, o Octomind ainda roda:
 
 - o loop do agente, ferramentas e servidores MCP, sessões e contabilidade de custo;
-- a compactação de conversas longas, incluindo `/done`;
+- a compressão de conversas longas, incluindo `/done`;
 - as regras de `.agents/guardrails.toml` (veja [Guardrails](18-guardrails.pt-br.md));
 - o armazenamento e a exibição do plano (`/plan`). O agente não tem ferramenta para mudar o plano; um plugin o cria e o avança;
 - a linha de status: o agente termina cada resposta com uma linha oculta que informa o estado, que o Octomind lê e
@@ -67,9 +67,9 @@ Com ou sem plugin, o Octomind ainda roda:
   resultados já vistos desde o último resultado novo, o turno termina com um aviso que nomeia a chamada repetida. `0` desliga
   a parada. É uma chave raiz do `config.toml`, e `-c max_identical_rounds=0` a define para uma execução;
 - as próprias regras sobre qual skill e qual capacidade um pedido ativa, qual agente recebe uma tarefa delegada e
-  quais resultados de ferramenta uma compactação resume.
+  quais resultados de ferramenta uma compressão resume.
 
-O Octomind pode pedir julgamentos aos plugins sobre ativação de skill, ativação de capacidade e compactação. Sem resposta,
+O Octomind pode pedir julgamentos aos plugins sobre ativação de skill, ativação de capacidade e compressão. Sem resposta,
 o resultado da própria regra vale. A associação automática de agentes não pede julgamento a plugin. Veja
 [Plugins: julgamento](../integration/05-plugins.pt-br.md#judge).
 

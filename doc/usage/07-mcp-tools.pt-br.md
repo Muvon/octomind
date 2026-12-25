@@ -27,13 +27,13 @@ descoberto automaticamente para scripts de projeto:
 
 | Servidor | Tipo | Descrição |
 |--------|------|-------------|
-| `core` | embutido | Recuperação da memória da sessão (`recall` quando a atenção ou a governança está ativada, `context` em filhos de tap autorizados) e `code` (scripts que chamam ferramentas externas; veja [abaixo](#chamar-ferramentas-externas-a-partir-de-scripts-ferramenta-code)) |
+| `core` | embutido | Recuperação da memória da sessão (`recall` quando a atenção ou a governança está ativada, `context` em agentes iniciados pelo `tap`) e `code` (scripts que chamam ferramentas externas; veja [abaixo](#chamar-ferramentas-externas-a-partir-de-scripts-ferramenta-code)) |
 | `orchestration` | embutido | Delegação (`tap`), mensagens/chamadas de ferramenta agendadas (`schedule`) e streams de eventos (`monitor`) |
-| `runtime` | embutido | Reconfiguração do harness: registrar servidores MCP, carregar skills, capacidades |
+| `runtime` | embutido | Muda a sessão em execução: adiciona servidores MCP (`mcp`), carrega skills (`skill`), ativa capacidades (`capability`) |
 | `local` | embutido | Ferramentas locais de projeto, scripts com shebang, descobertas automaticamente em `<workdir>/.agents/tools/`. Veja [Ferramentas locais](17-local-tools.pt-br.md). |
 
-As ferramentas de filesystem vêm de servidores externos como o `octofs`; não são implementadas pelo Octomind. Use os
-manifestos de capacidade instalados ou uma configuração explícita de servidor para ativá-las.
+As ferramentas de filesystem vêm de servidores externos como o `octofs`; o Octomind não as implementa. Para ativá-las, use uma
+capacidade instalada (um pacote nomeado de servidores MCP de um tap) ou configure o servidor você mesmo.
 
 O planejamento é feito por um plugin (Besydr, quando instalado e ativado), não por uma ferramenta MCP. O Octomind guarda o estado do plano
 que o plugin grava e o mostra com `/plan`. Veja [Plugin Besydr](14-supervisor.pt-br.md).
@@ -192,8 +192,9 @@ atual:
 ### `recall` — recuperar blocos de compressão arquivados
 
 `recall` só é anunciada quando a atenção de compressão ou a camada de governança está ativada. Ela aceita `ids`, um array de
-um ou dois handles de sessão como `block17` (ou os IDs legados `b:<hex>`) citados por unidades `<folded_state>` comprimidas, verifica-os no registro
-auxiliar da sessão atual e retorna os rótulos de papel e o texto original (com espaços das bordas removidos). IDs desconhecidos e
+um ou dois handles de sessão como `block17` (ou os IDs legados `b:<hex>`) citados por unidades `<folded_state>` comprimidas,
+procura-os no arquivo da sessão atual e retorna os rótulos de papel e o texto original (com espaços das bordas
+removidos). IDs desconhecidos e
 sessões sem histórico arquivado retornam erros; recalls maiores exigem outra chamada. Copie um ID do seu resumo para
 este payload:
 
@@ -207,14 +208,15 @@ O ID mostrado ilustra o formato; troque-o por um ID de bloco citado na sua próp
 
 ### `context` — pesquisar a conversa por trás de uma delegação
 
-Agentes `tap run` do mesmo workspace podem pesquisar decisões anteriores do usuário, a discussão do assistente e evidências escolhidas
-dos ancestrais autorizados. Passe `query` e, opcionalmente, `scope` (`ancestors`, `parent` ou `root`) e `limit`
-(padrão 5, máximo 12). Os resultados incluem um rótulo de origem, a profundidade do ancestral, uma referência e um trecho exato.
-Confira as flags de cobertura lexical e semântica antes de tratar um resultado vazio como conclusivo.
+Um agente iniciado por `tap run` no mesmo workspace pode pesquisar o que os agentes acima dele viram: suas decisões
+anteriores, a discussão do assistente e evidências escolhidas. Passe `query` e, opcionalmente, `scope` (`ancestors`,
+`parent` ou `root`) e `limit` (padrão 5, máximo 12). Os resultados incluem um rótulo de origem, a profundidade do
+ancestral, uma referência e um trecho exato. Confira as flags de cobertura lexical e semântica antes de tratar um
+resultado vazio como conclusivo.
 
-Cada ancestral é fixado na fronteira do despacho. Retomar uma execução existente mantém as mesmas fronteiras. Use `tap send` para
-enviar novas instruções a um agente em execução. Use `recall` com um ID de bloco de compressão para recuperar o material arquivado
-exato da sessão atual.
+A pesquisa vê a conversa de cada ancestral só até o momento em que ele despachou a execução. Retomar uma execução mantém
+esse corte. Use `tap send` para enviar novas instruções a um agente em execução. Use `recall` com um ID de bloco de
+compressão para recuperar o material arquivado exato da sessão atual.
 
 Se o pai cancelar e remover um turno, a pesquisa de ancestrais o exclui, inclusive em concessões existentes.
 
@@ -251,8 +253,8 @@ Um agente que declara a capacidade `orchestration` também pode iniciar cópias 
 | `run` | Associa o `prompt` a um agente e o inicia em segundo plano (ou retoma uma execução por `session`, o que reaproveita o papel original sem associação). Com `role`, inicia esse agente sem associação. Retorna `{id, role, title, workdir, message}` na hora e injeta a resposta depois. Se nenhum agente combinar, não inicia nada e retorna um erro listando os mais próximos. Veja [Associação de agentes](#associação-de-agentes). Retomar uma execução que ainda está num turno anterior é rejeitado com erro de ocupado; use `send` para enfileirar um acompanhamento enquanto ela roda. |
 | `send` | Enfileira um prompt de usuário para um agente em execução pertencente a esta sessão. Retorna na hora; o filho processa os prompts em ordem nos turnos seguintes, mantendo a conversa e o trabalho atual. Exige `session` e `prompt` não vazios. Execuções terminadas precisam ser retomadas com `run`; workflows não aceitam prompts. Uma fila cheia ou uma execução fechando a entrada retorna erro. |
 | `list` | Mostra toda execução desta sessão: id, papel, workdir, status (`running` / `done` / `failed` / `cancelled`), horário de início. |
-| `stop` | Cancela um papel em execução pelo id. Envia um sinal por watch channel; a execução aborta no próximo ponto de verificação. |
-| `capability` | Passa o prompt pelo mesmo caminho de ativação automática de skill/capacidade usado nas mensagens do usuário. |
+| `stop` | Cancela um papel em execução pelo id. A execução para no próximo ponto de verificação. |
+| `capability` | Ativa as capacidades (pacotes de ferramentas) que combinam com o prompt, como acontece automaticamente com as suas mensagens. |
 | `workflow` | Roda um workflow de tap instalado (`name` + `input`) como execução em segundo plano; a saída da última etapa é injetada depois. Sem `name`, lista os workflows instalados. `stop` com o id retornado o cancela. |
 
 ```jsonl
@@ -415,7 +417,7 @@ Gerencie servidores MCP em execução sem editar a configuração.
 |--------|-------------|
 | `list` | Mostra todos os servidores com status e informação de persistência |
 | `add` | Registra um servidor novo (ainda não conecta) |
-| `enable` | Conecta e ativa as ferramentas de um servidor registrado. Aceita um array `tools` opcional para aplicar um filtro por ativação (sobrescreve o filtro registrado; vazio/omitido = todas as ferramentas anunciadas pelo servidor). |
+| `enable` | Conecta e ativa as ferramentas de um servidor registrado. Aceita um array `tools` opcional para aplicar um filtro por ativação (sobrescreve o filtro registrado; vazio/omitido = todas as ferramentas anunciadas pelo servidor). Em um servidor já ativado, as ferramentas recém-correspondidas são somadas às que ele já expõe. |
 | `disable` | Desativa as ferramentas do servidor (a configuração fica) |
 | `remove` | Remove o registro por completo |
 | `persist` | Salva a configuração do servidor no diretório de configuração. Se o servidor está ativado, o liga automaticamente ao papel atual; se desativado, limpa `auto_bind` (o arquivo persiste, mas não carrega sozinho). |
@@ -480,7 +482,7 @@ uma sessão que possa responder a elicitation. Valem as permissões de ferrament
 **Recursos de skills:** skills podem incluir os subdiretórios `scripts/`, `references/` e `assets/`. Quando ativadas, um
 catálogo de recursos com caminhos absolutos é fornecido na ativação local e no namespace do dono.
 
-> **Nota interna:** `use_silent` trata os pré-carregamentos restritos ao dono; `use_manual_silent` trata o `/skill`. Nenhum é exposto no schema da ferramenta.
+> **Nota:** o comando `/skill` e os pré-carregamentos na inicialização carregam skills sem uma chamada de ferramenta do modelo.
 
 Para forçar o carregamento de uma skill instalada na inicialização da sessão, use o nome exato:
 

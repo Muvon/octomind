@@ -1,7 +1,7 @@
 # 환경 변수 레퍼런스
 
-환경 변수로 자격 증명을 설정하거나, 상태를 옮기거나, 시작·스크립트 동작을 진단할 때 사용하는 레퍼런스입니다. `src/`의
-직접 환경 읽기, 위임된 제공업체 설정, 빌드·테스트 전용 변수를 정리합니다.
+환경 변수로 자격 증명을 설정하거나, 상태를 옮기거나, 시작·스크립트 동작을 진단할 때 사용하는 레퍼런스입니다. Octomind가
+직접 읽는 변수(`src/`), 모델 라이브러리가 읽는 변수, 빌드와 테스트에서만 쓰는 변수를 정리합니다.
 
 ## 시작하기
 
@@ -35,7 +35,8 @@ OPENROUTER_API_KEY="YOUR_PROVIDER_KEY"
 - **`.env`는 시스템 환경을 덮어씁니다.** 둘 다에 정의하면 `.env` 값이 우선합니다.
 - **프로젝트 로컬 `.env`는 사용자 범위 `.env`를 덮어씁니다.** 작업 디렉터리에 설정한 키가 공유 설정 디렉터리의 같은 키보다 우선합니다.
 - **빈 값은 "설정 안 됨"으로 취급합니다.** 값이 비었거나 공백뿐인 변수는 API 키 출처 감지에서 `NotFound`로 보고하지만, 이전 값은 여전히 덮어씁니다. 개별 제공업체는 빈 문자열을 없음으로 취급하지 않아도 됩니다.
-- **출처 추적.** `EnvTracker`는 각 변수가 시스템 환경(`System`)에서 왔는지 `.env` 파일(`DotEnv`)에서 왔는지 기록하며, `octomind config`의 자격 증명 상태 행이 출처를 보여 줍니다. 추적은 전후 값을 비교하므로
+- **출처 추적.** `octomind config`의 자격 증명 상태 행은 각 변수가 시스템 환경(`System`)에서 왔는지 `.env` 파일(`DotEnv`)에서
+  왔는지 보여 줍니다. Octomind는 `.env`를 로드하기 전후의 값을 비교하므로
   같은 `.env` 값은 여전히 원래 환경 출처로 보고합니다.
 
 `YOUR_PROVIDER_KEY`는 해당 제공업체에서 받은 자격 증명입니다. `.env` 파싱은 CLI/설정 로드 전에 일어나며, 파싱 오류는
@@ -48,9 +49,9 @@ OPENROUTER_API_KEY="YOUR_PROVIDER_KEY"
 config --api-key provider:key` 명령은 런타임에 의도적으로 거부되며("API keys can no longer be set in config
 file for security reasons") 대신 해당 환경 변수를 export하라고 알립니다.
 
-제공업체 인증은 [providers.rs](../../src/providers.rs)를 통해 고정된 octolib 0.43.1 구현에 위임합니다. 아래 이름은
-명시적 제공업체 계약이며 접두사를 대문자로 바꾸는 일반 규칙이 아닙니다. 키는 제공업체 자격 증명 확인과 요청 시 읽고, URL
-재정의는 요청을 만들 때 읽습니다. 다만 CLI 백엔드 설정은 백엔드를 구성할 때 캡처합니다.
+제공업체 변수는 Octomind가 사용하는 모델 라이브러리 octolib(버전 0.62.3, [providers.rs](../../src/providers.rs) 경유)가
+읽습니다. 아래 이름은 제공업체마다 명시적으로 정한 것이며 접두사를 대문자로 바꾸는 일반 규칙이 아닙니다. 키는 제공업체
+자격 증명 확인과 요청 시 읽습니다. URL 재정의는 요청을 만들 때 읽지만, CLI 백엔드 설정은 백엔드를 구성할 때 캡처합니다.
 
 ### 제공업체 자격 증명
 
@@ -87,6 +88,9 @@ file for security reasons") 대신 해당 환경 변수를 export하라고 알�
 | `META_API_KEY` | `meta` | Meta Model API 자격 증명. 없으면 `MODEL_API_KEY`로 대체. |
 | `TINKER_API_KEY` | `tinker` | Tinker 자격 증명. |
 | `WEBWRIGHT_API_KEY` | `webwright` | WebWright 자격 증명. |
+| `ISOQUANT_API_KEY` | `isoquant` | Isoquant 자격 증명. |
+| `REFLECTION_API_KEY` | `reflection` | Reflection 자격 증명. |
+| `XIAOMI_API_KEY` | `xiaomi` | Xiaomi MiMo 자격 증명. |
 | `OCTOHUB_API_KEY` | `octohub` | 게이트웨이 자격 증명. `octomind login`이 공유 `.env`와 현재 프로세스에 씁니다. 계정 조회도 레거시 마이그레이션을 위해 읽습니다. |
 | `OLLAMA_API_KEY` | `ollama` | 선택. 생략하면 빈 자격 증명. |
 | `LOCAL_API_KEY` | `local` | 선택. 생략하면 빈 자격 증명. |
@@ -104,9 +108,9 @@ echo "Explain this project" | octomind run --model openrouter:anthropic/claude-s
 | `OPENAI_OAUTH_ACCOUNT_ID` | 그 요청 경로에서 OpenAI OAuth 토큰과 함께 필수. |
 | `ANTHROPIC_OAUTH_ACCESS_TOKEN` | octolib의 Anthropic OAuth 요청 경로는 API 키 인증보다 우선합니다. |
 
-현재 CLI 세션 사전 점검은 `get_api_key()`를 호출하며, 어느 OAuth 액세스 토큰 변수가 있어도 오류를 반환합니다. 따라서
-제공업체 수준의 OAuth 지원이 OAuth만으로 `octomind run`이 시작되게 하지는 않습니다. API 키 경로를 쓰려면 `.env`와 실행
-환경 모두에서 충돌하는 토큰을 제거하십시오.
+CLI 세션이 시작되기 전에 Octomind는 API 키를 확인하며, OAuth 액세스 토큰 변수 중 하나라도 설정되어 있으면 이 확인이
+실패합니다. 따라서 제공업체가 OAuth를 지원해도 OAuth만 설정한 환경에서는 `octomind run`을 시작할 수 없습니다. API 키를
+쓰려면 `.env`와 실행 환경 모두에서 충돌하는 토큰을 제거하십시오.
 
 ```bash
 unset OPENAI_OAUTH_ACCESS_TOKEN ANTHROPIC_OAUTH_ACCESS_TOKEN
@@ -150,9 +154,17 @@ octomind config
 | `META_API_URL` | Meta Model API 요청 엔드포인트. |
 | `TINKER_API_URL` | Tinker 요청 엔드포인트. |
 | `WEBWRIGHT_API_URL` | WebWright 요청 엔드포인트. |
+| `DEEPSEEK_API_URL` | DeepSeek 엔드포인트. |
+| `MOONSHOT_API_URL` | Moonshot 엔드포인트. |
+| `TOGETHER_API_URL` | Together 엔드포인트. |
+| `ISOQUANT_API_URL` | Isoquant 엔드포인트. |
+| `REFLECTION_API_URL` | Reflection 엔드포인트. |
+| `XIAOMI_API_URL` | Xiaomi MiMo 엔드포인트. |
+| `ALIBABA_WORKSPACE_ID` | Alibaba 워크스페이스. `ALIBABA_API_URL`이 없고 `ALIBABA_API_MODE=openai`가 아니면 해당 워크스페이스의 Anthropic Messages 엔드포인트를 선택. |
+| `<PREFIX>_API_MODE` | 사용할 프로토콜 `anthropic` 또는 `openai`. 다른 값은 거부. `alibaba`, `deepseek`, `isoquant`, `local`, `minimax`, `moonshot`, `tinker`, `xiaomi`, `zai`에서 읽음. |
+| `LOCAL_ANTHROPIC_MODELS` | 항상 Anthropic Messages 프로토콜을 쓰는 `local:` 모델 ID의 쉼표 구분 목록. |
 
-고정된 DeepSeek, Moonshot, Together 어댑터는 고정 엔드포인트를 쓰며 API URL 변수를 읽지 않습니다. 실행 중인 로컬
-서비스의 예(모델은 서비스하는 것으로 바꾸십시오):
+실행 중인 로컬 서비스의 예(모델은 서비스하는 것으로 바꾸십시오):
 
 ```bash
 export LOCAL_API_URL="http://127.0.0.1:8080/v1/chat/completions"
@@ -161,7 +173,7 @@ octomind run --model local:my-model
 
 ### CLI 메타 제공업체 백엔드 변수
 
-`cli:BACKEND/MODEL`은 설치된 실행 파일을 실행합니다. Octomind의 제공업체 자격 증명 사전 점검은 `cli`를 건너뛰며 외부
+`cli:BACKEND/MODEL`은 설치된 실행 파일을 실행합니다. Octomind는 `cli`의 자격 증명을 확인하지 않으며 외부
 프로그램이 자체 인증을 관리합니다. 정규화한 백엔드 이름은 변수 이름에서 대문자가 됩니다.
 
 | 변수 | 백엔드 구성 시 기본 / 재정의 동작 |
@@ -215,7 +227,7 @@ OCTOMIND_SKILLS=code-review OCTOMIND_CAPABILITIES=filesystem octomind run develo
 
 ## 텔레메트리
 
-Octomind는 추측이 아닌 근거로 CLI를 다듬기 위해 익명 사용 정보를 보고합니다. **기본으로 켜져** 있으며
+Octomind는 CLI에서 무엇을 개선할지 정하기 위해 익명 사용 정보를 보고합니다. **기본으로 켜져** 있습니다.
 `DO_NOT_TRACK=1`, `OCTOMIND_TELEMETRY=0`, 설정의 `telemetry = false`로 끕니다.
 거부는 로컬에서 즉시 적용됩니다. 이를 알리는 요청을 보내지 않고 아무것도 버퍼에 담지 않습니다.
 
@@ -391,7 +403,7 @@ MCP stdio 자식은 프로세스 환경을 상속하며, 명시적 서버 `env` 
 | tap `{{ENV:KEY}}` 자리표시자 | 에이전트 해석 중 지정 변수를 읽음. 미설정 값은 대화형으로 요청해 실행 디렉터리 `./.env`에 덧붙이고 프로세스에 저장할 수 있음. 명시적 빈 값은 허용. |
 | `{{ENV:KEY}}`를 포함한 MCP stdio `command`, `args`, `env`나 HTTP `headers` | 생성/연결 전에 부모 환경에서 해석. 없거나 빈 의존성은 기능 활성화를 막음. 명시적 자식 항목이 상속값을 덮어씀. |
 | 스킬 `env(KEY)` / `env(KEY=value)` 규칙 술어 | 규칙 매칭 중 지정 변수를 지정한 정확한 값과 비교하거나, 값이 없으면 비어 있지 않은 존재를 요구. |
-| 자격 증명 출처 확인 | `EnvTracker`가 dotenv 전에 모든 Unicode 환경 항목을 스냅샷하고 상태를 위해 요청 키를 읽음. 고정 설정 목록을 더 정의하지는 않음. |
+| 자격 증명 출처 확인 | `octomind config`가 `.env`를 로드하기 전에 모든 Unicode 환경 변수를 기록하고 상태 표시에 필요한 키를 읽음. 다른 설정은 정의하지 않음. |
 
 ```toml
 [[mcp.servers]]
@@ -419,6 +431,8 @@ auto_bind = ["developer"]
 | `HOME`, `LOCALAPPDATA` | 기본 데이터/홈 경로를 위한 디렉터리 라이브러리의 플랫폼 입력. `HOME`은 스킬 테스트에서 직접 저장/복원. |
 | `TMPDIR` | macOS/Unix의 플랫폼 임시 디렉터리 입력. `std::env::temp_dir()`를 통해 런타임 파일과 추출 스냅샷에 영향. |
 | `PATH` | 하위 프로세스/의존성의 실행 파일 조회. 소스 테스트가 직접 저장/복원하고 CLI 제공업체가 읽음. |
+| `CODEX_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY` | `codex`와 `antigravity` 엔진의 API 키. 없으면 엔진이 자체 로그인을 사용. [외부 엔진](../integration/06-outside-engines.md) 참고. |
+| `WSL_DISTRO_NAME` | 설정되어 있으면 텔레메트리 행을 WSL에서 온 것으로 표시. |
 
 이 입력은 디렉터리, 실행 파일, 프롬프트, 이미지 프로토콜을 해석할 때 읽으며 TOML 재정의가 아닙니다.
 `KITTY_WINDOW_ID` 존재가 `TERM`보다, `TERM`이 `TERM_PROGRAM`보다 우선합니다. `src/`에는 Octomind의
@@ -455,7 +469,7 @@ Unix에서 이는 `/tmp/octomind`를 사용하며 비공개 디렉터리 소유/
   디렉터리를 씁니다. `OCTOMIND_CONFIG_PATH`는 TOML 로드/저장 동작만 선택합니다.
 - **config는 AWS가 설정됐다는데 Bedrock은 왜 키가 없다고 하나요?** 상태 행은 `AWS_ACCESS_KEY_ID`를 확인하고,
   제공업체는 `AWS_BEARER_TOKEN_BEDROCK`이 필요합니다.
-- **OAuth가 왜 첫 요청 전에 실패하나요?** CLI 사전 점검은 `get_api_key()`가 필요합니다. OAuth 주의를 참고하십시오.
+- **OAuth가 왜 첫 요청 전에 실패하나요?** Octomind는 세션이 시작되기 전에 API 키가 필요합니다. OAuth 주의를 참고하십시오.
 - **텔레메트리를 꺼도 왜 로컬 파일이 남나요?** 텔레메트리 거부는 세션 로그, 로컬 회계, 압축 아카이브를 끄지 않습니다.
 
 ## 소스 맵
@@ -466,9 +480,8 @@ Unix에서 이는 `/tmp/octomind`를 사용하며 비공개 디렉터리 소유/
 [skill.rs](../../src/mcp/runtime/skill.rs)(스킬 `env(KEY)` 술어),
 [capability.rs](../../src/mcp/runtime/capability.rs). 제공업체 위임/사전 점검:
 [providers.rs](../../src/providers.rs), [setup.rs](../../src/session/chat/session/setup.rs). 제공업체 이름과
-변수는 고정된 `octolib 0.43.1` 소스의 `src/llm/factory.rs`와 `src/llm/providers/*.rs`
-(`cli/mod.rs` 포함)에서 확인했고, 평가 변수는 `src/evaluation/providers/typesafe.rs`와
-`src/evaluation/providers/cloudflare.rs`에 있습니다. 모델 캐시 동작은
+변수는 고정된 `octolib 0.62.3` 소스의 `src/llm/factory.rs`와 `src/llm/providers/*.rs`
+(`cli/mod.rs` 포함)에서 확인했습니다. 모델 캐시 동작은
 `src/embedding/provider/huggingface/mod.rs`와 `src/storage.rs`에 있습니다.
 
 ## 함께 보기

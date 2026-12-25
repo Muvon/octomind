@@ -1,6 +1,6 @@
 # 環境変数リファレンス
 
-このリファレンスは、認証情報の設定、状態の移動、起動やスクリプトの動作の診断に環境変数を使うときに参照します。`src/`で直接読む環境、委任するプロバイダーの設定、ビルドとテスト専用の変数を一覧します。
+このリファレンスは、認証情報の設定、状態の移動、起動やスクリプトの動作の診断に環境変数を使うときに参照します。Octomind自身が(`src/`で)読む変数、モデルライブラリが読む変数、ビルドとテストだけで使う変数を一覧します。
 
 ## はじめに
 
@@ -32,7 +32,7 @@ OPENROUTER_API_KEY="YOUR_PROVIDER_KEY"
 - **`.env`はシステム環境を上書きする。** 両方で定義された変数は`.env`の値が勝ちます。
 - **プロジェクト内の`.env`はユーザースコープの`.env`を上書きする。** 作業ディレクトリで設定したキーは、共有の設定ディレクトリの同じキーに勝ちます。
 - **空の値は「未設定」と扱う。** 値が空(か空白だけ)の変数は、APIキーの出どころ検出で`NotFound`と報告しますが、前の値は上書きします。個々のプロバイダーは空文字列を不在と扱うとは限りません。
-- **出どころの追跡。** `EnvTracker`は、各変数がシステム環境(`System`)か`.env`ファイル(`DotEnv`)かを記録し、`octomind config`の認証情報の状態行がこの出どころを示します。前後の値を比べて追跡するので、
+- **出どころの追跡。** `octomind config`の認証情報の状態行は、各変数がシステム環境(`System`)と`.env`ファイル(`DotEnv`)のどちらから来たかを示します。Octomindは`.env`の読み込み前後の値を比べるので、
   同じ`.env`の値は元の環境の出どころと報告します。
 
 `YOUR_PROVIDER_KEY`はそのプロバイダーから取得する認証情報です。`.env`の解析はCLIや設定の読み込みの前に行い、解析エラーは警告を表示して残りのdotenvの手順を止めます。ユーザースコープの`.env`の場所を選びたい場合は、起動環境で`OCTOMIND_DATA_DIR`を設定してください。
@@ -41,7 +41,7 @@ OPENROUTER_API_KEY="YOUR_PROVIDER_KEY"
 
 セキュリティのため、APIキーはすべて環境変数から読みます。**APIキーを設定ファイルに入れないでください。** `octomind config --api-key provider:key`コマンドは実行時に意図的に拒否し("API keys can no longer be set in config file for security reasons")、対応する環境変数をexportするよう案内します。
 
-プロバイダーの認証は、[providers.rs](../../src/providers.rs)を通して固定版のoctolib 0.43.1の実装に委任します。これらの名前は明示的なプロバイダーの取り決めで、大文字の接頭辞の汎用ルールではありません。キーはプロバイダーの認証情報の確認とリクエストの時に読み、URLの上書きはリクエストの組み立て時に読みます(CLIバックエンドの設定はバックエンドの構築時に取得)。
+プロバイダーの変数は、Octomindが使うモデルライブラリoctolib(バージョン0.62.3、[providers.rs](../../src/providers.rs)経由)が読みます。下の名前はプロバイダーごとに明示的に決まっていて、大文字の接頭辞の汎用ルールではありません。キーはプロバイダーの認証情報の確認とリクエストの時に読みます。URLの上書きはリクエストの組み立て時に読みますが、CLIバックエンドの設定はバックエンドの構築時に取得します。
 
 ### プロバイダーの認証情報
 
@@ -78,6 +78,9 @@ OPENROUTER_API_KEY="YOUR_PROVIDER_KEY"
 | `META_API_KEY` | `meta` | Meta Model APIの認証情報。ない場合は`MODEL_API_KEY`にフォールバックする。 |
 | `TINKER_API_KEY` | `tinker` | Tinkerの認証情報。 |
 | `WEBWRIGHT_API_KEY` | `webwright` | WebWrightの認証情報。 |
+| `ISOQUANT_API_KEY` | `isoquant` | Isoquantの認証情報。 |
+| `REFLECTION_API_KEY` | `reflection` | Reflectionの認証情報。 |
+| `XIAOMI_API_KEY` | `xiaomi` | Xiaomi MiMoの認証情報。 |
 | `OCTOHUB_API_KEY` | `octohub` | ゲートウェイの認証情報。`octomind login`が共有の`.env`と現在のプロセスに書く。アカウント参照も旧形式からの移行のために読む。 |
 | `OLLAMA_API_KEY` | `ollama` | 任意。省略は空の認証情報。 |
 | `LOCAL_API_KEY` | `local` | 任意。省略は空の認証情報。 |
@@ -95,7 +98,7 @@ echo "Explain this project" | octomind run --model openrouter:anthropic/claude-s
 | `OPENAI_OAUTH_ACCOUNT_ID` | OpenAIのOAuthトークンとともにそのリクエスト経路で必要。 |
 | `ANTHROPIC_OAUTH_ACCESS_TOKEN` | octolibのAnthropic OAuthリクエスト経路がAPIキー認証より優先。 |
 
-現在のCLIセッションの事前確認は`get_api_key()`を呼び、OAuthアクセストークン変数のどちらかがあるとエラーを返します。そのためプロバイダー層のOAuth対応があっても、OAuthだけの`octomind run`の起動は動きません。APIキーの経路にするには、競合するトークンを`.env`と起動環境の両方から削除してください：
+CLIセッションの開始前に、OctomindはAPIキーを確認します。OAuthアクセストークン変数のどちらかが設定されていると、この確認は失敗します。そのため、プロバイダーがOAuthに対応していても、OAuthだけの構成では`octomind run`を起動できません。APIキーを使うには、競合するトークンを`.env`と起動環境の両方から削除してください：
 
 ```bash
 unset OPENAI_OAUTH_ACCESS_TOKEN ANTHROPIC_OAUTH_ACCESS_TOKEN
@@ -138,8 +141,17 @@ octomind config
 | `META_API_URL` | Meta Model APIのリクエストエンドポイント。 |
 | `TINKER_API_URL` | Tinkerのリクエストエンドポイント。 |
 | `WEBWRIGHT_API_URL` | WebWrightのリクエストエンドポイント。 |
+| `DEEPSEEK_API_URL` | DeepSeekのエンドポイント。 |
+| `MOONSHOT_API_URL` | Moonshotのエンドポイント。 |
+| `TOGETHER_API_URL` | Togetherのエンドポイント。 |
+| `ISOQUANT_API_URL` | Isoquantのエンドポイント。 |
+| `REFLECTION_API_URL` | Reflectionのエンドポイント。 |
+| `XIAOMI_API_URL` | Xiaomi MiMoのエンドポイント。 |
+| `ALIBABA_WORKSPACE_ID` | Alibabaのワークスペース。`ALIBABA_API_URL`がなく、`ALIBABA_API_MODE=openai`でもなければ、そのワークスペースのAnthropic Messagesエンドポイントを選ぶ。 |
+| `<PREFIX>_API_MODE` | 使うプロトコル`anthropic`か`openai`。ほかの値は拒否する。`alibaba`、`deepseek`、`isoquant`、`local`、`minimax`、`moonshot`、`tinker`、`xiaomi`、`zai`で読む。 |
+| `LOCAL_ANTHROPIC_MODELS` | 常にAnthropic Messagesプロトコルを使う`local:`のモデルIDのカンマ区切り。 |
 
-固定版のDeepSeek、Moonshot、Togetherのアダプターは固定のエンドポイントを使い、そのAPI URL変数は読みません。稼働中のローカルサービスには(モデルは提供しているものに置き換える)：
+稼働中のローカルサービスには(モデルは提供しているものに置き換える)：
 
 ```bash
 export LOCAL_API_URL="http://127.0.0.1:8080/v1/chat/completions"
@@ -148,7 +160,7 @@ octomind run --model local:my-model
 
 ### CLIメタプロバイダーのバックエンド変数
 
-`cli:BACKEND/MODEL`はインストール済みの実行ファイルを実行します。Octomindのプロバイダー認証情報の事前確認は`cli`を飛ばし、外部プログラムが自分で認証を管理します。正規化したバックエンド名を大文字にして変数名に使います。
+`cli:BACKEND/MODEL`はインストール済みの実行ファイルを実行します。Octomindは`cli`の認証情報を確認せず、外部プログラムが自分で認証を管理します。正規化したバックエンド名を大文字にして変数名に使います。
 
 | 変数 | バックエンド構築時の既定と上書きの動作 |
 |---|---|
@@ -200,7 +212,7 @@ OCTOMIND_SKILLS=code-review OCTOMIND_CAPABILITIES=filesystem octomind run develo
 
 ## テレメトリー
 
-Octomindは、推測ではなく根拠でCLIを改善できるよう、匿名の利用状況を報告します。**既定でオン**です。`DO_NOT_TRACK=1`、`OCTOMIND_TELEMETRY=0`、設定の`telemetry = false`で切れます。
+Octomindは、CLIの何を改善するか判断できるよう、匿名の利用状況を報告します。**既定でオン**です。`DO_NOT_TRACK=1`、`OCTOMIND_TELEMETRY=0`、設定の`telemetry = false`で切れます。
 オプトアウトはローカルで即時です。通知のリクエストは送らず、何も蓄積しません。
 
 stderrがターミナルの初回の実行は、3行の通知を一度表示します。何を送るか、切り方、ペイロードの見方です。設定ディレクトリの`telemetry-notice`というファイルが表示したことを記録します。
@@ -346,7 +358,7 @@ MCPのstdioの子はプロセスの環境を継承し、サーバーの明示的
 | Tapの`{{ENV:KEY}}`プレースホルダー | エージェントの解決中に指定の変数を読む。未設定の値は対話で尋ねて起動ディレクトリの`./.env`に追記し、プロセスに保持することがある。明示的な空の値は受け付ける。 |
 | `{{ENV:KEY}}`を含むMCP stdioの`command`、`args`、`env`やHTTPの`headers` | 起動や接続の前に親の環境から解決する。不足や空の依存は機能の有効化を止める。子の明示項目は継承値を上書き。 |
 | スキルの`env(KEY)` / `env(KEY=value)`ルール述語 | ルール照合中に、指定の変数を指定の正確な値と比べるか、値がなければ空でない存在を要求。 |
-| 認証情報の出どころの確認 | `EnvTracker`はdotenvの前にすべてのUnicode環境項目をスナップショットし、状態表示のために要求されたキーを読む。設定の固定の一覧は別に定義しない。 |
+| 認証情報の出どころの確認 | `octomind config`は`.env`の読み込み前にすべてのUnicode環境変数を記録し、状態表示に必要なキーを読む。ほかの設定は定義しない。 |
 
 ```toml
 [[mcp.servers]]
@@ -374,6 +386,8 @@ auto_bind = ["developer"]
 | `HOME`、`LOCALAPPDATA` | 既定のデータ/ホームパスの、ディレクトリライブラリのプラットフォーム入力。`HOME`はスキルのテストでも直接保存と復元をする。 |
 | `TMPDIR` | macOS/Unixのプラットフォームの一時ディレクトリ入力。`std::env::temp_dir()`を通じて実行時ファイルと展開のスナップショットに影響。 |
 | `PATH` | 子プロセスや依存の実行ファイルの検索。ソースのテストが直接保存と復元をし、CLIプロバイダーが読む。 |
+| `CODEX_API_KEY`、`OPENAI_API_KEY`、`GEMINI_API_KEY` | `codex`と`antigravity`エンジンのAPIキー。ない場合、エンジンは自身のサインインを使う。[外部エンジン](../integration/06-outside-engines.ja.md)を参照。 |
+| `WSL_DISTRO_NAME` | 存在すれば、テレメトリーの行をWSLからのものとして記録する。 |
 
 これらの入力は、ディレクトリ、実行ファイル、プロンプト、画像プロトコルを解決するときに読むもので、TOMLの上書きではありません。`KITTY_WINDOW_ID`の存在は`TERM`より優先し、`TERM`は`TERM_PROGRAM`より優先します。`src/`はOctomindの`HF_HUB_CACHE`や`HF_HOME`を読みません。固定版のoctolibのHugging Faceローダーが`HF_HOME`を共有モデルキャッシュに設定します。Octomindの埋め込みの重みを移すために、古い文書のこれらの名前に頼らないでください。モデルのダウンロードは`OCTOMIND_DATA_DIR/cache/embeddings`のベクトルキャッシュとは別です。
 
@@ -402,12 +416,12 @@ Unixでは、非公開ディレクトリの所有者と権限の確認つきで`
 - **exportしたキーが使われないのはなぜですか。** 両方の`.env`ファイルはexportを上書きします。プロジェクトのファイルは最後に確認してください。空の代入でも前の値を隠します。
 - **独自の設定パスの`.env`が読み込まれないのはなぜですか。** ユーザーのdotenvの読み込みは、常にデータルートの下の標準の共有設定ディレクトリを使います。`OCTOMIND_CONFIG_PATH`はTOMLの読み込みと保存の動作だけを選びます。
 - **設定にAWSが設定済みと出るのにBedrockがキーがないと言うのはなぜですか。** 状態行は`AWS_ACCESS_KEY_ID`を確認しますが、プロバイダーは`AWS_BEARER_TOKEN_BEDROCK`が必要です。
-- **OAuthが最初のリクエストの前に失敗するのはなぜですか。** CLIの事前確認は`get_api_key()`を必要とします。OAuthの注意を参照してください。
+- **OAuthが最初のリクエストの前に失敗するのはなぜですか。** Octomindはセッションの開始前にAPIキーを必要とします。OAuthの注意を参照してください。
 - **テレメトリーを切ってもローカルファイルが残るのはなぜですか。** テレメトリーのオプトアウトは、セッションのログ、ローカルの会計、圧縮のアーカイブを無効にしません。
 
 ## ソースの対応
 
-直接の読み取り：[env_source.rs](../../src/config/env_source.rs)、[loading.rs](../../src/config/loading.rs)、[directories.rs](../../src/directories.rs)、[account.rs](../../src/account.rs)、[telemetry.rs](../../src/telemetry.rs)、[client.rs](../../src/mcp/client.rs)、[skill_auto.rs](../../src/mcp/runtime/skill_auto.rs)(`OCTOMIND_SKILLS`)、[skill.rs](../../src/mcp/runtime/skill.rs)(スキルの`env(KEY)`述語)、[capability.rs](../../src/mcp/runtime/capability.rs)。プロバイダーの委任と事前確認：[providers.rs](../../src/providers.rs)、[setup.rs](../../src/session/chat/session/setup.rs)。プロバイダー名と変数は固定版の`octolib 0.43.1`のソース、`src/llm/factory.rs`と`src/llm/providers/*.rs`(`cli/mod.rs`を含む)で確認し、評価の変数は`src/evaluation/providers/typesafe.rs`と`src/evaluation/providers/cloudflare.rs`で確認しました。モデルキャッシュの動作は`src/embedding/provider/huggingface/mod.rs`と`src/storage.rs`にあります。
+直接の読み取り：[env_source.rs](../../src/config/env_source.rs)、[loading.rs](../../src/config/loading.rs)、[directories.rs](../../src/directories.rs)、[account.rs](../../src/account.rs)、[telemetry.rs](../../src/telemetry.rs)、[client.rs](../../src/mcp/client.rs)、[skill_auto.rs](../../src/mcp/runtime/skill_auto.rs)(`OCTOMIND_SKILLS`)、[skill.rs](../../src/mcp/runtime/skill.rs)(スキルの`env(KEY)`述語)、[capability.rs](../../src/mcp/runtime/capability.rs)。プロバイダーの委任と事前確認：[providers.rs](../../src/providers.rs)、[setup.rs](../../src/session/chat/session/setup.rs)。プロバイダー名と変数は固定版の`octolib 0.62.3`のソース、`src/llm/factory.rs`と`src/llm/providers/*.rs`(`cli/mod.rs`を含む)で確認しました。モデルキャッシュの動作は`src/embedding/provider/huggingface/mod.rs`と`src/storage.rs`にあります。
 
 ## 関連項目
 

@@ -1,6 +1,6 @@
 # Octomind 설치: 오픈 소스 AI 코딩 에이전트 CLI
 
-터미널용 오픈 소스 AI 코딩 에이전트 Octomind를 설치하고, 기본 OctoHub 게이트웨이에 로그인하고, 셸 자동 완성을
+터미널용 오픈 소스 AI 코딩 에이전트 Octomind를 설치하고, 기본 모델 서비스인 Octomind 허브에 로그인하고, 셸 자동 완성을
 설정합니다.
 
 ## 시작하기
@@ -34,7 +34,7 @@ octomind login
 ```
 
 명령은 승인 코드를 표시하고 브라우저에서 승인 페이지를 연 뒤 확인을 기다립니다. 브라우저를 열 수 없으면 대신 URL을
-출력합니다. 완료된 로그인은 `OCTOHUB_API_KEY`를 `<data-dir>/config/.env`에 저장하므로, 그 게이트웨이로 접근하는 모델에는
+출력합니다. 완료된 로그인은 `OCTOHUB_API_KEY`를 `<data-dir>/config/.env`에 저장하므로, 허브를 통해 쓰는 모델에는
 별도 자격 증명이 필요 없습니다.
 
 ### 3. Octomind 시작
@@ -43,8 +43,8 @@ octomind login
 octomind
 ```
 
-하위 명령 없이 `octomind`를 실행하면 `octomind run`과 같은 대화형 세션이 시작됩니다. 기본 설정은 메인 모델과 압축 모델
-용도에 `octohub:auto`를 사용합니다.
+하위 명령 없이 `octomind`를 실행하면 `octomind run`과 같은 대화형 세션이 시작됩니다. 기본적으로 세션과
+압축(긴 대화를 줄이는 기능) 모두 `octohub:auto`를 사용합니다.
 설정이 없고 stdin과 stdout이 터미널이면, 시작 시 설정을 만들기 전에 모델 설정을 엽니다. 허브를 선택하거나, 자신의
 제공업체를 쓰거나, 건너뛰어 기본값을 유지하십시오. 나중에 다시 설정하려면 `octomind configure`를 실행하십시오.
 [CLI 레퍼런스](../reference/01-cli-reference.ko.md#octomind-configure)를 참고하십시오. 비대화형 실행은 묻지 않고 기본값을

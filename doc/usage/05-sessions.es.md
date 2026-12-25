@@ -30,11 +30,9 @@ mismo nombre que un agente de tap tiene prioridad. Una etiqueta es `<namespace>`
 
 ## Sesiones de solo lectura
 
-`octomind run <name> --readonly` (y `octomind acp <name> --readonly`) inicia una sesión en la que solo se ofrecen y pueden ejecutarse herramientas cuya anotación MCP `readOnlyHint` sea verdadera. Una herramienta sin indicación cuenta como modificadora, y los ejecutores de shell declaran `readOnlyHint: false`, así que la sesión no tiene shell. No puede delegar, y `/run` y `/workflow` se rechazan. Los scripts que configuraste siguen ejecutándose: hooks, validadores y pipes de salvaguardas, y plugins. El modo limita las herramientas que puede llamar el modelo, no esos scripts. En modo código solo las herramientas de solo lectura están en el catálogo.
+`octomind run <name> --readonly` (y `octomind acp <name> --readonly`) inicia una sesión en la que solo se ofrecen y pueden ejecutarse herramientas cuya anotación MCP `readOnlyHint` sea verdadera. Una herramienta sin indicación cuenta como modificadora, y los ejecutores de shell declaran `readOnlyHint: false`, así que la sesión no tiene shell. No puede delegar, y `/run` y `/workflow` se rechazan. Los scripts que configuraste siguen ejecutándose: hooks, validadores y pipes de salvaguardas, scripts `validate` de habilidades, y plugins. El modo limita las herramientas que puede llamar el modelo, no esos scripts. En modo código solo las herramientas de solo lectura están en el catálogo.
 
 El modo queda fijado durante la vida de la sesión y se restaura al reanudarla, con o sin la opción. Pasar `--readonly` al reanudar una sesión con escritura la convierte en solo lectura a partir de entonces.
-
-Esto restringe las herramientas que puede llamar el modelo; los scripts que configuraste (scripts `validate` de habilidades, scripts de salvaguardas, hooks) siguen ejecutándose.
 
 ## Reanudar sesiones
 
@@ -122,9 +120,9 @@ Consulta [Daemon y hooks](../integration/03-daemon-and-hooks.es.md) para la inte
 
 ## Comandos de sesión
 
-Los comandos de barra reconocidos se despachan a sus manejadores. Algunos, como `/done`, `/run` y `/prompt`, pueden invocar modelos.
-Los comandos desconocidos se tratan como entrada normal del usuario. Consulta la [Referencia de comandos de
-sesión](../reference/02-session-commands.es.md) para los argumentos en detalle.
+Octomind ejecuta los comandos de barra que conoce. Algunos, como `/done`, `/run` y `/prompt`, pueden llamar a un modelo.
+En la CLI, un comando desconocido llega al modelo como entrada normal. Consulta la [Referencia de comandos de
+sesión](../reference/02-session-commands.es.md) para los argumentos de cada comando.
 
 | Superficie | Comandos y ejemplos concretos |
 |---------|--------------------------------|
@@ -153,9 +151,9 @@ Por ejemplo, inspecciona las herramientas disponibles, el plan actual y la activ
 /status jobs
 ```
 
-`/run`, `/prompt`, `/skill` y `/schedule` sin argumentos listan sus entradas disponibles. `/plan` inspecciona el plan;
-las actualizaciones del plan son de un plugin. `/share` sube el registro para verlo. `/analyze` arranca un puente en localhost para el
-visor del navegador sin subir el registro por el endpoint de compartir.
+`/run`, `/prompt`, `/skill` y `/schedule` sin argumentos listan sus entradas disponibles. `/plan` muestra el plan;
+solo un plugin puede cambiarlo. `/share` sube el registro para que lo veas en un enlace. `/analyze` sirve el registro desde
+localhost al visor del navegador, así que no se sube nada.
 
 `/workflow` lista los flujos de taps; `/workflow <name> <input>` ejecuta uno: invoca `octomind workflow <name> --format jsonl` con la entrada por stdin y devuelve la salida del último paso. Consulta [Flujos de trabajo](09-workflows.es.md) para el formato de archivo y ejemplos de CLI.
 
@@ -363,7 +361,7 @@ Unos pocos comandos cambian ajustes de ejecución sin tocar tu configuración gl
 
 - `/model <provider:model>` cambia el modelo activo y **lo guarda en el archivo de sesión**, así que reanudar lo restaura.
   No cambia tu configuración global.
-- `/effort <level>` define el nivel de razonamiento de la sesión (`low`, `medium`, `high`, `xhigh`, `max`) y también lo guarda
+- `/effort <level>` define el nivel de razonamiento de la sesión (`none`, `low`, `medium`, `high`, `xhigh`, `max`) y también lo guarda
   en el archivo de sesión. Refleja el campo de configuración `reasoning_effort` y lo ignoran los modelos sin razonamiento. Consulta
   [Configuración](03-configuration.es.md).
 - `/loglevel <none|info|debug>` cambia el nivel de registro solo de la sesión en marcha. **Nunca** se guarda en el

@@ -1,7 +1,7 @@
 # Install Octomind: Open-Source AI Coding Agent CLI
 
-Install Octomind, an open-source AI coding agent for the terminal, sign in to the default OctoHub gateway, and set up
-shell completions.
+Install Octomind, an open-source AI coding agent for the terminal, sign in to the Octomind hub (the default model
+service), and set up shell completions.
 
 ## Get Started
 
@@ -36,7 +36,7 @@ octomind login
 
 The command displays an approval code, opens the approval page in your browser, and waits for confirmation. If the
 browser cannot open, it prints the URL instead. The completed login stores `OCTOHUB_API_KEY` in
-`<data-dir>/config/.env`, so you do not need separate credentials for models accessed through that gateway.
+`<data-dir>/config/.env`, so you do not need separate credentials for models you use through the hub.
 
 ### 3. Start Octomind
 
@@ -44,8 +44,8 @@ browser cannot open, it prints the URL instead. The completed login stores `OCTO
 octomind
 ```
 
-Running `octomind` without a subcommand starts the same interactive session as `octomind run`. The default configuration
-uses `octohub:auto` for its main and compression model purposes.
+Running `octomind` without a subcommand starts the same interactive session as `octomind run`. By default, both the
+session and compression (shrinking a long conversation) use `octohub:auto`.
 When no config exists and stdin and stdout are terminals, startup opens model setup before creating it. Choose the hub,
 use your own provider, or skip to keep the defaults. Run `octomind configure` to repeat setup later; see the
 [CLI reference](../reference/01-cli-reference.md#octomind-configure). Non-interactive runs create defaults without prompts.

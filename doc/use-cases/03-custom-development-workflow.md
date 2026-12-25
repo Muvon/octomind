@@ -43,7 +43,7 @@ stderr (each step's response + per-step stats + totals)
 
 Save this as `dev.toml` in your checkout. Its context block reads `AGENTS.md`; change that path to your project
 instructions file if needed. The role tags resolve through configured taps, with `muvon/tap` as the built-in fallback
-(cloned on first use, with updates attempted on later resolution). You can substitute installed tags or explicitly
+(cloned on first use and refreshed in the background after that). You can substitute installed tags or explicitly
 defined local `[[roles]]`. The execution step demonstrates an Anthropic model override and requires `ANTHROPIC_API_KEY`
 plus access to that model; omit its `model` line to use the resolved role's model.
 
@@ -230,19 +230,19 @@ when implementation must depend on a verdict.
 
 ## Model Purpose and Overrides
 
-Octomind has two model purposes: **main** and **compression**. Workflow steps are ordinary
-`octomind run` subprocesses, so a step's optional `model` changes only the main-purpose model for that subprocess; it
-does not create a third purpose. The shipped default uses OctoHub through `octomind login`, with `octohub:auto` for both
-purposes; the workflow above intentionally demonstrates a concrete main-purpose override instead.
+Octomind uses two models: **main**, which does the work, and **compression**, which shrinks the conversation. Workflow
+steps are ordinary `octomind run` subprocesses, so a step's optional `model` changes only the main model for that
+subprocess, not the compression model. By default both are `octohub:auto`, served by the Octomind hub after
+`octomind login`. The workflow above overrides the main model on one step to show how.
 
-The main-purpose model name for a workflow step is selected in this priority order (highest wins):
+Octomind picks the main model for a workflow step in this order (highest wins):
 
-1. **Per-step `model = "provider:model"`** — the simplest and most direct lever, shown above. It overrides only the name
-   and preserves all resolved parameters.
+1. **Per-step `model = "provider:model"`** — shown above. It overrides only the model name and keeps all
+   other resolved parameters.
 2. The model declared by the step's role/tap-agent definition (a plain `[[roles]]` entry, or a tap agent's manifest
    role).
-3. A scalar `[taps]` model-name mapping keyed by the agent tag.
-4. The required `[model]` baseline.
+3. A `[taps]` entry that maps the agent tag to a model name.
+4. The `[model]` section, which your config must have.
 
 ## See also
 

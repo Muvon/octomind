@@ -37,7 +37,7 @@ AI processes event, takes action
 mkdir -p hooks
 ```
 
-規則很簡單，由腳本的**結束代碼**決定：
+接下來發生什麼，由腳本的**結束代碼**決定：
 
 - **以 0 結束且 stdout 非空**：去除前後空白的 stdout 會被注入成下一則使用者訊息（監聽器回應 `200 ok`）。
 - **以 0 結束但 stdout 為空**：不注入任何內容；監聽器回應 `204 No Content`。
@@ -177,7 +177,7 @@ octomind send --name code-monitor 'Summarize the events received so far.'
 
 ## 掛鉤腳本環境
 
-你的腳本會透過環境變數取得豐富的脈絡資訊：
+你的腳本會透過環境變數取得請求的詳細資料：
 
 | 變數 | 範例 |
 |----------|---------|

@@ -8,7 +8,7 @@
 
 ## 用意するもの
 
-- Besydrプラグインが提供する、完了確認、計画マネージャー、大きすぎるテキストのツール結果の要約。新しい設定には既定でこのプラグインが含まれます。[スーパーバイザー](../usage/14-supervisor.ja.md)と[Besydrの仕組み](https://besydr.com/docs/mechanics)を参照。
+- Besydrプラグインが提供する、完了確認、計画マネージャー、大きすぎるテキストのツール結果の要約。新しい設定には既定でこのプラグインが含まれます。[Besydrプラグイン](../usage/14-supervisor.ja.md)と[Besydrの仕組み](https://besydr.com/docs/mechanics)を参照。
 - テストを実行する[ターン後のガードレール検証器](../usage/18-guardrails.ja.md)。
 - 明示的に設定した[MCPサーバー](../usage/07-mcp-tools.ja.md)を持つ[ローカルロール](../usage/06-roles.ja.md)。
 
@@ -71,7 +71,7 @@ octomind config --validate
 grep besydr .octomind-config/config.toml
 ```
 
-`besydr`の項目に`enabled = false`があってはいけません。`besydr`プログラムが未インストールの場合、Octomindは初回使用時にダウンロードします。Besydrは`octomind login`が保存したOctoHubのキーを読むため、キーの設定は不要です。
+`besydr`の項目に`enabled = false`があってはいけません。`besydr`プログラムが未インストールの場合、Octomindは初回使用時にダウンロードします。Besydrは`octomind login`が保存したOctomind hubのキーを読むため、キーの設定は不要です。
 
 Besydr自身の設定ファイルでは、完了確認(`[gate]`)、計画マネージャー(`[plan]`)、要約(`[condense]`)が既定でオンです。[Besydrの設定](https://besydr.com/docs/configuration)を参照してください。Besydrは既定でセッションの教訓も保存します。この演習を教訓の保存に含めたくない場合は、そこで`[learning] enabled = false`を設定してください。
 
@@ -225,7 +225,7 @@ python3 -c 'import json; r=json.load(open("validation.json")); print(r["exit_cod
 
 ## 関連項目
 
-- [スーパーバイザー](../usage/14-supervisor.ja.md)
+- [Besydrプラグイン](../usage/14-supervisor.ja.md)
 - [Besydrの仕組み](https://besydr.com/docs/mechanics)
 - [ガードレール](../usage/18-guardrails.ja.md)
 - [ロール](../usage/06-roles.ja.md)

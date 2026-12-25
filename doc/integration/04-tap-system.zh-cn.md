@@ -60,7 +60,7 @@ octomind tap init myorg/review-tools --dir ./review-tools --agent review-tools
 
 ### 内置 tap
 
-默认 tap `muvon/tap` 始终作为**最低优先级兜底**存在。它首次使用时自动克隆，不能添加（`tap muvon/tap` 被拒绝）也不能移除（`untap muvon/tap` 被拒绝）。
+默认 tap `muvon/tap` 始终存在，并**排在你添加的 tap 之后**。它首次使用时自动克隆，不能添加（`tap muvon/tap` 被拒绝）也不能移除（`untap muvon/tap` 被拒绝）。
 
 配置的 `[registry]` 段指定它以及要提供的修订版：
 
@@ -79,6 +79,7 @@ ref = "<branch|tag|commit>"   # revision of the built-in tap to serve
 
 1. 用户添加的 tap（按添加顺序）
 2. 内置默认 tap（`muvon/tap`）
+3. 你的个人 tap，存放用 `tap(action="persist")` 保存的智能体
 
 多个 tap 提供同名智能体时，**以列在前面的 tap 为准**，并输出一行 debug 级日志（`'…' found in multiple taps — using first match`）。技能查找同样是先到先得。清单中不带前缀的能力引用先尝试智能体自己的 tap；固定引用和提供方覆盖进一步限定能力查找，见下。
 
@@ -117,7 +118,7 @@ plugins/
 
 ## 智能体清单
 
-智能体清单是 TOML 文件，位于 `agents/<namespace>/default.toml`（基础智能体）和 `agents/<namespace>/<variant>.toml`（变体）。命名空间名和变体名都只能由小写字母、数字和连字符组成，并以字母开头。`agents/<namespace>/` 下的符号链接不会被列为智能体；但如果它用纯文件名指向同一目录中的清单（`chief.toml -> default.toml`），它就是一个**别名**，tap 用这种方式让旧的智能体名称继续可用。这时 `<namespace>:chief` 启动链接背后的智能体，用旧名称保存的会话会以该智能体恢复，info 级日志会记录 `` `<tag>` is an alias of `<target>`; using `<target>` ``。标签补全和智能体列表不包含别名。指向本目录之外的链接不算别名；同名的实体清单则是一个独立的智能体，永远不会被重定向。直接放在 `agents/` 下的 `agents/<name>.toml` 文件是错误，错误信息会指出它应有的路径 `agents/<name>/default.toml`。变体是一份完整独立的清单，不从基础智能体继承任何内容。为了让智能体能被发现，清单必须带有 `# Title:` 和 `# Description:` 头部注释，它们供 `tap` 工具匹配智能体使用（即嵌入语料）。`octomind run` 的 shell 自动补全**不**使用这些注释，只根据文件名推导标签：
+智能体清单是 TOML 文件，位于 `agents/<namespace>/default.toml`（基础智能体）和 `agents/<namespace>/<variant>.toml`（变体）。命名空间名和变体名都只能由小写字母、数字和连字符组成，并以字母开头。`agents/<namespace>/` 下的符号链接不会被列为智能体；但如果它用纯文件名指向同一目录中的清单（`chief.toml -> default.toml`），它就是一个**别名**，tap 用这种方式让旧的智能体名称继续可用。这时 `<namespace>:chief` 启动链接背后的智能体，用旧名称保存的会话会以该智能体恢复，info 级日志会记录 `` `<tag>` is an alias of `<target>`; using `<target>` ``。标签补全和智能体列表不包含别名。指向本目录之外的链接不算别名；同名的实体清单则是一个独立的智能体，永远不会被重定向。直接放在 `agents/` 下的 `agents/<name>.toml` 文件是错误，错误信息会指出它应有的路径 `agents/<name>/default.toml`。变体是一份完整独立的清单，不从基础智能体继承任何内容。为了让智能体能被发现，清单必须带有 `# Title:` 和 `# Description:` 头部注释，`tap` 工具把你的任务与它们比对来挑选智能体。`octomind run` 的 shell 自动补全**不**使用这些注释，只根据文件名推导标签：
 
 ```toml
 # agents/developer/default.toml
@@ -143,7 +144,7 @@ allowed_tools = ["core:*", "runtime:*", "orchestration:*"]
 
 ## 技能还是变体
 
-智能体覆盖一整个工作领域并亲自做事。领域内的专长（某流程、格式、司法辖区、平台）是该智能体命名空间的技能。这是默认做法，社区 tap `muvon/tap` 就是这样构建的：34 个基础智能体、数百个归属命名空间的技能、没有变体。
+智能体覆盖一整个工作领域并亲自做事。领域内的专长（某流程、格式、司法辖区、平台）是该智能体命名空间的技能。这是默认做法，社区 tap `muvon/tap` 就是这样构建的：36 个基础智能体、数百个归属命名空间的技能、没有变体。
 
 变体（`<namespace>:<variant>`）是例外。它用于私有 tap，且仅当技能做不到时。按此顺序提问来选择：
 
@@ -203,17 +204,17 @@ MCP `skill` 调用使用这些 JSON 参数。先列出技能，再使用确切�
 
 INPUT 和 ENV 占位符在[解析流水线](#从-cli)中解析，在依赖脚本和 MCP 初始化之前。CWD 稍后在渲染提示词时解析。不想被替换的字面量用双倍花括号转义（`{{{{INPUT:KEY}}}}`）。
 
-- **`{{INPUT:KEY}}`**：持久保存的值。只向用户询问**一次**，之后保存到数据根目录下的 `inputs.toml`，以后每次运行直接复用。适合只想输入一次的凭据或 ID。（在非交互解析模式下，缺少值会导致失败。在会话进程内提供服务的 tap 运行属于这种模式，单独启动的 `octomind acp` 进程则不属于。无人值守运行之前，请先填好这些输入。）
+- **`{{INPUT:KEY}}`**：持久保存的值。只向用户询问**一次**，之后保存到数据根目录下的 `inputs.toml`，以后每次运行直接复用。适合只想输入一次的凭据或 ID。tap 运行、`octomind acp` 和 `octomind server` 无法询问用户，所以缺少值时会失败。无人值守运行之前，请先填好这些输入。
 
 - **`{{ENV:KEY}}`**：环境变量。只要 `KEY` 已经设置（即使是空字符串），就直接使用；否则会询问用户，并把输入值追加到当前目录的 `./.env`（下次运行时自动加载），同时设置到当前进程中。
 
 - **`{{CWD}}`** — 运行时当前工作目录（由提示词占位层解析，例如在角色 `system` 提示词中）。
 
-当智能体调用 `tap(action="run", prompt=…)` 时，运行时从该调用者可达的智能体中挑选目标：
+当智能体调用 `tap(action="run", prompt=…)` 时，Octomind 从该调用者可达的智能体中挑选目标：
 
 - 带 `orchestration` 能力的基础智能体，无需任何头部注释就能调用自己命名空间中的变体。
 - 基础智能体的 `# Uses:` 头部注释可以增加能调用的智能体：它是一个逗号分隔的列表，条目可以是 `<namespace>`、`<namespace>:<variant>`，或表示其他所有智能体（含变体）的 `*`。带有此头部注释的智能体要声明 `orchestration` 能力。如果列表中有空条目、智能体自己的名称或不存在的智能体，加载该智能体时就会报错。
-- 变体没有 `# Uses:` 头部注释（运行时不读取它），只能调用自身的副本。
+- 变体没有 `# Uses:` 头部注释（Octomind 不读取它），只能调用自身的副本。
 - 不是 tap 智能体的调用方（例如本地配置中的角色）可以调用所有已安装的智能体。
 
 ```toml
@@ -313,7 +314,7 @@ server_refs = ["runtime"]
 allowed_tools = ["runtime:*"]
 ```
 
-这里的 `[roles.mcp]` 是由清单展开消费的提供方片段，不是角色声明。在智能体清单中保留带显式 `name` 的 `[[roles]]`。运行时启用能力需要具体的 `[[mcp.servers]]` 配置或要安装的依赖；仅含引用的片段用于静态清单展开。
+这里的 `[roles.mcp]` 是 Octomind 合并进智能体清单的一个片段，并不声明角色。在智能体清单中保留带显式 `name` 的 `[[roles]]`。运行时启用能力需要具体的 `[[mcp.servers]]` 配置或要安装的依赖；仅含引用的片段用于静态清单展开。
 
 ### 引用能力
 
@@ -428,7 +429,7 @@ octomind complete run
 
 ### 在会话内 — `tap` 编排工具
 
-在运行中的会话里，模型可以使用 `orchestration` 内置服务器提供的 `tap` 工具，把任务交给另一个智能体。运行时根据提示词匹配智能体，模型也可以用 `role`（智能体名称）直接指定。智能体可以用这种方式启动自身的副本（把 `role` 设为自己的名称；如果它无法调用其他智能体，也可以不传 `role`），传入 `readonly: true` 则启动只读副本。
+在运行中的会话里，模型可以使用 `orchestration` 内置服务器提供的 `tap` 工具，把任务交给另一个智能体。Octomind 根据提示词匹配智能体，模型也可以用 `role`（智能体名称）直接指定。智能体可以用这种方式启动自身的副本（把 `role` 设为自己的名称；如果它无法调用其他智能体，也可以不传 `role`），传入 `readonly: true` 则启动只读副本。
 
 被启动的智能体知道自己要向另一个智能体汇报，因为 octomind 在它的系统提示词中加入了 `<delegated_run>` 段。运行过程中没有人能回答它，所以它不会提问，而是按任务简报最合理的理解完成工作，并说明自己做了哪些假设。需要用户明确同意的步骤（删除、部署、发送、发布、付款）除非简报点名了该具体步骤，否则不会执行，并会在最终消息中说明。最终消息以结果开头。因此，简报只需写清任务、依据和验收检查，不必写“不要提问”或“返回完整结果”之类的话。管道运行和 JSONL 运行（包括工作流步骤）会在 `<autonomy>` 段中得到同样的规则。
 
@@ -478,7 +479,7 @@ octomind complete run
 | 本地编辑不生效 | 软链接是实时的，但新鲜的清单缓存优先。检查该标签的缓存文件。 |
 | 已移除 tap 的智能体仍能解析 | 移除 tap 不删除缓存清单。 |
 | 元数据导致发现失败 | 在第一个 TOML 表之前加非空的 `# Title:` 和 `# Description:` 头注释。 |
-| 后台运行在初始化前等待 | 使用 ACP 前交互预填 INPUT 和 ENV 值。 |
+| 后台运行因缺少值而失败 | 先在交互运行中填好 INPUT 和 ENV 值。 |
 | 某能力不可用 | 检查所选提供方文件、确切名称/前缀和运行时域门槛。 |
 | 模型覆盖似乎被忽略 | 角色的显式模型名和运行时覆盖优先于 `[taps]`。 |
 
@@ -509,9 +510,9 @@ taps/
     octomind-tap/         # built-in default (muvon/tap)
 ```
 
-GitHub tap 从 `github.com/<user>/octomind-<repo>` 克隆（注意仓库名的 `octomind-` 前缀），在完整加载 tap 时同步，最多每 15 分钟一次，新版 octomind 首次运行时立即同步。热路径发现使用已在本地的 tap 数据，不同步。本地 tap 是实时软链接，但智能体解析仍使用下面单独的清单缓存。默认 `muvon/tap` 首次使用时自动克隆。
+GitHub tap 从 `github.com/<user>/octomind-<repo>` 克隆（注意仓库名的 `octomind-` 前缀），在完整加载 tap 时同步，最多每 15 分钟一次，新版 octomind 首次运行时立即同步。列出和补全智能体名称时读取本地副本，不同步。本地 tap 是实时软链接，但智能体解析仍使用下面单独的清单缓存。默认 `muvon/tap` 首次使用时自动克隆。
 
-GitHub tap 的克隆是只读镜像：每次同步把它重置到上游默认分支（内置 tap 则到 `[registry] ref`），丢弃其中的本地编辑、本地提交和新文件。内置 tap 同步失败时，Octomind 在 stderr 打印一行（`Could not update tap …; the previous checkout is still in use`），下次启动再试。要定制智能体，用本地 tap 或推送到 tap 的仓库。
+GitHub tap 的克隆是只读镜像：每次同步把它重置到上游默认分支（内置 tap 则到 `[registry] ref`），丢弃其中的本地编辑、本地提交和新文件。内置 tap 同步失败时，Octomind 在 stderr 打印一行（`Could not update tap … The previous checkout is still in use.`），下次启动再试。要定制智能体，用本地 tap 或推送到 tap 的仓库。
 
 同步在后台进行。克隆中还没有的智能体名会等待该次运行启动的同步（最多 30 秒），然后再查一次，因此上次同步之后发布的智能体首次尝试即可解析。
 
@@ -545,7 +546,7 @@ cache_ttl_hours = 24
 
 - [注册表与能力解析](../../src/agent/registry.rs)、[输入替换](../../src/agent/inputs.rs)、[依赖脚本](../../src/agent/deps.rs)和 [tap 工具](../../src/mcp/orchestration/tap.rs)。
 
-- [MCP 工具](../usage/07-mcp-tools.zh-cn.md) — tap、runtime 和智能体工具参数。
+- [MCP 工具](../usage/07-mcp-tools.zh-cn.md) — `tap`、`mcp`、`skill` 和 `capability` 工具的参数。
 - [技能](../usage/15-skills.zh-cn.md) — 技能编写与激活规则。
 - [工作流](../usage/09-workflows.zh-cn.md) — tap 工作流文件与 CLI 执行。
 - [配置参考](../reference/03-config-reference.zh-cn.md) — 角色与模型设置。

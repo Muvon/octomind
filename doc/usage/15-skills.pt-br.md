@@ -50,11 +50,11 @@ Em nomes simples, o Octomind descobre skills nesta ordem, com deduplicação em 
 2. **Diretório universal do projeto** — `<workdir>/.agents/skills/<name>/SKILL.md`
 3. **Diretório universal global** — `~/.agents/skills/<name>/SKILL.md`
 4. **Plugins de agente** — skills sob as raízes de plugins descobertas (`plugins/<plugin>/skills/<name>/SKILL.md`)
-5. **Skills de evolução geradas** — artefatos locais da máquina elegíveis, em teste/ativos, sempre com a menor autoridade
+5. **Skills que um plugin registra** — por exemplo, skills que o plugin Besydr gera a partir de sessões anteriores; sempre com a menor prioridade
 
-Na primeira vez que o Octomind inicia, ele move as skills de `~/.config/agents/skills/` para `~/.agents/skills/`, deixando na pasta antiga qualquer skill cujo nome já exista ali e registrando o conflito em log.
+Quando o Octomind inicia, ele move as skills que ainda estiverem em `~/.config/agents/skills/` para `~/.agents/skills/`, deixando na pasta antiga qualquer skill cujo nome já exista ali e registrando o conflito em log.
 
-Uma especialidade de um agente é uma skill, não um agente novo; uma variante é a exceção (veja [Skill ou variante](../integration/04-tap-system.pt-br.md#skill-ou-variante)).
+Para dar uma especialidade a um agente, adicione uma skill, não um agente novo; uma variante é a exceção (veja [Skill ou variante](../integration/04-tap-system.pt-br.md#skill-ou-variante)).
 Um namespace é um diretório `agents/<namespace>/` de um tap. O agente base dele tem a tag `<namespace>` e as variantes
 têm `<namespace>:<variant>`; veja [Sistema de taps](../integration/04-tap-system.pt-br.md#estrutura-de-um-tap). Listas manuais mostram skills
 de tap de todos os namespaces de agentes instalados. Use um nome simples para uma skill do namespace atual e
@@ -64,18 +64,19 @@ se a tarefa exigir as ferramentas dele. Carregamentos entre namespaces são limp
 `<tap>/skills/` legado de nível superior não é pesquisado; mova essas skills para o namespace dono e remova `domains:`.
 
 Um pacote de skills em qualquer diretório universal funciona sem tap. Skills de plugin suportam listagem e carregamento manual/por ambiente,
-mas o conjunto de ativação automática hoje varre só taps, diretórios universais e vínculos gerados.
+mas a ativação automática hoje procura só em taps, diretórios universais e nas skills que um plugin registra.
 [Skills over MCP](07-mcp-tools.pt-br.md#skill--gerenciamento-de-skills-de-taps) são descobertas à parte pela ferramenta `skill`
 e exigem aprovação interativa para carregar. A posse por namespace de tap não se aplica a skills locais, de plugin ou MCP.
 
 ## Configuração
 
-O template distribuído fornece esta seção `[skills]` obrigatória. Os cinco campos são obrigatórios na configuração
-resolvida; edite a seção existente em vez de substituir a configuração inteira por um trecho parcial:
+O template distribuído tem esta seção `[skills]`. Todo campo, exceto `activation_advice`, é obrigatório. Edite a seção
+existente em vez de substituir sua configuração por um trecho parcial:
 
 ```toml
 [skills]
 auto_activation = true       # enable/disable auto-activation via declarative rules
+activation_advice = true     # suggest relevant skills when none activated and the model can use the skill tool
 auto_validation = false      # enable/disable auto-validation via validate scripts (default: false)
 activation_timeout = 3       # reserved (rules are in-process, no timeout needed)
 validation_timeout = 60      # seconds per script; 0 uses a one-hour timeout
@@ -214,7 +215,7 @@ rules:
 
 ### Filtro de ativação
 
-A ativação automática não roda em toda mensagem — é filtrada para evitar cargas caras de servidores MCP por falso positivo:
+A ativação automática pula algumas mensagens, para que uma palavra solta não inicie servidores MCP de que você não precisa:
 
 - **Filtro de intenção** — a mensagem do usuário precisa ter **ao menos 8 caracteres não vazios** (depois de remover XML). Respostas
   curtas como `try`, `ok`, `do it` ou `fix bug` nunca disparam ativação automática de skill (ou capacidade).

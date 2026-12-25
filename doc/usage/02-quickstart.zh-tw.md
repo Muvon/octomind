@@ -16,16 +16,16 @@ octomind
 
 | 選項 | 接下來會發生什麼 |
 |--------|--------------|
-| Octomind hub（建議） | 執行 `octomind login` 的瀏覽器登入流程，三個模型都維持使用 `octohub:auto`。 |
+| Octomind hub（建議） | 執行 `octomind login` 的瀏覽器登入流程，兩個模型都維持使用 `octohub:auto`。費用是用你預先購買的點數支付。 |
 | 清單中的某個供應商 | 如果缺少金鑰，會請你以隱藏方式輸入，並存到使用者的 `.env`，然後讓你挑選模型。 |
 | `local` | 使用這台電腦上的模型伺服器；除非設定了 `LOCAL_API_URL`，否則位址是 `localhost:11434`。它不會要求金鑰，而是列出該伺服器提供的模型。 |
 | 暫時跳過 | 直接寫入未經更動的預設設定（`octohub:auto`）。 |
 
 如果你的環境中已經有某些供應商的金鑰，這些供應商會列在最前面。選好主要模型之後，設定程式會詢問壓縮是否也使用同一個模型；如果想替壓縮選一個比較便宜的模型，就回答 `n`。在第一個畫面按 Esc，效果和選擇跳過相同。
 
-接著，啟動流程會解析預設的 `assistant` tap 代理。之後如果想更換供應商或模型，請執行 `octomind configure`。非互動式的執行（管線輸入、`--format`、`--daemon`）不會提示任何問題，而是直接建立預設設定。
+接著，啟動流程會從 tap（存放代理定義的儲存庫）載入預設代理 `assistant`。之後如果想更換供應商或模型，請執行 `octomind configure`。非互動式的執行（管線輸入、`--format`、`--daemon`）不會提示任何問題，而是直接建立預設設定。
 
-第一次使用某個 tap 代理時，需要下載它的清單和相依套件，所以必須連上網路。提示列出現之後，你就可以請 Octomind 針對你啟動它時所在目錄中的專案進行檢視、解說、修改或驗證。
+第一次使用某個 tap 代理時，需要下載它的定義和相依套件，所以必須連上網路。提示列出現之後，你就可以請 Octomind 針對你啟動它時所在目錄中的專案進行檢視、解說、修改或驗證。
 
 ## 使用自己的金鑰
 
@@ -39,7 +39,7 @@ octomind
 Explain how this project is structured and identify the best starting point for a new contributor.
 ```
 
-Octomind 可以使用目前角色啟用的工具。在要求它編輯檔案、執行 shell 指令或委派工作之前，請先檢查目前有哪些工具；tap 下載的清單會決定有哪些能力可用：
+Octomind 可以使用目前角色啟用的工具。在要求它編輯檔案、執行 shell 指令或委派工作之前，請先檢查目前有哪些工具；下載的代理定義決定了你能用哪些：
 
 ```text
 /mcp
@@ -49,18 +49,18 @@ Octomind 可以使用目前角色啟用的工具。在要求它編輯檔案、�
 
 | 指令 | 用途 |
 |---------|---------|
-| `/help` | 顯示目前角色可用的指令 |
+| `/help` | 列出工作階段指令 |
 | `/info` | 顯示工作階段、token 和費用的詳細資訊 |
 | `/status [agents\|monitors\|jobs]` | 顯示背景活動 |
 | `/model <provider:model>` | 變更這個工作階段使用的模型 |
 | `/image <path>` | 在下一則訊息附加圖片 |
-| `/done` | 強制壓縮脈絡（如果使用 Besydr 外掛，也會開始萃取經驗） |
+| `/done` | 立即壓縮對話（如果使用 Besydr 外掛，也會開始萃取經驗） |
 | `/clear` | 清除終端機畫面 |
 | `/copy [scope]` | 複製上一則回應，或指定 `assistant`／`user`／`all` |
 | `/reply [N]` | 把先前的回覆引用到提示列，方便你逐點回應；在行首輸入 `>` 可以挑選單一行 |
 | `/exit` | 離開工作階段；在互動輸入時按 `Ctrl+D` 也可以離開 |
 
-舉例來說，你可以先檢視工作階段、結束手上的任務，然後離開：
+舉例來說，你可以先查看工作階段的用量、壓縮它，然後離開：
 
 ```text
 /help
@@ -77,7 +77,7 @@ Octomind 可以使用目前角色啟用的工具。在要求它編輯檔案、�
 `octomind run` 的位置引數是選用的，它代表一個標籤：
 
 - 像 `developer` 這樣的名稱，會啟動已設定的 tap 中同名的 tap 代理；但如果本機有同名的 `[[roles]]` 項目，就會優先使用本機角色。
-- `<namespace>:<variant>` 形式的標籤會啟動私有 tap 中的某個變體，例如 `acme:reviewer`。tap 以命名空間來分組代理：`developer` 是命名空間 `developer` 的基礎代理，`acme:default` 則是基礎代理 `acme`。如果指定的變體不存在，就會發生錯誤，錯誤訊息會列出該命名空間中的變體。一般來說，專長應該做成技能，變體只是例外情況，詳見[技能或變體](../integration/04-tap-system.zh-tw.md#技能還是變體)。
+- `<namespace>:<variant>` 形式的標籤會啟動私有 tap 中的某個變體，例如 `acme:reviewer`。tap 以命名空間來分組代理：`developer` 是命名空間 `developer` 的基礎代理，`acme:default` 則是基礎代理 `acme`。如果指定的變體不存在，就會發生錯誤，錯誤訊息會列出該命名空間中的變體。要讓代理具備專長，通常是新增技能，而不是變體，詳見[技能或變體](../integration/04-tap-system.zh-tw.md#技能還是變體)。
 
 ```bash
 # Configured default tag
@@ -87,7 +87,7 @@ octomind
 octomind run developer
 ```
 
-名稱會優先選取已設定的本機角色，沒有的話才選取 tap 代理。完整的本機角色範例請參閱[角色](06-roles.zh-tw.md)，登錄庫的解析方式請參閱 [Tap 系統](../integration/04-tap-system.zh-tw.md)。
+名稱會優先選取已設定的本機角色，沒有的話才選取 tap 代理。完整的本機角色範例請參閱[角色](06-roles.zh-tw.md)，Octomind 如何查找名稱請參閱 [Tap 系統](../integration/04-tap-system.zh-tw.md)。
 
 ## 命名與接續工作階段
 
@@ -107,7 +107,7 @@ octomind run --resume-recent
 
 ## 以非互動方式執行
 
-加上 `--format` 之後，`octomind run` 會改由 stdin 驅動。需要純文字輸出時用 `plain`，需要事件串流時用 `jsonl`。由於位置引數是代理標籤，提示詞必須透過管線從 stdin 傳入：
+加上 `--format` 之後，`octomind run` 會從 stdin 讀取提示詞，而不是開啟工作階段提示列。需要純文字輸出時用 `plain`，需要事件串流時用 `jsonl`。由於位置引數是代理標籤，提示詞必須透過管線從 stdin 傳入：
 
 ```bash
 echo "Explain the authentication module" | \
@@ -121,7 +121,7 @@ echo "List TODO items" | \
 
 ## 常見問題
 
-**為什麼啟動時需要網路？** 解析 tap 時需要下載代理定義，也可能需要執行相依套件的安裝；模型請求同樣需要連到你選擇的供應商。如果在沒有圖形介面的機器上無法登入，請使用下面的指令：
+**為什麼啟動時需要網路？** Octomind 會從 tap 下載代理定義，也可能安裝它們的相依套件。模型請求同樣需要連到你的供應商。如果在沒有圖形介面的機器上無法登入，請使用下面的指令：
 
 ```bash
 octomind login --no-browser
@@ -136,6 +136,6 @@ printf '%s\n' 'Summarize this project.' | octomind run --format plain
 ## 另請參閱
 
 - [設定](03-configuration.zh-tw.md)：自訂模型、角色、工具和各種上限
-- [ai 供應商](04-providers.zh-tw.md)：選用 OctoHub，或設定供應商的憑證
+- [ai 供應商](04-providers.zh-tw.md)：選用 Octomind hub，或設定供應商的憑證
 - [工作階段](05-sessions.zh-tw.md)：管理互動式和持久保存的工作階段
-- [mcp 工具](07-mcp-tools.zh-tw.md)：了解有哪些工具可用
+- [mcp 工具](07-mcp-tools.zh-tw.md)：查看代理可以使用哪些工具

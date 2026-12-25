@@ -3,8 +3,8 @@
 Octomind 세션 활동을 JSONL로 소비하고, JSON Schema 형태의 모델 답을 기계 판독 형식으로 요청하는 가이드입니다. 스크립트와
 클라이언트용입니다.
 
-활동 스트림과 모델 답은 서로 별개의 출력입니다. `--format jsonl`은 세션 이벤트를 구조화하고, `--schema`는 모델 요청에
-JSON Schema를 첨부합니다. WebSocket과 ACP는 자체 프로토콜로 활동을 노출합니다.
+두 옵션은 하는 일이 다릅니다. `--format jsonl`은 세션이 하는 일을 JSON 이벤트로 출력하고, `--schema`는 모델에게 지정한
+JSON Schema 형태로 답해 달라고 요청합니다. WebSocket과 ACP는 자체 프로토콜로 활동을 노출합니다.
 
 ## JSONL 시작하기
 
@@ -41,8 +41,8 @@ echo "Summarize recent changes" | octomind run --format jsonl
 
 ## JSONL 스트림의 내용
 
-각 줄은 이벤트 종류를 알려 주는 `"type"` 필드가 있는 JSON 객체 하나입니다. WebSocket 서버가 내는 것과 같은
-`ServerMessage` 변형을 줄당 하나씩 직렬화합니다. 변형:
+각 줄은 이벤트 종류를 알려 주는 `"type"` 필드가 있는 JSON 객체 하나입니다. WebSocket 서버도 같은 이벤트를
+보냅니다. 종류는 다음과 같습니다.
 
 | `type` | 의미 | 주요 필드 |
 |--------|---------|-----------|
@@ -53,6 +53,7 @@ echo "Summarize recent changes" | octomind run --format jsonl
 | `cost` | 토큰/비용 회계 | `session_tokens`, `session_cost`, `input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_write_tokens`, `reasoning_tokens`, `session_id` |
 | `status` | 중요하지 않은 상태/정보(`data`에 명령 결과도 담음) | `message`, `session_id?`, `data?` |
 | `error` | 오류 메시지 | `message`, `request_id?` |
+| `retry` | 실패한 모델 호출을 곧 재시도함. 턴은 끝나지 않음 | `purpose`, `provider`, `model`, `attempt`, `max_retries`, `delay_ms`, `reason`, `message`, `session_id?` |
 | `mcp_notification` | MCP 서버에서 전달한 알림 | `server`, `method`, `params`, `tool_id?` |
 | `skill` | 스킬 수명 주기 이벤트(`activate` / `use` / `forget`) | `action`, `name`, `trigger?`, `session_id` |
 | `evolution` | 생성 동작 수명 주기 이벤트 | `action`, `id`, `name`, `kind`, `state`, `scope`, `session_id` |
@@ -111,8 +112,8 @@ printf '%s\n' 'List three follow-up tasks for a completed deployment' | octomind
 
 - 스키마는 도구 뒤 후속과 데몬 턴을 포함해 이 프로세스의 모델 요청 전체에 첨부됩니다. 활동 이벤트의 바깥 형태는 그대로이며,
   `assistant.content` 문자열에 모델의 답이 담깁니다.
-- 해석한 제공업체가 시작 시 `supports_structured_output(model)`을 보고해야 하며 아니면 실행이 실패합니다. 이 기능은
-  설치한 제공업체 라이브러리가 공급하며, 모든 경로의 강한 스키마 강제를 보장하지는 않습니다.
+- 모델의 제공업체가 구조화 출력 지원을 보고해야 하며 아니면 시작 시 실행이 실패합니다. 그 보고는 Octomind를 빌드할 때
+  사용한 제공업체 라이브러리에서 오며, 모든 경로가 스키마를 강제한다고 보장하지는 않습니다.
 - `--model`처럼 스키마는 **런타임 재정의**입니다. 세션에 저장하지 않으므로 재개할 때 다시 넘기십시오.
 - 파일은 JSON으로 파싱되고 루트가 객체여야 합니다. Octomind는 로드 시 전체 스키마를 컴파일하지 않습니다. 바로 쓰는 예는
   [`config-templates/todos.schema.json`](../../config-templates/todos.schema.json)에 있습니다.
@@ -137,11 +138,11 @@ printf '%s\n' 'List deployment follow-up tasks' | octomind run --format jsonl --
 printf '%s\n' 'List remaining tasks' | octomind run --name deployment --format jsonl --schema todos.schema.json
 ```
 
-소비하는 답은 호출 애플리케이션에서 스키마에 대해 검증하십시오. CLI 기능 확인과 JSON 파싱은 반환된 모든 답이 스키마를
-만족한다는 독립 보장이 아닙니다.
+답은 자신의 애플리케이션에서 스키마에 대해 검증하십시오. 시작 시 확인과 JSON 파싱은 모든 답이 스키마를 만족한다고
+보장하지 않습니다.
 
-압축은 별도 기능 확인 `enforces_response_schema(model)`을 사용합니다. 그 보장을 지원한다고 알리면 strict JSON 스키마를 보내고,
-아니면 로컬 구조 파싱이 있는 XML 프롬프트를 씁니다. 설정은 [컨텍스트 압축](08-compression.ko.md)을 참고하십시오.
+압축은 이를 따로 확인합니다. 제공업체가 해당 모델에 스키마를 강제한다고 알리면 압축은 strict JSON 스키마를 보내고,
+아니면 XML을 요청해 로컬에서 파싱합니다. 설정은 [컨텍스트 압축](08-compression.ko.md)을 참고하십시오.
 
 ## 양방향 클라이언트
 

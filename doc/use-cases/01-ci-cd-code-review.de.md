@@ -17,14 +17,14 @@ Die Ausgabe der Anmeldung zeigt die Datei mit dem Schlüssel. Das ausgelieferte 
 
 ## Das Ausgabeformat wählen
 
-Zwei Tatsachen prägen alles Folgende, also gleich vorweg:
+Diese zwei Dinge solltest du wissen, bevor du das Skript schreibst:
 
-1. **`--format plain` ist für Menschen, keine Daten.** Die Antwort des Assistant steht zwischen horizontalen Linien `─────` und wird standardmäßig als Markdown dargestellt; Terminal-Stile kommen dazu, wenn die Umgebung sie unterstützt. Das ist keine Eingabe für `jq`.
-2. **`--format jsonl` ist die maschinenlesbare Ausgabe.** Es gibt einen *Strom* typisierter JSON-Objekte aus, eines je Zeile — `assistant`, `cost` und (wenn vorhanden) `thinking`, `tool_use`, `tool_result`, `status`. Es ist KEIN einzelnes JSON-Objekt. Für die Antwort filterst du die `assistant`-Zeile(n) aus dem Strom.
+1. **`--format plain` ist zum Lesen für Menschen, nicht für Skripte.** Die Antwort des Assistant steht zwischen horizontalen Linien `─────` und wird standardmäßig als Markdown dargestellt; Terminal-Stile kommen dazu, wenn die Umgebung sie unterstützt. Das ist keine Eingabe für `jq`.
+2. **`--format jsonl` ist die Ausgabe, die dein Skript parsen kann.** Es gibt einen *Strom* typisierter JSON-Objekte aus, eines je Zeile — `assistant`, `cost` und (wenn vorhanden) `thinking`, `tool_use`, `tool_result`, `status`. Es ist KEIN einzelnes JSON-Objekt. Für die Antwort filterst du die `assistant`-Zeile(n) aus dem Strom.
 
 > **Strukturierte Ausgabe:** `octomind run --schema <PATH>` lädt ein JSON-Schema und verlangt, dass das aufgelöste Modell schemagebundene Ausgabe unterstützt. `--format jsonl` steuert weiter den Transport: die Modellantwort erscheint in `assistant`-Ereignissen im JSONL-Strom. Strikte Schema-Durchsetzung wird beim Anbieter angefordert.
 
-> **Zu Agenten:** die Befehle unten nutzen den Tap-Agenten `developer`. Er kommt über den eingebauten Standard-Tap `muvon/tap`, der sich beim ersten Gebrauch selbst klont und bei späteren Auflösungen Updates versucht. Siehe [Tap-System](../integration/04-tap-system.de.md).
+> **Zu Agenten:** die Befehle unten nutzen den Tap-Agenten `developer`. Er kommt über den eingebauten Standard-Tap `muvon/tap`, der beim ersten Gebrauch geklont und danach im Hintergrund aufgefrischt wird. Siehe [Tap-System](../integration/04-tap-system.de.md).
 
 ### Einfach: Review aus stdin
 

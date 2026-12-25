@@ -29,7 +29,7 @@ python3 --version
 octomind login
 ```
 
-範例中的兩個分支都使用 `octohub:auto`，所以只要登入就能開始。這樣比較的是兩種獨立的審查角度，並不保證背後是兩個不同的底層模型。之後你可以再為它們指定不同供應商的模型。
+範例中的兩個分支都使用 `octohub:auto`，所以只要登入就能開始。兩個分支可能跑在同一個底層模型上，所以你比較的是兩種審查角度。之後你可以再為它們指定不同供應商的模型。
 
 ## 步驟
 
@@ -147,7 +147,7 @@ octomind workflow compare.toml --dry-run
 
 ### 5. 執行並儲存三份答案
 
-請使用 `--format jsonl`，因為一般的工作流程執行不會在標準輸出產生任何結果事件。進度訊息會寫到標準錯誤；執行成功時，下面的檔案會收到各分支完成的答案、評審的答案，以及最後的費用事件。
+請使用 `--format jsonl`，因為沒有它，工作流程不會在標準輸出寫任何東西。進度訊息會寫到標準錯誤；執行成功時，下面的檔案會收到各分支完成的答案、評審的答案，以及最後的費用事件。
 
 ```bash
 octomind workflow compare.toml --format jsonl < proposal.txt > comparison.jsonl

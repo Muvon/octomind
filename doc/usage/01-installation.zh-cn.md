@@ -1,6 +1,6 @@
 # 安装 Octomind：开源 AI 编程智能体 CLI
 
-安装面向终端的开源 AI 编程智能体 Octomind，登录默认的 OctoHub 网关，并设置 shell 补全。
+安装面向终端的开源 AI 编程智能体 Octomind，登录 Octomind hub（默认的模型服务），并设置 shell 补全。
 
 ## 开始使用
 
@@ -28,7 +28,7 @@ Windows 版本需要 Microsoft Visual C++ Redistributable，大多数系统已�
 octomind login
 ```
 
-该命令会显示一个批准代码，在浏览器中打开批准页面，然后等待你确认。如果浏览器无法打开，它会改为打印 URL。登录完成后，`OCTOHUB_API_KEY` 会保存到 `<data-dir>/config/.env`，因此通过该网关访问模型时不需要另外的凭据。
+该命令会显示一个批准代码，在浏览器中打开批准页面，然后等待你确认。如果浏览器无法打开，它会改为打印 URL。登录完成后，`OCTOHUB_API_KEY` 会保存到 `<data-dir>/config/.env`，因此通过 hub 使用模型时不需要另外的凭据。
 
 ### 3. 启动 Octomind
 
@@ -36,7 +36,7 @@ octomind login
 octomind
 ```
 
-不带子命令运行 `octomind`，启动的是与 `octomind run` 相同的交互式会话。默认配置中，主模型和压缩模型都使用 `octohub:auto`。
+不带子命令运行 `octomind`，启动的是与 `octomind run` 相同的交互式会话。默认情况下，会话本身和压缩（缩短很长的对话）都使用 `octohub:auto`。
 如果还没有配置文件，并且 stdin 和 stdout 都是终端，启动时会先打开模型设置界面，然后再创建配置。你可以选择 hub、使用自己的提供商，或者跳过以保留默认值。以后想重新设置，可以运行 `octomind configure`；见 [CLI 参考](../reference/01-cli-reference.zh-cn.md#octomind-configure)。非交互运行不会提示，而是直接创建默认配置。
 新配置还会列出 Besydr 插件，octomind 会在首次使用时下载它，并且从不自行更新它；见 [Besydr 插件](14-supervisor.zh-cn.md)。
 

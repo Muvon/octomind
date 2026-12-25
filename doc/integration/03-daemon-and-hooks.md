@@ -19,7 +19,7 @@ octomind run --name ci-watcher --daemon --format jsonl
 | `--hook <NAME>` | Activate a configured webhook listener. Repeatable. |
 
 `--daemon` takes effect in the non-interactive loop. A session is non-interactive when you pass any `--format` value or
-when stdin is not a TTY (`is_interactive_session = format.is_none() && stdin.is_terminal()`). From a terminal,
+when stdin is not a TTY. From a terminal,
 therefore, pass `--format plain` or `--format jsonl`; with piped stdin, `--format` is optional.
 
 For a pipeline, service, or background shell job, provide a non-empty initial prompt. The process reads stdin to EOF
@@ -41,9 +41,10 @@ kill -TERM "$ci_watcher_pid"
 On Unix, SIGTERM cleans up MCP servers and exits with status 130. This is process termination, not a request to finish
 the current AI turn; it can leave an IPC file for cleanup at the next bind.
 
-Without `--daemon`, a non-interactive run still waits for pending schedules, monitors, agents, detached shell jobs, and
-tap runs; it exits once that work is exhausted. Normal model-call failures are reported and the daemon keeps listening,
-though startup or other propagated errors can still terminate the process.
+Without `--daemon`, a non-interactive run still waits for pending schedules, monitors that have a timeout, detached
+shell jobs, and tap runs, and exits once they are done. It does not wait for a persistent monitor. With `--daemon`, a
+failed model call is reported and the daemon keeps listening, though startup errors and some others still end the
+process.
 
 ### Other long-lived background sessions
 
@@ -56,7 +57,7 @@ run persistent sessions. But they reach you differently:
 - **`octomind acp`** — the Agent Client Protocol bridge. The ACP client drives the session over stdio; `octomind acp`
   has no `--hook` flag and exposes no `octomind send` socket.
 
-All entry points share the same internal inbox abstraction, but only `octomind run` binds the external `octomind send`
+All entry points use the same internal message queue, but only `octomind run` binds the external `octomind send`
 and `--hook` webhook listeners described below.
 
 On Unix, confirm the running process is Octomind 0.80.2 or later; older versions may terminate on SIGHUP.
@@ -76,10 +77,9 @@ octomind send --name ci-watcher "Check the build status"
 echo "Check the build status" | octomind send --name ci-watcher
 ```
 
-A successful send acknowledges enqueueing, not AI completion; read the daemon output for the response. The listener
-replies on the wire with `ok\n` on success or `error: ...\n` on failure; the `send` command surfaces a non-zero exit
-when it gets an error. If no session by that name is running, `send` fails immediately. The endpoint in the error
-depends on your runtime directory and user ID:
+A successful send means the message is queued, not that the AI has answered; read the daemon output for the response.
+The listener replies with `ok\n` on success or `error: ...\n` on failure, and `send` exits non-zero on an error. If no session by
+that name is running, `send` fails immediately. The endpoint in the error depends on your runtime directory and user ID:
 
 ```text
 no running session named 'ci-watcher' (socket not found at "/tmp/octomind-1000/ci-watcher.sock")
@@ -103,7 +103,8 @@ on next bind). The injected message is trimmed; an empty message is rejected wit
 
 ## Webhook Hooks
 
-HTTP webhook listeners that pipe payloads through scripts and inject output into the session.
+A hook is an HTTP listener. It passes each request body to your script and adds the script's output to the session as a
+message.
 
 ### Configuration
 
@@ -196,6 +197,7 @@ External senders (GitHub, Slack, etc.) can interpret these status codes:
 | `200 ok` | Script succeeded; trimmed stdout injected into the session |
 | `204` | Script succeeded but produced empty output; nothing injected |
 | `400` | Failed to read the request body |
+| `413` | Request body larger than 10 MiB (script not run) |
 | `405` | Non-POST request rejected (script not run) |
 | `500` | Script failed to spawn, hit an I/O error, or exited non-zero |
 | `504` | Script exceeded `timeout` seconds and was killed |
@@ -232,12 +234,12 @@ Expect HTTP `200` with `ok`, followed by an injected turn in the daemon output. 
 `HOOK_HEADER_X_GITHUB_EVENT`, the path as `HOOK_PATH=/push`, and the query as `HOOK_QUERY=source=local`. All paths
 accept POST; there is no configured route filter. The listener does not validate webhook signatures or provide
 TLS/authentication. This local example performs no signature validation; add that in your script or proxy before
-accepting remote events. Hook `200` acknowledges enqueueing, not completion of the AI's work.
+accepting remote events. A hook `200` means the message is queued, not that the AI has finished.
 
 ## Unified Inbox
 
-All injected messages flow through a unified inbox system. Each session has its own isolated queue with async
-notification support.
+Every injected message goes into the inbox, a queue that each session has for itself. A new message wakes an idle
+session.
 
 **Message sources:**
 
@@ -254,10 +256,10 @@ notification support.
 
 - **GuardValidator** — output from a guardrail end-of-turn `[[validator]]` (see [Guardrails](../usage/18-guardrails.md))
 
-At turn boundaries, the queue drains from the front. Consecutive system-managed results can be batched into one AI turn;
-human-shaped injections (`send` and webhooks) each own a separate turn. During an active turn, the runtime can consume a
-system result from later in the queue while leaving new user tasks pending. Repeated pending output from the same
-monitor is coalesced and bounded, so this is not a strict one-event/one-turn FIFO contract.
+Between turns, Octomind takes messages from the front of the queue. Results from background work that follow each other
+can share one AI turn; each `send` or webhook message gets a turn of its own. During a turn, Octomind can pick up a
+background result from further back in the queue and leave your new messages waiting. Pending output from the same
+monitor is merged and capped in size. So do not count on one event per turn or on strict arrival order.
 
 ## Common questions
 

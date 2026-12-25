@@ -111,7 +111,7 @@ impl Engine {
 		let (requests, mut asked) = mpsc::unbounded_channel();
 		let (sender, events) = mpsc::unbounded_channel();
 		let arrived = Arc::new(Notify::new());
-		let reports = Events {
+		let event_sender = EventSender {
 			sender,
 			arrived: Arc::clone(&arrived),
 		};
@@ -119,8 +119,8 @@ impl Engine {
 		let task = programs.running.spawn({
 			let closing = closing.clone();
 			async move {
-				let ended = self.run(&launch, &mut asked, &reports, &closing).await;
-				reports.send(Event::Closed(ended.err()));
+				let ended = self.run(&launch, &mut asked, &event_sender, &closing).await;
+				event_sender.send(Event::Closed(ended.err()));
 			}
 		});
 		Running {
@@ -137,16 +137,16 @@ impl Engine {
 		&self,
 		launch: &Launch,
 		requests: &mut mpsc::UnboundedReceiver<Request>,
-		events: &Events,
+		events: &EventSender,
 		closing: &CancellationToken,
 	) -> Result<(), Failure> {
 		let path = which::which(self.programs[0]).map_err(|_| self.unavailable())?;
 		let mut command = tokio::process::Command::new(path);
 		command.current_dir(&launch.cwd);
-		// A file the program reads while it runs; removed with this value.
-		let _file = match &self.driver {
-			Driver::Claude => claude::prepare(&mut command, launch).map(Some),
-			Driver::Acp(dialect) => dialect.prepare(&mut command, launch),
+		// Files the program reads while it runs; removed with this value.
+		let _files = match &self.driver {
+			Driver::Claude => claude::prepare(&mut command, launch),
+			Driver::Acp(dialect) => dialect.prepare(&mut command, launch).map(Vec::from_iter),
 		}
 		.map_err(|error| Failure::failed(format!("{} could not be started: {error:#}", self.name)))?;
 		let (program, stdin, stdout) = process::Program::spawn(self.name, command)
@@ -190,9 +190,9 @@ pub(crate) struct Launch {
 	pub cwd: PathBuf,
 	/// Added to the program's own instructions, never in place of them.
 	pub instructions: String,
-	pub tools: tools::Endpoint,
+	pub tools: tools::PipeCommand,
 	/// The program's own id of the conversation to continue; `None` opens a new one.
-	pub conversation: Option<String>,
+	pub conversation_id: Option<String>,
 	/// `None` leaves the choice to the program.
 	pub model: Option<String>,
 	pub effort: Option<String>,
@@ -265,6 +265,8 @@ pub(crate) enum StepStatus {
 	/// Its arguments are not all known yet.
 	Pending,
 	Running,
+	/// The turn is over, and the step goes on.
+	OutlivesTurn,
 	Done,
 	Failed,
 }
@@ -282,7 +284,7 @@ pub(crate) struct Question {
 pub(crate) struct Background {
 	pub running: bool,
 	/// The program will start a turn of its own when the work ends.
-	pub reports: bool,
+	pub will_start_turn: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -348,7 +350,7 @@ pub(crate) struct Failure {
 }
 
 impl Failure {
-	fn failed(words: String) -> Self {
+	pub fn failed(words: String) -> Self {
 		Self {
 			kind: FailureKind::Failed,
 			words,
@@ -371,12 +373,12 @@ impl From<Failure> for Ended {
 
 /// A driver's end of the event channel.
 #[derive(Clone)]
-struct Events {
+struct EventSender {
 	sender: mpsc::UnboundedSender<Event>,
 	arrived: Arc<Notify>,
 }
 
-impl Events {
+impl EventSender {
 	fn send(&self, event: Event) {
 		// A refused send means the conversation was closed: nobody is left to tell.
 		if self.sender.send(event).is_ok() {

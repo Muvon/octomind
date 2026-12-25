@@ -22,7 +22,7 @@ Octomind自体を拡張する場合に、ツールの定義とルーティング
 
 | サーバー | 場所 | ツール |
 |--------|----------|-------|
-| `core` | `src/mcp/core/` | attentionかattentionのガバナンスが有効な場合の`recall` |
+| `core` | `src/mcp/core/` | attentionかattentionのガバナンスが有効な場合の`recall`。委任されたセッションでは`context` |
 | `orchestration` | `src/mcp/orchestration/` | `tap`、`schedule`、`monitor` |
 | `runtime` | `src/mcp/runtime/` | `mcp`、`skill`、`capability` |
 
@@ -83,11 +83,11 @@ pub fn get_all_functions() -> Vec<McpFunction> {
 pub mod text_metrics;
 ```
 
-**(b)** ツールがシステムプロンプトに出るように、`server_functions_for`に一覧の分岐を追加します。状態のないサーバーは、キャッシュ補助`get_filtered_server_functions`を使います：
+**(b)** ツールがモデルに提示されるように、`server_functions_for`に一覧の分岐を追加します。状態のないサーバーは、キャッシュ補助`get_filtered_server_functions`を使います：
 
 ```rust
 "text_metrics" => {
-    get_filtered_server_functions("text_metrics", server.tools(), text_metrics::get_all_functions)
+    get_filtered_server_functions("text_metrics", &allowed, text_metrics::get_all_functions)
 }
 ```
 
@@ -187,7 +187,7 @@ tools = []
 auto_bind = ["developer"]
 ```
 
-`tools = []`は、このサーバーの**すべての**ツールを公開することを意味します。空でない配列は、正確な名前か末尾`*`の接頭辞パターンで絞ります(`is_tool_allowed_by_patterns`)。例：`tools = ["text_*"]`。外部サーバーでは、実行時のオーバーレイ(`action = "enable"`の`capability`ツール)が、静的フィルターが隠すツールをさらに解放できます。
+`tools = []`は、このサーバーの**すべての**ツールを公開することを意味します。空でない配列は、正確な名前か末尾`*`の接頭辞パターンで絞ります(`is_tool_allowed_by_patterns`)。例：`tools = ["text_*"]`。実行時に機能を有効にする(`action = "enable"`の`capability`ツール)と、このフィルターが隠すツールを解放できます。
 
 または、ロールの`server_refs`と`allowed_tools`でサーバーをバインドします。設定ディレクトリの隣の`roles.toml`にこの新しいロールを追加します：
 
@@ -413,6 +413,7 @@ crate::mcp::initialize_servers_for_role_with_callback(config, Some(&callback)).a
 | `git` | `workdir`自体がgitリポジトリのルートか(親のリポジトリではない) |
 | `shell` | 今このサーバーの`shell`ツールをセッションが呼べるか(boolean)。このサーバーのロールのツールフィルターが`shell`を外すと`false`。コマンドを実行する機能(octofsの編集ツールの`check`パラメーターなど)は`true`のときだけ提供する。古い接続は接続時の値を送る |
 | `context_epoch` | セッションのモデルコンテキストの世代(符号なし整数、新しい接続のみ)。モデルが提供されたツール結果を失うたびに変わる：圧縮、その場の切り詰め、`/run`の履歴の書き換え、キャンセルで捨てた結果、セッションの(再)初期化。値は繰り返さない |
+| `script` | コードモードのスクリプトが行ったツール呼び出しでは`true`(新しい接続のみ)。モデルに見えるのはスクリプトが出力した内容だけなので、その結果をモデルが見たものとして扱わない |
 
 サーバー作者向けのルール：
 
@@ -434,7 +435,7 @@ Octobrain(`path_to_scope(workdir)`の記憶の範囲、セッションのリポ�
 - **Streamable HTTPの古いサーバー**は呼び出しの応答ストリームで送り、rmcpがその呼び出しのリクエストIDを付けます(`InboundStreamOrigin::OutboundRequest`)。
 - **stdioの古いサーバー**は関連付けを持たないので(SEP-2260はワイヤー項目を定義しない)、そのサーバーの実行中の呼び出しがすべて1つのセッションのときだけ届け、そうでなければ断ります。
 
-`with_non_interactive`内の呼び出し(サブエージェント、切り離しMCPタスク)には尋ねません。質問が開いている間、呼び出しの`awaiting_user`カウンターがアイドルの締め切りと絶対上限を保ち、ラウンドが終わると`ended`トークンが、サーバーがキャンセルしなくても質問を撤回します。機能は同じルールに従います。リクエストごとの機能は呼び出し元のセッションに回答者がいるときだけ`elicitation`を提示し、共有接続全体を代表する古いハンドシェイクはプロセスが`accept_elicitations`を呼ぶ場合(対話CLI、`octomind server`、`octomind acp`)に提示します。古いサーバーにはプロトコル2025-11-25を提示します。
+`with_non_interactive`内の呼び出し(切り離されたMCPタスク)は、誰にも尋ねません。質問が開いている間、呼び出しの`awaiting_user`カウンターがアイドルの締め切りと絶対上限を保ち、ラウンドが終わると`ended`トークンが、サーバーがキャンセルしなくても質問を撤回します。機能は同じルールに従います。リクエストごとの機能は呼び出し元のセッションに回答者がいるときだけ`elicitation`を提示し、共有接続全体を代表する古いハンドシェイクはプロセスが`accept_elicitations`を呼ぶ場合(対話CLI、`octomind server`、`octomind acp`)に提示します。古いサーバーにはプロトコル2025-11-25を提示します。
 
 ## 関連項目
 

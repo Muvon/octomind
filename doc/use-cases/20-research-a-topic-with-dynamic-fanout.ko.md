@@ -10,7 +10,7 @@
 
 ## 설정할 것
 
-- 계획자가 만든 태그 목록에 따라 실행되는 [동적 워크플로 fan-out](../usage/09-workflows.ko.md).
+- [동적 워크플로 fan-out](../usage/09-workflows.ko.md): 계획자의 태그 목록 항목마다 분기 하나를 만듭니다.
 - 공급 근거와 추론을 구분하는 [로컬 역할](../usage/06-roles.ko.md).
 - 재사용 연구 패킷을 쓰는 [stdin 기반 실행](../reference/01-cli-reference.ko.md).
 - 계획, 발견, 종합을 담은 [JSONL 결과](../usage/11-structured-output.ko.md).
@@ -180,7 +180,7 @@ octomind workflow research.toml --dry-run
 
 ### 5. 연구 패킷을 stdin으로 실행
 
-오케스트레이터는 stdin의 앞뒤 공백을 제거하고 빈 패킷을 거부합니다. 진행은 stderr에 나타나고 JSONL은 파일로 갑니다. 예산은 완료 작업 후 확인하며,
+Octomind는 stdin의 앞뒤 공백을 제거하고 빈 패킷을 거부합니다. 진행은 stderr에 나타나고 JSONL은 파일로 갑니다. 예산은 완료 작업 후 확인하며,
 이미 실행 중인 연구 분기를 정확한 금액에서 멈출 수 없습니다.
 
 ```bash

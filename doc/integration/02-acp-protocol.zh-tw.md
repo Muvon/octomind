@@ -2,6 +2,9 @@
 
 Agent Client Protocol（ACP，代理用戶端通訊協定）讓 Octomind 以透過標準輸入輸出溝通的 JSON-RPC 子代理方式執行，用於編輯器整合和代理之間的委派。
 
+在本頁中，Octomind 是由另一個程式執行的代理。反過來的方向，也就是由 Octomind 為你的應用程式執行 Claude Code、Codex 等程式，
+請參閱[外部引擎](06-outside-engines.zh-tw.md)。
+
 ACP 提供下列功能：
 
 - 透過標準輸入輸出的 JSON-RPC 通訊
@@ -25,7 +28,8 @@ octomind acp --name editor-session
 | `--resume`、`-r` | 在 `new_session` 時依名稱續接特定工作階段 |
 | `--resume-recent` | 在 `new_session` 時續接目前目錄最近一次的工作階段 |
 | `--model`、`-m` | 覆寫所有工作階段的模型 |
-| `--sandbox` | 把檔案系統寫入限制在目前目錄 |
+| `--effort` | 覆寫所有工作階段的推理強度：`none`、`low`、`medium`、`high`、`xhigh` 或 `max` |
+| `--sandbox` | 把檔案系統寫入限制在目前工作目錄，以及 `~/.local/share`、`~/.npm` 和暫存資料夾等少數其他路徑 |
 
 代理從標準輸入讀取 JSON-RPC 訊息，並把回應寫到標準輸出。初始化完成的 ACP 執行環境會把診斷訊息送到資料目錄下的檔案：
 
@@ -43,7 +47,7 @@ RUST_LOG=debug octomind acp --name editor-session 2>acp-startup.log
 
 在 Unix 上，請先確認執行中的行程是 Octomind 0.80.2 或更新版本；舊版本收到 SIGHUP 可能會直接結束。然後在儲存設定之後，對 ACP 行程送出 `kill -HUP <pid>`。標準輸入輸出連線保持開啟，進行中的工作會繼續。新工作階段和下一個回合會使用已接受的變更。既有工作階段在套用[重新載入](../usage/03-configuration.zh-tw.md#重新載入執行中的行程unix)時會收到一則代理思考更新；被拒絕的重新載入請查看 ACP 記錄。
 
-> ACP 輸出重複使用和 WebSocket 伺服器相同的內部 `ServerMessage` 流程，`ToolCall`／`ToolCallUpdate` 的轉換對應 WebSocket 的訊息類型。共用的訊息結構請參閱 [WebSocket 伺服器](01-websocket-server.zh-tw.md)。
+> WebSocket 伺服器和 ACP 代理都從同一組內部事件出發，所以工具呼叫帶的資訊相同。ACP 以 `session/update` 通知送出它們。事件內容請參閱 [WebSocket 伺服器](01-websocket-server.zh-tw.md)。
 
 舉例來說，續接某個具名工作階段並覆寫它的模型：
 
@@ -65,7 +69,7 @@ octomind acp --resume-recent --sandbox
 
 - **傳輸方式**：接受 `Stdio` 和 `HTTP` 伺服器（逾時固定寫死為 30 秒，每個伺服器的工具篩選是空的；角色的工具篩選仍然適用）。`SSE` 和未知的傳輸方式會默默略過，只留下一行記錄。
 
-- **設定快照**：注入不會改動基本設定。MCP 行程和工具註冊仍在代理行程內共用，這並不是獨立的憑證或行程邊界。
+- **以工作階段為範圍**：注入不會改動你的設定檔或基本設定。MCP 行程和工具登錄表仍在代理行程內共用，所以這樣並不會隔開憑證或行程。
 
 - **依名稱去重**：名稱已經存在的伺服器不會重複加入。
 - **被忽略的欄位**：注入的 Stdio `env` 和 HTTP `headers` 不會複製到 Octomind 的伺服器設定裡。請改在代理的環境或已設定的 MCP 伺服器中安排憑證。
@@ -273,7 +277,7 @@ ACP 工作階段會自動啟動一個背景任務，監控排程以及工作階�
 
 提示詞路徑也會在新的使用者提示詞之前，把佇列中的收件匣工作以帶來源標籤的使用者區塊呈現出來。
 
-監控器是事件驅動而不是輪詢：每一輪迴圈先把到期或閒置的排程項目送進收件匣，然後用 `tokio::select!` 等待下一個排程計時器（`next_schedule_sleep`）或收件匣通知。工作階段銷毀時它就結束。
+監控器不做輪詢。它會把到期和閒置的排程項目排入佇列，然後等待下一個排程計時器或新的收件匣訊息。工作階段銷毀時它就結束。
 
 ## MCP 詢問（elicitation）
 
@@ -283,7 +287,7 @@ ACP 工作階段會自動啟動一個背景任務，監控排程以及工作階�
 
 除了以提示詞送出的斜線指令之外，宿主也可以透過 ACP 擴充方法 `octomind/command`，以程式方式呼叫工作階段指令。
 
-> ACP 函式庫在路由前會去掉方法名稱開頭的 `_`，因此代理比對的是不帶底線前綴的方法名稱。
+> 開頭的 `_` 是傳輸層上方法名稱的一部分。代理比對的是 `_octomind/command`。
 
 在傳輸層上，方法名稱要加開頭的底線，指令要加開頭的斜線（和 WebSocket 指令不同）：
 
@@ -319,10 +323,10 @@ ACP 工作階段會自動啟動一個背景任務，監控排程以及工作階�
 |----------------|----------|
 | 已處理 | `success: true`、`output: null`、`error: null` |
 | 已處理且有輸出 | `success: true`、`output` = 指令的 JSON |
-| 離開 | `success: true`、`output` = `{ "action": "exit" }` |
+| 離開，或 `/new` 之類的工作階段切換 | `success: true`、`output` = `{ "action": "exit" }` |
 | 視為使用者輸入（未知指令） | `success: false`、`error` = `"Unknown command: <command>"` |
 
-透過擴充方法執行的 `/done` 只做壓縮：後面的 `args` 不會變成接續的提示詞。如果希望後面的指示也被處理，請在 `session/prompt` 中使用 `/done`。依賴工作階段脈絡的指令（例如 `/status`）也應該用 `session/prompt`，因為擴充分派器不會建立那些處理程式需要的任務區域工作階段脈絡。
+透過擴充方法執行的 `/done` 只做壓縮：它會忽略後面的 `args`。如果希望後面的指示也被處理，請在 `session/prompt` 中送出 `/done`。其他工作階段指令（例如 `/status`）兩種管道都能用：
 
 ```json
 {"jsonrpc":"2.0","id":10,"method":"session/prompt","params":{"sessionId":"editor-session","prompt":[{"type":"text","text":"/status agents"}]}}
@@ -330,7 +334,7 @@ ACP 工作階段會自動啟動一個背景任務，監控排程以及工作階�
 
 ## 取消
 
-`session/cancel` 通知會對目標工作階段觸發 `SessionCancellation::shutdown()`，通知進行中的操作停止。進行中且成功的 API 呼叫接著會回傳 `StopReason::Cancelled`，而不是 `StopReason::EndTurn`。因為代理在 `LocalSet` 裡以單執行緒執行，取消只會在提示詞下一個 await 點生效。
+`session/cancel` 通知會要求目標工作階段停止進行中的操作。等待中的提示詞接著會回傳 `StopReason::Cancelled`，而不是 `StopReason::EndTurn`。代理只有一個執行緒，所以要等到執行中的操作下一次進入等待（例如等網路回應）時，停止才會生效。
 
 在提示詞執行中送出取消時，不要帶 JSON-RPC 請求 ID：
 
@@ -344,7 +348,7 @@ ACP 工作階段會自動啟動一個背景任務，監控排程以及工作階�
 
 | 症狀 | 要檢查什麼 |
 |---------|---------------|
-| 指令出現在編輯器裡卻失敗 | 公告的 `session`、`workflow` 和 `agents` 項目沒有處理程式。 |
+| 指令出現在編輯器裡，但在那裡沒有任何作用 | `/clear` 和 `/copy` 作用在代理所在的機器上。`/new` 只回報離開請求。 |
 | 宿主在 `/exit` 之後一直等待 | `/exit` 只是回報意圖；要結束 ACP，請關閉子行程的標準輸入。 |
 | Webhook 收不到任何請求 | ACP 沒有 `--hook` 旗標，也不會啟動 HTTP 監聽器；請使用 run 常駐程式。 |
 | 找不到擴充方法 | 在傳輸層送出 `_octomind/command`，以及 `/info` 或其他帶斜線前綴的指令。 |
@@ -379,12 +383,14 @@ ACP 工作階段會自動啟動一個背景任務，監控排程以及工作階�
 | `done` | — | 強制壓縮對話脈絡；如果有能從工作階段學習的外掛，同時在背景啟動經驗萃取 |
 | `info` | — | 顯示本工作階段的 token 和費用明細 |
 | `clear` | — | 清除畫面 |
-| `copy` | — | 把上一則回覆複製到剪貼簿 |
+| `copy` | `[last\|assistant\|user\|all]` | 把上一則回覆複製到剪貼簿 |
 | `context` | `[all\|assistant\|user\|tool\|large]` | 顯示工作階段脈絡 |
 | `list` | `[page]` | 列出所有可用的工作階段 |
-| `session` | `[session_name]` | 為了用戶端相容性而公告，但工作階段指令分派器沒有實作 |
-| `run` | `<command_name>` | 執行一個指令 |
-| `workflow` | `<workflow_name> [input]` | 為了用戶端相容性而公告，但沒有實作；請改用 `octomind workflow <name-or-file>` 執行工作流程 |
+| `new` | `[title]` | 只回報離開請求；要建立工作階段請用 `session/new` |
+| `rename` | `[title]` | 設定工作階段的顯示標題（不給標題則清除） |
+| `reply` | `[N\|words]` | 把先前的某則回覆以引用文字傳回 |
+| `run` | `<command_name>` | 執行指令層 |
+| `workflow` | `<workflow_name> [input]` | 列出 tap 工作流程，或執行其中一個 |
 | `mcp` | `[info\|list\|full\|health\|dump\|validate]` | 管理 MCP 伺服器 |
 | `plan` | — | 顯示目前的計畫 |
 | `prompt` | `[template_name]` | 管理提示詞範本 |
@@ -393,9 +399,11 @@ ACP 工作階段會自動啟動一個背景任務，監控排程以及工作階�
 | `loglevel` | `[none\|info\|debug]` | 設定記錄層級 |
 | `report` | `[day\|week\|month] [here]` | 產生本工作階段的詳細用量報告；`day`、`week`、`month` 依日期和專案涵蓋互動式 CLI 工作階段，`here` 只看目前專案 |
 | `skill` | `[name\|pattern\|page]` | 列出、篩選或切換技能 |
-| `effort` | `[low\|medium\|high]` | 查看或變更推理強度 |
+| `effort` | `[none\|low\|medium\|high\|xhigh\|max]` | 查看或變更推理強度 |
 | `schedule` | `[list\|add\|remove\|edit] [<id>] [when=...] [message=...] [every=...]` | 排定未來某個時間注入一則訊息 |
-| `agents` | `[session]` | 有公告但共用分派不支援；非同步工作請用 `/status` 查看 |
+| `status` | `[agents\|monitors\|jobs]` | 顯示使用中的代理、MCP 工作和指令監控器 |
+| `share` | — | 上傳工作階段並印出可分享的網址 |
+| `analyze` | — | 印出工作階段的網頁檢視器網址；該網址只在代理所在的機器上有效 |
 | `usage` | — | 顯示已登入 Octomind 帳號的花費和配額 |
 | `login` | — | 啟動 Octomind 帳號登入流程 |
 | `exit` | — | 回報要求離開；子行程的關閉仍由宿主掌管 |
@@ -408,7 +416,7 @@ ACP 工作階段會自動啟動一個背景任務，監控排程以及工作階�
 {"jsonrpc":"2.0","id":5,"method":"session/prompt","params":{"sessionId":"editor-session","prompt":[{"type":"text","text":"/mcp list"}]}}
 ```
 
-參數範例請參閱[工作階段指令](../reference/02-session-commands.zh-tw.md)。公告清單並不保證能分派成功：`session`、`workflow` 和 `agents` 不支援。`/done` 會壓縮，當外掛提供時可能啟動經驗萃取；雖然公告說明如此，這個處理程式並不會自動提交（commit）。遠端的 `clear`／`copy` 指令在代理主機上執行，不會清除你的編輯器，也不會複製到它的剪貼簿。未公告的 `/reply` 以 JSON 文字回傳引用的回覆，它無法填入編輯器的輸入欄。
+參數範例請參閱[工作階段指令](../reference/02-session-commands.zh-tw.md)。外掛可以把自己的指令加進清單。`/done` 會壓縮對話，能從工作階段學習的外掛還會一併啟動經驗萃取。`clear` 和 `copy` 在代理所在的機器上執行：不會清除你的編輯器，也不會複製到它的剪貼簿。`/reply` 以 JSON 文字回傳引用的回覆，它無法填入編輯器的輸入欄。
 
 ## 傳給下游 MCP 伺服器的工作階段脈絡
 

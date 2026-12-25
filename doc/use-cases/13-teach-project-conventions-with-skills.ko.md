@@ -12,7 +12,8 @@
 
 - 세션 시작에 로드하는 [프로젝트 `AGENTS.md` 지시](../usage/03-configuration.ko.md).
 - [콘텐츠 활성화 규칙이 있는 네임스페이스 소유 스킬](../usage/15-skills.ko.md).
-- 스킬과 실행 검증기를 담은 [로컬 tap](../integration/04-tap-system.ko.md).
+- 스킬과 검증기(결과를 확인하는 스크립트)를 담은 [로컬 tap](../integration/04-tap-system.ko.md)(Octomind가 로드하는 에이전트와
+  스킬 폴더).
 - [`/skill` 확인과 전환](../reference/02-session-commands.ko.md).
 - 파일 읽기와 명령 실행용으로 명시적으로 설정한 [MCP 서버](../usage/07-mcp-tools.ko.md).
 
@@ -140,8 +141,8 @@ test -s project-tap/agents/conventions/skills/customer-domain/SKILL.md
 아래 명령으로 스크립트를 저장합니다. 스킬 검증기는 첫 인수로 `assistant`를, stdin으로 최종 assistant 텍스트를 받습니다.
 이 검증기는 그 텍스트를 소비한 뒤 실제 프로젝트를 확인합니다.
 
-0이 아닌 종료와 비어 있지 않은 stderr는 수정 피드백을 만듭니다. 성공하면 0을 반환하고 스킬의 실패 카운터를 초기화합니다. 저장된
-`skill-validation.json`으로 실제로 어느 확인이 실행됐는지 관찰합니다.
+0이 아닌 코드로 종료하면서 stderr(비어 있으면 stdout)에 오류를 출력하면, Octomind는 그 텍스트를 에이전트에게 돌려보내
+고치게 합니다. exit 0은 스킬의 실패 카운터를 초기화합니다. 어느 확인이 실행됐는지는 `skill-validation.json`에서 볼 수 있습니다.
 
 ```bash
 cat > project-tap/agents/conventions/skills/customer-domain/validate <<'EOF'
@@ -199,8 +200,8 @@ timeout_seconds = 300
 tools = []
 ```
 
-스킬 디렉터리를 로컬 tap으로 등록합니다. `tutorial/conventions`는 여기서 만드는 로컬 등록입니다. 검증기 러너는 현재 tap을
-검색하므로, 같은 검증기를 `.agents/skills`에만 두면 실행되지 않습니다.
+`project-tap`을 `tutorial/conventions`라는 이름의 로컬 tap으로 등록합니다. Octomind는 현재 tap에 있는 스킬의 검증기만
+실행합니다. 같은 스크립트를 `.agents/skills`에 두면 실행되지 않습니다.
 
 ```bash
 octomind tap tutorial/conventions ./project-tap
@@ -210,8 +211,8 @@ octomind run conventions
 
 ### 6. 자동 활성화 확인 후 수정
 
-요청을 메시지 하나로 보냅니다. 공백 아닌 문자가 8자를 넘고 `customer` 키워드가 있어 의도 게이트를 통과하고 스킬 규칙과
-일치할 수 있습니다. 활성 스킬 본문이 모델 컨텍스트에 더해집니다.
+요청을 메시지 하나로 보냅니다. 자동 활성화에는 공백 아닌 문자가 8자 이상 필요하고, 이 규칙에는 `customer`라는 단어가
+필요합니다. 스킬이 활성화되면 해당 지침이 모델 컨텍스트에 더해집니다.
 
 응답 후 `/skill`에 `customer-domain`이 active로 보여야 합니다. 규칙 확인 도구 출력을 찾은 뒤, "작동 확인" 아래의 저장
 검증기 결과를 확인하십시오.
@@ -263,7 +264,7 @@ python3 -c 'import json; r=json.load(open("skill-validation.json")); print(r["ex
 ## 문제 해결
 
 **스킬이 나열되지만 활성화되지 않습니다.** 소유 디렉터리, 규칙, 디렉터리/frontmatter 이름 일치를 확인하고 스킬 추가 후 다시
-시작하십시오. "ok" 같은 짧은 응답은 자동 활성화의 의도 게이트를 통과하지 못합니다.
+시작하십시오. 자동 활성화는 "ok"처럼 공백 아닌 문자가 8자보다 적은 메시지를 건너뜁니다.
 
 **검증기가 실행되지 않습니다.** `validate`를 등록한 tap 안에 두고 `auto_validation`을 켜고 스크립트를 실행 가능하게
 하십시오. `/loglevel debug`는 생성·시간 초과 오류를 보여 줍니다. 그 오류 자체는 수정 피드백을 만들지 않습니다.

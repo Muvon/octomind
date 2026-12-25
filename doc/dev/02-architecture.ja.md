@@ -1,6 +1,6 @@
 # Octomind AIエージェントランタイムのアーキテクチャ
 
-この貢献者向けガイドは、OctomindランタイムでリクエストがCLIの設定からセッション、MCPツール、スーパーバイザー処理へと流れる経路をたどるためのものです。コードを変更するときに保つべきランタイムの境界を示します。
+この貢献者向けガイドは、OctomindランタイムでリクエストがCLIの設定からセッション、MCPツール、プラグインへと流れる経路をたどるためのものです。コードを変更するときに保つべきランタイムの境界を示します。
 
 ## 入口とセッションの準備
 
@@ -85,14 +85,14 @@ Octomindは2つの用途でモデルにリクエストします。`src/providers
 
 | サーバー | 提供するツール |
 |--------|--------------|
-| `core` | コードモード(`code`とカタログ検索)。attentionかattention governanceが有効な場合は`recall` |
+| `core` | コードモード(`code`とカタログ検索)。attentionかattention governanceが有効な場合は`recall`。委任されたセッションでは`context` |
 | `orchestration` | `tap`、`schedule`、`monitor` |
 | `runtime` | `mcp`、`skill`、`capability`の管理 |
 | `local` | `<workdir>/.agents/tools/`以下の実行可能なプロジェクトツール |
 
 `initialize_servers_for_role_with_callback`は設定されたstdioとHTTPのサーバーを起動し、進捗を報告します。続いて`tool_map::initialize_tool_map`が、見えるツール名をサーバー設定に対応づけます。呼び出しは`execute_tool_call`と`try_execute_tool_call`を通り、組み込みの呼び出しは`route_builtin_tool`に届き、外部の呼び出しは`mcp::server::execute_tool_call`で転送されます。
 
-目録は2つあります。`get_available_functions`は呼び出せるすべてのツールを返し、ルーティングと表示に使います。`get_model_functions`はモデルに送る内容を返します。`[mcp] code_mode`がオン(既定)の場合、組み込みツールと、セッションに外部ツールがあれば`code`です。外部ツール名は`code`の説明内のカタログになります。索引が正の値のMCP応答トークン閾値を超えると、`src/mcp/code/mod.rs`は代わりにサーバー索引を送り、`search_tools`を公開します。スクリプトは`help("server")`でサーバーを調べることもできます。スクリプトのツール呼び出しは`execute_tool_call`を通るため、ガードレールと`tool.before`の確認は各呼び出しに適用されます。
+目録は2つあります。`get_available_functions`は呼び出せるすべてのツールを返し、ルーティングと表示に使います。`get_model_functions`はモデルに送る内容を返します。`[mcp] code_mode`がオン(既定)の場合、組み込みツールと、セッションに外部ツールがあれば`code`です。外部ツール名は`code`の説明内のカタログになります。このカタログが`mcp_response_tokens_threshold`トークン(既定は20000、`0`で上限なし)より長い場合、`src/mcp/code/mod.rs`は代わりにサーバー一覧を送り、`search_tools`ツールを追加します。スクリプトは`help("server")`でサーバーを調べることもできます。スクリプトのツール呼び出しは`execute_tool_call`を通るため、ガードレールと`tool.before`の確認は各呼び出しに適用されます。
 
 動的MCPサーバーは実行時にツールマップを更新します。セッションのコンテキストが有効な場合、そのレジストリはセッションをキーにし、実行時の確認は別のセッションが所有する動的ツールを拒否します。`<workdir>/.agents/tools/`以下のプロジェクトの実行可能ツールは、合成の`local`サーバーを使い、現在のworkdirに対して再検証されます。
 
@@ -118,7 +118,7 @@ UnixのIPCソケットは`$XDG_RUNTIME_DIR/octomind`か、UIDの接尾辞を付�
 
 ターンはまずスラッシュコマンドを処理し、次にプロンプトがガードレール、pipe、ワークフロー、layerに届く前に、ユーザー入力に対するスキルの有効化を実行します。`run_activation`は、両方のCLIループ、ACPの`prompt`、WebSocketの`handle_user_message`、`add_inbox_batch`のinboxユーザーターンで維持してください。インラインのtap機能もスキルを有効にします。モデルへのリクエストは`src/session/chat/session/api_executor.rs`、応答の処理、ツールループ、`run_validators`は`src/session/chat/response.rs`から読み始めてください。
 
-`mcp.async_yield_seconds`を超える対象のツール呼び出しは、バックグラウンドジョブとして続くことがあります。yield、引き継ぎ、実行中を知らせる受領通知、`wait`のロジックは`src/session/chat/response/async_calls.rs`が持ちます。結果は`src/session/background_jobs.rs`に保存され、`src/session/chat/response/tool_execution.rs`の`add_late_tool_results`で会話記録に戻ります。`src/providers.rs`の`project_async_results`は、ネイティブの非同期対応があるプロバイダーとないプロバイダー向けに形を整えます。
+`mcp.async_yield_seconds`を超える対象のツール呼び出しは、バックグラウンドジョブとして続くことがあります(既定の`0`ではこの動作はオフ)。yield、引き継ぎ、実行中を知らせる受領通知、`wait`のロジックは`src/session/chat/response/async_calls.rs`が持ちます。結果は`src/session/background_jobs.rs`に保存され、`src/session/chat/response/tool_execution.rs`の`add_late_tool_results`で会話記録に戻ります。`src/providers.rs`の`project_async_results`は、ネイティブの非同期対応があるプロバイダーとないプロバイダー向けに形を整えます。
 
 ### 出力の形
 
@@ -134,9 +134,9 @@ ACPは、WebSocketのJSONをstdoutに書き出す代わりに、同じ内部イ�
 
 各セッションは、`src/session/logger.rs`が決める、追記専用のzstd圧縮JSONLログを使います。`src/session/persistence.rs`は、要約、メッセージ、コマンドの記録、圧縮と復元の地点、保持した知識を再生します。planとscheduleのモジュールは同じログから個別にスナップショットを復元します。
 
-圧縮を統括するのは`src/session/chat/conversation_compression/`の`check_and_compress_conversation`です。自動呼び出しは適応的な発火しきい値とクールダウンに従います。`/done`は同じエンジンを`CompressionTrigger::Done`で使います。成功した折りたたみは`COMPRESSION_POINT`を書き、圧縮後の状態を保存し、範囲を限った重要な知識を保持し、通常は現在の要約から省いた詳細の可逆アーカイブを残します。`conversation_compression/apply.rs`では、任意のPACT圧縮はアーカイブの検証に失敗すると中止します。強制圧縮は、保存に失敗した後でも、その回は完全な想起なしで続行できます。
+圧縮を統括するのは`src/session/chat/conversation_compression/`の`check_and_compress_conversation`です。自動の実行は通常、Octomindが調整するトークン量(発火ライン)をコンテキストが超えるまで待ちます。計画のタスクの完了や、新しいメッセージを送ったときのプロンプトキャッシュの期限切れによって、より早く始まることもあります。クールダウンで実行が遅れることもありますが、コンテキスト上限を超えてまでは遅れません。`/done`は同じエンジンを`CompressionTrigger::Done`で使います。圧縮が成功すると`COMPRESSION_POINT`を書き、新しい状態を保存し、限られた量の重要な知識を保持し、通常は要約に含めなかった内容の可逆アーカイブを残します。PACTは、`compression.attention.enabled`か`compression.attention.governance.enabled`(後者は既定でオン)で有効になる圧縮モードです。`conversation_compression/apply.rs`では、任意のPACT圧縮はアーカイブの検証に失敗すると中止します。強制圧縮は、保存に失敗した後でも続行できますが、その回は完全な想起ができません。
 
-上の対話セッション`architecture-notes`で、作業を終えて折りたたみを要求し、終了します：
+上の対話セッション`architecture-notes`で、作業を終えて会話を圧縮して、終了します：
 
 ```text
 /done
@@ -155,7 +155,7 @@ octomind run --resume architecture-notes
 
 Octomindは`max_identical_rounds`による強制停止、ガードレール、圧縮、planの状態(`/plan`で表示)を持ち続けます。ある可観測性の出力先の内容を、別の出力先から推測しないでください：
 
-- **会計：** `src/session/accounting/`は、プラグインとバックグラウンドの折りたたみがセッションに代わって使った利用額を追跡し、`/info`と費用記録の`supervisor_accounting`セクションに表示します。
+- **会計：** `src/session/accounting/`は、プラグインとバックグラウンドの圧縮がセッションに代わって使った利用額を追跡し、`/info`と費用記録の`supervisor_accounting`セクションに表示します。
 - **永続化：** `src/session/mod.rs`の`SessionInfo`が保存されるセッション記録です。再起動をまたいで必要な指標だけを追加し、`#[serde(default)]`を使い、再開もテストしてください。一時的な状態はセッションをキーにしたままで構いません。
 - **テレメトリー：** `src/telemetry.rs`の`Event`が匿名の通信スキーマを定義します。ユーザーの設定の文字列ではなく、固定の`Count`の値を`record_count`に使ってください。`SessionScope::Served`の行は`record_session`でタスクローカルなセッションの件数を取り、`Process`の行が残りを取ります。通信項目を追加するときは、送信側と、`../octomind-api/app/src/Telemetry/EventModel.php`の受信側の許可リストを確認してください。CLIの終了とセッション切り替え、ACPの切断、WebSocketのclose、exit、サーバーの停止、ワークフローのテレメトリー(`record_workflow`)を点検してください。panicフックは、`error_kind = "panic"`とソースのみの`location`を持つエラー行を`telemetry-crashes.jsonl`に書き、次の実行が送ります。そこにユーザーのパスを記録しないでください。
 
@@ -243,6 +243,7 @@ src/
 
 - [ソースからのビルド](01-building-from-source.ja.md)
 - [MCPサーバー開発](03-mcp-server-development.ja.md)
+- [エンジンの追加](06-adding-an-engine.ja.md)
 - [設定リファレンス](../reference/03-config-reference.ja.md)
 - [ACP連携](../integration/02-acp-protocol.ja.md)
 - [WebSocketサーバー](../integration/01-websocket-server.ja.md)

@@ -5,7 +5,7 @@ terminal. Esta guía cubre la ejecución secuencial, en paralelo, en bucle, cond
 
 ## Primeros pasos
 
-Guarda esto como `myflow.toml`. El rol `assistant` viene en la configuración predeterminada:
+Guarda esto como `myflow.toml`. `assistant` es el agente predeterminado y viene con el tap integrado:
 
 ```toml
 name = "summarize"
@@ -40,7 +40,8 @@ stdin ─► octomind workflow NAME|file.toml
         stdout: empty by default · --format jsonl → per-step + cost events · --dry-run → plan
 ```
 
-Un archivo de flujo es un documento TOML portable: no se añaden definiciones de flujos a la configuración principal. Sus roles y herramientas requeridas ya deben resolverse. Cada paso
+Un archivo de flujo es un documento TOML portable. No añades nada sobre él a la configuración principal. Sus roles y herramientas
+requeridas ya deben resolverse. Cada paso
 invoca `octomind run --format jsonl`, lee en streaming el registro de eventos JSONL, acumula el texto del asistente y los totales de costo y tokens,
 y pasa la salida capturada al siguiente paso.
 
@@ -212,8 +213,8 @@ from = "fix"
 to   = "review"
 ```
 
-Las aristas de un nodo se evalúan en el orden de declaración. Una arista condicional usa la salida canónica del nodo completado salvo que
-`when.output` nombre otra salida disponible. Cada nodo debe terminar con exactamente una arista incondicional; `$end` es el
+Las aristas de un nodo se evalúan en el orden de declaración. Una arista condicional evalúa la salida del nodo que acaba de terminar, salvo que
+`when.output` nombre otra salida disponible. Cada nodo necesita exactamente una arista incondicional, declarada la última; `$end` es el
 destino terminal reservado. Se permiten ciclos, mientras `max_transitions` acota estrictamente el total de ejecuciones de nodos.
 
 Todos los tipos de paso existentes son nodos del grafo, así que la composición no requiere sintaxis recursiva: un bloque paralelo puede enrutar
@@ -223,7 +224,7 @@ el comportamiento por orden de declaración no cambia. Hay un ciclo de revisión
 
 ## Sustitución de variables
 
-El prompt de cada paso se resuelve en **tres pasadas**; las dos últimas reutilizan los ayudantes del chat:
+El prompt de cada paso se expande en **tres pasadas**:
 
 **Pasada 1: variables del flujo.** En cualquier parte de un prompt, `{{name}}` se sustituye por:
 
@@ -235,7 +236,7 @@ El prompt de cada paso se resuelve en **tres pasadas**; las dos últimas reutili
 
 Una `{{var}}` desconocida se deja **intacta** en esta pasada para que la siguiente pueda reclamarla como integrada.
 
-**Pasada 2: marcadores integrados.** El mismo ayudante canónico del chat expande después estos integrados (sin comillas, sueltos en
+**Pasada 2: marcadores integrados.** Después se expanden estos integrados, como en el chat (sin comillas, sueltos en
 el prompt):
 
 | Marcador      | Se expande a                                              |
@@ -252,10 +253,10 @@ el prompt):
 | `{{GIT_TREE}}`   | Árbol de archivos rastreados por Git                                   |
 | `{{README}}`     | Contenido del README del proyecto                                 |
 
-> La validación previa (`src/workflow/validate.rs`) reconoce los marcadores integrados y los deja pasar a esta pasada. Solo se rechazan como *variable desconocida*, antes de ejecutar el paso, las referencias `{{var}}` realmente desconocidas: ni `{{input}}`, ni un nombre de paso declarado, ni un integrado de arriba.
+> Las comprobaciones que se ejecutan antes del primer paso aceptan los integrados de arriba. Una `{{var}}` que no sea `{{input}}`, un nombre de paso declarado ni uno de estos integrados se rechaza como *variable desconocida* antes de que se ejecute ningún paso.
 
 **Pasada 3: inclusión de archivos de contexto.** Cualquier bloque `<context>path</context>` o `<context>path:start:end</context>` se
-sustituye por el contenido del archivo nombrado renderizado como XML (la misma ruta de contexto de archivos que usa el chat). Usa `path:start:end` para
+sustituye por el contenido del archivo nombrado renderizado como XML (igual que hace el chat). Usa `path:start:end` para
 incluir solo un rango de líneas. Como se ejecuta en cada prompt de paso, un paso puede además emitir un bloque `<context>src/main.rs</context>`
 en *su propia* respuesta y el siguiente que interpole `{{that_step}}` recibirá el archivo incluido.
 
@@ -399,7 +400,7 @@ prompt = "Synthesize all findings:\n\n{{researcher}}"         # {{researcher}} =
 `(?s)` permite que el cuerpo de una tarea ocupe varias líneas; `(.*?)` es no codicioso, así que cada `<task>…</task>` es un elemento. Los dos nombres
 tienen papeles distintos durante el reparto: `{{research}}` (el bloque) es la variable de bucle (una tarea coincidente por rama), mientras que
 `{{researcher}}` (el subpaso) acumula la salida de todas las ramas. Al terminar el bloque, tanto `{{researcher}}` como
-la salida canónica del bloque `{{research}}` contienen el resultado unido. Hay una copia lista en
+la salida propia del bloque `{{research}}` contienen el resultado unido. Hay una copia lista en
 [`config-templates/workflow-research.toml`](../../config-templates/workflow-research.toml).
 
 ### Bucle (`loop = true`)
@@ -427,12 +428,12 @@ condicional es el primero), el flujo falla con `conditional step '<name>': no pr
 | Modo                          | Comportamiento                                                              |
 |-------------------------------|------------------------------------------------------------------------|
 | `session = "fresh"` (por defecto) | Sesión nueva en cada invocación; no se reutiliza el historial anterior. Los archivos de sesión y los efectos de herramientas pueden persistir.                 |
-| `session = "continue"`        | Primera ejecución: sesión nueva cuyo ID se recuerda. Las siguientes (iteración 2+ del bucle o reintento): se reutiliza el mismo nombre de sesión; tras una ejecución correcta se envía un `/done` antes de reanudar, sin garantía de que tenga éxito. La reutilización automática se limita a esta invocación del flujo. |
+| `session = "continue"`        | Primera ejecución: sesión nueva cuyo ID se recuerda. Las ejecuciones posteriores (iteración 2+ del bucle o un reintento) a una ejecución correcta reutilizan la misma sesión, después de intentar enviarle `/done`. Un reintento antes de cualquier ejecución correcta empieza una sesión nueva. La reutilización automática se limita a esta invocación del flujo. |
 
 **Regla del prompt en sesión continua:** en la *primera* ejecución se envía el prompt con plantilla. Tras una
 invocación correcta, en las siguientes el prompt con plantilla se **sustituye** por la salida cruda del paso anterior más reciente:
-la sesión ya tiene todo el contexto, así que solo necesita la señal más nueva a la que reaccionar. Esto es lo que
-hace funcionar el patrón GAN generador↔probador sin volver a dar toda la especificación en cada iteración.
+la sesión ya tiene todo el contexto, así que solo necesita la señal más nueva a la que reaccionar. Esto permite que un bucle
+generador/probador funcione sin volver a enviar toda la especificación en cada iteración.
 
 Cada paso tiene su propio ID de sesión. En un bucle, `developer` y `tester` acumulan historiales independientes. El nombre
 de sesión generado tiene la forma `wf-<sanitized-workflow-name>-<step-name>-runN` (nombres de flujo y paso saneados a caracteres ASCII
@@ -593,10 +594,10 @@ Todo el progreso va a **stderr**. La representación exacta depende de si stderr
 - **Interactivo (stderr es TTY):** cada paso abre una caja `╭ <name>` y, mientras corre, un indicador animado muestra el
   último evento del flujo más un agregado atenuado en vivo (tiempo · costo · ⚒herramientas). Cuando el paso termina, el indicador
   se borra y la caja se cierra con `╰ ✓ <name>  …stats`.
-- **Con tubería o redirigido:** sin indicador; cada evento JSONL se emite como una línea bajo un raíl `│ `. Los eventos que aparecen
-  son `ToolUse` (`▸ tool · server` más parámetros), `Skill`, `Status`, `McpNotification` y `Error`. El texto del asistente,
-  el razonamiento y los eventos de costo no se muestran como líneas; las llamadas fallidas aparecen aparte con el contador `⚒N ✗F`
-  en las estadísticas por paso y totales.
+- **Con tubería o redirigido:** sin indicador; los eventos se imprimen según llegan, detrás de un raíl `│ `. Ves
+  `ToolUse` (`▸ tool · server` más parámetros), `Skill`, `Status`, `McpNotification`, `Retry` y `Error`. El texto del asistente,
+  el razonamiento y los eventos de costo no se imprimen ahí; las llamadas fallidas aparecen en el contador `⚒N ✗F` de las
+  estadísticas por paso y totales.
 
 Una ejecución abreviada se ve así, sin color y sin la columna de contabilidad:
 
@@ -620,6 +621,7 @@ workflow · my-workflow
 total · 15.5s  · 6788 tok  · ⚒17
 ```
 
+- Los subpasos paralelos no muestran eventos en vivo; cada uno imprime una línea de resultado cuando termina el bloque.
 - La cabecera es `workflow · <name>`; el pie real incluye duración, contabilidad agregada, tokens y número de herramientas.
 - Dentro de un bucle, el título de la caja lleva un sufijo `[i/max] <loop-name>`.
 - Un intento fallido cierra con `╰ ✗ <name>  <reason>` en vez de `╰ ✓ …`.
@@ -632,7 +634,7 @@ y el **total de tokens mostrado es `session_tokens`** (el total de toda la sesi�
 `ToolResult` fallido. La duración es el tiempo de reloj del subproceso. El pie suma duración, costo, tokens y
 herramientas de todos los pasos.
 
-> **Los pasos de sesión continua informan diferencias por invocación.** El subproceso de un paso `session = "continue"` informa el costo y los tokens *acumulados* de la sesión cada vez que la reanuda (cada iteración o reintento). El orquestador resta la base acumulada por paso para que la línea del paso, el total del pie y `max_cost` no vuelvan a contar gasto ya indicado; sin esto, un bucle de refinado de N iteraciones inflaría el costo unas N veces (compuesto). Los pasos con sesión nueva y los paralelos son una sesión nueva en cada invocación y se informan tal cual.
+> **Los pasos de sesión continua informan diferencias por invocación.** El subproceso de un paso `session = "continue"` informa el costo y los tokens *acumulados* de la sesión cada vez que la reanuda (cada iteración o reintento). Octomind resta lo que la sesión del paso ya había informado, para que la línea del paso, el total del pie y `max_cost` no vuelvan a contar gasto ya indicado; sin esto, un bucle de refinado de N iteraciones inflaría el costo unas N veces (compuesto). Los pasos con sesión nueva y los paralelos son una sesión nueva en cada invocación y se informan tal cual.
 
 ## Salida legible por máquina: formato JSONL
 
@@ -656,16 +658,15 @@ stdout lleva entonces JSON delimitado por líneas:
   única sesión reanudable.
 
 El progreso por paso sigue yendo a stderr en ambos modos. En una ejecución real, solo `jsonl` produce eventos de resultado en
-stdout. Otras cadenas de `--format` se aceptan pero usan la ruta simple del flujo.
+stdout. `--format` solo acepta `plain` (por defecto) y `jsonl`.
 
 ## Ejecutar desde dentro de una sesión
 
-Dos entradas del lado de la sesión comparten el ejecutor de la CLI (`src/workflow/spawn.rs`): cada una lanza
-`octomind workflow <name> --format jsonl` con la entrada por stdin, hereda el entorno y devuelve el texto
-`assistant` del último paso.
+Puedes arrancar un flujo de tap desde una sesión de dos maneras. Ambas ejecutan `octomind workflow <name> --format jsonl` con tu
+entrada por stdin y el entorno de la sesión, y devuelven el texto `assistant` del último paso.
 
-- `/workflow` lista los flujos de tap instalados; `/workflow <name> <input…>` ejecuta uno y bloquea la ruta del comando hasta que
-  termina. Todo lo que sigue al nombre es la entrada, literal.
+- `/workflow` lista los flujos de tap instalados, y `/workflow <name>` muestra la definición de uno. `/workflow <name> <input…>`
+  lo ejecuta, y el comando no vuelve hasta que termina. Todo lo que sigue al nombre es la entrada, literal.
 - La herramienta `tap`: `tap(action="workflow", name="<name>", input="…")` lo ejecuta como tap en segundo plano e inyecta el
   resultado en la bandeja de la sesión como la respuesta de un agente; `tap(action="workflow")` sin nombre los lista;
   `tap(action="stop", session=<id>)` mata uno en marcha. Ver [Herramientas MCP](07-mcp-tools.es.md#herramienta-tap-ejecutar-agentes-de-taps).
@@ -687,14 +688,14 @@ octomind workflow myflow.toml --dry-run
 ## Buenas prácticas
 
 1. **Mantén los prompts enfocados.** Cada paso es su propia sesión; no intentes meter una tarea de varias fases en uno.
-2. **Usa `session = "continue"` en bucles de refinado.** La sustitución automática del prompt por la salida del paso anterior es
-   la razón de ser del patrón GAN.
+2. **Usa `session = "continue"` en bucles de refinado.** Sustituir el prompt por la salida del paso anterior es lo que hace
+   funcionar un bucle generador/probador.
 3. **Define `max_iterations`** para acotar las iteraciones; usa además `max_cost` y tiempos de espera por paso.
 4. **Define `timeout`** cuando un paso pueda colgarse en una dependencia externa.
 5. **`--dry-run` antes de cada cambio** para pillar variables sin resolver y erratas.
 6. **Elige modelos por paso a propósito** definiendo `model` solo donde un paso deba sustituir el rol resuelto.
-7. **Vigila los totales.** Las estadísticas están en stderr: si un flujo se dispara, el desglose por paso muestra exactamente
-   dónde.
+7. **Vigila los totales.** Si un flujo cuesta más de lo que esperas, las estadísticas por paso en
+   stderr muestran qué paso.
 8. **Deja los nodos del grafo en el nivel superior.** Compón bloques paralelos, de bucle y condicionales con aristas en vez de anidar
    mucho la sintaxis.
 

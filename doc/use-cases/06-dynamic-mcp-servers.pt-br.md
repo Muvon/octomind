@@ -6,10 +6,10 @@ faltarem ferramentas no meio da tarefa. Este guia é para quem quer decidir quai
 ## Primeiros passos
 
 A ferramenta `mcp` fica no servidor MCP embutido `runtime`. Seu papel precisa incluir esse servidor e permitir `runtime:mcp` ou
-`runtime:*`; o papel `assistant` do template permite `runtime:*`.
+`runtime:*`. No tap embutido, o agente `octomind` tem isso; o agente padrão `assistant` não tem.
 
 ```bash
-octomind run assistant
+octomind run octomind
 ```
 
 Peça à IA que inspecione os servidores antes de adicionar um:
@@ -129,7 +129,8 @@ Passe o filtro desejado ao `enable`, usando nomes reais do inventário do servid
 }
 ```
 
-Um `*` no fim corresponde a um prefixo de nome; `tools: []` expõe o inventário completo:
+Um `*` no fim corresponde a um prefixo de nome; `tools: []` expõe o inventário completo. Cada `enable` soma às ferramentas já
+expostas, então, para estreitar o conjunto, desative o servidor com `disable` primeiro:
 
 ```json
 {
@@ -197,7 +198,7 @@ Se `OCTOMIND_DATA_DIR` estiver definida, é `$OCTOMIND_DATA_DIR/config`. `persis
 `OCTOMIND_CONFIG_PATH` faz a inicialização carregar outro diretório. Use o diretório de dados normal ao testar a persistência:
 
 ```bash
-OCTOMIND_DATA_DIR="$PWD/.octomind-data" octomind run assistant
+OCTOMIND_DATA_DIR="$PWD/.octomind-data" octomind run octomind
 ```
 
 Arquivos `mcp-*.toml` persistidos carregam depois dos arquivos de configuração comuns e sobrescrevem servidores de mesmo nome. Desativar um servidor só
@@ -245,7 +246,8 @@ só `info` (o padrão), `list`, `full`, `health`, `dump` e `validate`:
 
 **Por que a ativação falhou ou não expôs ferramentas?** Confira o executável e os argumentos no stdio, ou o endpoint MCP real e
 a autenticação no HTTP. Use `/mcp health` e `/mcp full`, e compare as strings do filtro com os nomes de ferramenta retornados. Se
-o próprio `mcp` estiver faltando, confira o `server_refs` e o `allowed_tools` do papel quanto ao acesso a `runtime`.
+o próprio `mcp` estiver faltando, confira o `server_refs` e o `allowed_tools` do papel quanto ao acesso a `runtime`. Um agente
+de tap precisa da capacidade `runtime`.
 
 **Por que o servidor voltou na sessão seguinte?** `disable` e `remove` não mudam a configuração salva. Remova a sobrescrita persistida
 com `unpersist` e procure outras declarações ou referências explícitas de papel.
@@ -262,8 +264,8 @@ com `unpersist` e procure outras declarações ou referências explícitas de pa
 | `persist` | `name` | Salva a configuração registrada, definindo ou limpando `auto_bind` |
 | `unpersist` | `name` | Apaga a sobrescrita `mcp-<name>.toml` correspondente |
 
-Agentes dinâmicos têm a própria ferramenta de gerenciamento `agent`; veja [Delegação entre vários agentes](05-multi-agent-delegation.pt-br.md) para
-a configuração e a execução de agentes.
+Para criar agentes durante uma sessão, use `tap` com `action="create"`; veja
+[Delegação entre vários agentes](05-multi-agent-delegation.pt-br.md) para a configuração e a execução de agentes.
 
 Implementação: [gerenciamento de servidores em execução](../../src/mcp/runtime/dynamic.rs), [inventário e
 filtragem de ferramentas](../../src/mcp/server.rs) e [seleção de papel/servidor](../../src/config/mcp.rs).

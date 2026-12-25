@@ -94,24 +94,24 @@ impl Dialect for Codex {
 	}
 
 	/// Codex describes what a step does, not which tool it is.
-	fn describe(&self, step: &Call) -> (String, Option<String>, Value) {
-		let call = &step.call;
-		let input = call.raw_input.clone().unwrap_or_else(|| json!({}));
-		if step.meta.get("is_mcp_tool_call").is_some_and(|is_mcp| *is_mcp == true) {
+	fn describe(&self, call: &Call) -> (String, Option<String>, Value) {
+		let latest = &call.latest;
+		let input = latest.raw_input.clone().unwrap_or_else(|| json!({}));
+		if call.meta.get("is_mcp_tool_call").is_some_and(|is_mcp| *is_mcp == true) {
 			let name = |entry: &str| input[entry].as_str().map(str::to_string);
 			return (
-				name("tool").unwrap_or_else(|| call.title.clone()),
+				name("tool").unwrap_or_else(|| latest.title.clone()),
 				name("server"),
 				input["arguments"].clone(),
 			);
 		}
-		let path = call.locations.first().map(|location| location.path.clone());
-		match call.kind {
+		let path = latest.locations.first().map(|location| location.path.clone());
+		match latest.kind {
 			// The input holds the command wrapped in a shell, the title as it was written.
-			ToolKind::Execute => ("shell".to_string(), None, json!({ "command": call.title })),
+			ToolKind::Execute => ("shell".to_string(), None, json!({ "command": latest.title })),
 			ToolKind::Read => ("view".to_string(), None, json!({ "path": path })),
 			ToolKind::Edit => {
-				let changes: Vec<Value> = call
+				let changes: Vec<Value> = latest
 					.content
 					.iter()
 					.filter_map(|content| match content {
@@ -127,8 +127,8 @@ impl Dialect for Codex {
 				};
 				("edit".to_string(), None, params)
 			}
-			_ if input["agentPath"].is_string() => ("agent".to_string(), None, json!({ "description": call.title })),
-			_ => (call.name.clone().unwrap_or_else(|| call.title.clone()), None, input),
+			_ if input["agentPath"].is_string() => ("agent".to_string(), None, json!({ "description": latest.title })),
+			_ => (latest.name.clone().unwrap_or_else(|| latest.title.clone()), None, input),
 		}
 	}
 
@@ -136,8 +136,8 @@ impl Dialect for Codex {
 		Some("terminal_output_delta")
 	}
 
-	fn raw_output(&self, step: &Call) -> Option<String> {
-		let output = step.call.raw_output.as_ref()?;
+	fn raw_output(&self, call: &Call) -> Option<String> {
+		let output = call.latest.raw_output.as_ref()?;
 		if let Some(message) = output["error"]["message"].as_str() {
 			return Some(message.to_string());
 		}
@@ -146,12 +146,12 @@ impl Dialect for Codex {
 		Some(texts.join("\n"))
 	}
 
-	fn exit_code(&self, step: &Call) -> Option<i64> {
-		let from_terminal = step
+	fn exit_code(&self, call: &Call) -> Option<i64> {
+		let from_terminal = call
 			.meta
 			.get("terminal_exit")
 			.and_then(|exit| exit["exit_code"].as_i64());
-		from_terminal.or_else(|| step.call.raw_output.as_ref()?["exit_code"].as_i64())
+		from_terminal.or_else(|| call.latest.raw_output.as_ref()?["exit_code"].as_i64())
 	}
 
 	fn failure_kind(&self, error: &Error, _continuing: bool) -> Option<FailureKind> {
@@ -172,7 +172,7 @@ impl Dialect for Codex {
 		Some(status == "active")
 	}
 
-	fn marks_remarks(&self) -> bool {
+	fn unnamed_text_is_remark(&self) -> bool {
 		true
 	}
 }

@@ -120,7 +120,8 @@ printf '%s\n' "$tutorial_config_dir/onboarding.toml"
 
 Guarda la siguiente declaración de rol completa en la ruta `onboarding.toml` impresa. Usa un archivo nuevo; si ya tienes
 uno con ese nombre, elige otro nombre `.toml` sin usar en el mismo directorio. Octomind fusiona estos archivos con la
-configuración principal. La referencia `core` usa un servidor integrado y mantiene activa la ruta de listado de herramientas MCP para el descubrimiento.
+configuración principal. `core` es un servidor integrado en Octomind. Un rol necesita al menos un servidor MCP; si no, Octomind no le lista
+ninguna herramienta, ni siquiera tu herramienta local.
 
 ```toml
 [[roles]]
@@ -153,7 +154,7 @@ Escribe cada comando por separado. `/info` identifica el rol `onboarding`, el mo
 contener las instrucciones expandidas, con el README y el árbol seguido. `/mcp full` debe contener
 `read_project_file` con un argumento de cadena `path` obligatorio.
 
-La vista de contexto inspecciona los mensajes guardados. No lee archivos nuevos solo porque pidas ver el contexto.
+`/context` muestra los mensajes que la sesión ya tiene. No lee ningún archivo.
 
 ```text
 /info

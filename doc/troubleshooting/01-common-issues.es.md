@@ -44,13 +44,13 @@ uname -m
 ### Inicio de sesión predeterminado en OctoHub
 
 Los perfiles de modelo principal y de compresión que trae la configuración usan
-`octohub:auto`. Autentícalos con el flujo de dispositivo:
+`octohub:auto`, un modelo del hub de Octomind. Inicia sesión en él:
 
 ```bash
 octomind login
 ```
 
-El inicio de sesión correcto guarda la credencial de la pasarela de modelos como
+Un inicio de sesión correcto guarda tu clave del hub de Octomind como
 `OCTOHUB_API_KEY` en el `.env` de usuario de Octomind. Usa `octomind login --force`
 para sustituir un inicio de sesión existente. En una máquina sin navegador, imprime la URL de confirmación:
 
@@ -159,8 +159,8 @@ falla, sigue la [Guía de migración](02-migration-guide.es.md).
 
 Selecciona los servidores estáticos con `server_refs` o una coincidencia exacta de `auto_bind`.
 Las sesiones interactivas de CLI reciben además `schedule` y `monitor`; esa concesión implícita no añade `tap`.
-Las herramientas MCP y las capacidades en ejecución pueden añadir herramientas durante una sesión. La configuración incluida declara cuatro servidores
-integrados: `core`, `orchestration`, `runtime` y `agent`. `filesystem` es un servidor complementario externo, no integrado;
+Las herramientas MCP y las capacidades en ejecución pueden añadir herramientas durante una sesión. La configuración incluida declara tres servidores
+integrados: `core`, `orchestration` y `runtime`. `filesystem` es un servidor complementario externo, no integrado;
 una referencia de rol no lo configura por sí sola. Revisa la superficie de herramientas resuelta:
 
 ```text
@@ -356,7 +356,7 @@ threshold = 120000
 ```
 
 `0` desactiva la compresión automática; `/done` sigue saltándose sus protecciones de umbral y enfriamiento. Las comprobaciones automáticas se ejecutan en los
-límites de llamadas a la API y de resultados de herramientas; que sea elegible no garantiza un plegado inmediato. Consulta
+límites de llamadas a la API y de resultados de herramientas; que se alcance el disparador no garantiza que la compresión se ejecute enseguida. Consulta
 [Compresión](../usage/08-compression.es.md) para el comportamiento completo.
 
 ### No se puede enviar a una sesión en marcha
@@ -441,8 +441,8 @@ Landlock requiere el kernel 5.13 o posterior:
 uname -r  # Check kernel version
 ```
 
-En kernels más antiguos el sandbox funciona sin garantía de éxito y registra un aviso en lugar
-de fallar.
+En kernels más antiguos Octomind no falla. Funciona con restricciones parciales, o sin ninguna si el kernel no aplica
+Landlock. El registro de nivel info dice cuál de los dos casos es.
 
 ### macOS: permisos del sandbox
 

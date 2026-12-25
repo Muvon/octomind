@@ -57,10 +57,10 @@ grep besydr .octomind-config/config.toml
 ```
 
 `besydr`プログラムがインストールされていない場合、Octomindは初回使用時にダウンロードします。Besydrは
-`octomind login`が保存したOctoHubのキーを読み取ります。学習はBesydr自体の設定でデフォルトで有効
-（`[learning] enabled = true`）で、生成ルール（`[learning.evolution]`）はデフォルトで無効です。
-[Besydrの設定](https://besydr.com/docs/configuration)を参照してください。この演習では、教訓は生成スキルや
-ガードレールにコンパイルされません。
+`octomind login`が保存したOctomind hubのキーを読み取ります。学習はBesydr自体の設定でデフォルトで有効
+（`[learning] enabled = true`）で、教訓をスキルやガードレールに変える生成ルール（`[learning.evolution]`）もデフォルトで有効です。
+[Besydrの設定](https://besydr.com/docs/configuration)を参照してください。この演習を教訓だけに限るには、そこで`[learning.evolution] enabled = false`を
+設定してください。
 
 `.octomind-config/90-learning.toml`を保存します。この上書き用の完全なテーブルは、生成された設定とマージされます。
 
@@ -97,7 +97,7 @@ Apply that rule to a proposed cleanup of customer_label. Explain the constraint 
 
 ### 4. タスクを終えて抽出を確認する
 
-回答の後に`/done`と入力します。Octomindは会話を圧縮し、何かを畳み込む前にBesydrプラグインへ
+回答の後に`/done`と入力します。Octomindは会話を圧縮し、何かを削除する前にBesydrプラグインへ
 知らせます。続いてBesydrがバックグラウンドで教訓の抽出を始めます。
 
 バックグラウンドの作業が終わったら、もう一度`/learning list`を使います。新しい記録がない場合もあります。抽出は、
@@ -170,8 +170,8 @@ I want to tidy customer_label and its callers. What constraint from our previous
 ### 7. 保存された記録と想起された記録を区別する
 
 `/learning list`が示すのは保存です。想起は別の処理です。あなたの依頼のたびに、その前にBesydrが教訓を選んで
-エージェントのコンテキストに追加します。セッションの最初の依頼ではキーワードと意味で教訓を順位付けし、以降の依頼では
-意味だけを使います。新しいセットは前のセットを置き換えます。
+エージェントのコンテキストに追加します。教訓は、依頼との意味の近さで順位付けされます。セッションの最初の依頼では、埋め込みモデルがまだ読み込まれていないか、
+関連性の確認がオフの場合、検索キーワードも使うことがあります。新しいセットは前のセットを置き換えます。
 
 セットは推定で最大2,000トークンで、そのうち全体の教訓が使えるのは最大512トークンです。教訓は丸ごと採用され、
 途中で切られることはありません。そのため、関連する保存済みの教訓でも、順位や空き容量の都合で外れることがあります。
@@ -206,7 +206,7 @@ Besydrが空き容量や関連度の理由で外した教訓は、保存に成�
   判断します。ルールが全体向けになったと決めつけず、`scope`を確認してください。
 - 実際の作業には、既存の開発用ロールを使います。`developer`エージェントは教訓のフォルダーとして`developer`を
   使います。`memory_demo`から切り替えても、この演習のプロジェクト範囲の教訓はそのフォルダーに引き継がれません。
-- 長いセッションでは、エージェントが選ぶ圧縮をきっかけに抽出させます。Besydrは畳み込みの成功後に
+- 長いセッションでは、Octomindが自分で圧縮するときにも抽出が始まることがあります。Besydrは圧縮の成功後に
   抽出します。すべての会話を強制的に教訓にする設定はありません。
 
 ## トラブルシューティング
@@ -231,6 +231,6 @@ Besydrが空き容量や関連度の理由で外した教訓は、保存に成�
 ## 関連項目
 
 - [セッションをまたぐ学習](../usage/13-learning.ja.md)
-- [スーパーバイザー](../usage/14-supervisor.ja.md)
+- [Besydrプラグイン](../usage/14-supervisor.ja.md)
 - [セッションコマンド](../reference/02-session-commands.ja.md)
 - [設定](../usage/03-configuration.ja.md)

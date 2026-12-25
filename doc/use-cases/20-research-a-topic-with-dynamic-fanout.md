@@ -10,7 +10,7 @@ want a planner to identify the investigations, run one branch per item, and prod
 
 ## What you will set up
 
-- [Dynamic workflow fan-out](../usage/09-workflows.md) driven by a planner's tagged list.
+- [Dynamic workflow fan-out](../usage/09-workflows.md): one branch for each item in a planner's tagged list.
 - [Local roles](../usage/06-roles.md) that separate supplied evidence from inference.
 - [Stdin-driven execution](../reference/01-cli-reference.md) with a reusable research packet.
 - [JSONL results](../usage/11-structured-output.md) containing the plan, findings, and synthesis.
@@ -181,7 +181,7 @@ octomind workflow research.toml --dry-run
 
 ### 5. Run the research packet through stdin
 
-The orchestrator trims stdin and rejects an empty packet. Progress appears on stderr while JSONL goes to the file.
+Octomind trims stdin and rejects an empty packet. Progress appears on stderr while JSONL goes to the file.
 The budget is checked after completed work; it cannot stop already running research branches at an exact dollar amount.
 
 ```bash

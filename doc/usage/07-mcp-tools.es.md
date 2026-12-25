@@ -26,13 +26,13 @@ autodescubierto para scripts del proyecto:
 
 | Servidor | Tipo | Descripción |
 |--------|------|-------------|
-| `core` | builtin | Recuperación de memoria de sesión (`recall` cuando la atención o el gobierno están activados, `context` en hijos de tap autorizados) y `code` (scripts que llaman herramientas externas; ver [abajo](#llamar-herramientas-externas-desde-scripts-herramienta-code)) |
+| `core` | builtin | Recuperación de memoria de sesión (`recall` cuando la atención o el gobierno están activados, `context` en agentes arrancados por `tap`) y `code` (scripts que llaman herramientas externas; ver [abajo](#llamar-herramientas-externas-desde-scripts-herramienta-code)) |
 | `orchestration` | builtin | Delegación (`tap`), mensajes o llamadas programadas (`schedule`) y flujos de eventos (`monitor`) |
-| `runtime` | builtin | Reconfiguración del arnés: registrar servidores MCP, cargar habilidades, capacidades |
+| `runtime` | builtin | Cambiar la sesión en marcha: añadir servidores MCP (`mcp`), cargar habilidades (`skill`), activar capacidades (`capability`) |
 | `local` | builtin | Herramientas de scripts con shebang locales del proyecto, autodescubiertas en `<workdir>/.agents/tools/`. Ver [Herramientas locales](17-local-tools.es.md). |
 
-Las herramientas de sistema de archivos vienen de servidores externos como `octofs`; Octomind no las implementa. Usa los manifiestos de
-capacidades instaladas o una configuración explícita de servidor para activarlas.
+Las herramientas de sistema de archivos vienen de servidores externos como `octofs`; Octomind no las implementa. Para activarlas, usa una capacidad instalada
+(un paquete con nombre de servidores MCP de un tap) o configura tú el servidor.
 
 La planificación la hace un plugin (Besydr, cuando está instalado y activado) y no una herramienta MCP. Octomind guarda el estado del
 plan que escribe el plugin y lo muestra con `/plan`. Ver [el plugin Besydr](14-supervisor.es.md).
@@ -191,8 +191,8 @@ lista actual:
 ### `recall`: recuperar bloques de compresión archivados
 
 `recall` solo se anuncia cuando la atención de compresión o su capa de gobierno están activados. Acepta `ids`, un array de
-uno o dos identificadores de sesión como `block17` (o los antiguos `b:<hex>`) citados por las unidades comprimidas `<folded_state>`, los verifica contra el
-registro auxiliar de la sesión actual y devuelve sus etiquetas de rol y el texto original (sin espacios alrededor). Los ID desconocidos y las
+uno o dos identificadores de sesión como `block17` (o los antiguos `b:<hex>`) citados por las unidades comprimidas `<folded_state>`, los busca en el
+archivo de la sesión actual y devuelve sus etiquetas de rol y el texto original (sin espacios alrededor). Los ID desconocidos y las
 sesiones sin archivo devuelven errores; recuperar más requiere otra llamada. Copia un ID real de tu resumen en
 esta carga:
 
@@ -206,12 +206,13 @@ El ID mostrado ilustra el formato; debes sustituirlo por un ID de bloque citado 
 
 ### `context`: buscar en la conversación detrás de una delegación
 
-Los agentes `tap run` del mismo espacio de trabajo pueden buscar en decisiones anteriores del usuario, la discusión del asistente y evidencias seleccionadas
-de sus ancestros autorizados. Pasa `query` y opcionalmente `scope` (`ancestors`, `parent` o `root`) y `limit`
+Un agente arrancado con `tap run` en el mismo espacio de trabajo puede buscar lo que vieron los agentes por encima de él: tus
+decisiones anteriores, la discusión del asistente y evidencias seleccionadas. Pasa `query` y opcionalmente `scope` (`ancestors`, `parent` o `root`) y `limit`
 (por defecto 5, máximo 12). Los resultados incluyen etiqueta de origen, profundidad del ancestro, referencia y extracto exacto.
 Mira las marcas de cobertura léxica y semántica antes de considerar concluyente un resultado vacío.
 
-Cada ancestro queda fijado en su punto de despacho. Reanudar una ejecución existente conserva los mismos límites. Usa `tap send` para
+La búsqueda ve la conversación de cada ancestro solo hasta el momento en que despachó la ejecución. Reanudar una ejecución
+conserva ese corte. Usa `tap send` para
 enviar instrucciones nuevas a un agente en marcha. Usa `recall` con un ID de bloque de compresión para recuperar material archivado exacto
 de la sesión actual.
 
@@ -250,8 +251,8 @@ Un agente que declara la capacidad `orchestration` puede además arrancar copias
 | `run` | Empareja `prompt` con un agente y lo lanza en segundo plano (o reanuda una ejecución con `session`, que reutiliza el rol original sin emparejar). Con `role`, arranca ese agente sin emparejar. Devuelve `{id, role, title, workdir, message}` de inmediato e inyecta la respuesta más tarde. Si ningún agente coincide, no arranca nada y devuelve un error que lista los más cercanos. Ver [Emparejado de agentes](#emparejado-de-agentes). Reanudar una ejecución que aún procesa un turno anterior se rechaza con un error de ocupado; usa `send` para encolar un seguimiento mientras corre. |
 | `send` | Encola un prompt de usuario para un agente en marcha que pertenezca a esta sesión. Vuelve de inmediato; el hijo procesa los prompts en orden en turnos posteriores, conservando conversación y trabajo actual. Requiere `session` y `prompt` no vacíos. Las ejecuciones terminadas se reanudan con `run`; los flujos no aceptan prompts. Una cola llena o una ejecución que está cerrando su entrada devuelven un error. |
 | `list` | Muestra cada ejecución de la sesión: id, rol, workdir, estado (`running` / `done` / `failed` / `cancelled`) y hora de inicio. |
-| `stop` | Cancela un rol en marcha por id. Envía una señal por canal watch; la ejecución aborta en su siguiente punto de control. |
-| `capability` | Pasa el prompt por la misma ruta de activación automática de habilidades y capacidades que los mensajes del usuario. |
+| `stop` | Cancela un rol en marcha por id. La ejecución se detiene en su siguiente punto de control. |
+| `capability` | Activa las capacidades (paquetes de herramientas) que encajen con el prompt, como ocurre automáticamente con tus propios mensajes. |
 | `workflow` | Ejecuta un flujo de tap instalado (`name` + `input`) en segundo plano; la salida del último paso se inyecta después. Sin `name`, lista los flujos instalados. `stop` con el id devuelto lo cancela. |
 
 ```jsonl
@@ -415,7 +416,7 @@ Gestiona servidores MCP en ejecución sin editar la configuración.
 |--------|-------------|
 | `list` | Muestra todos los servidores con estado e información de persistencia |
 | `add` | Registra un servidor nuevo (aún no conecta) |
-| `enable` | Conecta y activa las herramientas de un servidor registrado. Acepta un array `tools` opcional como filtro de esa activación (sustituye el filtro registrado; vacío u omitido = todas las que anuncie el servidor). |
+| `enable` | Conecta y activa las herramientas de un servidor registrado. Acepta un array `tools` opcional como filtro de esa activación (sustituye el filtro registrado; vacío u omitido = todas las que anuncie el servidor). En un servidor ya activado, las herramientas que coincidan de nuevo se añaden a las que ya expone. |
 | `disable` | Desactiva las herramientas del servidor (la configuración queda) |
 | `remove` | Lo da de baja por completo |
 | `persist` | Guarda la configuración del servidor en el directorio de configuración. Si está activado, lo enlaza al rol actual; si está desactivado, vacía `auto_bind` (el archivo queda, pero no se autocarga). |
@@ -480,7 +481,7 @@ una sesión que pueda responder elicitaciones. Se aplican los permisos de herram
 **Recursos de habilidades:** las habilidades pueden incluir subdirectorios `scripts/`, `references/` y `assets/`. Al activarse, se ofrece un
 catálogo de recursos con rutas absolutas en las activaciones locales y del espacio propietario.
 
-> **Nota interna:** `use_silent` gestiona las precargas de propietario y `use_manual_silent`, `/skill`. Ninguna está expuesta en el esquema de la herramienta.
+> **Nota:** el comando `/skill` y las precargas al arrancar cargan habilidades sin que el modelo llame a una herramienta.
 
 Para forzar la carga de una habilidad instalada al arrancar la sesión, usa su nombre exacto:
 

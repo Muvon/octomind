@@ -223,7 +223,7 @@ et les services externes indépendants n’entrent pas non plus dans un plafond 
 - Avec votre propre identifiant OpenAI, vérifiez `test -n "$OPENAI_API_KEY"` et utilisez `openai:gpt-5.6-sol` comme nom de modèle
   du rôle ou de la correspondance `"spend-brief"`. Suivez la [mise en place des fournisseurs](../usage/04-providers.fr.md) ; comparez les rapports mesurés.
 - Retirez la surcharge `plugins` pour relancer le plugin Besydr sur les tâches qui ont besoin de contrôles d’achèvement, puis incluez ses
-  appels au modèle dans votre comparaison de dépense. Voir [Superviseur](../usage/14-supervisor.fr.md).
+  appels au modèle dans votre comparaison de dépense. Voir [Plugin Besydr](../usage/14-supervisor.fr.md).
 - Activez `cache_keepalive_enabled = true` seulement si vous voulez des rafraîchissements de cache chez les fournisseurs pris en charge ; le budget de pings est
   dérivé du tarif du modèle et s’arrête tout seul. Les fournisseurs sans politique de maintien sont ignorés.
 

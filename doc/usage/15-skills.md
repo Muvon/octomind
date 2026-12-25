@@ -50,11 +50,11 @@ For bare names, Octomind discovers skills in this order, with **first-wins** ded
 2. **Project universal dir** — `<workdir>/.agents/skills/<name>/SKILL.md`
 3. **Global universal dir** — `~/.agents/skills/<name>/SKILL.md`
 4. **Agent plugins** — skills below discovered plugin roots (`plugins/<plugin>/skills/<name>/SKILL.md`)
-5. **Generated evolution skills** — eligible machine-local trial/active artifacts, always lowest authority
+5. **Skills a plugin registers** — for example, skills the Besydr plugin generates from past sessions; always lowest priority
 
-The first time Octomind starts, it moves skills from `~/.config/agents/skills/` to `~/.agents/skills/`, leaving any skill whose name already exists there in the old folder and logging the conflict.
+When Octomind starts, it moves any skills still in `~/.config/agents/skills/` to `~/.agents/skills/`, leaving any skill whose name already exists there in the old folder and logging the conflict.
 
-A specialty of an agent is a skill, not a new agent; a variant is the exception (see [Skill or Variant](../integration/04-tap-system.md#skill-or-variant)).
+To give an agent a specialty, add a skill, not a new agent; a variant is the exception (see [Skill or Variant](../integration/04-tap-system.md#skill-or-variant)).
 A namespace is a directory `agents/<namespace>/` of a tap. Its base agent has the tag `<namespace>` and its variants
 have `<namespace>:<variant>`; see [Tap System](../integration/04-tap-system.md#tap-layout). Manual lists show tap
 skills across all installed agent namespaces. Use a bare name for a skill in the current namespace and
@@ -64,18 +64,19 @@ if the task requires its tools. Cross-namespace loads are cleared on a namespace
 `<tap>/skills/` directory is not searched; move those skills under their owner namespace and remove `domains:`.
 
 A skill pack in either universal directory works without a tap. Plugin skills support listing and manual/env loading,
-but the automatic activation pool currently scans taps, universal directories, and generated bindings only.
+but automatic activation currently looks only in taps, universal directories, and the skills a plugin registers.
 [Skills over MCP](07-mcp-tools.md#skill--skill-management-from-taps) are discovered separately by the `skill` tool
 and require interactive approval to load. Tap namespace ownership does not apply to local, plugin, or MCP skills.
 
 ## Configuration
 
-The shipped template provides this required `[skills]` section. All five fields are required in the resolved
-configuration; edit the existing section rather than replacing the whole config with a partial snippet:
+The shipped template has this `[skills]` section. Every field except `activation_advice` is required. Edit the
+existing section instead of replacing your config with a partial snippet:
 
 ```toml
 [skills]
 auto_activation = true       # enable/disable auto-activation via declarative rules
+activation_advice = true     # suggest relevant skills when none activated and the model can use the skill tool
 auto_validation = false      # enable/disable auto-validation via validate scripts (default: false)
 activation_timeout = 3       # reserved (rules are in-process, no timeout needed)
 validation_timeout = 60      # seconds per script; 0 uses a one-hour timeout
@@ -214,7 +215,7 @@ rules:
 
 ### Activation Gating
 
-Auto-activation does not run on every message — it is gated to avoid expensive false-positive MCP server loads:
+Auto-activation skips some messages, so that a stray word does not start MCP servers you do not need:
 
 - **Intent gate** — the user message must have **at least 8 non-whitespace characters** (after XML stripping). Short
   acknowledgments like `try`, `ok`, `do it`, or `fix bug` never trigger any skill (or capability) auto-activation.

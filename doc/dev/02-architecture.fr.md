@@ -1,6 +1,6 @@
 # Architecture de l’environnement d’exécution d’agents IA Octomind
 
-Suivez une requête de la configuration CLI aux sessions, outils MCP et supervision dans le runtime d’Octomind, avec ce guide pour contributeurs. Il
+Suivez une requête de la configuration CLI aux sessions, outils MCP et plugins dans le runtime d’Octomind, avec ce guide pour contributeurs. Il
 cartographie les limites d’exécution à préserver quand vous modifiez le code.
 
 ## Points d’entrée et mise en place des sessions
@@ -125,7 +125,7 @@ Le runtime route ces serveurs intégrés :
 
 | Serveur | Surface d’outils |
 |--------|--------------|
-| `core` | Code mode (`code` et recherche dans le catalogue) ; `recall` quand l’attention ou la gouvernance de l’attention est activée |
+| `core` | Code mode (`code` et recherche dans le catalogue) ; `recall` quand l’attention ou la gouvernance de l’attention est activée ; `context` dans une session déléguée |
 | `orchestration` | `tap`, `schedule`, `monitor` |
 | `runtime` | gestion de `mcp`, `skill`, `capability` |
 | `local` | Outils exécutables du projet sous `<workdir>/.agents/tools/` |
@@ -138,8 +138,9 @@ transmis par `mcp::server::execute_tool_call`.
 Il existe deux inventaires. `get_available_functions` renvoie tous les outils appelables et sert au routage et à l’affichage.
 `get_model_functions` renvoie ce qui est envoyé au modèle. Avec `[mcp] code_mode` activé (par défaut), ce sont les outils intégrés
 et, quand la session a des outils externes, `code`. Les noms des outils externes forment un catalogue dans la description de `code`.
-Quand l’index dépasse le seuil positif de tokens de réponse MCP, `src/mcp/code/mod.rs` envoie à la place un index des serveurs
-et expose `search_tools` ; les scripts peuvent aussi consulter un serveur avec `help("server")`. Les appels d’outils d’un script repassent par
+Quand ce catalogue dépasse `mcp_response_tokens_threshold` tokens (20000 par défaut, `0` supprime la limite),
+`src/mcp/code/mod.rs` envoie à la place une liste des serveurs et ajoute l’outil `search_tools` ; les scripts peuvent aussi
+consulter un serveur avec `help("server")`. Les appels d’outils d’un script repassent par
 `execute_tool_call`, les garde-fous et le contrôle `tool.before` s’appliquent donc à chacun.
 
 Les serveurs MCP dynamiques mettent à jour la table des outils à l’exécution. Leurs registres sont indexés par session quand un contexte de session
@@ -181,7 +182,8 @@ garde-fous, le pipe, les workflows et les couches. Gardez `run_activation` dans 
 Commencez par `src/session/chat/session/api_executor.rs` pour les requêtes au modèle et `src/session/chat/response.rs` pour le
 traitement des réponses, la boucle d’outils et `run_validators`.
 
-Les appels d’outils éligibles qui durent plus que `mcp.async_yield_seconds` peuvent continuer comme jobs en arrière-plan.
+Les appels d’outils éligibles qui durent plus que `mcp.async_yield_seconds` peuvent continuer comme jobs en arrière-plan (`0`,
+la valeur par défaut, désactive cela).
 `src/session/chat/response/async_calls.rs` possède la logique de cession, de relais, de reçu en cours et de `wait`.
 Les résultats sont stockés dans `src/session/background_jobs.rs` et rejoignent la transcription via
 `add_late_tool_results` dans `src/session/chat/response/tool_execution.rs`. `project_async_results` dans
@@ -206,13 +208,17 @@ Chaque session utilise un journal JSONL en ajout seul, compressé en zstd, réso
 connaissances conservées. Les modules de plan et de planification restaurent séparément leurs instantanés depuis le même journal.
 
 L’orchestrateur de compression est `check_and_compress_conversation` dans `src/session/chat/conversation_compression/`.
-Les appels automatiques respectent la ligne de déclenchement adaptative et les délais de refroidissement ; `/done` utilise le même moteur avec
-`CompressionTrigger::Done`. Un repli réussi écrit un `COMPRESSION_POINT`, stocke l’état après compression, garde des
-connaissances critiques bornées et conserve normalement une archive sans perte des détails omis du résumé actif. Dans
-`conversation_compression/apply.rs`, la compression PACT optionnelle abandonne si la vérification de l’archive échoue ; la compression forcée
-peut continuer sans rappel exact pour ce cycle après un échec de stockage.
+Les compressions automatiques attendent normalement que le contexte dépasse un niveau de tokens qu’Octomind adapte (la ligne de
+déclenchement). Une tâche du plan terminée, ou un cache de prompts expiré quand vous envoyez un nouveau message, peut en lancer une plus tôt.
+Un délai de refroidissement peut retarder une compression, sans toutefois dépasser la limite de contexte. `/done` utilise le même
+moteur avec `CompressionTrigger::Done`. Une compression réussie écrit un `COMPRESSION_POINT`, stocke le nouvel état, garde
+une quantité limitée de connaissances critiques et conserve normalement une archive sans perte de ce que le résumé laisse de côté.
+PACT est le mode de compression qu’activent `compression.attention.enabled` ou `compression.attention.governance.enabled` (le second est
+activé par défaut). Dans
+`conversation_compression/apply.rs`, une compression PACT optionnelle abandonne si la vérification de l’archive échoue ; une
+compression forcée peut continuer après un échec de stockage, sans rappel exact pour ce cycle.
 
-Dans la session interactive `architecture-notes` ci-dessus, terminez la tâche, demandez un repli puis quittez :
+Dans la session interactive `architecture-notes` ci-dessus, terminez la tâche, compressez la conversation puis quittez :
 
 ```text
 /done
@@ -240,7 +246,7 @@ Octomind conserve l’arrêt strict `max_identical_rounds`, les garde-fous, la c
 Ne déduisez pas le contenu d’un puits d’observabilité à partir d’un autre :
 
 - **Comptabilité :** `src/session/accounting/` suit les dépenses faites pour le compte d’une session par des plugins et des
-  replis en arrière-plan, affichées dans `/info` et dans la section `supervisor_accounting` de l’enregistrement de coût.
+  compressions en arrière-plan, affichées dans `/info` et dans la section `supervisor_accounting` de l’enregistrement de coût.
 - **Persistance :** `SessionInfo` dans `src/session/mod.rs` est l’enregistrement de session persisté. N’y ajoutez une métrique que
   si elle doit survivre à un redémarrage ; utilisez `#[serde(default)]` et couvrez la reprise. L’état éphémère peut rester indexé par session.
 - **Télémétrie :** `Event` dans `src/telemetry.rs` définit le schéma anonyme sur le réseau. Utilisez `record_count` avec une variante
@@ -338,6 +344,7 @@ Les tests se trouvent en général dans des fichiers voisins `*_tests.rs` et son
 
 - [Compiler depuis les sources](01-building-from-source.fr.md)
 - [Développement de serveurs MCP](03-mcp-server-development.fr.md)
+- [Ajouter un moteur](06-adding-an-engine.fr.md)
 - [Référence de configuration](../reference/03-config-reference.fr.md)
 - [Intégration ACP](../integration/02-acp-protocol.fr.md)
 - [Serveur WebSocket](../integration/01-websocket-server.fr.md)

@@ -8,12 +8,12 @@
 {"action": "run", "prompt": "Audit src/auth/ for security bugs. Do not edit files. Return file:line evidence and concrete failure scenarios."}
 ```
 
-运行时把提示词匹配到最合适的已安装智能体并启动它；回复给出匹配到的 `role` 和
+Octomind 把提示词匹配到最合适的已安装智能体并启动它；回复给出匹配到的 `role` 和
 `title`。如果没有合适的智能体，`run` 不启动任何东西，而是返回列出最接近者的错误。如果用户或你的指令指定了角色，
 直接在 `role` 中传该确切名称。它不必出现在建议里；Tap
 要么启动所请求的角色，要么说明无法启动的原因。
 
-`run` 在后台启动并返回其 ID。完成后，收件箱收到带 ID 和角色标签的 tap-run 结果。用以下参数查看、
+`run` 在后台启动并返回其 ID。它结束时，结果会作为一条带 ID 和角色标签的新消息进入你的会话。用以下参数查看、
 发消息、恢复或停止它：
 
 ```json
@@ -41,8 +41,8 @@
 
 `list` 列出当前会话中的运行，而不是已安装角色目录。后续调用省略 `session` 会启动一个全新智能体。恢复仍在运行的 tap 会返回忙碌错误。
 
-匹配需要已初始化的嵌入。模糊的提示词可能匹配不到任何智能体。单独的 `tap` capability 动作会尝试自动激活能力，
-可能返回空的激活列表；匹配在嵌入出错时会明确报错，而这个动作并不遵循同样的约定：
+匹配需要本地嵌入模型就绪，它出错时 `run` 返回错误。模糊的提示词可能匹配不到任何智能体。`capability`
+动作则不同：它打开你的提示词需要的工具，从不启动智能体。如果什么都没匹配到，它返回空列表而不是错误：
 
 ```json
 {"action": "capability", "prompt": "I need to search the project's source code."}

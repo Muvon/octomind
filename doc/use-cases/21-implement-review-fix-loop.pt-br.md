@@ -204,7 +204,7 @@ to = "reviews"
 
 ### 5. Valide as rotas e inspecione o acesso às ferramentas
 
-As arestas de um nó são testadas na ordem do arquivo. A primeira correspondência tem precedência; a aresta incondicional final é o fallback obrigatório.
+As arestas (as rotas entre etapas) que saem de uma etapa são testadas na ordem do arquivo. A primeira correspondência tem precedência; a aresta incondicional final é o fallback obrigatório.
 Sem `when.output`, a correspondência examina o nó que acabou de concluir, aqui `verdict`.
 
 O `(?m)^PASS\s*$` do template corresponde a uma linha `PASS` sozinha em qualquer ponto da resposta, inclusive numa rejeição longa.

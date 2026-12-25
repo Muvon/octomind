@@ -5,7 +5,7 @@
 
 ## 작업 시작과 재개
 
-이름 있는 세션은 복원 가능한 대화 상태를 디스크에 저장합니다. 작업을 이어 가려면 같은 세션을 재개하고, 독립 대화가 필요하면
+Octomind는 이름 있는 세션을 디스크에 저장합니다. 작업을 이어 가려면 같은 세션을 재개하고, 독립 대화가 필요하면
 다른 세션을 시작하십시오.
 
 ### 1일차: 작업 시작
@@ -52,9 +52,9 @@ and continue with the implementation phase.
 octomind run --resume-recent
 ```
 
-이름에 현재 디렉터리 basename이 `-myproject-` 같은 **대시 구분 조각**으로 포함된, 가장 최근 수정 세션을 고릅니다.
-`auth-refactor` 같은 커스텀 이름은 전혀 일치하지 않을 수 있으니 `--resume auth-refactor`를 쓰십시오. basename이 같은
-디렉터리는 같은 저장 세션과 일치할 수 있습니다.
+Octomind가 같은 basename의 디렉터리 이름을 따서 지은 세션 중 가장 최근에 수정한 것을 고릅니다. 예:
+`<date>-myproject-<time>-<id>`. `auth-refactor` 같은 커스텀 이름은 일치하지 않으니 `--resume auth-refactor`를 쓰십시오.
+basename이 같은 디렉터리는 이 일치를 함께 씁니다.
 
 저장 세션 대화형 선택기는 인수 없는 `--resume`을 쓰십시오(터미널 필요).
 
@@ -177,11 +177,11 @@ octomind run --resume auth-bugfix-csrf
 
 ### 에이전트와 결합
 
-큰 작업은 메인 세션을 작업 기록으로 두고 집중 조사를 위임하십시오. 기본 템플릿의 `context_gatherer` 에이전트가 설정되어
-있으면 요청합니다.
+큰 작업은 메인 세션을 작업 기록으로 두고 집중 조사를 위임하십시오. 기본 `assistant` 에이전트처럼 역할에 `tap` 도구가
+있다면 이렇게 요청합니다.
 
 ```text
-Use context_gatherer to inspect the authentication tests. Report what their assertions cover and identify
+Delegate this to another agent: inspect the authentication tests. Report what their assertions cover and identify
 missing cases before we change the implementation.
 ```
 

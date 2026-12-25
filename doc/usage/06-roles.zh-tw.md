@@ -31,7 +31,7 @@ octomind run developer             # Tap agent developer
 octomind run task_refiner          # Plain config role
 ```
 
-tap 代理不能用萬用字元選取，你必須傳入確切的代理名稱。啟動之後，請檢視實際開放的工具：
+請傳入確切的代理名稱；萬用字元沒有作用。啟動之後，請檢查工作階段有哪些工具：
 
 ```text
 /role
@@ -75,7 +75,7 @@ octomind run helper
 
 `[roles.model]` 接受主要 `[model]` 表格中的每一個欄位。
 
-**模型解析的優先順序。** 當多個來源都設定了模型時，實際使用的模型依下列順序決定（越前面越優先）：
+**模型解析的優先順序。** 當多個來源都設定了模型時，Octomind 依下列順序使用第一個：
 
 ```text
 runtime override  >  role model profile  >  tap name mapping  >  [model]
@@ -136,7 +136,7 @@ allowed_tools = [
 
 ### 實際生效的權限
 
-合併角色設定時，沒有全域的允許清單可以作為備援。如果你寫了 `[roles.mcp]`，請兩個欄位都指定：
+角色不會退回使用全域的允許清單。如果你寫了 `[roles.mcp]`，請兩個欄位都指定：
 
 ```toml
 [roles.mcp]
@@ -277,7 +277,7 @@ octomind run docs
 
 **為什麼 `server_refs` 是空的，卻還是有工具？** 請檢查 auto-bind、互動模式附加的 `schedule`／`monitor`、自動啟用的能力，以及專案本機工具。明確授權是空的，並不代表整個執行階段的工具就只有這些。
 
-**為什麼修改角色之後，舊的設定不見了？** 合併多個設定檔時，同名的角色只會保留最後一個完整項目。所以請在該項目中重寫所有必填欄位；合併 tap 清單時則相反，會保留基礎設定中的項目。修改之後請驗證：
+**為什麼修改角色之後，舊的設定不見了？** 當多個設定檔定義了同名角色時，最後一個項目會整個取代較早的項目。所以請重寫它的必填欄位。tap 清單則相反：你的設定中已有同名的角色或 MCP 伺服器時，會保留你的。修改之後請驗證：
 
 ```bash
 octomind config --validate

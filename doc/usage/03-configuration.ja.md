@@ -14,7 +14,7 @@ octomind config --upgrade   # run the current migration explicitly
 octomind configure          # interactive provider, credentials, and model setup
 ```
 
-設定がない状態で`octomind`か`octomind run`を初めて対話起動すると、テンプレートを書き出す前に、hub、自分のプロバイダー、スキップを選べます。`octomind configure`はメインと圧縮のモデル名だけを編集し、コメントと他の設定は保ちます。認証情報はユーザーの`.env`に別に保存します。
+設定がない状態で`octomind`か`octomind run`を初めて対話起動すると、テンプレートを書き出す前に、Octomind hub、自分のプロバイダー、スキップを選べます。`octomind configure`はメインと圧縮のモデル名だけを編集し、コメントと他の設定は保ちます。認証情報はユーザーの`.env`に別に保存します。
 
 既定のテンプレートは`config-templates/default.toml`からバイナリに組み込まれます。古い設定は読み込み時に自動でアップグレードします。移行は、置き換える前に元の隣にバージョン付きのバックアップを書きます。
 
@@ -54,7 +54,7 @@ OCTOMIND_CONFIG_PATH="$HOME/.config/octomind/config.toml" octomind config --vali
 同梱のルート設定は次で始まります。TOMLのテーブル見出しより前にある、これらの既存のキーを編集してください。`[model]`の下に追加しないでください。`version`は移行の仕組みに任せます。
 
 ```toml
-version = 25
+version = 41
 log_level = "info"
 default = "assistant"
 sandbox = false
@@ -69,6 +69,7 @@ enable_markdown_rendering = true
 markdown_theme = "default"
 max_session_spending_threshold = 0.0
 max_request_spending_threshold = 0.0
+max_identical_rounds = 10
 auto_capabilities = true
 ```
 
@@ -85,14 +86,14 @@ octomind config --markdown-theme dark
 
 ## モデルのプロファイルと用途
 
-Octomindが独自に行うリクエストの用途はちょうど2つです：
+Octomind自身がモデルを呼び出すのは、次の2つの用途です：
 
 | 用途 | 設定 | 使われる場面 |
 |---------|---------------|----------|
 | `main` | `[model]` | 現在のセッションの会話とキャッシュのkeepalive |
 | `compression` | `[compression.model]` | 会話の圧縮の判断と要約 |
 
-メインのプロファイルは完全で、継承の基準です：
+`[model]`はすべての項目を設定し、他のプロファイルはこれを出発点にします：
 
 ```toml
 [model]
@@ -118,7 +119,7 @@ runtime override > active role profile > tap model mapping > main [model]
 octomind run -m 'openai:gpt-5.6-sol'
 ```
 
-これはセッションのモデル名を変えます。圧縮は独自のモデルプロファイルを保つので、OctoHubから移る場合はそちらも設定してください。[AIプロバイダー](04-providers.ja.md#自分のキーを使う)を参照してください。
+これはセッションのモデル名を変えます。圧縮は独自のモデルプロファイルを保つので、Octomind hubから移る場合はそちらも設定してください。[AIプロバイダー](04-providers.ja.md#自分のキーを使う)を参照してください。
 
 ## ロールとタグ
 
@@ -126,7 +127,7 @@ octomind run -m 'openai:gpt-5.6-sol'
 
 ## MCPサーバー
 
-既定のレジストリは4つの組み込みMCPサーバーを宣言します：
+既定のレジストリは3つの組み込みMCPサーバーを宣言します：
 
 | サーバー | ツールグループ |
 |--------|------------|
@@ -201,9 +202,9 @@ SIGHUPを送る前に、実行中のプロセスがOctomind 0.80.2以降であ�
 kill -HUP <pid>
 ```
 
-対話とデーモンの`octomind run`、`octomind acp`、`octomind server`は、元の`-c`上書きを付けて、通常のマージ順で元の設定ディレクトリを読みます。再読み込みはファイルの作成や移行、`.env`の再読み込みを行いません。
+SIGHUPを受けると、対話とデーモンの`octomind run`、`octomind acp`、`octomind server`は、元の`-c`上書きを付けて、通常のマージ順で元の設定ディレクトリを読み直します。再読み込みはファイルの作成や移行、`.env`の再読み込みを行いません。
 プロセスが再読み込みを拒否した場合は、理由をstderrかサービスのログに報告し、最後に受け付けた設定を有効に保ちます。ファイルを直してもう一度シグナルを送ります。
-変更した既定と設定済みロールのモデル、新規または変更した`[taps]`のモデル上書き、新規または変更した明示的な圧縮モデル(`[compression.model]`の`name`)は、新しいセッションと同じローカルの認証情報の確認を通る必要があります。tapや明示的な圧縮モデルの上書きを削除すると、固定したマニフェストに依存するフォールバックが露出する可能性があるため、再起動が必要です。
+変更した既定と設定済みロールのモデル、新規または変更した`[taps]`のモデル上書き、新規または変更した明示的な圧縮モデル(`[compression.model]`の`name`)は、新しいセッションと同じローカルの認証情報の確認を通る必要があります。tapや明示的な圧縮モデルの上書きを削除すると、フォールバック先のモデルが起動時に読み込んだエージェント定義に依存することがあるため、再起動が必要です。
 変更のない選択は公開時に再確認せず、プロバイダーにも接続しません。設定ファイルを分割している場合は、すべて書き終えてからシグナルを送ってください。
 
 同じプロセスが動き続け、既存のセッションとWebSocketの接続は開いたままです。新しいセッションと次のリクエストやinboxのターンは、モデルの既定、リクエストの上限、設定したコマンドなど受け付けた変更を使います。実行中のターンは設定を保ちます。
@@ -290,5 +291,5 @@ octomind config --show
 - [環境変数](../reference/04-environment-variables.ja.md) — 実行時と認証情報の変数
 - [AIプロバイダー](04-providers.ja.md) — モデルのゲートウェイとプロバイダーの設定
 - [圧縮](08-compression.ja.md) — 圧縮の動作と設定
-- [プラグインとスーパーバイザー](14-supervisor.ja.md) — `plugins`の一覧とBesydrがoctomindに行うこと
+- [Besydrプラグイン](14-supervisor.ja.md) — `plugins`の一覧とBesydrがoctomindに行うこと
 - [ワークフロー](09-workflows.ja.md) — 外部ワークフローの設定

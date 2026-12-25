@@ -28,7 +28,7 @@ Three built-in servers are shipped as `[[mcp.servers]]` entries in `config-templ
 
 | Server | Location | Tools |
 |--------|----------|-------|
-| `core` | `src/mcp/core/` | `recall` when attention or attention governance is enabled |
+| `core` | `src/mcp/core/` | `recall` when attention or attention governance is enabled; `context` in a delegated session |
 | `orchestration` | `src/mcp/orchestration/` | `tap`, `schedule`, `monitor` |
 | `runtime` | `src/mcp/runtime/` | `mcp`, `skill`, `capability` |
 
@@ -95,12 +95,12 @@ Add a module declaration and **three** match arms: listing and execution in `src
 pub mod text_metrics;
 ```
 
-**(b)** Add a listing arm in `server_functions_for` so the tool shows up in the system prompt. For a stateless server,
+**(b)** Add a listing arm in `server_functions_for` so the model is offered the tool. For a stateless server,
 use the cache helper `get_filtered_server_functions`:
 
 ```rust
 "text_metrics" => {
-    get_filtered_server_functions("text_metrics", server.tools(), text_metrics::get_all_functions)
+    get_filtered_server_functions("text_metrics", &allowed, text_metrics::get_all_functions)
 }
 ```
 
@@ -208,9 +208,8 @@ auto_bind = ["developer"]
 ```
 
 `tools = []` means **all** tools from this server are exposed. A non-empty array filters by exact name or trailing-`*`
-prefix pattern (`is_tool_allowed_by_patterns`), e.g. `tools = ["text_*"]`. For external servers, the runtime overlay
-(the `capability` tool with `action = "enable"`) can additionally unlock tools that the static filter would otherwise
-hide.
+prefix pattern (`is_tool_allowed_by_patterns`), e.g. `tools = ["text_*"]`. Enabling a capability at runtime (the
+`capability` tool with `action = "enable"`) can unlock tools that this filter hides.
 
 Alternatively, bind the server through a role's `server_refs` and `allowed_tools`. Add this new role to a sibling
 `roles.toml` in your config directory:
@@ -471,6 +470,7 @@ Tool lists are cached per server (`FUNCTION_CACHE` in `src/mcp/server.rs`) until
 | `git` | Whether `workdir` itself is a git repository root (not a parent repo) |
 | `shell` | Whether the session may call this server's `shell` tool right now (boolean). `false` when the role's tool filter for this server leaves `shell` out. Offer features that run commands (octofs's `check` parameter on edit tools) only when it is `true`. A legacy connection sends the value it had at connect time |
 | `context_epoch` | Generation of the session's model context (unsigned integer, modern connections only). It changes whenever the model loses tool results it was served: compaction, in-place trims, `/run` history rewrites, results discarded by a cancel, session (re)initialization. Values never repeat |
+| `script` | `true` on a tool call made by a code-mode script (modern connections only). The model sees only what the script prints, so do not count that result as seen by the model |
 
 Rules for server authors:
 
@@ -514,7 +514,7 @@ registry of in-flight `tools/call` rounds keyed by server and request id:
 - **Older servers over stdio** carry no association (SEP-2260 defines no wire field): the question is routed only when
   every in-flight call on that server belongs to one session, otherwise declined.
 
-A call made inside `with_non_interactive` (subagents, detached MCP tasks) is never asked on. While a question is open,
+A call made inside `with_non_interactive` (a detached MCP task) never asks anyone. While a question is open,
 its call's `awaiting_user` counter holds both the idle deadline and the absolute cap; when the round ends its `ended`
 token withdraws the question even if the server never cancels it. Capabilities follow the same rule:
 per-request capabilities offer `elicitation` only when the calling session has an answerer; a legacy handshake, which

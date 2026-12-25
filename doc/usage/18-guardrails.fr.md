@@ -3,8 +3,8 @@
 Avec `.agents/guardrails.toml`, posez des garde-fous à un agent d’IA : transformez la saisie, refusez des appels d’outils, lancez des scripts de retour. Ce guide
 s’adresse aux auteurs de projets qui configurent ces règles et vérifient leurs limites d’exécution.
 
-Pour des contrôles sémantiques par rapport à la demande de l’utilisateur, le plugin Besydr propose un contrôle optionnel d’admission des outils (désactivé par
-défaut). Il s’exécute avant les outils ; voir [Superviseur](14-supervisor.fr.md) et
+Pour des contrôles sémantiques par rapport à la demande de l’utilisateur, le plugin Besydr a un contrôle d’admission des outils (activé par
+défaut). Il s’exécute avant les outils ; voir [Plugin Besydr](14-supervisor.fr.md) et
 [la mécanique de Besydr](https://besydr.com/docs/mechanics).
 
 ## Pour commencer
@@ -100,7 +100,7 @@ capability(arg_name=regex)       # regex matched against a specific arg
 > - dans les cibles de `match` / `when` et dans la charge du hook (champ `capability` / variable `OCTOMIND_CAPABILITY`), c’est un
 > **nom de capacité** : la capacité de tap résolue qui possède l’outil (par exemple `shell`, `filesystem-read`).
 > - dans `[[guard]] has`, c’est un **nom de serveur MCP** : le nom d’une entrée `[[mcp.servers]]` configurée et active pour le
-> rôle (par exemple `core`, `runtime`, `agent`, `filesystem`). Ce ne sont *pas* des noms de capacités, `has = "filesystem-read"`
+> rôle (par exemple `core`, `runtime`, `orchestration`, `filesystem`). Ce ne sont *pas* des noms de capacités, `has = "filesystem-read"`
 > ne marche donc que si c’est aussi un nom de serveur configuré.
 
 ### Comment un appel d’outil se résout en capacité
@@ -289,7 +289,7 @@ message = "rm -rf blocked."              # required: shown to the model
   - chaque entrée de `has` est le nom d’un **serveur** MCP de la configuration fusionnée du rôle, ET
   - chaque élément de `when` est satisfait par le journal d’appels de la session.
 - **`has` utilise des noms de serveurs MCP, pas de capacités.** Il est vérifié contre l’ensemble des entrées `[[mcp.servers]]`
-  configurées et actives pour le rôle courant (par exemple `core`, `runtime`, `agent`, `filesystem`), *pas* contre le vocabulaire de capacités
+  configurées et actives pour le rôle courant (par exemple `core`, `runtime`, `orchestration`, `filesystem`), *pas* contre le vocabulaire de capacités
   de `match`/`when`. Le contrôle lit les noms de serveurs de la configuration fusionnée ; il ne vérifie pas de connexion vivante et n’inclut
   pas tous les serveurs enregistrés dynamiquement.
 - Quand la règle se déclenche, l’appel est **bloqué** avant l’exécution. Le modèle reçoit une erreur d’outil synthétique :
@@ -543,8 +543,8 @@ Ces conditions suivent les appels tentés, pas leurs résultats. Une condition `
 test en échec ou un appel autorisé plus tôt dans le même lot. Utilisez de vrais contrôles par script ou les résultats d’outils pour établir
 la réussite.
 
-L’action `capability` de `tap` en appel unique dans la session principale suit une voie en ligne spéciale qui contourne les contrôles de lot ordinaires,
-la notation au journal et les hooks de résultat. Les garde-fous ne sont pas un bac à sable complet pour les processus ni le système de fichiers.
+L’action `capability` de `tap` en appel unique dans la session principale s’exécute en ligne. Les règles `[[guard]]` s’y appliquent et elle entre dans le
+journal des appels, mais les scripts `[[hook]]` ne s’exécutent pas pour elle. Les garde-fous ne sont pas un bac à sable complet pour les processus ni le système de fichiers.
 
 ---
 
@@ -601,7 +601,7 @@ Types de sources de la boîte de réception (le champ `source_kind` de la sortie
 | `guardrail_validator` | un script `[[validator]]` est sorti avec un code non nul (avec un stdout nettoyé non vide) |
 
 Ces deux valeurs permettent de distinguer les injections des garde-fous des autres sources de la même file :
-`skill_validator`, `schedule`, `webhook`, `background_agent`, `tap_run`, `skill` et `inject`. Filtrez le flux JSONL/WebSocket
+`skill_validator`, `schedule`, `monitor`, `background_job`, `webhook`, `tap_run`, `skill` et `inject`. Filtrez le flux JSONL/WebSocket
 par `source_kind` pour ne garder que la sortie des garde-fous. Voir [Serveur
 WebSocket](../integration/01-websocket-server.fr.md) pour le schéma complet de sortie structurée.
 
@@ -664,7 +664,7 @@ lancement n’injecte aucun retour de réparation. Vérifiez les permissions d�
 délai dépassé ; le nettoyage des processus descendants n’est pas garanti.
 
 **Les règles générées écrasent-elles ce fichier ?** Non. Un plugin peut enregistrer des règles pour une session, et Octomind les ajoute
-après les vôtres. Le plugin Besydr le fait pour ses règles générées, désactivées par défaut ; gérez-les
+après les vôtres. Le plugin Besydr le fait pour ses règles générées, activées par défaut ; gérez-les
 avec sa commande `/learning evolution`. Voir [Apprentissage](13-learning.fr.md).
 
 ## Références du code source

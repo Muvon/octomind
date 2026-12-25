@@ -26,13 +26,15 @@ bash --version
 command -v mkdir cat chmod test printf
 ```
 
-Vérifiez votre connexion Octomind existante. Si elle a expiré, terminez la connexion par navigateur que lance cette commande :
+Connectez-vous au hub Octomind, le service de modèles qu’utilise la configuration par défaut. Si vous n’êtes pas connecté, cette commande
+lance une connexion par navigateur ; sinon elle signale que vous êtes déjà connecté :
 
 ```bash
 octomind login
 ```
 
-Vous utiliserez le rôle `assistant` livré et son modèle configuré. Vérifiez la configuration avant de créer des fichiers :
+Vous utiliserez l’agent `assistant` par défaut du tap intégré et votre modèle configuré. Vérifiez la configuration avant de créer
+des fichiers :
 
 ```bash
 octomind config --validate
@@ -192,8 +194,8 @@ un succès sans appel d’outil ne vérifie ni la découverte ni l’exécution.
 ## Dépannage
 
 **L’outil manque dans `/mcp list`.** Vérifiez le répertoire de travail de la session, le bit exécutable et le nom de fichier.
-L’en-tête a besoin d’une `@description` non vide. Gardez tous les tags d’en-tête ensemble au-dessus de la première ligne vide qui suit le début de l’en-tête, ainsi que de la première instruction exécutable. Seules les 80 premières lignes sont analysées. Le rôle `assistant` livré a des serveurs MCP
-configurés ; un rôle personnalisé sans serveur actif peut déclencher le retour anticipé de la liste d’outils avant la découverte locale.
+L’en-tête a besoin d’une `@description` non vide. Gardez tous les tags d’en-tête ensemble au-dessus de la première ligne vide qui suit le début de l’en-tête, ainsi que de la première instruction exécutable. Seules les 80 premières lignes sont analysées. L’agent `assistant` par défaut a des serveurs MCP ; un
+rôle personnalisé sans serveur MCP ne reçoit aucun outil local.
 
 **Le script voit un argument vide.** Utilisez `OCTOMIND_PARAM_SUITE`, pas `SUITE`. Les paramètres optionnels peuvent être absents,
 donnez donc leurs valeurs par défaut dans l’enveloppe. Gardez la vérification de l’argument obligatoire même si l’en-tête marque `suite` comme obligatoire.

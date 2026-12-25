@@ -10,7 +10,7 @@
 
 - 工作階段啟動時載入的[專案 `AGENTS.md` 指示](../usage/03-configuration.zh-tw.md)。
 - 一個[由命名空間擁有、依內容規則啟用的技能](../usage/15-skills.zh-tw.md)。
-- 包含該技能及其可執行驗證器的[本機 tap](../integration/04-tap-system.zh-tw.md)。
+- 一個[本機 tap](../integration/04-tap-system.zh-tw.md)（Octomind 會載入的代理與技能資料夾），裡面放該技能和它的驗證器，也就是檢查結果的腳本。
 - [`/skill` 檢視與切換](../reference/02-session-commands.zh-tw.md)。
 - 明確設定、用於讀檔和執行指令的 [mcp 伺服器](../usage/07-mcp-tools.zh-tw.md)。
 
@@ -131,7 +131,7 @@ test -s project-tap/agents/conventions/skills/customer-domain/SKILL.md
 
 請用下面的指令儲存腳本。技能驗證器收到的第一個引數是 `assistant`，並從 stdin 取得助理最後的回覆文字。這個驗證器讀完文字之後，會檢查實際的專案內容。
 
-當它以非零狀態結束，並在 stderr 輸出內容時，系統就會產生要求修正的回饋。檢查成功時，它回傳 0，並重設這個技能的失敗計數器。你可以從儲存下來的 `skill-validation.json` 看到實際執行了哪一項檢查。
+當它以非零狀態結束，並把錯誤印到 stderr（如果 stderr 是空的，則印到 stdout）時，Octomind 會把那段文字送回給代理去修正。以 0 結束會重設這個技能的失敗計數器。`skill-validation.json` 會顯示執行了哪一項檢查。
 
 ```bash
 cat > project-tap/agents/conventions/skills/customer-domain/validate <<'EOF'
@@ -187,7 +187,7 @@ timeout_seconds = 300
 tools = []
 ```
 
-把技能目錄註冊為本機 tap。`tutorial/conventions` 是你在這裡建立的本機註冊名稱。驗證器執行器目前只會搜尋 tap，因此如果只把同一個驗證器放在 `.agents/skills` 底下，它不會被執行。
+把 `project-tap` 以 `tutorial/conventions` 這個名稱註冊為本機 tap。Octomind 目前只會執行 tap 中技能的驗證器。同一支腳本放在 `.agents/skills` 底下不會執行。
 
 ```bash
 octomind tap tutorial/conventions ./project-tap
@@ -197,7 +197,7 @@ octomind run conventions
 
 ### 6. 檢查自動啟用並進行修復
 
-把請求當作一則訊息送出。這則訊息包含超過八個非空白字元，也包含關鍵字 `customer`，因此能通過意圖門檻，並符合技能的規則。啟用中的技能內文會加入模型的脈絡。
+把請求當作一則訊息送出。自動啟用需要至少八個非空白字元，而這條規則還需要出現 `customer` 這個字。技能啟用時，它的指示會加入模型的脈絡。
 
 收到回應後，`/skill` 應該顯示 `customer-domain` 處於啟用狀態。請找出慣例檢查工具的輸出，再依照「驗證是否有效」一節檢視儲存下來的驗證結果。
 
@@ -242,7 +242,7 @@ python3 -c 'import json; r=json.load(open("skill-validation.json")); print(r["ex
 
 ## 疑難排解
 
-**技能出現在清單中，卻從未啟用。** 請檢查它所屬的目錄、啟用規則，以及目錄名稱和 frontmatter 中的名稱是否一致。新增技能之後要重新啟動。像「ok」這類簡短的回覆無法通過自動啟用的意圖門檻。
+**技能出現在清單中，卻從未啟用。** 請檢查它所屬的目錄、啟用規則，以及目錄名稱和 frontmatter 中的名稱是否一致。新增技能之後要重新啟動。自動啟用會略過少於八個非空白字元的訊息，例如「ok」。
 
 **驗證器從未執行。** 請確認 `validate` 位於已註冊的 tap 中、已啟用 `auto_validation`，而且腳本具有執行權限。`/loglevel debug` 會顯示啟動失敗和逾時的錯誤；這些錯誤本身不會產生要求修正的回饋。
 

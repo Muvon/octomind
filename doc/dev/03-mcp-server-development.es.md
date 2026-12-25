@@ -28,7 +28,7 @@ Tres servidores integrados vienen de fábrica como entradas `[[mcp.servers]]` en
 
 | Servidor | Ubicación | Herramientas |
 |--------|----------|-------|
-| `core` | `src/mcp/core/` | `recall` cuando la atención o su gobierno están activados |
+| `core` | `src/mcp/core/` | `recall` cuando la atención o su gobierno están activados; `context` en una sesión delegada |
 | `orchestration` | `src/mcp/orchestration/` | `tap`, `schedule`, `monitor` |
 | `runtime` | `src/mcp/runtime/` | `mcp`, `skill`, `capability` |
 
@@ -95,12 +95,12 @@ Añade una declaración de módulo y **tres** ramas de match: listado y ejecuci�
 pub mod text_metrics;
 ```
 
-**(b)** Añade una rama de listado en `server_functions_for` para que la herramienta aparezca en el prompt de sistema. Para un servidor sin estado,
+**(b)** Añade una rama de listado en `server_functions_for` para que la herramienta se ofrezca al modelo. Para un servidor sin estado,
 usa el ayudante de caché `get_filtered_server_functions`:
 
 ```rust
 "text_metrics" => {
-    get_filtered_server_functions("text_metrics", server.tools(), text_metrics::get_all_functions)
+    get_filtered_server_functions("text_metrics", &allowed, text_metrics::get_all_functions)
 }
 ```
 
@@ -208,8 +208,8 @@ auto_bind = ["developer"]
 ```
 
 `tools = []` significa que se exponen **todas** las herramientas de este servidor. Un array no vacío filtra por nombre exacto o por patrón de
-prefijo con `*` al final (`is_tool_allowed_by_patterns`), p. ej. `tools = ["text_*"]`. Para servidores externos, la capa de ejecución
-(la herramienta `capability` con `action = "enable"`) puede además desbloquear herramientas que el filtro estático ocultaría.
+prefijo con `*` al final (`is_tool_allowed_by_patterns`), p. ej. `tools = ["text_*"]`. Activar una capacidad en ejecución
+(la herramienta `capability` con `action = "enable"`) puede desbloquear herramientas que este filtro oculta.
 
 Como alternativa, enlaza el servidor mediante `server_refs` y `allowed_tools` de un rol. Añade este rol nuevo a un
 `roles.toml` hermano en tu directorio de configuración:
@@ -470,6 +470,7 @@ Las listas de herramientas se guardan en caché por servidor (`FUNCTION_CACHE` e
 | `git` | Si `workdir` es él mismo la raíz de un repositorio git (no de un repositorio padre) |
 | `shell` | Si la sesión puede llamar ahora a la herramienta `shell` de este servidor (booleano). `false` cuando el filtro de herramientas del rol para este servidor deja fuera `shell`. Ofrece funciones que ejecutan comandos (el parámetro `check` de octofs en herramientas de edición) solo cuando sea `true`. Una conexión antigua envía el valor que tenía al conectar |
 | `context_epoch` | Generación del contexto de modelo de la sesión (entero sin signo, solo conexiones modernas). Cambia cuando el modelo pierde resultados de herramientas que se le sirvieron: compactación, recortes en el sitio, reescrituras de historial con `/run`, resultados descartados por una cancelación, (re)inicialización de la sesión. Los valores no se repiten |
+| `script` | `true` en una llamada de herramienta hecha por un script de modo código (solo conexiones modernas). El modelo solo ve lo que imprime el script, así que no cuentes ese resultado como visto por el modelo |
 
 Reglas para autores de servidores:
 
@@ -513,7 +514,7 @@ registro de rondas `tools/call` en curso indexado por servidor e id de petición
 - **Los servidores antiguos sobre stdio** no llevan ninguna asociación (SEP-2260 no define ningún campo para ello en el mensaje): la pregunta se enruta solo cuando
   todas las llamadas en curso de ese servidor pertenecen a una sesión; si no, se declina.
 
-A una llamada hecha dentro de `with_non_interactive` (subagentes, tareas MCP desacopladas) nunca se le pregunta. Mientras una pregunta está abierta,
+Una llamada hecha dentro de `with_non_interactive` (una tarea MCP desacoplada) nunca pregunta a nadie. Mientras una pregunta está abierta,
 el contador `awaiting_user` de su llamada retiene tanto el plazo de inactividad como el tope absoluto; cuando la ronda termina, su token `ended`
 retira la pregunta aunque el servidor nunca la cancele. Las capacidades siguen la misma regla:
 las capacidades por petición ofrecen `elicitation` solo cuando la sesión que llama tiene respondedor; un handshake antiguo, que

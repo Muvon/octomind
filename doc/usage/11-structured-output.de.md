@@ -3,8 +3,8 @@
 Verarbeite die Sitzungsaktivität von Octomind als JSONL und fordere Modellantworten nach einem JSON Schema in maschinenlesbarer Form an.
 Diese Anleitung ist für Skripte und Clients.
 
-Aktivitätsstrom und Modellantwort sind getrennte Ausgaben: `--format jsonl` strukturiert Sitzungsereignisse; `--schema` hängt ein JSON Schema an
-Modellanfragen. WebSocket und ACP zeigen Aktivität über ihre eigenen Protokolle.
+Die beiden Optionen tun Verschiedenes: `--format jsonl` gibt als JSON-Ereignisse aus, was die Sitzung tut; `--schema` verlangt
+vom Modell eine Antwort in der Form deines JSON Schema. WebSocket und ACP zeigen Aktivität über ihre eigenen Protokolle.
 
 ## Mit JSONL loslegen
 
@@ -39,8 +39,8 @@ Hinweise:
 
 ## Was der JSONL-Strom enthält
 
-Jede Zeile ist ein JSON-Objekt mit einem Feld `"type"`, das die Ereignisart nennt. Es sind dieselben `ServerMessage`-Varianten, die der
-WebSocket-Server sendet, eine je Zeile serialisiert:
+Jede Zeile ist ein JSON-Objekt mit einem Feld `"type"`, das die Ereignisart nennt. Der WebSocket-Server sendet dieselben Ereignisse.
+Die Typen sind:
 
 | `type` | Bedeutung | Wichtige Felder |
 |--------|---------|-----------|
@@ -51,6 +51,7 @@ WebSocket-Server sendet, eine je Zeile serialisiert:
 | `cost` | Token- und Kostenabrechnung | `session_tokens`, `session_cost`, `input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_write_tokens`, `reasoning_tokens`, `session_id` |
 | `status` | Unkritischer Status bzw. Info (trägt auch Befehlsergebnisse in `data`) | `message`, `session_id?`, `data?` |
 | `error` | Fehlermeldung | `message`, `request_id?` |
+| `retry` | Ein fehlgeschlagener Modellaufruf wird gleich wiederholt; der Zug ist nicht vorbei | `purpose`, `provider`, `model`, `attempt`, `max_retries`, `delay_ms`, `reason`, `message`, `session_id?` |
 | `mcp_notification` | Von einem MCP-Server weitergereichte Meldung | `server`, `method`, `params`, `tool_id?` |
 | `skill` | Ereignis im Skill-Lebenszyklus (`activate` / `use` / `forget`) | `action`, `name`, `trigger?`, `session_id` |
 | `evolution` | Ereignis im Lebenszyklus erzeugten Verhaltens | `action`, `id`, `name`, `kind`, `state`, `scope`, `session_id` |
@@ -109,8 +110,9 @@ printf '%s\n' 'List three follow-up tasks for a completed deployment' | octomind
 
 - Das Schema hängt im ganzen Prozess an den Modellanfragen, auch bei Folgeanfragen nach Tools und Daemon-Zügen. Aktivitätsereignisse behalten ihre
   äußere Form; der String `assistant.content` trägt die Antwort des Modells.
-- Der aufgelöste Anbieter muss beim Start `supports_structured_output(model)` melden, sonst scheitert der Lauf. Diese Fähigkeit liefert die
-  installierte Anbieterbibliothek; sie belegt keine harte Schema-Durchsetzung auf jeder Route.
+- Der Anbieter deines Modells muss Unterstützung für strukturierte Ausgabe melden, sonst scheitert der Lauf beim Start. Diese
+  Meldung kommt aus der Anbieterbibliothek, mit der Octomind gebaut ist; sie garantiert nicht, dass jede Route das Schema
+  durchsetzt.
 - Wie `--model` ist das Schema eine **Laufzeit-Überschreibung** — es wird nicht mit der Sitzung gespeichert, gib es beim Fortsetzen erneut an.
 - Die Datei muss als JSON parsen und ein Objekt als Wurzel haben; Octomind kompiliert nicht das ganze Schema beim Laden. Ein fertiges Beispiel liegt
   unter [`config-templates/todos.schema.json`](../../config-templates/todos.schema.json).
@@ -135,11 +137,11 @@ Gib beim Fortsetzen das Schema erneut an:
 printf '%s\n' 'List remaining tasks' | octomind run --name deployment --format jsonl --schema todos.schema.json
 ```
 
-Prüfe genutzte Antworten in der aufrufenden Anwendung gegen dein Schema. Die Fähigkeitsprüfung der CLI und das JSON-Parsen sind keine unabhängige
-Garantie, dass jede Antwort das Schema erfüllt.
+Prüfe Antworten in deiner eigenen Anwendung gegen dein Schema. Die Prüfung beim Start und das JSON-Parsen garantieren nicht,
+dass jede Antwort das Schema erfüllt.
 
-Die Komprimierung nutzt eine eigene Fähigkeitsprüfung, `enforces_response_schema(model)`: sie sendet ein striktes JSON-Schema, wenn diese Garantie
-angekündigt ist, sonst einen XML-Prompt mit lokalem Strukturparsen. Zur Konfiguration siehe [Kontextkomprimierung](08-compression.de.md).
+Die Komprimierung prüft das getrennt: sagt der Anbieter, dass er Schemas für das Modell durchsetzt, sendet die Komprimierung ein
+striktes JSON-Schema; sonst verlangt sie XML und parst es lokal. Zur Konfiguration siehe [Kontextkomprimierung](08-compression.de.md).
 
 ## Bidirektionale Clients
 

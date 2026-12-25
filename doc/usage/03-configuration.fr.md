@@ -16,7 +16,7 @@ octomind config --upgrade   # run the current migration explicitly
 octomind configure          # interactive provider, credentials, and model setup
 ```
 
-Au premier lancement interactif d’`octomind` ou `octomind run` sans configuration, la mise en place propose le hub, votre propre
+Au premier lancement interactif d’`octomind` ou `octomind run` sans configuration, la mise en place propose le hub Octomind, votre propre
 fournisseur ou de passer avant d’écrire le modèle. `octomind configure` ne modifie que les noms des modèles principal et de compression,
 en préservant les commentaires et les autres réglages ; les identifiants sont stockés à part dans le `.env` utilisateur.
 
@@ -63,7 +63,7 @@ Les réglages racine livrés commencent par ce qui suit. Modifiez ces clés exis
 pas sous `[model]`. Laissez `version` au système de migration.
 
 ```toml
-version = 25
+version = 41
 log_level = "info"
 default = "assistant"
 sandbox = false
@@ -78,6 +78,7 @@ enable_markdown_rendering = true
 markdown_theme = "default"
 max_session_spending_threshold = 0.0
 max_request_spending_threshold = 0.0
+max_identical_rounds = 10
 auto_capabilities = true
 ```
 
@@ -95,14 +96,14 @@ Pour tous les champs racine et les règles de validation, voir la [Référence d
 
 ## Profils de modèles et usages
 
-Octomind fait des requêtes pour exactement deux usages qui lui sont propres :
+Octomind appelle lui-même un modèle pour deux choses :
 
 | Usage | Configuration | Utilisé pour |
 |---------|---------------|----------|
 | `main` | `[model]` | La conversation de la session active et le maintien de son cache |
 | `compression` | `[compression.model]` | Les décisions et résumés de compression de conversation |
 
-Le profil principal est complet et sert de base d’héritage :
+`[model]` définit tous les champs, et les autres profils partent de là :
 
 ```toml
 [model]
@@ -131,7 +132,7 @@ octomind run -m 'openai:gpt-5.6-sol'
 ```
 
 Cela change le nom du modèle de la session. La compression garde son propre profil ; configurez-le aussi quand
-vous quittez OctoHub. Voir [Fournisseurs d’IA](04-providers.fr.md#apporter-vos-propres-clés).
+vous quittez le hub Octomind. Voir [Fournisseurs d’IA](04-providers.fr.md#apporter-vos-propres-clés).
 
 ## Rôles et tags
 
@@ -140,7 +141,7 @@ pour des exemples complets, l’héritage des profils et les permissions d’out
 
 ## Serveurs MCP
 
-Le registre par défaut déclare quatre serveurs MCP intégrés :
+Le registre par défaut déclare trois serveurs MCP intégrés :
 
 | Serveur | Groupe d’outils |
 |--------|------------|
@@ -225,7 +226,7 @@ Après avoir enregistré les fichiers de configuration, envoyez SIGHUP au proces
 kill -HUP <pid>
 ```
 
-`octomind run` interactif et démon, `octomind acp` et `octomind server`
+Sur SIGHUP, `octomind run` interactif et démon, `octomind acp` et `octomind server`
 relisent le répertoire de configuration d’origine dans l’ordre de fusion habituel, avec les surcharges
 `-c` d’origine. Le rechargement ne crée ni ne migre de fichiers et ne relit pas `.env`.
 Si le processus refuse un rechargement, il en donne la raison sur stderr ou dans les journaux du service
@@ -233,8 +234,8 @@ et garde active la dernière configuration acceptée. Corrigez les fichiers et r
 Les modèles de rôle par défaut et configurés modifiés, les surcharges de modèle
 `[taps]` nouvelles ou modifiées et les modèles de compression explicites nouveaux ou modifiés (`[compression.model]`
 `name`) doivent passer la même vérification locale d’identifiants qu’une nouvelle session. Retirer une surcharge de tap
-ou de modèle de compression explicite exige un redémarrage, car cela peut exposer un
-repli qui dépend d’un manifeste figé.
+ou de modèle de compression explicite exige un redémarrage, car le modèle
+de repli peut dépendre de la définition d’agent chargée au démarrage.
 Les sélections inchangées ne sont pas revérifiées à la publication, et aucun fournisseur n’est
 contacté. Avec des fichiers de configuration fractionnés, finissez de les écrire tous avant d’envoyer le signal.
 
@@ -354,5 +355,5 @@ d’IA](04-providers.fr.md#priorité-des-fichiers-denvironnement) pour des exemp
 - [Variables d’environnement](../reference/04-environment-variables.fr.md) — variables d’exécution et d’identifiants
 - [Fournisseurs d’IA](04-providers.fr.md) — passerelles de modèles et mise en place des fournisseurs
 - [Compression](08-compression.fr.md) — comportement et configuration de la compression
-- [Plugins et superviseur](14-supervisor.fr.md) — la liste `plugins` et ce que Besydr fait pour octomind
+- [Plugin Besydr](14-supervisor.fr.md) — la liste `plugins` et ce que Besydr fait pour octomind
 - [Workflows](09-workflows.fr.md) — configuration des workflows externes

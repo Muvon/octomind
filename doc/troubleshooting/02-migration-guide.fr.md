@@ -1,6 +1,6 @@
 # Guide de migration : mettre à niveau Octomind et sa configuration
 
-Mettez à niveau une installation Octomind ou portez une configuration écrite à la main vers le schéma actuel de configuration, la version 32. Ce guide couvre
+Mettez à niveau une installation Octomind ou portez une configuration écrite à la main vers le schéma actuel de configuration, la version 41. Ce guide couvre
 les changements de configuration des modèles et des outils, et la récupération quand une mise à niveau ne charge pas.
 
 ## Sauvegarder et mettre à niveau
@@ -17,7 +17,7 @@ octomind config --validate
 ```
 
 Choisissez une destination de sauvegarde libre si `.before-upgrade` existe déjà. La chaîne de migration enregistrée met à niveau
-les anciens fichiers vers le schéma `35` ; une version absente est traitée comme `0`. Elle crée une sauvegarde avant de remplacer le fichier
+les anciens fichiers vers le schéma `41` ; une version absente est traitée comme `0`. Elle crée une sauvegarde avant de remplacer le fichier
 choisi de façon atomique et affiche le chemin de la sauvegarde. Elle ne transforme que les champs qui relèvent de ses étapes : une version
 mise à niveau ne prouve pas qu’une ancienne configuration a tous les champs aujourd’hui obligatoires.
 
@@ -62,8 +62,9 @@ timeout_seconds = 30
 tools = []
 ```
 
-Cela remplace toute entrée `runtime` antérieure. La chaîne de mise à niveau versionnée s’exécute sur le fichier de configuration choisi, pas sur chaque
-fichier voisin ; vérifiez aussi dans les surcouches les anciennes clés, les rôles en double et les types de serveurs.
+Cela remplace toute entrée `runtime` antérieure. La mise à niveau réécrit le fichier de configuration choisi. Dans les fichiers voisins, elle ne
+réécrit que les tags d’agents retirés et supprime `[[agents]]` et le serveur intégré `agent` ; vérifiez-y vous-même les autres
+anciennes clés, les rôles en double et les types de serveurs.
 
 ## Format des profils de modèle et des fournisseurs
 
@@ -343,7 +344,7 @@ l’arrêter là. Corrigez le fichier nommé dans l’erreur, comparez les champ
 octomind config --validate
 ```
 
-Un fichier déjà marqué `35` n’est pas migré de nouveau. Ne baissez pas sa version pour réparer des champs manquants ; restaurez les
+Un fichier déjà marqué `41` n’est pas migré de nouveau. Ne baissez pas sa version pour réparer des champs manquants ; restaurez les
 champs manquants à partir du modèle dans leurs tables propres. En particulier, placez les clés scalaires de compression avant les en-têtes
 imbriqués `[compression.attention]` ou `[compression.model]`.
 
@@ -384,29 +385,26 @@ ancienne configuration principale prise en charge :
 |---|---|
 | `3` | Ajoute `compression.analysis_findings_max_tokens` et la configuration de l’attention si elles manquent |
 | `4` | Remplace `compression.pressure_levels` par `threshold` |
-| `5` | Ajoute les réglages manquants de barrière et de plan du superviseur |
 | `6` | Retire les réglages d’indices de compression obsolètes |
-| `7` | Retire les juges, la barrière de délégation, les réglages de détecteurs et les budgets de barrière et de plan obsolètes du superviseur |
 | `8` | Retire `compression.decision.ignore_cost` |
-| `9` | Ajoute `supervisor.condense.adaptive` (défaut du modèle `false`) |
-| `10` | Retire `backend`, `store` et `retrieve` de l’apprentissage ; l’apprentissage du superviseur utilise des fichiers |
-| `11` | Ajoute `supervisor.learning.evolution.enabled` (défaut du modèle `false`) |
-| `12` | Imbrique les profils de modèle et retire les réglages de modèle séparés des sous-systèmes du superviseur |
-| `18` | Ajoute les seuils de contrôle en ombre de `supervisor.learning.evolution` (`min_samples`, `noise_margin`, `cost_allowance`, `cost_per_gain`, `max_trial_uses`) |
-| `14`–`17`, `19` | Étapes retirées d’insertion de tables d’évaluation ; les valeurs anciennes existantes sont traduites par la version 22 |
+| `12` | Imbrique les profils de modèle |
 | `20` | Ajoute la section de calibration du minutage |
-| `21` | Ajoute la section optionnelle de rétrospective |
-| `22` | Déplace le routage d’évaluation vers `[decision]` ; réunit par OU les six anciens interrupteurs du superviseur dans `decision.supervisor` |
-| `27` | Ajoute la section optionnelle de conseil |
+| `23` | Ajoute `commit_attribution` |
+| `26` | Ajoute `model.stream_timeout_seconds` et `model.request_transport` |
+| `28` | Ajoute `compression.idle` |
+| `30` | Renomme les anciens tags d’agent principal en `chief` dans `default` et `[taps]` |
 | `32` | Retire `[supervisor]` et `[decision]`, déplace `max_identical_rounds` à la racine, ajoute l’entrée du plugin Besydr ; voir ci-dessous |
+| `33` | Ajoute `mcp.code_mode` |
+| `34` | Retire `temperature`, `top_p` et `top_k` |
 | `35` | Réécrit les anciens tags du tap communautaire vers les agents actuels (par exemple `content:editor` vers `writer`) dans `default`, les clés `[taps]`, les `roles` de plugins et les `auto_bind` MCP, dans `config.toml` et les autres fichiers `.toml` voisins ; tout autre tag, y compris une variante d’un tap privé comme `acme:reviewer`, reste tel quel. Elle affiche une ligne par tag réécrit. Elle retire aussi un rôle local `assistant` égal à celui que livrait l’ancien modèle (un rôle modifié reste, avec un avis qu’il masque l’agent de tap), et ajoute `registry.tap` et `registry.ref` du modèle |
+| `36` | Retire l’entrée `[[agents]]` d’origine et le serveur intégré `agent` ; une entrée `[[agents]]` personnalisée arrête la mise à niveau |
+| `37` | Ajoute `compression.plan` |
+| `38` | Ajoute `mcp.async_yield_seconds` et `mcp.async_max_wait_seconds` |
+| `40` | Ajoute `skills.activation_advice` |
+| `41` | Retire `[jobs]` |
 
-La version `22` préserve les anciennes valeurs et commentaires de modèle, rappel, compétences, capacités et compression.
-Les anciens interrupteurs authorizer, condense, distill, plan, gate et evolution deviennent un seul drapeau `supervisor` : tout interrupteur
-à true active les décisions de superviseur éligibles et la notation d’évolution. Les drapeaux obligatoires manquants viennent du modèle ;
-des valeurs mal formées et des tables anciennes et nouvelles en conflit interrompent la mise à niveau avant toute écriture. Les tables anciennes non migrées aux
-limites d’un seul fichier, d’une surcharge de répertoire ou d’un manifeste d’agent sont refusées. Un `decision.model` vide ou absent désactive
-le routage ; les cinq booléens restent obligatoires, et les clés `decision` inconnues sont refusées.
+Les autres versions ne changent rien aujourd’hui. La plupart modifiaient `[supervisor]` ou `[decision]`, et la version 32
+supprime les deux tables.
 
 La version `4` préserve un seuil existant ; sinon elle prend le plus bas des anciens seuils de niveaux de pression, ou la
 valeur du modèle quand aucun ancien seuil n’existe.

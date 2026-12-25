@@ -121,7 +121,8 @@ printf '%s\n' "$tutorial_config_dir/onboarding.toml"
 
 Salve a declaração completa de papel a seguir no caminho `onboarding.toml` impresso. Use um arquivo novo; se já tiver
 um com esse nome, escolha outro nome `.toml` livre no mesmo diretório. O Octomind mescla esses arquivos com a
-configuração principal. A referência `core` usa um servidor embutido distribuído e mantém ativo o caminho da lista de ferramentas MCP para a descoberta.
+configuração principal. `core` é um servidor embutido no Octomind. Um papel precisa de ao menos um servidor MCP, ou o
+Octomind não lista nenhuma ferramenta para ele, inclusive a sua ferramenta local.
 
 ```toml
 [[roles]]
@@ -154,7 +155,7 @@ Digite cada comando separadamente. `/info` identifica o papel `onboarding`, o mo
 conter as instruções expandidas, incluindo o conteúdo do README e a árvore rastreada. `/mcp full` deve conter
 `read_project_file` com um argumento string `path` obrigatório.
 
-A exibição do contexto inspeciona mensagens armazenadas. Não lê arquivos novos só porque você pediu para ver o contexto.
+`/context` mostra as mensagens que a sessão já guarda. Não lê nenhum arquivo.
 
 ```text
 /info

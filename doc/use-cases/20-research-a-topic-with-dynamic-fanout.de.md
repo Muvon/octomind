@@ -10,7 +10,7 @@ Planer die Untersuchungen bestimmt, je Punkt einen Zweig ausführt und einen an 
 
 ## Was du einrichtest
 
-- [Dynamisches Fan-out im Workflow](../usage/09-workflows.de.md), gesteuert von der getaggten Liste eines Planers.
+- [Dynamisches Fan-out im Workflow](../usage/09-workflows.de.md): ein Zweig für jeden Eintrag in der getaggten Liste eines Planers.
 - [Lokale Rollen](../usage/06-roles.de.md), die gelieferte Belege von Schlüssen trennen.
 - [Ausführung über stdin](../reference/01-cli-reference.de.md) mit wiederverwendbarem Recherchepaket.
 - [JSONL-Ergebnisse](../usage/11-structured-output.de.md) mit Plan, Befunden und Synthese.
@@ -181,7 +181,7 @@ octomind workflow research.toml --dry-run
 
 ### 5. Das Recherchepaket über stdin laufen lassen
 
-Der Orchestrator trimmt stdin und lehnt ein leeres Paket ab. Der Fortschritt erscheint auf stderr, während JSONL in die Datei geht. Das Budget wird
+Octomind trimmt stdin und lehnt ein leeres Paket ab. Der Fortschritt erscheint auf stderr, während JSONL in die Datei geht. Das Budget wird
 nach abgeschlossener Arbeit geprüft; es kann laufende Zweige nicht bei einem exakten Dollarbetrag stoppen.
 
 ```bash

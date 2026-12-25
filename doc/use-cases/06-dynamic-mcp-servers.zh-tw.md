@@ -4,10 +4,10 @@
 
 ## 開始使用
 
-`mcp` 工具位於 `runtime` 內建 MCP 伺服器中。你的角色必須包含該伺服器，並允許 `runtime:mcp` 或 `runtime:*`；範本中的 `assistant` 角色允許 `runtime:*`。
+`mcp` 工具位於 `runtime` 內建 MCP 伺服器中。你的角色必須包含該伺服器，並允許 `runtime:mcp` 或 `runtime:*`；在內建 tap 中，`octomind` 代理具備它；預設的 `assistant` 代理沒有。
 
 ```bash
-octomind run assistant
+octomind run octomind
 ```
 
 新增伺服器前，先請 AI 檢視它現有的伺服器：
@@ -115,7 +115,7 @@ auto_bind = ["assistant"]
 }
 ```
 
-結尾的 `*` 比對名稱前綴；`tools: []` 開放全部清單：
+結尾的 `*` 比對名稱前綴；`tools: []` 開放全部清單。每次 `enable` 都是加到已開放的工具上，所以要縮小範圍時，請先 `disable` 該伺服器：
 
 ```json
 {
@@ -177,7 +177,7 @@ auto_bind = ["assistant"]
 設定目錄在 macOS/Linux 上是 `~/.local/share/octomind/config`，Windows 上是 `%LOCALAPPDATA%/octomind/config`。如果設定了 `OCTOMIND_DATA_DIR`，則是 `$OCTOMIND_DATA_DIR/config`。即使 `OCTOMIND_CONFIG_PATH` 讓啟動時載入不同目錄，`persist` 仍一律寫到這裡。測試持久化時請使用一般的資料目錄：
 
 ```bash
-OCTOMIND_DATA_DIR="$PWD/.octomind-data" octomind run assistant
+OCTOMIND_DATA_DIR="$PWD/.octomind-data" octomind run octomind
 ```
 
 持久化的 `mcp-*.toml` 檔案在一般設定檔之後載入，並覆蓋同名伺服器。停用伺服器只影響當下可用的工具介面，不會改寫已儲存的設定：
@@ -220,7 +220,7 @@ OCTOMIND_DATA_DIR="$PWD/.octomind-data" octomind run assistant
 /mcp validate
 ```
 
-**為什麼啟用失敗或沒有開放任何工具？** stdio 請檢查執行檔和引數，HTTP 請檢查真正的 MCP 端點和驗證。用 `/mcp health` 和 `/mcp full`，並拿篩選字串與回傳的工具名稱比對。如果連 `mcp` 本身都找不到，請檢查角色的 `server_refs` 和 `allowed_tools` 是否包含 `runtime` 存取權。
+**為什麼啟用失敗或沒有開放任何工具？** stdio 請檢查執行檔和引數，HTTP 請檢查真正的 MCP 端點和驗證。用 `/mcp health` 和 `/mcp full`，並拿篩選字串與回傳的工具名稱比對。如果連 `mcp` 本身都找不到，請檢查角色的 `server_refs` 和 `allowed_tools` 是否包含 `runtime` 存取權。tap 代理需要 `runtime` 能力。
 
 **為什麼下一個工作階段伺服器又回來了？** `disable` 和 `remove` 不會變更已儲存的設定。用 `unpersist` 移除持久化的覆寫，並檢查是否有其他宣告或明確的角色引用。
 
@@ -236,7 +236,7 @@ OCTOMIND_DATA_DIR="$PWD/.octomind-data" octomind run assistant
 | `persist` | `name` | 儲存註冊的設定，設定或清除 `auto_bind` |
 | `unpersist` | `name` | 刪除對應的 `mcp-<name>.toml` 覆寫 |
 
-動態代理有自己的 `agent` 管理工具；代理的設定與執行請見[多代理委派](05-multi-agent-delegation.zh-tw.md)。
+要在工作階段中建立代理，請使用 `tap` 並帶 `action="create"`；代理的設定與執行請見[多代理委派](05-multi-agent-delegation.zh-tw.md)。
 
 實作：[runtime 伺服器管理](../../src/mcp/runtime/dynamic.rs)、[工具清單與篩選](../../src/mcp/server.rs)，以及[角色／伺服器選擇](../../src/config/mcp.rs)。
 

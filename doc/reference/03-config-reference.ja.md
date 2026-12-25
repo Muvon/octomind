@@ -51,7 +51,7 @@ octomind config --validate
 
 | 項目 | 型 | 既定 | 説明 |
 |-------|------|---------|-------------|
-| `version` | u32 | `37` | 設定のバージョン。変更しない。自動アップグレードに使う。 |
+| `version` | u32 | `41` | 設定のバージョン。変更しない。自動アップグレードに使う。 |
 | `log_level` | string | `"info"` | ログの詳しさ：`"none"`、`"info"`、`"debug"` |
 | `default` | string | `"assistant"` | 引数なしの`run`、`acp`、`server`の既定エージェント。下の注記を参照。 |
 | `sandbox` | bool | `false` | `run`、`acp`、`server`の書き込みを制限。これらのコマンドは`--sandbox`も受ける。 |
@@ -61,7 +61,7 @@ octomind config --validate
 > **`default`の値について：** `"assistant"`は組み込みの既定tap `muvon/tap`(GitHubのリポジトリ`github.com/muvon/octomind-tap`に解決)が提供する**tapエージェント**で、この設定ファイルで定義するロールでは*ありません*。グローバルのアシスタントです。名前はまずローカルの`[[roles]]`で解決するため、tapエージェントと同名のローカルロールが優先します。そうでなければその名前のtapエージェントを起動します。値はタグで、namespaceの基本エージェントは`<namespace>`、非公開tapのバリアントは`<namespace>:<variant>`です。`<namespace>:default`は基本エージェントです。
 
 ```toml
-version = 37
+version = 41
 log_level = "info"
 default = "assistant"
 sandbox = false
@@ -141,7 +141,7 @@ plugins = [
 | `install_manifest` | string | なし | 署名済みリリースマニフェストの`https://` URL。`command`が未インストールのとき、octomindはそこからこのマシン用のプログラムをダウンロード。`stdio`と`socket`のみで、`command`と`install_key`が必要。 |
 | `install_key` | string | なし | マニフェストの署名に必要なEd25519公開鍵(32バイトのbase64)。`install_manifest`が必要で、片方だけは無効。 |
 
-項目の未知のキーは拒否します。プラグインが起動できないか応答しないとき、octomindはそれなしで続けて通知します。3回連続で応答のないイベントの後、プラグインは30秒停止してから再試行します([失敗](../integration/05-plugins.ja.md#失敗)を参照)。Besydr自身の設定はここではなくBesydrの設定ファイルにあります。[Besydrの設定](https://besydr.com/docs/configuration)を参照してください。
+項目の未知のキーは拒否します。プラグインが起動できないか応答しないとき、octomindはそれなしで続けて通知します。失敗または応答なしのイベントが3回連続すると、プラグインを30秒停止してから再試行します。再試行に失敗するたびに停止時間は倍になり、最長10分です([失敗](../integration/05-plugins.ja.md#失敗)を参照)。Besydr自身の設定はここではなくBesydrの設定ファイルにあります。[Besydrの設定](https://besydr.com/docs/configuration)を参照してください。
 
 ## `[model]`
 
@@ -213,11 +213,10 @@ tapが提供するエージェントを上書きや拡張する独自ロール�
 | `system` | string | はい | システムプロンプト。テンプレート変数に対応。 |
 | `welcome` | string | はい | セッション開始時の歓迎メッセージ。テンプレート変数に対応。バナーなしは`""`。 |
 
-同梱のロール項目は下のとおりです。既定の`system`の全文はリンク先のテンプレートにあります。この4項目はどれもモデルの上書きを宣言しません。`system`と`welcome`は必須の文字列で、新しいロールの汎用の既定はありません。
+同梱のロール項目は下のとおりです。既定の`system`の全文はリンク先のテンプレートにあります。この3項目はどれもモデルの上書きを宣言しません。`system`と`welcome`は必須の文字列で、新しいロールの汎用の既定はありません。
 
 | 名前 | 既定のsystemの目的 / welcome | 既定の`server_refs` | 既定の`allowed_tools` |
 |---|---|---|---|
-| `assistant` | 作業ディレクトリを持つ役立つアシスタント。`Hello! Ready to code. Working in {{CWD}} (Role: {{ROLE}})` | `["core", "orchestration", "runtime", "filesystem"]` | `["core:*", "orchestration:*", "runtime:*", "filesystem:*"]` |
 | `task_refiner` | ユーザーの実際の依頼を洗練する。welcomeは`""`。 | `[]` | `[]` |
 | `task_researcher` | 焦点を絞ったコンテキストを集める。welcomeは`""`。 | `["filesystem"]` | `["view"]` |
 | `reduce` | 設計の経緯を保つ。welcomeは`""`。 | `[]` | `[]` |
@@ -259,7 +258,7 @@ allowed_tools = ["core:*", "orchestration:*", "runtime:*", "filesystem:*"]
 
 | 項目 | 型 | 既定 | 説明 |
 |-------|------|---------|-------------|
-| `allowed_tools` | string[] | `[]` | グローバルのツールフィルター。ロールのマージは、空の一覧を含め、そのロールの`allowed_tools`に置き換える。 |
+| `allowed_tools` | string[] | `[]` | すべてのロールと、セッション中に有効にするすべてのサーバーに対する、ツールの外側の上限。許可されたツールがないサーバーは起動しない。空は制限なし。 |
 | `code_mode` | bool | `true` | オン：外部MCPツール(stdio/http)はツール定義としてモデルに送らない。組み込みの`code`ツールがシグネチャで一覧し、ロールの権限に関係なくすべてのセッションで、モデルがスクリプトから呼ぶ。オフ：すべてのツールをツール定義として送り、`code`ツールはない。 |
 | `async_yield_seconds` | integer | `0` | MCPサーバー、プロジェクトのツール、`code`の呼び出しを、完了を待たずにそのラウンドへ応答するまで実行させておく秒数。呼び出しはセッションのジョブとして続き、結果は終了時にモデルに届く。`0`は無効：呼び出しは返るまでターンを保ち、セッションの呼び出しが返すサーバータスクはどちらでもバックグラウンドジョブとして実行する。[長時間のツール呼び出し](../usage/07-mcp-tools.ja.md#長時間のツール呼び出し)を参照。 |
 | `async_max_wait_seconds` | integer | `600` | 1回の`wait`呼び出しが実行中の呼び出しの結果を待つ最長の秒数(1〜86400)。`async_yield_seconds`が`0`でないときだけ読む。 |
@@ -274,7 +273,7 @@ MCPサーバーの定義です。`builtin`、`http`、`stdio`の3種類に対応
 |--------|-------|-------------|
 | `core` | `recall`(attentionかガバナンスが有効な場合) | セッション記憶の取得。ガバナンスは既定でオン |
 | `orchestration` | `tap`、`schedule`、`monitor` | 委任、予約メッセージ、イベントストリームの監視 |
-| `runtime` | `mcp`、`skill`、`capability` | ハーネスと使用ツールの再設定 |
+| `runtime` | `mcp`、`skill`、`capability` | セッション中のサーバー、スキル、機能の変更 |
 
 > **`filesystem`はここで宣言しません。** octofsを使う外部の`stdio`サーバーで、tapの機能が提供します。ツールの可否はインストール済みの外部サーバー次第です。`/mcp full`がインストール済みサーバーの正式なスキーマを表示します。
 
@@ -306,7 +305,7 @@ MCPサーバーの定義です。`builtin`、`http`、`stdio`の3種類に対応
 | `env` | string map | いいえ。`{}` | 子の環境の項目。値は`{{ENV:KEY}}`プレースホルダーに対応 |
 | `cwd` | string | いいえ。なし | 子の作業ディレクトリ。省くとOctomindの作業ディレクトリを継承(プラグインはルートを設定できる) |
 
-テンプレートは`core`、`runtime`、`orchestration`を宣言し、各々`type = "builtin"`、`timeout_seconds = 30`、`tools = []`です。HTTP/stdioの項目はコメントの例で、有効な既定ではありません。タイムアウトは1〜3600秒です。自動バインドされたサーバーは、マージしたロールで`server_refs`と、制限がある場合は`server:*`の許可も得ます。`.agents/tools/`の実行ファイルは別に動的登録されるローカルのツール群で、テンプレートのサーバー項目ではありません。
+テンプレートは`core`、`runtime`、`orchestration`を宣言し、各々`type = "builtin"`、`timeout_seconds = 30`、`tools = []`です。HTTP/stdioの項目はコメントの例で、有効な既定ではありません。タイムアウトは1〜3600秒です。自動バインドされたサーバーは、マージしたロールで`server_refs`と、制限がある場合は`server:*`の許可も得ます。`.agents/tools/`の実行ファイルもツールになります。そのためのサーバーを宣言する必要はありません。
 
 ```toml
 [mcp]
@@ -439,6 +438,7 @@ prompt = """Please review the code above focusing on:
 | 項目 | 型 | 既定 | 説明 |
 |-------|------|---------|-------------|
 | `auto_activation` | bool | `true` | 宣言型のルールによる有効化(ユーザーメッセージごとに確認) |
+| `activation_advice` | bool | `true` | 何も有効化されず、モデルが`skill`ツールを使える場合に、関連するスキルを提案する |
 | `auto_validation` | bool | `false` | アシスタントのターン終了でvalidateスクリプトを実行 |
 | `activation_timeout` | u64 | `3` | 予約。ルールはプロセス内で評価(タイムアウト不要) |
 | `validation_timeout` | u64 | `60` | validateスクリプトごとの秒数。`0`は無制限 |
@@ -447,6 +447,7 @@ prompt = """Please review the code above focusing on:
 ```toml
 [skills]
 auto_activation = true
+activation_advice = true
 auto_validation = false
 activation_timeout = 3
 validation_timeout = 60
@@ -489,15 +490,16 @@ switch_cost_dhe = 0.05
 | `knowledge_retention` | usize | `25` | 圧縮をまたいで保持する重要な知識の最大項目数 |
 | `analysis_findings_max_tokens` | usize | `6000` | 保持する分析結果の厳密なトークン予算。`0`は保持を無効化 |
 | `threshold` | usize | `120000` | 自動圧縮の基準の発火点(トークン)。`0`は自動の確認を無効にし、`/done`は引き続き強制圧縮できる |
+| `idle` | bool | `true` | プロバイダーのプロンプトキャッシュの期限が切れた後にメッセージを送ると、費用計算で得になる場合は先に圧縮する |
 | `plan` | bool | `true` | プラグインがタスクの完了を確認し、別の計画タスクが残っていれば、通常の費用と安全の確認の下で早めの折りたたみを1回検討 |
 
-自動の発火点は長いターンの中で適応します。連続する折りたたみは基準を幾何学的に上げ(使える上限の下で制限)、本当のユーザーのターンはリセットします。そのため圧縮は`threshold`を超えて待つことがあります。
+発火点は長いターンの中で適応します。圧縮するたびに幾何学的に上がり(使える上限の下で制限)、次のユーザーのメッセージでリセットされます。そのため圧縮は`threshold`を超えても待つことがあります。
 
 > **深さは設定ではなく計算します。** 圧縮が対象になると、各圧縮の深さは、実測のセッションの増加率とコンテキスト上限(`max_session_tokens_threshold`(性能と上限を参照)とセッションのモデルの使えるコンテキストウィンドウの小さい方)から周期ごとに導きます。導かれる比は常に[2.0, 16.0]です。
 
 ### `[compression.attention]`
 
-圧縮に関する任意のPACT式の由来とアーカイブのガバナンスです。
+圧縮に関する任意のPACT式の記録管理です。各証拠の出どころを記録し、現在のタスクの状態を保護します。
 
 | 項目 | 型 | 既定 | 説明 |
 |-------|------|---------|-------------|
@@ -545,6 +547,7 @@ verify_hash = true
 knowledge_retention = 25
 analysis_findings_max_tokens = 6000
 threshold = 120000
+idle = true
 plan = true
 
 [compression.model]
@@ -558,7 +561,7 @@ request_timeout_seconds = 300
 
 ## テンプレートの有効な設定にない解析項目
 
-これらは受け付けられる設定項目であり、リリースに追加で含まれる既定値ではありません。実行時だけの`role_map`、`runtime_output_mode`、`working_directory`、`config_path`はserdeが飛ばし、TOMLで設定できません。
+テンプレートでは設定していませんが、Octomindは下の項目も読み込みます。`role_map`、`runtime_output_mode`、`working_directory`、`config_path`は実行中にOctomind自身が埋めるもので、TOMLでは設定できません。
 
 | パス | 型 | 省いた場合 | 意味 |
 |---|---|---|---|
@@ -587,7 +590,7 @@ tapから取得したエージェントマニフェストのキャッシュを�
 | `tap` | string | なし。必須。テンプレートは`"muvon/tap"`を設定 | 組み込みtap(`user/repo`形式)。`octomind tap`で追加したtapの後に常に読み込み、そのコマンドで追加や削除はできない。 |
 | `ref` | string | なし。必須。設定テンプレートが設定 | 提供する組み込みtapのブランチ、タグ、コミット。自分で追加したtapは既定ブランチに従う。Octomindはどちらのキーにも組み込みの予備を持たず、設定のアップグレードが書く。 |
 
-取得したマニフェストは`<data>/agents/<tag>.<source>.toml`にキャッシュします。バリアントのタグの`:`は`_`と書き、`<source>`はtapで、組み込みtapは`ref`も含みます。TTL内はキャッシュしたマニフェストをすぐ提供し、古くなった後も、バックグラウンドの更新が最新版を取得する間はキャッシュを提供します(stale-serve)。レジストリの動作は[Tapシステム](../integration/04-tap-system.ja.md)を参照してください。
+取得したマニフェストは`<data>/agents/<tag>.<source>.toml`にキャッシュします。バリアントのタグの`:`は`_`と書き、`<source>`はtapで、組み込みtapは`ref`も含みます。TTL内はキャッシュしたマニフェストをすぐ提供します。TTLを過ぎた後もキャッシュを使い、最新版はバックグラウンドで取得します。レジストリの動作は[Tapシステム](../integration/04-tap-system.ja.md)を参照してください。
 
 ```toml
 [registry]

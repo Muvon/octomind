@@ -1,6 +1,6 @@
 # Donner à votre équipe un agent de revue de version réutilisable
 
-Empaquetez un agent de revue de version dans un tap pour toute l’équipe : chaque revue suit la même liste, déploiement et retour arrière compris.
+Empaquetez un agent de revue de version dans un tap (un dossier ou un dépôt Git d’agents) que toute l’équipe installe : chaque revue suit la même liste, déploiement et retour arrière compris.
 
 ## Le problème
 
@@ -61,9 +61,11 @@ octomind tap init "$TAP_OWNER/release-kit" --agent release-reviewer
 
 ### 2. Repérer où va l’agent
 
-L’agent de départ est `agents/release-reviewer/default.toml` dans le tap. Le répertoire `release-reviewer` est l’espace de noms de l’agent et le fichier `default.toml` est son agent de base, le tag est donc `release-reviewer`. Ajoutez les éventuelles compétences de revue de version sous `agents/release-reviewer/skills/`. Les capacités, installateurs de dépendances, workflows
-et Agent Plugins ont leurs propres répertoires de premier niveau. Cet agent n’a besoin que de son manifeste, car vous fournirez la
-note de version dans la conversation.
+L’agent de départ est `agents/release-reviewer/default.toml` dans le tap. Le répertoire `release-reviewer` est l’espace de noms de
+l’agent (le nom que partagent ses compétences et ses variantes). Le fichier `default.toml` est son agent de base, le tag que vous
+lancez est donc `release-reviewer`. Ajoutez les éventuelles compétences de revue de version sous `agents/release-reviewer/skills/`. Les capacités,
+installateurs de dépendances, workflows et Agent Plugins ont leurs propres répertoires de premier niveau. Cet agent n’a besoin que de son
+manifeste, car vous fournirez la note de version dans la conversation.
 
 Examinez le modèle généré avant de le remplacer :
 
@@ -76,8 +78,8 @@ cat octomind-release-kit/agents/release-reviewer/default.toml
 Remplacez `octomind-release-kit/agents/release-reviewer/default.toml` par ce manifeste complet. Enregistrez-le avant de lancer
 l’agent pour la première fois, afin que la copie initiale en cache contienne vos instructions.
 
-Les en-têtes de titre et de description décrivent l’agent pour la découverte. Le répertoire d’espace de noms fournit le tag à l’exécution, qu’Octomind
-injecte dans le `name` du premier rôle. Gardez le nom explicite cohérent avec le chemin.
+Les lignes de commentaire `Title` et `Description` décrivent l’agent quand on en cherche un. Octomind définit le `name` du premier
+rôle avec le tag tiré du répertoire, gardez donc le nom que vous écrivez cohérent avec le chemin.
 
 `TEAM_PRODUCT` est une entrée non secrète. La substitution met sa valeur directement dans le prompt ; n’utilisez pas ce champ pour des
 identifiants. Omettez le profil de modèle pour que chaque installateur choisisse son propre modèle.
@@ -113,7 +115,7 @@ allowed_tools = []
 Utilisez la valeur de produit d’exemple pour la première exécution. Chaque membre de l’équipe peut exporter une autre valeur sans modifier le tap.
 La même entrée apparaît dans le message de bienvenue, ce qui permet de vérifier la substitution avant d’envoyer une demande.
 
-Si la variable manque, la résolution du manifeste peut la demander et enregistrer un repli dans le `.env` du répertoire courant.
+Si la variable n’est pas définie, Octomind peut vous demander une valeur et l’enregistrer dans le `.env` du répertoire courant.
 L’exporter d’abord évite aussi les invites de saisie pendant les exécutions en pipe. Utilisez un texte simple sans caractères délimiteurs TOML.
 
 ```bash
@@ -197,7 +199,7 @@ par le message de bienvenue interactif. Comparez la même entrée sur la seconde
 
 Un agent couvre tout un domaine de travail et fait le travail lui-même. Une spécialité à l’intérieur du domaine (une procédure, un format, une
 juridiction, une plateforme) est une compétence de l’espace de noms de l’agent. C’est le cas par défaut, et c’est ainsi qu’est construit le tap
-communautaire : 34 agents de base, des centaines de compétences rattachées à un espace de noms, aucune variante.
+communautaire : 36 agents de base, des centaines de compétences rattachées à un espace de noms, aucune variante.
 
 Une variante (`<namespace>:<variant>`) est l’exception. Elle est réservée à un tap privé, et seulement quand une compétence ne peut pas faire le travail.
 Choisissez en posant ces questions, dans l’ordre :

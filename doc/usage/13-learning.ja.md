@@ -4,7 +4,7 @@
 
 ## 提供元
 
-Besydrは、Octomindがプラグインとして実行する別のプログラムです。新しい設定ではルートキー`plugins`に含まれ、未インストールならOctomindが初回使用時にプログラムをダウンロードします。プラグインの一覧と起動、失敗した場合の動作は[スーパーバイザー](14-supervisor.ja.md)を参照してください。
+Besydrは、Octomindがプラグインとして実行する別のプログラムです。新しい設定ではルートキー`plugins`に含まれ、未インストールならOctomindが初回使用時にプログラムをダウンロードします。プラグインの一覧と起動、失敗した場合の動作は[Besydrプラグイン](14-supervisor.ja.md)を参照してください。
 
 学習はBesydrでは既定でオンです。何を保存し、教訓をどう抽出、想起、廃止し、どう確認するかは、Besydr自身のページで説明しています：
 
@@ -15,7 +15,7 @@ Besydrは、Octomindがプラグインとして実行する別のプログラム
 
 Besydrが接続されていると、プラグインはセッションに`/learning`を登録します。サブコマンドは`list`、`show`、`delete`、`clear`、`evolution`で、上のBesydrのページに一覧があります。プラグインがないとOctomindに`/learning`コマンドはなく、非表示の`octomind distill`コマンドはなくなりました。
 
-抽出は今もセッションに従います。`/done`はOctomindに会話の圧縮を依頼し、Octomindは何かを折りたたむ前にプラグインに知らせます。
+抽出は今もセッションに従います。`/done`はOctomindに会話の圧縮を依頼し、Octomindは何かを削除する前にプラグインに知らせます。
 
 ## オフにする
 
@@ -29,7 +29,7 @@ Octomindが以前に学習した教訓は、Besydrが初回実行時に取り込
 
 ## 関連項目
 
-- [スーパーバイザー](14-supervisor.ja.md)
+- [Besydrプラグイン](14-supervisor.ja.md)
 - [スキル](15-skills.ja.md)
 - [ガードレール](18-guardrails.ja.md)
 - [セッションコマンド](../reference/02-session-commands.ja.md)

@@ -26,8 +26,8 @@ After `Session created: my-session` or `Session resumed: my-session`:
 {"type":"message","request_id":"message-1","session_id":"my-session","content":"Explain src/main.rs"}
 ```
 
-A `session` frame initializes session services and the background inbox monitor. Existing sessions can also be loaded
-directly by `message` or `command`; these frames never create a missing session.
+A `session` frame gets the session ready and starts the background task that delivers scheduled and delegated results.
+`message` and `command` can also load an existing session directly, but they never create a missing one.
 
 ## Starting the Server
 
@@ -40,7 +40,7 @@ octomind server --host 127.0.0.1 --port 8080 --sandbox
 | `TAG` | `default` (`assistant`) | Agent name (e.g. `developer`) or local role name |
 | `--host` | `127.0.0.1` | Bind address |
 | `--port`, `-p` | `8080` | Port. `0` picks a free port; the startup line `WebSocket server started on ws://<addr>` prints the bound address |
-| `--sandbox` | config `sandbox` (`false`) | Restrict all filesystem writes to the current working directory |
+| `--sandbox` | config `sandbox` (`false`) | Restrict filesystem writes to the current working directory and a few other paths such as `~/.local/share`, `~/.npm` and temporary folders |
 | `--allow-origin` | none | Browser origin permitted to connect. Repeatable |
 
 | Environment | Description |
@@ -73,8 +73,8 @@ allowlisted origin still needs the token, or it gets `401`.
 
 ## Browser origins
 
-The handshake explicitly checks browser origins because loopback binding alone does not authenticate browser clients. An
-accepted connection can use the configured toolset and read session responses.
+The server checks browser origins during the handshake, because listening on loopback alone does not stop a web page in
+your browser from connecting. An accepted connection can use the configured tools and read session responses.
 
 The server therefore refuses any handshake that carries an `Origin` header not listed in `--allow-origin`, with `HTTP
 403` before the welcome frame:
@@ -91,7 +91,7 @@ connect without configuration.
 
 The server has no notion of a user. One process serves one identity: config, MCP server processes, and OAuth tokens are
 process-global and shared by every session, so all tool calls from every session go out with the same credentials.
-`session_id` is a name, not a capability — any connection may resume any session.
+`session_id` is only a name, not a password: any connection may resume any session.
 
 To serve multiple users, run one process per user and give each process a separate `OCTOMIND_DATA_DIR`. That separates
 its config, OAuth state, sessions, logs, and caches on every supported platform. Media uses a separate root, so set
@@ -664,7 +664,7 @@ processes it:
 }
 ```
 
-`source_kind` is one of: `schedule`, `monitor`, `background_agent`, `background_job`, `tap_run`, `skill`,
+`source_kind` is one of: `schedule`, `monitor`, `background_job`, `tap_run`, `skill`,
 `skill_validator`, `inject`, `webhook`, `guardrail_hook`, `guardrail_validator`.
 
 After a session is loaded — by a bind, or by a `message` or `command` for a session on disk — the server runs one

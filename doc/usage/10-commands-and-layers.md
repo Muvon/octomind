@@ -24,11 +24,10 @@ See [Configuration reference](../reference/03-config-reference.md) for config lo
 ## Extension Types
 
 - **Commands** — ACP-backed steps triggered interactively with `/run <name>` (`[[commands]]`).
-- **Agents** — installed or session-private tap roles delegated to through `orchestration:tap`.
+- **Agents** — installed or session-private tap roles that the model hands work to with `orchestration:tap`.
 - **Prompts** — reusable prompt templates queued with `/prompt <name>` (`[[prompts]]`).
 
-All of these are user-defined (or provided by a tap). The default config ships one command (`reduce`) and one agent
-(`context_gatherer`).
+You define all of these yourself, or get them from a tap. The default config ships one command (`reduce`).
 
 ## Custom Commands
 
@@ -54,8 +53,8 @@ output_mode = "append"
 output_role = "assistant"
 ```
 
-`input_mode`, `output_mode`, and `output_role` are **all mandatory** — they have no serde defaults, so omitting any of
-them is a TOML parse error. Only `workdir` defaults (to `"."`).
+`input_mode`, `output_mode`, and `output_role` are **all mandatory**: they have no defaults, so leaving any of
+them out is a TOML parse error. Only `workdir` has a default (`"."`).
 
 ### Input Modes
 
@@ -63,8 +62,8 @@ How the command receives conversation input:
 
 | Mode | Description |
 |------|-------------|
-| `"last"` | Explicit input plus the last assistant response; with empty input, the last assistant response or last genuine user task |
-| `"all"` | Chronological non-system transcript followed by the current task |
+| `"last"` | The last assistant response plus your input; without input, `/run` uses your last message as the input |
+| `"all"` | Every message except system ones, oldest first, followed by the current task |
 | `"summary"` | Concatenated assistant text truncated to 2000 characters, plus current input and a request to summarize |
 
 ### Output Modes
@@ -117,10 +116,10 @@ allowed_tools = []
 /run analysis Check the assumptions in this design
 ```
 
-`/run` resolves commands through `Config::get_role_config`; current config merging supplies the global `[[commands]]`
-set to roles. The parent uses the current role's resolved command set; the `command` executable selects the child role.
-Additional words after the command name become its explicit input. Without them, `/run` supplies the last genuine user
-task. Session and request spending checks can decline execution before the child starts.
+Every role sees the same `[[commands]]` list; the `command` value picks the role that does the work.
+Words after the command name become its input. Without them, `/run` sends the last message you typed.
+At the request spending limit the command does not start. At the session limit a terminal session asks y/N first; a
+non-interactive one does not start it.
 
 ## Agents
 
@@ -128,10 +127,9 @@ See [Delegate work to tap roles](../use-cases/05-multi-agent-delegation.md) for 
 
 ## Prompt Templates
 
-Reusable prompts sent into the session via `/prompt <name>`. The prompt text is queued into the session inbox and picked
-up by the main loop as a normal **user message** on the next turn — so the AI responds to it as a fresh user turn, it is
-not silently appended. The template is sent verbatim: prompt-template variable substitution (`{role}`, `{model}`, etc.)
-is not currently implemented.
+Reusable prompts you send with `/prompt <name>`. The text is queued and arrives as a normal **user message** on the
+next turn, so the model answers it. It is sent exactly as written: variables such as `{role}` or `{model}` are not
+replaced.
 
 The `description` field is optional; the examples below set it, but it can be omitted.
 

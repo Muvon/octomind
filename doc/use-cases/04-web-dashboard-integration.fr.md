@@ -150,9 +150,10 @@ Sur une connexion établie, envoyez un nom de commande nu, sans `/`. Pour une se
 ```
 
 Attendez un `status` portant `data` pour l’achèvement d’une commande comme `info` ; en général les commandes n’émettent pas `cost`. Un
-message de premier plan normal et réussi se termine par `cost` ; en cas d’échec, traitez `error` sans attendre le coût. `request_id`
-figure sur les accusés et certaines erreurs, mais pas sur les événements d’assistant, de coût ou de statut de commande. Suivez une seule opération
-en cours par connexion et ne supposez pas que toute erreur a un ID de corrélation.
+tour de message se termine par `cost`, après un `error` s’il a échoué ; un message refusé avant son tour ne reçoit qu’`error`.
+`request_id` figure sur les accusés, certaines erreurs et la trame `cost` qui termine votre tour, pas sur les événements `assistant` ni sur les
+`status` de commande. Suivez une seule opération en cours par connexion et ne supposez pas que toute erreur a un ID de
+corrélation.
 
 ## Envoyer des références de médias
 
@@ -160,7 +161,7 @@ Un accusé de `session` annonce `message_attachments_v1`. Envoyez le média par 
 un seul `message` atomique contenant le texte et les références de pièces jointes ; ce serveur n’a pas de point d’envoi de fichiers. La racine des médias est
 `OCTOMIND_MEDIA_ROOT` (défaut `/home/octo/.octomind/media`), indépendante de `OCTOMIND_DATA_DIR`.
 
-Pour un exemple d’image en local, utilisez un `screenshot.png` existant (5 MiB au plus). Arrêtez le serveur précédent et redémarrez-le avec
+Pour tester avec une image locale, utilisez un `screenshot.png` existant (5 MiB au plus). Arrêtez le serveur précédent et redémarrez-le avec
 la même racine de médias :
 
 ```bash
@@ -196,8 +197,8 @@ détails de la charge.
 
 ## Faire tourner plusieurs sessions
 
-Utilisez des connexions séparées pour le travail de premier plan simultané ; la boucle de connexion attend chaque requête avant de lire la
-suivante. La fonction ci-dessus ouvre une connexion par appel et omet le nom de session pour obtenir des sessions distinctes :
+Utilisez des connexions séparées pour le travail de premier plan simultané, car une connexion traite une requête à la fois. La
+fonction ci-dessus ouvre une connexion par appel et omet le nom de session pour obtenir des sessions distinctes :
 
 ```javascript
 Promise.all([
@@ -217,8 +218,8 @@ l’accès au système de fichiers et les outils configurés du processus serveu
   natifs sans en-tête `Origin` contournent ce contrôle ; une liste d’autorisation ne les authentifie pas.
 - **Pourquoi un accusé est-il arrivé avant un échec ?** Un accusé signifie qu’une entrée analysée et validée a été reçue, pas que sa session
   existe, qu’elle a obtenu un verrou ou que l’exécution a réussi. Un JSON invalide ou des erreurs de validation sémantique ne reçoivent pas d’accusé.
-- **Pourquoi une réponse est-elle incomplète ?** Traitez `error`, la fermeture anticipée du socket et un délai côté client. Les événements d’assistant contiennent
-  des blocs de réponse, sans garantie de deltas par token. Continuez à consommer les événements pour les sessions avec des producteurs en arrière-plan.
+- **Pourquoi une réponse est-elle incomplète ?** Traitez `error`, la fermeture anticipée du socket et un délai côté client. Un événement `assistant`
+  contient un bloc de la réponse, pas forcément un token. Continuez à lire les événements pour les sessions qui exécutent du travail en arrière-plan.
 - **Pourquoi une grosse charge a-t-elle coupé la connexion ?** Les limites de trame et de message, comme la validation du contenu, sont de 10 MiB. L’enveloppe
   sérialisée compte dans la limite de transport ; des trames trop grandes peuvent fermer la connexion sans erreur applicative.
 
@@ -234,13 +235,13 @@ l’accès au système de fichiers et les outils configurés du processus serveu
 | Serveur -> Client | `thinking` | Réflexion étendue (`content`, si le modèle la gère) |
 | Serveur -> Client | `tool_use` | Outil en cours d’appel (`tool`, `tool_id`, `server`, `params`) |
 | Serveur -> Client | `tool_result` | Résultat d’exécution d’un outil (`tool`, `tool_id`, `server`, `content`, `success`) |
-| Serveur -> Client | `cost` | Utilisation et coût cumulés de la session ; termine un message de premier plan réussi, aussi émis par le traitement en arrière-plan |
-| Serveur -> Client | `status` | Texte de statut libre dans `message` (par exemple l’accueil de connexion, `Session created: <id>` / `Session resumed: <id>`, les avis de commande exécutée, `Session ended`, `Conversation compressed`). Les statuts d’achèvement de commande portent `data` ; les messages de premier plan réussis se terminent par `cost`. Peut porter un `session_id` optionnel. |
+| Serveur -> Client | `cost` | Utilisation et coût cumulés de la session ; termine un tour de message (même échoué ou annulé) et chaque tour que la session démarre d’elle-même |
+| Serveur -> Client | `status` | Texte de statut libre dans `message` (par exemple l’accueil de connexion, `Session created: <id>` / `Session resumed: <id>`, les avis de commande exécutée, `Session ended`, `Conversation compressed`). Les statuts d’achèvement de commande portent `data` ; les tours de message se terminent par `cost`. Peut porter un `session_id` optionnel. |
 | Serveur -> Client | `error` | Texte d’erreur dans `message`, avec `request_id` sur certains chemins d’échec ; il n’est pas garanti |
 | Serveur -> Client | `mcp_notification` | Notification relayée d’un serveur MCP (`server`, `method`, `params`, `tool_id` optionnel) |
 | Serveur -> Client | `skill` | Événement de cycle de vie d’une compétence (`action` = activate/use/forget, `name`, `trigger` optionnel) |
-| Serveur -> Client | `evolution` | Événement de cycle de vie d’un comportement fondé (`action`, `id`, `name`, `kind`, `state`, `scope`) |
-| Serveur -> Client | `injected` | Entrée de la boîte de réception ajoutée à la conversation (`source_kind` = schedule/monitor/background_agent/background_job/tap_run/skill/skill_validator/inject/webhook/guardrail_hook/guardrail_validator, `source_label`, `content`) ; émise juste avant la réponse de l’IA pour que l’interface puisse montrer ce qui l’a déclenchée |
+| Serveur -> Client | `evolution` | Événement de cycle de vie d’un comportement fondé (`action`, `id`, `name`, `kind`, `state`, `scope`) ; défini, mais pas envoyé actuellement |
+| Serveur -> Client | `injected` | Entrée de la boîte de réception ajoutée à la conversation (`source_kind` = schedule/monitor/background_job/tap_run/skill/skill_validator/inject/webhook/guardrail_hook/guardrail_validator, `source_label`, `content`) ; émise juste avant la réponse de l’IA pour que l’interface puisse montrer ce qui l’a déclenchée |
 
 Chaque trame produite par une session porte aussi `stream_seq` (1, 2, 3 … par flux), un tableau de bord qui se reconnecte peut donc
 se rattacher avec `resume` et n’afficher que ce qu’il a manqué.

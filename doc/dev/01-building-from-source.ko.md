@@ -247,7 +247,7 @@ OCTOMIND_DATA_DIR="$PWD/target/octomind-dev-data" ./target/debug/octomind config
 - **macOS**: Seatbelt 샌드박스 지원
 - **Windows**: `%LOCALAPPDATA%/octomind`가 기본 데이터 디렉터리입니다
 
-이 샌드박스 백엔드는 샌드박싱을 켤 때 선택됩니다. 예:
+`--sandbox`는 Linux 또는 macOS 샌드박스를 켭니다. 예:
 
 ```bash
 ./target/debug/octomind run --sandbox

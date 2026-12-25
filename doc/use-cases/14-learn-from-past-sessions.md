@@ -56,11 +56,11 @@ on. Check that the generated configuration lists the plugin and that its entry h
 grep besydr .octomind-config/config.toml
 ```
 
-When the `besydr` program is not installed, Octomind downloads it on first use. Besydr reads the OctoHub key that
-`octomind login` stores. Learning is on by default in Besydr's own configuration (`[learning] enabled = true`), and its
-generated rules (`[learning.evolution]`) are off by default; see
-[Besydr's configuration](https://besydr.com/docs/configuration). Lessons are not compiled into generated skills or
-guardrails in this exercise.
+When the `besydr` program is not installed, Octomind downloads it on first use. Besydr reads the Octomind hub key that
+`octomind login` stores. Learning is on by default in Besydr's own configuration (`[learning] enabled = true`), and so
+are its generated rules (`[learning.evolution]`), which turn lessons into skills and guardrails; see
+[Besydr's configuration](https://besydr.com/docs/configuration). Set `[learning.evolution] enabled = false` there to keep
+this exercise to lessons only.
 
 Save `.octomind-config/90-learning.toml`. These complete override tables merge with the generated configuration.
 
@@ -97,8 +97,8 @@ Apply that rule to a proposed cleanup of customer_label. Explain the constraint 
 
 ### 4. Finish the task and inspect extraction
 
-Type `/done` after the response. Octomind compacts the conversation and tells the Besydr plugin before it folds anything
-away; Besydr then starts extracting lessons in the background.
+Type `/done` after the response. Octomind compresses the conversation and tells the Besydr plugin before it removes
+anything; Besydr then starts extracting lessons in the background.
 
 Use `/learning list` again after the background work finishes. There may be no new record: extraction rejects
 unsupported or non-reusable material. Do not interpret the command returning as proof that a lesson was stored.
@@ -169,8 +169,9 @@ I want to tidy customer_label and its callers. What constraint from our previous
 ### 7. Distinguish a stored record from a recalled record
 
 `/learning list` shows storage. Recall is separate: before each of your requests, Besydr chooses lessons and adds them
-to the agent's context. The first request of a session ranks lessons by keyword and by meaning; later requests use
-meaning alone. Each new set replaces the one before it.
+to the agent's context. Lessons are ranked by similarity of meaning to your request. The first request of a session can
+also use search keywords, when the embedding model is not loaded yet or the relevance check is off. Each new set replaces
+the one before it.
 
 The set is at most 2,000 estimated tokens, of which global lessons may use at most 512. Whole lessons are admitted,
 never cut, so a relevant stored lesson can still be left out because of ranking or room.
@@ -204,8 +205,8 @@ storage succeeded.
   conservatively; inspect `scope` rather than assuming the rule became global.
 - Use an existing development role for real work. The `developer` agent uses `developer` as its lesson
   folder; switching from `memory_demo` does not carry this exercise's scoped lessons into that folder.
-- Let a compaction that the agent chooses trigger extraction during longer sessions. Besydr extracts after the fold
-  succeeds; there is no setting that forces every conversation into a lesson.
+- In longer sessions, extraction can also start when Octomind compresses on its own. Besydr extracts after the
+  compression succeeds; there is no setting that forces every conversation into a lesson.
 
 ## Troubleshooting
 
@@ -228,6 +229,6 @@ Cold records are retained on disk and considered through bounded lexical retriev
 ## See also
 
 - [Cross-session learning](../usage/13-learning.md)
-- [Supervisor](../usage/14-supervisor.md)
+- [Besydr plugin](../usage/14-supervisor.md)
 - [Session commands](../reference/02-session-commands.md)
 - [Configuration](../usage/03-configuration.md)

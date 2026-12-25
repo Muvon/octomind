@@ -186,6 +186,20 @@ jobs:
         CXXFLAGS_x86_64_pc_windows_msvc: -MD
       run: cargo test --verbose
 
+  # Every docs page ships in all languages. The website build refuses a missing
+  # translation, but it only sees the docs after they are on master.
+  docs:
+    name: Docs translations
+    if: github.event.action != 'closed'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v7
+
+    - name: Check that every page is translated
+      run: python3 .github/scripts/check_doc_translations.py
+
   # Source-based coverage via cargo-llvm-cov (more accurate than tarpaulin).
   # The TOTAL line + per-file table land on the workflow run's summary page;
   # lcov.info is uploaded as an artifact for local diffing or a future badge.

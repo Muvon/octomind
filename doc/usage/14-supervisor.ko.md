@@ -39,7 +39,7 @@ plugins = [
 - `besydr` 프로그램이 설치되어 있지 않으면 Octomind가 처음 사용할 때 `install_manifest`가 지목한 서명 릴리스에서
   내려받습니다. 릴리스는 `install_key`로 서명해야 하며 아니면 설치하지 않습니다. Octomind는 프로그램을 스스로 업데이트하지
   않습니다.
-- 제공업체 키: Besydr는 `octomind login`이 저장한 OctoHub 키를 읽으므로 로그인한 사용자는 설정할 것이 없습니다.
+- 제공업체 키: Besydr는 `octomind login`이 저장한 Octomind 허브 키를 읽으므로 로그인한 사용자는 설정할 것이 없습니다.
 
 버전 32 이전에 작성한 설정은 Octomind가 업그레이드할 때 이 항목을 받습니다. 이미 `besydr` 플러그인이 있으면 제외합니다.
 

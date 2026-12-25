@@ -8,7 +8,7 @@
 
 ## 你要設定的東西
 
-- Besydr 外掛提供的完成檢查、計畫管理員和過大純文字工具結果的濃縮。新設定預設列出該外掛；請見 [監督器](../usage/14-supervisor.zh-tw.md)和 [Besydr 的運作機制](https://besydr.com/docs/mechanics)。
+- Besydr 外掛提供的完成檢查、計畫管理員和過大純文字工具結果的濃縮。新設定預設列出該外掛；請見 [Besydr 外掛](../usage/14-supervisor.zh-tw.md)和 [Besydr 的運作機制](https://besydr.com/docs/mechanics)。
 - 執行測試套件的[回合後防護規則驗證器](../usage/18-guardrails.zh-tw.md)。
 - 明確設定了 [MCP 伺服器](../usage/07-mcp-tools.zh-tw.md)的[本機角色](../usage/06-roles.zh-tw.md)。
 
@@ -71,7 +71,7 @@ octomind config --validate
 grep besydr .octomind-config/config.toml
 ```
 
-`besydr` 項目不可有 `enabled = false`。未安裝 `besydr` 程式時，Octomind 會在首次使用時下載。Besydr 讀取 `octomind login` 儲存的 OctoHub 金鑰，因此你不必設定金鑰。
+`besydr` 項目不可有 `enabled = false`。未安裝 `besydr` 程式時，Octomind 會在首次使用時下載。Besydr 讀取 `octomind login` 儲存的 Octomind hub 金鑰，因此你不必設定金鑰。
 
 在 Besydr 自己的設定檔中，完成檢查（`[gate]`）、計畫管理員（`[plan]`）和濃縮（`[condense]`）預設開啟；請見 [Besydr 的設定](https://besydr.com/docs/configuration)。Besydr 預設也會保留工作階段的經驗；如果不想讓本練習進入你的經驗庫，請在那裡設定 `[learning] enabled = false`。
 
@@ -225,7 +225,7 @@ python3 -c 'import json; r=json.load(open("validation.json")); print(r["exit_cod
 
 ## 另請參閱
 
-- [監督器](../usage/14-supervisor.zh-tw.md)
+- [Besydr 外掛](../usage/14-supervisor.zh-tw.md)
 - [Besydr 運作機制](https://besydr.com/docs/mechanics)
 - [防護規則](../usage/18-guardrails.zh-tw.md)
 - [角色](../usage/06-roles.zh-tw.md)

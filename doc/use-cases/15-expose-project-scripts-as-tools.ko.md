@@ -25,13 +25,13 @@ bash --version
 command -v mkdir cat chmod test printf
 ```
 
-기존 Octomind 로그인을 확인합니다. 만료됐으면 이 명령이 시작하는 브라우저 로그인을 완료하십시오.
+기본 설정이 사용하는 모델 서비스인 Octomind 허브에 로그인합니다. 로그인되어 있지 않으면 이 명령이 브라우저 로그인을 시작하고, 이미 되어 있으면 그렇다고 알려 줍니다.
 
 ```bash
 octomind login
 ```
 
-기본 제공 `assistant` 역할과 설정 모델을 씁니다. 파일을 만들기 전에 설정을 확인합니다.
+내장 tap의 기본 `assistant` 에이전트와 설정한 모델을 씁니다. 파일을 만들기 전에 설정을 확인합니다.
 
 ```bash
 octomind config --validate
@@ -191,8 +191,7 @@ Call project_check with suite "docs" and verbose false.
 
 **도구가 `/mcp list`에 없습니다.** 세션 작업 디렉터리, 실행 비트, 파일 이름을 확인하십시오. 헤더에는 비어 있지 않은
 `@description`이 필요합니다. 모든 헤더 태그를 헤더 시작 후 첫 빈 줄이나 실행 문 위에 함께 두십시오. 처음 80줄만
-검색합니다. 기본 제공 `assistant` 역할에는 MCP 서버가 설정돼 있습니다. 활성 서버가 없는 커스텀 역할은 로컬 검색 전에 도구 목록의
-조기 반환에 걸릴 수 있습니다.
+검색합니다. 기본 `assistant` 에이전트에는 MCP 서버가 있습니다. MCP 서버가 없는 커스텀 역할은 로컬 도구를 받지 않습니다.
 
 **스크립트가 빈 인수를 봅니다.** `SUITE`가 아니라 `OCTOMIND_PARAM_SUITE`를 쓰십시오. 선택 매개변수는 없을 수 있으니
 래퍼에서 기본값을 주십시오. 헤더가 `suite`를 필수로 표시해도 필수 인수 확인을 유지하십시오.

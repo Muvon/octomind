@@ -19,7 +19,7 @@ octomind run --name ci-watcher --daemon --format jsonl
 | `--hook <NAME>` | Active un écouteur de webhook configuré. Répétable. |
 
 `--daemon` prend effet dans la boucle non interactive. Une session est non interactive quand vous passez une valeur à `--format` ou
-quand stdin n’est pas un TTY (`is_interactive_session = format.is_none() && stdin.is_terminal()`). Depuis un terminal,
+quand stdin n’est pas un TTY. Depuis un terminal,
 passez donc `--format plain` ou `--format jsonl` ; avec un stdin en pipe, `--format` est optionnel.
 
 Pour un pipeline, un service ou un job de shell en arrière-plan, fournissez un prompt initial non vide. Le processus lit stdin jusqu’à EOF
@@ -41,9 +41,10 @@ kill -TERM "$ci_watcher_pid"
 Sous Unix, SIGTERM nettoie les serveurs MCP et quitte avec le code 130. C’est une terminaison de processus, pas une demande de finir
 le tour IA en cours ; elle peut laisser un fichier IPC à nettoyer à la prochaine liaison.
 
-Sans `--daemon`, une exécution non interactive attend quand même les planifications, moniteurs, agents, jobs de shell détachés et
-exécutions de tap en attente ; elle quitte une fois ce travail épuisé. Les échecs normaux d’appel au modèle sont signalés et le démon continue d’écouter,
-mais des erreurs au démarrage ou d’autres erreurs propagées peuvent tout de même terminer le processus.
+Sans `--daemon`, une exécution non interactive attend quand même les planifications, les moniteurs qui ont un délai maximal, les jobs de
+shell détachés et les exécutions de tap en attente, et quitte une fois qu’ils sont terminés. Elle n’attend pas un moniteur persistant. Avec
+`--daemon`, un appel au modèle qui échoue est signalé et le démon continue d’écouter, mais les erreurs au démarrage et quelques autres
+terminent tout de même le processus.
 
 ### Autres sessions de longue durée en arrière-plan
 
@@ -56,7 +57,7 @@ des sessions persistantes. Mais ils vous joignent autrement :
 - **`octomind acp`** — la passerelle Agent Client Protocol. Le client ACP pilote la session par stdio ; `octomind acp`
   n’a pas d’option `--hook` et n’expose aucun socket `octomind send`.
 
-Tous les points d’entrée partagent la même abstraction de boîte de réception interne, mais seul `octomind run` lie les écouteurs externes `octomind send`
+Tous les points d’entrée utilisent la même file de messages interne, mais seul `octomind run` lie les écouteurs externes `octomind send`
 et de webhooks `--hook` décrits ci-dessous.
 
 Sous Unix, confirmez que le processus en marche est Octomind 0.80.2 ou plus récent ; les versions plus anciennes peuvent se terminer sur SIGHUP.
@@ -76,10 +77,9 @@ octomind send --name ci-watcher "Check the build status"
 echo "Check the build status" | octomind send --name ci-watcher
 ```
 
-Un envoi réussi confirme la mise en file, pas l’achèvement du traitement par l’IA ; lisez la sortie du démon pour la réponse. L’écouteur
-répond sur le réseau par `ok\n` en cas de succès ou `error: ...\n` en cas d’échec ; la commande `send` renvoie un code non nul
-quand elle reçoit une erreur. Si aucune session de ce nom ne tourne, `send` échoue tout de suite. Le point d’accès cité dans l’erreur
-dépend de votre répertoire d’exécution et de votre ID utilisateur :
+Un envoi réussi signifie que le message est en file, pas que l’IA a répondu ; lisez la sortie du démon pour la réponse.
+L’écouteur répond par `ok\n` en cas de succès ou `error: ...\n` en cas d’échec, et `send` quitte avec un code non nul en cas d’erreur. Si aucune session
+de ce nom ne tourne, `send` échoue tout de suite. Le point d’accès cité dans l’erreur dépend de votre répertoire d’exécution et de votre ID utilisateur :
 
 ```text
 no running session named 'ci-watcher' (socket not found at "/tmp/octomind-1000/ci-watcher.sock")
@@ -103,7 +103,8 @@ Ces fichiers sont créés au démarrage de la session et nettoyés automatiqueme
 
 ## Hooks webhook
 
-Des écouteurs de webhooks HTTP qui passent les charges utiles à des scripts et injectent la sortie dans la session.
+Un hook est un écouteur HTTP. Il passe le corps de chaque requête à votre script et ajoute la sortie du script à la session sous forme de
+message.
 
 ### Configuration
 
@@ -196,6 +197,7 @@ Les expéditeurs externes (GitHub, Slack, etc.) peuvent interpréter ces codes d
 | `200 ok` | Script réussi ; stdout élagué injecté dans la session |
 | `204` | Script réussi mais sortie vide ; rien injecté |
 | `400` | Échec de lecture du corps de la requête |
+| `413` | Corps de requête de plus de 10 MiB (script non lancé) |
 | `405` | Requête non POST refusée (script non lancé) |
 | `500` | Le script n’a pas pu être lancé, a eu une erreur d’E/S ou a quitté avec un code non nul |
 | `504` | Le script a dépassé `timeout` secondes et a été tué |
@@ -232,12 +234,12 @@ Attendez un HTTP `200` avec `ok`, suivi d’un tour injecté dans la sortie du d
 `HOOK_HEADER_X_GITHUB_EVENT`, le chemin sous `HOOK_PATH=/push` et la requête sous `HOOK_QUERY=source=local`. Tous les chemins
 acceptent POST ; aucun filtre de route n’est configuré. L’écouteur ne valide pas les signatures de webhooks et ne fournit ni
 TLS ni authentification. Cet exemple local ne fait aucune validation de signature ; ajoutez-la dans votre script ou votre proxy avant
-d’accepter des événements distants. Le `200` du hook confirme la mise en file, pas l’achèvement du travail de l’IA.
+d’accepter des événements distants. Un `200` de hook signifie que le message est en file, pas que l’IA a terminé.
 
 ## Boîte de réception unifiée
 
-Tous les messages injectés passent par un système de boîte de réception unifiée. Chaque session a sa propre file isolée, avec prise en charge
-des notifications asynchrones.
+Chaque message injecté va dans la boîte de réception, une file que chaque session a pour elle seule. Un nouveau message réveille une session
+inactive.
 
 **Sources de messages :**
 
@@ -254,10 +256,10 @@ des notifications asynchrones.
 
 - **GuardValidator** — sortie d’un `[[validator]]` de garde-fou en fin de tour (voir [Garde-fous](../usage/18-guardrails.fr.md))
 
-Aux limites de tour, la file se vide par l’avant. Des résultats consécutifs gérés par le système peuvent être regroupés en un tour IA ;
-les injections assimilées à des messages humains (`send` et webhooks) ont chacune leur propre tour. Pendant un tour actif, le runtime peut consommer un
-résultat système situé plus loin dans la file en laissant en attente de nouvelles tâches utilisateur. Les sorties répétées en attente d’un même
-moniteur sont fusionnées et bornées, ce n’est donc pas un contrat FIFO strict d’un événement par tour.
+Entre les tours, Octomind prend les messages à l’avant de la file. Des résultats de travaux en arrière-plan qui se suivent
+peuvent partager un tour IA ; chaque message `send` ou webhook a son propre tour. Pendant un tour, Octomind peut prendre un
+résultat d’arrière-plan situé plus loin dans la file et laisser vos nouveaux messages en attente. Les sorties en attente d’un même
+moniteur sont fusionnées et limitées en taille. Ne comptez donc ni sur un événement par tour ni sur un ordre d’arrivée strict.
 
 ## Questions fréquentes
 

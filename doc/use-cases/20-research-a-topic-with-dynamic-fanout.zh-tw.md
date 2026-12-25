@@ -8,7 +8,7 @@
 
 ## 你要建立的東西
 
-- 由規劃者的標記清單驅動的[動態工作流程扇出](../usage/09-workflows.zh-tw.md)（fan-out，也就是一次分出多個平行分支）。
+- [動態工作流程扇出](../usage/09-workflows.zh-tw.md)（fan-out，也就是一次分出多個平行分支）：規劃者的標記清單中每個項目各一個分支。
 - 把所提供的證據和推論區分開來的[本機角色](../usage/06-roles.zh-tw.md)。
 - 用一份可重複使用的研究資料包做[標準輸入驅動的執行](../reference/01-cli-reference.zh-tw.md)。
 - 包含計畫、調查發現和彙整結果的 [JSONL 結果](../usage/11-structured-output.zh-tw.md)。
@@ -173,7 +173,7 @@ octomind workflow research.toml --dry-run
 
 ### 5. 透過標準輸入執行研究資料包
 
-協調器會先去掉標準輸入頭尾的空白，如果資料包是空的就會拒絕執行。進度訊息顯示在標準錯誤，JSONL 則寫入檔案。預算是在工作完成之後才檢查的，所以它無法讓已經在執行中的研究分支恰好停在某個金額上。
+Octomind 會先去掉標準輸入頭尾的空白，如果資料包是空的就會拒絕執行。進度訊息顯示在標準錯誤，JSONL 則寫入檔案。預算是在工作完成之後才檢查的，所以它無法讓已經在執行中的研究分支恰好停在某個金額上。
 
 ```bash
 octomind workflow research.toml --format jsonl < research-input.txt > research.jsonl

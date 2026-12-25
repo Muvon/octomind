@@ -16,8 +16,9 @@ octomind run --name project-monitor
 /schedule
 ```
 
-Les rôles CLI interactifs reçoivent toujours les outils `schedule` et `monitor` du serveur `orchestration`. Les sessions non interactives, ACP
-et WebSocket utilisent leurs attributions de rôle normales ; le rôle `assistant` du modèle inclut `orchestration:*`.
+Dans une session CLI interactive, votre rôle reçoit les outils `schedule` et `monitor` du serveur `orchestration`, sauf si le
+rôle a été créé avec `tap create` ou si votre `mcp.allowed_tools` global les exclut. Les sessions non interactives, ACP et WebSocket
+ne donnent que ce que le rôle accorde ; l’agent de tap `assistant` par défaut inclut l’orchestration.
 `/schedule` s’adresse directement au planificateur, sans que l’IA ait à appeler un outil.
 
 Pour l’outil de l’IA, `command="add"` exige `message`. Omettre à la fois `when` et `every` donne un déclenchement unique à la prochaine
@@ -26,13 +27,13 @@ inactivité. Un `every` temporel, comme `"10m"`, exige aussi `when` pour fixer l
 ## Planifier un travail de suivi
 
 Les transcriptions suivantes illustrent des prompts et des arguments d’outil de l’IA, pas des commandes shell littérales. Un message planifié
-entre dans la boîte de réception de la session et est traité quand la boucle de réponse peut le faire ; il n’interrompt pas une réponse
+entre dans la boîte de réception de la session (la file des messages en attente) et est traité quand la boucle de réponse peut le faire ; il n’interrompt pas une réponse
 du modèle en cours. Il conserve les métadonnées de source de planification et ne remplace pas la tâche humaine active.
 
 ### De base : déclenchement à la prochaine inactivité (par défaut)
 
-La planification la plus simple n’a aucune heure : elle se déclenche dès que la session devient inactive (aucun tap, job de shell
-détaché ou job d’agent en arrière-plan en cours) :
+La planification la plus simple n’a aucune heure : elle se déclenche dès que la session devient inactive (aucun tap ni job de shell
+détaché en cours) :
 
 ```text
 > When you're done with the current work, summarize everything we did today
@@ -196,7 +197,7 @@ octomind run --resume project-monitor
 ```
 
 **Pourquoi une exécution en pipe ne quitte-t-elle pas ?** Sans `--daemon`, une exécution non interactive attend tant que restent des planifications, moniteurs, exécutions de tap,
-agents en arrière-plan ou jobs de shell détachés. Une planification récurrente peut donc la garder en vie indéfiniment.
+ou jobs de shell détachés. Une planification récurrente peut donc la garder en vie indéfiniment.
 Les sessions interactives et les démons restent vivants indépendamment de la file de planification. Supprimez les répétitions non voulues avec
 l’ID donné par `/schedule` ou `schedule(command="list")`.
 
@@ -206,12 +207,12 @@ l’ID donné par `/schedule` ou `schedule(command="list")`.
 **Pourquoi une répétition sur inactivité relance-t-elle sans cesse ?** Elle peut se redéclencher après que sa propre réponse s’est terminée ; c’est une boucle autonome,
 pas un minuteur. Supprimez-la ou utilisez `edit ... every="none"` pour ne laisser que son prochain déclenchement sur inactivité.
 
-**Puis-je changer une entrée temporelle en entrée sur inactivité ?** Le gestionnaire `edit` actuel accepte des heures et des intervalles numériques,
-mais ne change pas le mode de déclenchement et n’accepte pas `when="idle"`/`every="idle"`. Supprimez et recréez l’entrée :
+**Puis-je changer une entrée temporelle en entrée sur inactivité ?** Oui, `edit` accepte `when="idle"`. Si l’entrée se répète avec un minuteur,
+passez aussi `every="idle"` ou `every="none"` :
 
 ```text
-/schedule remove abc12345
-/schedule add when="idle" message="Summarize the completed work"
+/schedule edit abc12345 when="idle"
+/schedule edit def67890 when="idle" every="idle"
 ```
 
 **Quel fuseau horaire est utilisé ?** Le fuseau local du processus en marche. Une heure du jour passée est reportée au lendemain ; une
@@ -224,7 +225,7 @@ session et leur processus en vie ; la planification n’est pas un service cron 
 
 | Format | Exemple | Description |
 |--------|---------|-------------|
-| Inactivité | `idle` | Se déclenche à la prochaine inactivité de la session (aucun tap, job de shell ou agent en cours) |
+| Inactivité | `idle` | Se déclenche à la prochaine inactivité de la session (aucun tap ni job de shell en cours) |
 | Immédiat | `now` | Se déclenche au tic suivant du planificateur |
 | Relatif | `in 5m` | Minutes à partir de maintenant |
 | Relatif | `in 2h` | Heures à partir de maintenant |

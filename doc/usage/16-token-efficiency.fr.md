@@ -1,7 +1,7 @@
 # Efficacité en tokens : réduire la consommation de tokens et le coût des LLM
 
 Réduisez les tokens d’un LLM : ciblez les schémas d’outils avec les capacités à la demande et examinez le contexte qu’envoie votre session. Ce guide
-couvre l’activation à l’exécution, l’éviction d’outils et les limites de ces mécanismes.
+couvre l’activation à l’exécution, l’éviction d’outils (les décharger à nouveau) et les limites de ces mécanismes.
 
 ## Pour commencer
 
@@ -36,7 +36,7 @@ max_session_tokens_threshold = 300000
 | `max_session_tokens_threshold` | `300000` | Plafond de contexte de session configuré, aussi borné par la capacité du modèle |
 
 Pour la compression de l’historique, voir [Compression](08-compression.fr.md). La condensation des résultats d’outils trop gros est faite par le plugin
-Besydr, pas par Octomind ; voir [Superviseur](14-supervisor.fr.md) et [la mécanique de Besydr](https://besydr.com/docs/mechanics).
+Besydr, pas par Octomind ; voir [Plugin Besydr](14-supervisor.fr.md) et [la mécanique de Besydr](https://besydr.com/docs/mechanics).
 L’éviction de capacités ne réduit pas le texte de la conversation passée.
 
 ### Anatomie d’une capacité
@@ -99,9 +99,9 @@ project-read = "default"
 
 ## L’outil `capability`
 
-Un outil MCP `runtime` intégré. Le serveur `runtime` héberge `mcp`, `agent`, `skill` et `capability` ; `orchestration`
+Un outil MCP `runtime` intégré. Le serveur `runtime` héberge `mcp`, `skill` et `capability` ; `orchestration`
 héberge `tap`, `schedule` et `monitor` ; `core` expose `recall` sous condition. La planification n’est pas un outil : un plugin s’en charge
-(voir [Superviseur](14-supervisor.fr.md)).
+(voir [Plugin Besydr](14-supervisor.fr.md)).
 
 | Action | Description |
 |--------|-------------|
@@ -130,7 +130,8 @@ Passez un objet d’arguments par appel à l’outil MCP `capability`. Les exemp
 ```
 
 `enable` et `disable` sont idempotents. L’activation automatique et le préchargement par l’environnement utilisent ce registre d’exécution. Les capacités
-déclarées par des compétences suivent une autre voie de chargement de serveurs et de compte de références ; la LRU du mode direct ne les régit pas.
+déclarées par des compétences suivent une autre voie de chargement de serveurs et de compte de références. La limite de quatre capacités actives en mode direct
+(`mcp.code_mode = false`, voir [Éviction LRU](#éviction-lru)) ne les régit pas. LRU signifie « la moins récemment utilisée ».
 
 **Domaines.** Le listage, la découverte et une nouvelle activation par nom sont limités au *domaine* de la session courante : le nom
 du tag du rôle actif sans son `:<variant>` (par exemple `developer` pour `developer:acme`). Une capacité avec une liste `domains` non vide n’est
@@ -169,7 +170,7 @@ Dans `prepare_for_api_call`, pendant la préparation de la requête (l’activat
 
 ```text
 user message arrives
-  → skill activation on the CLI input path
+  → skill activation
   → optional input pipe
   → prepare_for_api_call
        ├─ compression check
@@ -242,8 +243,8 @@ fournit le signal qui départage.
 
 Les descriptions sont écrites pour des humains et emploient un langage de domaine abstrait (« adaptateur PostgreSQL pour requêtes
 relationnelles »). Les messages des utilisateurs sont concrets et verbaux (« je veux regarder la requête lente sur notre Postgres de prod »).
-La moyenne des meilleurs cosinus sur des exemples de déclencheurs rédigés à la main (« query a postgres database », « EXPLAIN ANALYZE a slow postgres
-query », « look at the postgres schema ») place le centre de la capacité là où vivent les utilisateurs.
+Des exemples de déclencheurs rédigés à la main (« query a postgres database », « EXPLAIN ANALYZE a slow postgres query », « look at the
+postgres schema ») ressemblent à ce que les utilisateurs tapent, la moyenne des meilleurs cosinus sur ces exemples correspond donc mieux à un message.
 
 ## Filtrage par domaine
 

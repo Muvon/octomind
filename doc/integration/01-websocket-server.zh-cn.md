@@ -24,7 +24,7 @@ websocat ws://127.0.0.1:8080
 {"type":"message","request_id":"message-1","session_id":"my-session","content":"Explain src/main.rs"}
 ```
 
-`session` 帧会初始化会话服务以及后台收件箱监视器。已经存在的会话也可以直接由 `message` 或 `command` 加载；但是这两种帧永远不会创建一个原本不存在的会话。
+`session` 帧会让会话就绪，并启动负责投递定时结果和委派结果的后台任务。`message` 和 `command` 也可以直接加载已经存在的会话，但它们永远不会创建一个原本不存在的会话。
 
 ## 启动服务器
 
@@ -37,7 +37,7 @@ octomind server --host 127.0.0.1 --port 8080 --sandbox
 | `TAG` | `default`（`assistant`） | 智能体名称（例如 `developer`）或本地角色名 |
 | `--host` | `127.0.0.1` | 绑定地址 |
 | `--port`、`-p` | `8080` | 端口。设为 `0` 会挑一个空闲端口；启动时打印的 `WebSocket server started on ws://<addr>` 这一行会给出实际绑定的地址 |
-| `--sandbox` | 配置项 `sandbox`（`false`） | 把所有文件系统写入限制在当前工作目录内 |
+| `--sandbox` | 配置项 `sandbox`（`false`） | 把文件系统写入限制在当前工作目录和少数其他路径内，例如 `~/.local/share`、`~/.npm` 和临时文件夹 |
 | `--allow-origin` | 无 | 允许连接的浏览器来源。可以重复指定 |
 
 | 环境变量 | 说明 |
@@ -64,7 +64,7 @@ Authorization: Bearer <OCTOMIND_SERVER_TOKEN>
 
 ## 浏览器来源
 
-握手过程会显式检查浏览器来源，因为单单绑定到环回地址并不能对浏览器客户端进行身份认证。一旦连接被接受，它就可以使用配置好的工具集，也可以读取会话的回复。
+服务器在握手时检查浏览器来源，因为仅监听环回地址并不能阻止你浏览器里的网页连接上来。一旦连接被接受，它就可以使用配置好的工具，也可以读取会话的回复。
 
 因此，只要某次握手带有一个没有列在 `--allow-origin` 里的 `Origin` 请求头，服务器就会在发送欢迎帧之前以 `HTTP 403` 拒绝它：
 
@@ -76,7 +76,7 @@ octomind server --allow-origin http://localhost:3000 --allow-origin https://dash
 
 ## 每个进程只有一个主体
 
-服务器没有“用户”这个概念。一个进程只服务于一个身份：配置、MCP 服务器进程和 OAuth 令牌都是进程级全局的，由所有会话共享，所以任何会话发出的工具调用使用的都是同一套凭据。`session_id` 只是一个名字，并不是访问凭证，任何连接都可以恢复任何会话。
+服务器没有“用户”这个概念。一个进程只服务于一个身份：配置、MCP 服务器进程和 OAuth 令牌都是进程级全局的，由所有会话共享，所以任何会话发出的工具调用使用的都是同一套凭据。`session_id` 只是一个名字，并不是密码：任何连接都可以恢复任何会话。
 
 如果要为多个用户提供服务，请为每个用户单独运行一个进程，并给每个进程设置不同的 `OCTOMIND_DATA_DIR`。这样在所有受支持的平台上，各进程的配置、OAuth 状态、会话、日志和缓存都是分开的。媒体文件使用另一个根目录，所以当多个进程共用一台主机时，也要设置 `OCTOMIND_MEDIA_ROOT`。需要文件系统隔离时，请使用不同的操作系统身份或容器，因为运行时套接字目录是按操作系统用户区分的，而不是按 `OCTOMIND_DATA_DIR` 区分。
 
@@ -518,7 +518,7 @@ OCTOMIND_MEDIA_ROOT="$HOME/.octomind-media" octomind server
 }
 ```
 
-`source_kind` 的取值是以下之一：`schedule`、`monitor`、`background_agent`、`background_job`、`tap_run`、`skill`、`skill_validator`、`inject`、`webhook`、`guardrail_hook`、`guardrail_validator`。
+`source_kind` 的取值是以下之一：`schedule`、`monitor`、`background_job`、`tap_run`、`skill`、`skill_validator`、`inject`、`webhook`、`guardrail_hook`、`guardrail_validator`。
 
 会话被加载之后（无论是通过绑定，还是通过针对磁盘上会话的 `message` 或 `command`），服务器会为它运行一个后台监视器，直到会话被卸载（`close`、`/exit`）。它监视会话收件箱（定时任务、后台智能体、webhook、委派结果）。这些事件会**在没有任何用户提示词的情况下异步触发**，先产生 `injected` 帧，随后是通常的 `thinking`、`tool_use`、`tool_result`、`assistant`、`cost` 流。监视器属于会话，而不属于某个连接：即使在所有客户端都断开之后，定时或空闲触发的任务，或者才到达的委派结果，仍然会执行，它的帧写入会话的流。之后带 `resume` 绑定的客户端可以读到它们；[观察者](#观察者连接)则会实时收到。客户端应当能处理任何时刻到达的服务器帧，而不只是作为某条 `message` 直接回应的帧。
 
@@ -579,7 +579,7 @@ OCTOMIND_MEDIA_ROOT="$HOME/.octomind-media" octomind server
 
 #### 外部引擎
 
-会话可以由另一个编程程序来运行，而不是由 octomind 自己运行。这个程序使用它自己的登录、自己的模型和自己的工具。创建会话时在 `engine` 里写明它：
+会话可以由另一个编程程序来运行，而不是由 octomind 自己运行。这个程序使用它自己的登录、自己的模型和自己的工具。[外部引擎](06-outside-engines.zh-cn.md)提供了一个完整的客户端、各个程序的登录方式以及它们之间的差异。创建会话时在 `engine` 里写明这个程序：
 
 ```json
 {"type":"session","session_id":"my-session","engine":"claude","cwd":"/home/me/projects/app","role":"developer"}

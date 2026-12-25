@@ -4,8 +4,8 @@ Un plugin est un programme séparé qui reçoit un événement à chaque point f
 qu’Octomind applique. Ces points sont : le début d’une session, l’envoi d’un prompt par l’utilisateur, le moment où des outils vont s’exécuter, la fin d’un tour,
 et ainsi de suite. Les effets sont : du texte à ajouter au contexte du modèle, une note pour le modèle, un appel d’outil à
 refuser, un résultat à remplacer, un tour à prolonger, et quelques autres. Un plugin n’appelle jamais Octomind ; il ne fait que répondre. Cette
-page s’adresse à ceux qui écrivent un plugin. Besydr, le superviseur décrit dans [Superviseur](../usage/14-supervisor.fr.md), est un
-plugin, et le seul qu’une nouvelle configuration liste.
+page s’adresse à ceux qui écrivent un plugin. Besydr, qui assure les contrôles d’achèvement, les plans et les leçons (voir
+[Plugin Besydr](../usage/14-supervisor.fr.md)), est un plugin, et le seul qu’une nouvelle configuration liste.
 
 Les types échangés sont dans `src/plugins/protocol.rs`. Chaque nom de champ de cette page vient de ce fichier.
 
@@ -237,7 +237,7 @@ Options, toutes facultatives. Sans option, l’hôte envoie le défaut simple.
 | `git_remote` | chaîne, optionnel | URL du dépôt distant `origin`, quand le workdir en a un. Un identifiant stocké dans l’adresse est retiré : utilisateur et mot de passe pour `http(s)`, le mot de passe pour les autres schémas. |
 | `model` | chaîne, optionnel | Le modèle vers lequel vont les requêtes de l’agent, en `provider:model`. Absent sur les événements envoyés depuis des endroits sans session de chat sous la main, comme `judge`, `subagent.start` et `subagent.end`. |
 | `messages` | liste | Messages ajoutés à la session depuis le dernier événement auquel ce plugin a répondu. Avec `messages_reset`, c’est la liste complète. Vide sur `subagent.start`, `subagent.end` et `judge`, envoyés depuis des endroits sans liste de messages ; ces événements ne déplacent pas le curseur. |
-| `messages_reset` | bool | L’hôte a réécrit son historique (compaction, reprise, retour arrière). `messages` remplace alors tout ce que le plugin détient pour cette session. |
+| `messages_reset` | bool | L’hôte a réécrit son historique (compression, reprise, retour arrière). `messages` remplace alors tout ce que le plugin détient pour cette session. |
 | `status` | objet, optionnel | La ligne de statut analysée dans le dernier message de l’assistant : `state` (`exploring`, `progressing`, `blocked`, `need_input` ou `done`), `focus`, `next`, `carry` (liste de chaînes) et `fields` (valeurs des champs enregistrés par le plugin, par nom). |
 | `rule_matches` | liste | Règles enregistrées par ce plugin qui ont correspondu depuis l’événement précédent : `id` et `outcome` (`applied`, ou `observed` pour une règle en mode `observe`). |
 | `plan` | objet, optionnel | Le plan de l’hôte, quand il y en a un d’ouvert : `title`, `tasks`, `current`, `touched_at` et `task_start_index`. Chaque tâche a `title`, `done_when`, `done` et en option `valid_if` (`file_exists:<path>` ou `file_absent:<path>`) et `valid` (`false` quand `valid_if` ne tient plus). |
@@ -299,7 +299,7 @@ plugin qui répond d’une certaine façon ; c’est précisé événement par �
 
 ### session.start
 
-Une session démarre ou reprend, ou `/done` a replié son historique et redémarré la session. Il est envoyé une fois le prompt système définitif. Un sous-agent dans le processus reçoit son propre `session.start`.
+Une session démarre ou reprend, ou `/done` a compressé son historique et redémarré la session. Il est envoyé une fois le prompt système définitif. Un sous-agent dans le processus reçoit son propre `session.start`.
 
 | Champ | Type | Signification |
 |-------|------|---------|
@@ -321,7 +321,7 @@ L’utilisateur a envoyé un prompt, avant que le modèle le voie.
 |-------|------|---------|
 | `prompt` | chaîne | Le prompt. Chaque plugin le voit tel que le précédent l’a laissé. |
 | `original` | chaîne, optionnel | Le texte tel que tapé, quand une règle intégrée l’a réécrit. |
-| `carried_summary` | chaîne, optionnel | Le résumé par l’hôte du travail antérieur, quand une compaction en a laissé un. |
+| `carried_summary` | chaîne, optionnel | Le résumé par l’hôte du travail antérieur, quand une compression en a laissé un. |
 | `goal` | chaîne, optionnel | L’objectif qu’enregistre ce résumé. |
 
 Effets supplémentaires : `replace_prompt`, `block`. Le premier plugin qui bloque l’emporte et les suivants ne sont pas interrogés.
@@ -418,7 +418,7 @@ un tour utilisateur et ignore les suivantes. Une `note` envoyée avec `turn.end`
 
 ### compact.before
 
-Avant qu’une compaction replie des messages.
+Avant que la compression retire d’anciens messages de l’historique.
 
 | Champ | Type | Signification |
 |-------|------|---------|
@@ -428,11 +428,11 @@ Effets supplémentaires : aucun.
 
 ### compact.after
 
-Une notification après une compaction. L’événement suivant porte le nouvel historique avec `messages_reset`.
+Une notification après une compression. L’événement suivant porte le nouvel historique avec `messages_reset`.
 
 | Champ | Type | Signification |
 |-------|------|---------|
-| `carried_summary` | chaîne, optionnel | Le résumé par l’hôte du travail replié. |
+| `carried_summary` | chaîne, optionnel | Le résumé par l’hôte du travail compressé. |
 | `goal` | chaîne, optionnel | L’objectif qu’enregistre ce résumé. |
 
 Pas de réponse, pas d’effets.
@@ -535,7 +535,7 @@ l’emporte et les suivants ne sont pas interrogés.
 |-----------|-----------|-------------------------|
 | `skills` | Un message utilisateur n’a correspondu à aucune compétence par règle. Un choix parmi les compétences non actives et `none`. | La compétence choisie est activée quand sa probabilité est d’au moins 0.6. |
 | `capabilities` | Un message utilisateur, après le classement des capacités par similarité de texte. Un choix parmi les 5 meilleures et `none`. | Une capacité choisie par similarité est abandonnée quand le choix lui donne moins de 0.05. Quand aucune n’avait été retenue par similarité, celle que désigne le choix est activée à partir de 0.6. |
-| `compression` | Un repli de l’historique, une fois par repli. `items` contient les résultats d’outils que le repli résumerait. | Un résultat dont la probabilité d’être encore nécessaire est sous 0.5 est retiré de l’entrée du repli et reste lisible dans l’archive. |
+| `compression` | Octomind s’apprête à compresser l’historique. Posée une fois par compression. `items` contient les résultats d’outils qu’elle résumerait. | Un résultat dont la probabilité d’être encore nécessaire est sous 0.5 est écarté de ce qui est résumé et reste lisible dans l’archive. |
 
 Le routage automatique des taps utilise son propre calculateur de score et n’émet pas d’événement `judge`.
 
@@ -577,8 +577,8 @@ prolonge alors la précédente, les fournisseurs qui mettent en cache par préfi
 
 | Effet | Valeur | Ce que fait Octomind |
 |--------|-------|--------------------|
-| `context` | liste de `{name, text}` | Garde le bloc par `name` et écrit son texte dans l’historique, juste avant la requête suivante au modèle, comme message géré par le système nommé `plugin_context:<plugin>:<name>`. Le texte n’est réécrit que quand il change, ou quand une compaction a replié la copie antérieure. Un bloc du même `name` est remplacé. Sans `text`, le bloc est retiré et rien n’est ajouté à l’historique ; les copies déjà écrites y restent. |
-| `pin` | liste de `{name, text, items, standing}` | Conserve le texte à travers chaque compaction et le récite près de la fin du contexte. Un bloc avec `standing: true` n’est pas récité : octomind l’envoie comme message à part quand il change et après qu’une compaction l’a retiré, et ne le répète jamais en fonction du volume de texte accumulé. `items` sont des lignes que l’hôte garde comme éléments distincts quand il replie l’historique. Un élément est une chaîne, ou `{text, label, from_request}` : le repli le liste comme `label: text` (`constraint: text` sans libellé), et avec `from_request` il nomme le message de l’utilisateur comme source quand ce message contient le texte. Sans `text`, le bloc est retiré. Les blocs épinglés d’un plugin sont joints dans l’ordre de leur première définition. Les blocs épinglés sont stockés avec la session. |
+| `context` | liste de `{name, text}` | Garde le bloc par `name` et écrit son texte dans l’historique, juste avant la requête suivante au modèle, comme message géré par le système nommé `plugin_context:<plugin>:<name>`. Le texte n’est réécrit que quand il change, ou quand une compression a retiré la copie antérieure. Un bloc du même `name` est remplacé. Sans `text`, le bloc est retiré et rien n’est ajouté à l’historique ; les copies déjà écrites y restent. |
+| `pin` | liste de `{name, text, items, standing}` | Conserve le texte à travers chaque compression et le récite près de la fin du contexte. Un bloc avec `standing: true` n’est pas récité : octomind l’envoie comme message à part quand il change et après qu’une compression l’a retiré, et ne le répète jamais en fonction du volume de texte accumulé. `items` sont des lignes que l’hôte garde comme éléments distincts quand il compresse l’historique. Un élément est une chaîne, ou `{text, label, from_request}` : le résumé compressé le liste comme `label: text` (`constraint: text` sans libellé), et avec `from_request` il nomme le message de l’utilisateur comme source quand ce message contient le texte. Sans `text`, le bloc est retiré. Les blocs épinglés d’un plugin sont joints dans l’ordre de leur première définition. Les blocs épinglés sont stockés avec la session. |
 | `usage` | liste de `{label, calls, input_tokens, output_tokens, reasoning_tokens, cost, wall_ms, blocking}` | Impute la dépense au coût de la session sous le plugin. `label` s’affiche dans `/info`, `cost` est en dollars américains, `wall_ms` en millisecondes, `blocking` dit que l’agent a attendu les appels. |
 | `report` | `{mechanics, totals}` | Stocke la comptabilité du plugin pour la session comme données, pour la sortie de coût lisible par machine. Un nouveau rapport remplace le précédent. `mechanics` associe un nom à un JSON quelconque ; `totals` contient `chat_calls`, `decision_calls`, `wall_blocking_ms`, `wall_background_ms` (à omettre quand le plugin ne sait pas), `api_ms`, `input_tokens`, `output_tokens`, `reasoning_tokens` et `cost`. |
 | `notice` | liste de chaînes | Montre chaque entrée à l’utilisateur en avis estompé. Une entrée peut avoir plusieurs lignes. |
@@ -587,7 +587,7 @@ prolonge alors la précédente, les fournisseurs qui mettent en cache par préfi
 | `read` | liste de chemins ou motifs | Lit les fichiers pour l’événement suivant. Voir [Lecture de fichiers](#lecture-de-fichiers). |
 | `plan` | `{action, ...}` | Modifie le plan de l’hôte. `start` prend `title` et `tasks` ; `advance` prend `summary` ; `revise` prend `reason` et `tasks` ; `finish` prend `summary`. Une tâche est `{title, done_when}`. Si plusieurs plugins envoient un changement de plan pour un même événement, le premier l’emporte et les autres sont ignorés. Si l’hôte ne peut pas appliquer le changement, le plugin apprend la raison dans `plan_error` avec son événement suivant. |
 | `note` | liste de chaînes | Met chaque entrée en file pour le modèle comme retour géré par le système, et l’écrit dans l’historique juste avant la requête suivante au modèle. Dans une note envoyée avec `plan`, `{plan_checklist}` devient la liste de contrôle de l’hôte après le changement. |
-| `result_note` | liste de chaînes | Comme `note`, mais écrite juste après les résultats de la série, avant que l’hôte replie l’historique ou ajoute ses propres rappels. Destiné à un retour qui porte sur ces résultats. |
+| `result_note` | liste de chaînes | Comme `note`, mais écrite juste après les résultats de la série, avant que l’hôte compresse l’historique ou ajoute ses propres rappels. Destiné à un retour qui porte sur ces résultats. |
 | `replace_prompt` | chaîne | Remplace le texte du prompt de l’utilisateur. |
 | `block` | chaîne | Arrête le prompt et montre ce message à l’utilisateur. La session continue. |
 | `deny` | liste de `{call_id, reason}` | N’exécute pas l’appel. Le modèle reçoit `reason` comme résultat de l’appel. |

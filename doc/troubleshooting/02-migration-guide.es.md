@@ -1,7 +1,7 @@
 # Guía de migración: actualizar Octomind y su configuración
 
 Usa esta guía al actualizar una instalación de Octomind o al portar una configuración escrita a mano al esquema actual,
-la versión 32. Cubre los cambios en la configuración de modelos y herramientas y la recuperación cuando una actualización no carga.
+la versión 41. Cubre los cambios en la configuración de modelos y herramientas y la recuperación cuando una actualización no carga.
 
 ## Copia de seguridad y actualización
 
@@ -17,7 +17,7 @@ octomind config --validate
 ```
 
 Elige un destino de copia libre si `.before-upgrade` ya existe. La cadena de migración registrada actualiza
-los archivos antiguos al esquema `35`; una versión ausente se trata como `0`. Crea una copia antes de sustituir el archivo
+los archivos antiguos al esquema `41`; una versión ausente se trata como `0`. Crea una copia antes de sustituir el archivo
 seleccionado de forma atómica e imprime la ruta de la copia. Solo transforma los campos de sus pasos de migración: un
 sello de versión actualizado no demuestra que una configuración histórica tenga todos los campos hoy obligatorios.
 
@@ -62,8 +62,9 @@ timeout_seconds = 30
 tools = []
 ```
 
-Esto sustituye cualquier entrada `runtime` anterior. La cadena de actualización por versiones se ejecuta sobre el archivo seleccionado, no sobre
-cada hermano; revisa también las capas en busca de claves antiguas, roles duplicados y tipos de servidor.
+Esto sustituye cualquier entrada `runtime` anterior. La actualización reescribe el archivo de configuración seleccionado. En los archivos hermanos solo
+reescribe las etiquetas de agente retiradas y quita `[[agents]]` y el servidor integrado `agent`, así que revísalos tú en busca de
+otras claves antiguas, roles duplicados y tipos de servidor.
 
 ## Perfil de modelo y formato de proveedor
 
@@ -343,7 +344,7 @@ detenerla ahí. Arregla el archivo que nombra el error, compara los campos oblig
 octomind config --validate
 ```
 
-Un archivo ya sellado `35` no se migra de nuevo. No bajes su versión para reparar campos ausentes; restaura los
+Un archivo ya sellado `41` no se migra de nuevo. No bajes su versión para reparar campos ausentes; restaura los
 campos que falten desde la plantilla en sus tablas. En particular, pon las claves escalares de compresión antes de las cabeceras anidadas
 `[compression.attention]` o `[compression.model]`.
 
@@ -385,29 +386,26 @@ configuración principal antigua compatible:
 |---|---|
 | `3` | Añade `compression.analysis_findings_max_tokens` y la configuración de atención si faltan |
 | `4` | Sustituye `compression.pressure_levels` por `threshold` |
-| `5` | Añade los ajustes que falten de control y plan del supervisor |
 | `6` | Quita ajustes obsoletos de pistas de compresión |
-| `7` | Quita jueces obsoletos del supervisor, control de delegación, mandos del detector y ajustes de presupuesto de control y plan |
 | `8` | Quita `compression.decision.ignore_cost` |
-| `9` | Añade `supervisor.condense.adaptive` (valor de plantilla `false`) |
-| `10` | Quita `backend`, `store` y `retrieve` del aprendizaje; el aprendizaje del supervisor usa archivos |
-| `11` | Añade `supervisor.learning.evolution.enabled` (valor de plantilla `false`) |
-| `12` | Anida los perfiles de modelo y quita los ajustes de modelo separados del subsistema supervisor |
-| `18` | Añade los umbrales de control en sombra de `supervisor.learning.evolution` (`min_samples`, `noise_margin`, `cost_allowance`, `cost_per_gain`, `max_trial_uses`) |
-| `14`–`17`, `19` | Pasos retirados de inserción de la tabla de evaluación; la versión 22 traduce los valores antiguos existentes |
+| `12` | Anida los perfiles de modelo |
 | `20` | Añade la sección de calibración de tiempos |
-| `21` | Añade la sección opcional de retrospectiva |
-| `22` | Mueve el enrutado de evaluación a `[decision]`; combina con OR los seis interruptores antiguos del supervisor en `decision.supervisor` |
-| `27` | Añade la sección opcional de consejo |
+| `23` | Añade `commit_attribution` |
+| `26` | Añade `model.stream_timeout_seconds` y `model.request_transport` |
+| `28` | Añade `compression.idle` |
+| `30` | Renombra a `chief` las antiguas etiquetas de agente principal en `default` y `[taps]` |
 | `32` | Quita `[supervisor]` y `[decision]`, mueve `max_identical_rounds` a la raíz y añade la entrada del plugin Besydr; ver abajo |
+| `33` | Añade `mcp.code_mode` |
+| `34` | Quita `temperature`, `top_p` y `top_k` |
 | `35` | Reescribe las etiquetas retiradas de taps de la comunidad a los agentes actuales (por ejemplo `content:editor` a `writer`) en `default`, claves de `[taps]`, `roles` de plugins y `auto_bind` de MCP, en `config.toml` y en los demás `.toml` junto a él; las demás etiquetas, incluida una variante de un tap privado como `acme:reviewer`, quedan como están. Imprime una línea por etiqueta reescrita. Quita además un rol local `assistant` igual al que traía la plantilla antigua (uno modificado se conserva, con un aviso de que oculta al agente de tap) y añade `registry.tap` y `registry.ref` desde la plantilla |
+| `36` | Quita la entrada `[[agents]]` de fábrica y el servidor integrado `agent`; una entrada `[[agents]]` propia detiene la actualización |
+| `37` | Añade `compression.plan` |
+| `38` | Añade `mcp.async_yield_seconds` y `mcp.async_max_wait_seconds` |
+| `40` | Añade `skills.activation_advice` |
+| `41` | Quita `[jobs]` |
 
-La versión `22` conserva los valores y comentarios antiguos de modelo, recall, habilidades, capacidades y compresión.
-Los interruptores antiguos authorizer, condense, distill, plan, gate y evolution pasan a ser un solo flag `supervisor`: cualquiera
-en verdadero activa las decisiones elegibles del supervisor y la calificación de evolución. Las marcas obligatorias ausentes vienen de la plantilla;
-los valores mal formados y las tablas antiguas y nuevas en conflicto abortan la actualización antes de escribir nada. Se rechazan las tablas antiguas sin migrar en
-los límites de archivo único, anulación de directorio o manifiesto de agente. Un `decision.model` vacío o ausente desactiva
-el enrutado; los cinco booleanos siguen siendo obligatorios y las claves de decisión desconocidas se rechazan.
+Las demás versiones no cambian nada hoy. La mayoría editaban `[supervisor]` o `[decision]`, y la versión 32
+quita ambas tablas.
 
 La versión `4` conserva un umbral existente; si no, toma el umbral más bajo de los niveles de presión antiguos, o el
 valor de plantilla cuando no hay umbral antiguo.

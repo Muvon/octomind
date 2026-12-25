@@ -43,7 +43,7 @@ stderr (each step's response + per-step stats + totals)
 
 Guarda esto como `dev.toml` en tu checkout. Su bloque de contexto lee `AGENTS.md`; cambia esa ruta por el archivo de instrucciones de tu
 proyecto si hace falta. Las etiquetas de rol se resuelven con los taps configurados, con `muvon/tap` como respaldo integrado
-(se clona en el primer uso e intenta actualizarse en resoluciones posteriores). Puedes poner etiquetas instaladas o
+(se clona en el primer uso y después se actualiza en segundo plano). Puedes poner etiquetas instaladas o
 roles locales `[[roles]]` definidos explícitamente. El paso de ejecución muestra una anulación de modelo de Anthropic y requiere `ANTHROPIC_API_KEY`
 y acceso a ese modelo; omite su línea `model` para usar el modelo del rol resuelto.
 
@@ -230,19 +230,19 @@ cuando la implementación deba depender de un veredicto.
 
 ## Propósito y anulaciones de modelo
 
-Octomind tiene dos propósitos de modelo: **main** y **compression**. Los pasos de un flujo son subprocesos
-`octomind run` normales, así que el `model` opcional de un paso cambia solo el modelo principal de ese subproceso; no
-crea un tercer propósito. El valor de fábrica usa OctoHub mediante `octomind login`, con `octohub:auto` para ambos
-propósitos; el flujo de arriba muestra a propósito una anulación concreta del principal.
+Octomind usa dos modelos: **main**, que hace el trabajo, y **compression**, que acorta la conversación. Los pasos de un
+flujo son subprocesos `octomind run` normales, así que el `model` opcional de un paso cambia solo el modelo principal de ese
+subproceso, no el de compresión. Por defecto ambos son `octohub:auto`, servido por el hub de Octomind tras
+`octomind login`. El flujo de arriba sustituye el modelo principal en un paso para mostrar cómo se hace.
 
-El nombre del modelo principal de un paso se elige con esta prioridad (gana la más alta):
+Octomind elige el modelo principal de un paso en este orden (gana el primero):
 
-1. **`model = "provider:model"` por paso**: la palanca más simple y directa, mostrada arriba. Sustituye solo el nombre
-   y conserva todos los parámetros resueltos.
+1. **`model = "provider:model"` por paso**: el que se muestra arriba. Sustituye solo el nombre del modelo y conserva todos los
+   demás parámetros resueltos.
 2. El modelo que declara el rol o agente de tap del paso (una entrada `[[roles]]` simple o el rol del manifiesto de un agente
    de tap).
-3. Una asignación escalar de `[taps]` por etiqueta de agente.
-4. La base obligatoria `[model]`.
+3. Una entrada de `[taps]` que asigne un nombre de modelo a la etiqueta del agente.
+4. La sección `[model]`, que tu configuración debe tener.
 
 ## Ver también
 

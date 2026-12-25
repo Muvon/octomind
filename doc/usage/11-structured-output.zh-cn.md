@@ -2,7 +2,7 @@
 
 本指南介绍如何以 JSONL 形式读取 Octomind 的会话活动，以及如何让模型按 JSON Schema 规定的结构给出机器可读的回答。本指南面向脚本和客户端。
 
-活动流和模型回答是两个彼此独立的部分：`--format jsonl` 让会话事件变为结构化数据，`--schema` 则给模型请求附加 JSON Schema。WebSocket 和 ACP 通过各自的协议暴露活动。
+两个选项做的事不同：`--format jsonl` 把会话做的事打印为 JSON 事件；`--schema` 要求模型按你的 JSON Schema 的形状回答。WebSocket 和 ACP 通过各自的协议暴露活动。
 
 ## JSONL 快速开始
 
@@ -33,7 +33,7 @@ echo "Summarize recent changes" | octomind run --format jsonl
 
 ## JSONL 流包含什么
 
-每一行是一个 JSON 对象，其中的 `"type"` 字段说明事件的种类。这些事件就是 WebSocket 服务器发出的那些 `ServerMessage` 变体，只是按每行一个进行序列化。变体如下：
+每一行是一个 JSON 对象，其中的 `"type"` 字段说明事件的种类。WebSocket 服务器发送同样的事件。类型如下：
 
 | `type` | 含义 | 关键字段 |
 |--------|---------|-----------|
@@ -44,6 +44,7 @@ echo "Summarize recent changes" | octomind run --format jsonl
 | `cost` | token/费用核算 | `session_tokens`、`session_cost`、`input_tokens`、`output_tokens`、`cache_read_tokens`、`cache_write_tokens`、`reasoning_tokens`、`session_id` |
 | `status` | 非关键状态/信息（命令结果也放在 `data` 中） | `message`、`session_id?`、`data?` |
 | `error` | 错误消息 | `message`、`request_id?` |
+| `retry` | 失败的模型调用即将重试；回合尚未结束 | `purpose`、`provider`、`model`、`attempt`、`max_retries`、`delay_ms`、`reason`、`message`、`session_id?` |
 | `mcp_notification` | 从 MCP 服务器转发的通知 | `server`、`method`、`params`、`tool_id?` |
 | `skill` | 技能生命周期事件（`activate` / `use` / `forget`） | `action`、`name`、`trigger?`、`session_id` |
 | `evolution` | 生成行为的生命周期事件 | `action`、`id`、`name`、`kind`、`state`、`scope`、`session_id` |
@@ -99,7 +100,7 @@ printf '%s\n' 'List three follow-up tasks for a completed deployment' | octomind
 ```
 
 - schema 会附加到本进程中的所有模型请求上，包括工具调用之后的后续请求和守护模式下的回合。活动事件仍保持原有的外层结构；模型的回答放在 `assistant.content` 字符串里。
-- 启动时，解析出的提供商必须报告 `supports_structured_output(model)`，否则运行失败。这一能力信息由已安装的提供商库给出，并不能证明每条路由都会强制执行 schema。
+- 你的模型的提供商必须报告支持结构化输出，否则运行在启动时失败。这一报告来自 Octomind 构建时使用的提供商库；它不保证每条路由都会强制执行 schema。
 - 与 `--model` 一样，schema 是**运行时覆盖**：它不会随会话持久化，因此恢复会话时需要再次传入。
 - 文件必须能解析为 JSON，且根节点是对象；Octomind 在加载时不会编译整个 schema。现成可用的示例见 [`config-templates/todos.schema.json`](../../config-templates/todos.schema.json)。
 - `--schema` 只存在于 `octomind run`——WebSocket 和 ACP 的会话初始化消息不接受 schema。
@@ -123,9 +124,9 @@ printf '%s\n' 'List deployment follow-up tasks' | octomind run --format jsonl --
 printf '%s\n' 'List remaining tasks' | octomind run --name deployment --format jsonl --schema todos.schema.json
 ```
 
-请在调用方应用中用你自己的 schema 校验拿到的回答。CLI 的能力检查和 JSON 解析，并不能独立保证每个返回的回答都满足 schema。
+请在你自己的应用中用你的 schema 校验回答。启动检查和 JSON 解析并不保证每个回答都满足 schema。
 
-压缩使用另一项能力检查 `enforces_response_schema(model)`：如果提供商声明了这一保证，就发送严格的 JSON schema；否则使用 XML 提示词，并在本地按结构解析。配置方法见 [上下文压缩](08-compression.zh-cn.md)。
+压缩单独做这项检查：如果提供商声明它对该模型强制执行 schema，压缩就发送严格的 JSON schema；否则要求 XML 并在本地解析。配置方法见 [上下文压缩](08-compression.zh-cn.md)。
 
 ## 双向客户端
 

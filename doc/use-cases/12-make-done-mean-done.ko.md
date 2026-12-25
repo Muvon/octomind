@@ -10,7 +10,7 @@
 ## 설정할 것
 
 - Besydr 플러그인이 제공하는 완료 확인, 계획 관리자, 과대 일반 텍스트 도구 결과의 응축. 새 설정은 플러그인을 기본으로
-  나열합니다. [Supervisor](../usage/14-supervisor.ko.md)와 [Besydr의 mechanics](https://besydr.com/docs/mechanics)를
+  나열합니다. [Besydr 플러그인](../usage/14-supervisor.ko.md)와 [Besydr의 mechanics](https://besydr.com/docs/mechanics)를
   참고하십시오.
 - 테스트 스위트를 실행하는 [턴 후 가드레일 검증기](../usage/18-guardrails.ko.md).
 - 명시적으로 설정한 [MCP 서버](../usage/07-mcp-tools.ko.md)가 있는 [로컬 역할](../usage/06-roles.ko.md).
@@ -79,7 +79,7 @@ grep besydr .octomind-config/config.toml
 ```
 
 `besydr` 항목에 `enabled = false`가 없어야 합니다. `besydr` 프로그램이 설치돼 있지 않으면 Octomind가 처음 사용할 때
-내려받습니다. Besydr는 `octomind login`이 저장한 OctoHub 키를 읽으므로 키를 설정하지 않습니다.
+내려받습니다. Besydr는 `octomind login`이 저장한 Octomind 허브 키를 읽으므로 키를 설정하지 않습니다.
 
 Besydr 자체 설정 파일에서 완료 확인(`[gate]`), 계획 관리자(`[plan]`), 응축(`[condense]`)은 기본으로 켜져 있습니다.
 [Besydr 설정](https://besydr.com/docs/configuration)을 참고하십시오. Besydr는 기본으로 세션의 교훈도 보관합니다. 이 연습을
@@ -256,7 +256,7 @@ python3 -c 'import json; r=json.load(open("validation.json")); print(r["exit_cod
 
 ## 함께 보기
 
-- [Supervisor](../usage/14-supervisor.ko.md)
+- [Besydr 플러그인](../usage/14-supervisor.ko.md)
 - [Besydr mechanics](https://besydr.com/docs/mechanics)
 - [가드레일](../usage/18-guardrails.ko.md)
 - [역할](../usage/06-roles.ko.md)

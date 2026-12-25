@@ -32,8 +32,8 @@ Vérifiez votre connexion existante. Un compte authentifié affiche `already sig
 octomind login
 ```
 
-L’exemple utilise `octohub:auto` pour les deux branches, votre connexion suffit donc pour commencer. Il compare des angles de revue
-indépendants, pas deux modèles sous-jacents forcément distincts. Vous pourrez attribuer ensuite des modèles de fournisseurs différents.
+L’exemple utilise `octohub:auto` pour les deux branches, votre connexion suffit donc pour commencer. Les deux branches peuvent tourner sur le
+même modèle sous-jacent, vous comparez donc deux angles de revue. Vous pourrez attribuer ensuite des modèles de fournisseurs différents.
 
 ## Étapes
 
@@ -157,7 +157,7 @@ octomind workflow compare.toml --dry-run
 
 ### 5. Lancer et enregistrer les trois réponses
 
-Utilisez `--format jsonl` : une exécution de workflow ordinaire n’a aucun événement de résultat sur stdout. La progression va sur stderr ; le fichier ci-dessous
+Utilisez `--format jsonl` : sans lui, un workflow n’écrit rien sur stdout. La progression va sur stderr ; le fichier ci-dessous
 reçoit les réponses des branches terminées, la réponse du juge et un événement de coût final en cas de succès.
 
 ```bash

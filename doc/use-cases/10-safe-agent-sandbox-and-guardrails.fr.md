@@ -240,8 +240,9 @@ cat hook-events.jsonl
 python3 scripts/check.py
 ```
 
-La limite du système a des exceptions. Les deux backends autorisent les écritures sous `~/.local/share` et vers les chemins de périphériques
-et temporaires. Linux laisse les lectures sans restriction ; macOS restreint en plus plusieurs répertoires d’identifiants.
+La limite du système a des exceptions. En plus du projet, les deux backends autorisent les écritures sous `~/.local/share` et `~/.npm`, vers le
+répertoire d’exécution d’Octomind et les fichiers de connexion aux fournisseurs (le dossier `octolib` dans votre répertoire de configuration), et vers les
+chemins de périphériques et temporaires. Linux laisse les lectures sans restriction ; macOS restreint en plus plusieurs répertoires d’identifiants.
 L’accès réseau reste disponible. Les hooks et validateurs mettent des retours en file après le travail ; ils n’annulent pas les écritures et
 ne garantissent pas une nouvelle tentative avant la sortie. Gardez une commande de test indépendante comme contrôle d’acceptation final.
 

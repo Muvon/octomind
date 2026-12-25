@@ -194,7 +194,7 @@ octomind config --show
 ## 變化做法
 
 - 使用你自己的 OpenAI 憑證時，檢查 `test -n "$OPENAI_API_KEY"`，並把 `openai:gpt-5.6-sol` 作為角色模型名稱或 `"spend-brief"` 對應值。請依[供應商設定](../usage/04-providers.zh-tw.md)進行；比較實測報告。
-- 移除 `plugins` 覆寫，讓需要完成檢查的任務再次執行 Besydr 外掛，然後把它的模型呼叫計入花費比較。請見 [監督器](../usage/14-supervisor.zh-tw.md)。
+- 移除 `plugins` 覆寫，讓需要完成檢查的任務再次執行 Besydr 外掛，然後把它的模型呼叫計入花費比較。請見 [Besydr 外掛](../usage/14-supervisor.zh-tw.md)。
 - 只有在想讓受支援的供應商刷新快取時才啟用 `cache_keepalive_enabled = true`；ping 預算依模型定價推算，會自行停止。沒有保溫政策的供應商會略過。
 
 ## 疑難排解

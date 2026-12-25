@@ -9,7 +9,7 @@
 ## 用意するもの
 
 - 明示的なローカルの`OLLAMA_API_URL`による[Ollamaのプロバイダールーティング](../usage/04-providers.ja.md)。
-- ローカルのメインと圧縮のプロファイルを持ち、Besydrプラグインをオフにした[独立した設定](../usage/03-configuration.ja.md)。
+- ローカルのメインモデルと圧縮(長い会話を短くする処理)用のローカルモデルを持ち、Besydrプラグインをオフにした[独立した設定](../usage/03-configuration.ja.md)。
 - 非公開と公開の会話のための[ロールごとのモデル選択](../usage/06-roles.ja.md)。
 - ローカルで作るエージェントの[tapのモデル対応](../integration/04-tap-system.ja.md)。
 - `-m`と`/info`による[実行時の上書きと確認](../reference/02-session-commands.ja.md)。
@@ -54,7 +54,7 @@ OLLAMA_NO_CLOUD=1 ollama serve
 
 `ollama ls`の表示どおりのモデル名を、`ollama:`のプロバイダー接頭辞なしで入力します。シェルがOctomind向けに接頭辞を付けます。たとえばプロバイダーのガイドには`ollama:glm-5.3`がありますが、サーバーが実際にそのモデルをホストできる場合にだけ使えます。すでにあるモデルを選んでください。
 
-Octolibの`ollama:`アダプターの既定は`https://ollama.com/v1/chat/completions`です。ローカルのChat Completionsの完全なURLを明示的に設定します。このAPIはOllamaの[OpenAI互換性](https://docs.ollama.com/api/openai-compatibility)で説明されています。
+既定では、`ollama:`のモデルはOllamaのクラウドである`https://ollama.com/v1/chat/completions`にリクエストを送ります。ローカルのChat Completionsの完全なURLを自分で設定してください。このAPIはOllamaの[OpenAI互換性](https://docs.ollama.com/api/openai-compatibility)で説明されています。
 
 ```bash
 printf 'Installed local Ollama model name: '
@@ -83,7 +83,7 @@ unset OCTOMIND_CAPABILITIES OCTOMIND_SKILLS
 
 この完全なオーバーレイを`octomind-private-lab/settings/privacy.toml`に保存します。生成された`config.toml`とマージされます。次の手順で、会話を始める前に例のローカル名を実際の選択に置き換えます。
 
-メインの基準と圧縮のプロファイルはローカルのままです。Besydrプラグインはオフにしています。独自のモデル呼び出しを独自のモデル(既定は`octohub:auto`というクラウドゲートウェイ)で行い、セッションの文章を送るためです。非公開のロールは独自のモデルテーブルを持ち、公開のロールは明示的にOctoHubを使います。サーバー参照を空にし自動有効化を無効にすることで、この例は貼り付けた文章に集中します。この新しいディレクトリで、プロジェクト内のツールや指示なしで開始してください。
+メインモデルと圧縮モデルはローカルのままです。Besydrプラグインはオフにしています。独自のモデル呼び出しを独自のモデル(既定はクラウドのOctomind hubの`octohub:auto`)で行い、セッションの文章を送るためです。非公開のロールは独自のモデルテーブルを持ち、公開のロールはOctomind hubを使います。サーバー参照を空にし自動有効化を無効にすることで、この例は貼り付けた文章に集中します。この新しいディレクトリで、プロジェクト内のツールや指示なしで開始してください。
 
 ```toml
 auto_capabilities = false
@@ -155,7 +155,7 @@ octomind config --validate
 
 ### 6. 非公開コードを貼る前にローカルの回答を確認する
 
-新しいセッションを使います。明示的な`-m`の上書きは今回のメインモデルを選びます。2つの内部プロファイルは、保存したオーバーレイに従います。
+新しいセッションを使います。`-m`は今回の実行のメインモデルを選びます。圧縮は引き続き、保存したオーバーレイのモデルを使います。
 
 ```bash
 octomind run private_review --name local-code-check -m "$PRIVATE_MODEL"
@@ -178,7 +178,7 @@ Explain this Python function: def total(items): return sum(items[:-1])
 mkdir -p octomind-private-notes/agents/private-notes-review
 ```
 
-ロールは`[roles.model]`を省くので、`privacy.toml`の`[taps]`対応がメインモデルを選べます。環境の入力は秘密でないワークスペース名で、マニフェストの読み込み時に解決されます。
+このロールには`[roles.model]`がないので、`privacy.toml`の`[taps]`の項目がメインモデルを選びます。`PRIVATE_WORKSPACE`は秘密でないラベルで、Octomindがマニフェストを読み込むときに値を埋めます。
 
 ```toml
 # Title: Private Code Notes
@@ -234,7 +234,7 @@ Reply with the word local.
 
 - **別のインストール済みモデル。** オーバーレイの4か所すべてのローカルモデル名を変えます。メインだけの`-m`の変更は圧縮を更新しません。作業に必要な機能とコンテキストサイズを持つモデルを選んでください。
 - **ローカルモデルでBesydrを使う。** Besydrのモデルは、OctomindではなくBesydr自身の設定ファイルの`[model] name`と`[decision] model`で設定します([Besydrの設定](https://besydr.com/docs/configuration)を参照)。`plugins`の上書きを外す前に、両方を`ollama:`モデルに向け、使うモデルを表示する`besydr config`を実行してください。Octomind自身の設定は、Besydrが文章を送る先を制御しません。
-- **非公開専用の設定。** `public_brief`のロール宣言と入れ子のテーブルを削除するとクラウドの例を省けます。内部のプロファイルはすべてローカルにしてください。
+- **非公開専用の設定。** `public_brief`のロール宣言と入れ子のテーブルを削除するとクラウドの例を省けます。圧縮モデルはローカルのままにしてください。
 - **通常の設定に戻す。** 新しいシェルにはexportした設定パスはありません。このシェルでは、新しい実行の前に`unset OCTOMIND_CONFIG_PATH`を使って既定の設定の場所に戻します。
 
 ## トラブルシューティング
@@ -245,7 +245,7 @@ Reply with the word local.
 
 **tapの対応が無視されるように見える。** 明示的なマニフェストのロールのモデルは`[taps]`より優先し、`-m`は両方より優先します。例のマニフェストは意図的にロールのモデルを省いています。初回実行の後に編集した場合は、tapのガイドのキャッシュの手順でタグのキャッシュ済みマニフェストを確認してください。
 
-**最初のローカルの返答は動くが、後のリクエストが別のモデルを使う。** 圧縮プロファイルの名前、ロールの上書き、選んだ設定ディレクトリ、`besydr`プラグイン項目が無効であることを確認します。非公開の会話を`/model`でクラウドのプロバイダーに切り替えないでください。公開の作業は、非公開の指示やファイルがコンテキストにない新しい会話で始めてください。
+**最初のローカルの返答は動くが、後のリクエストが別のモデルを使う。** 圧縮モデルの名前、ロールの上書き、選んだ設定ディレクトリ、`besydr`プラグイン項目が無効であることを確認します。非公開の会話を`/model`でクラウドのプロバイダーに切り替えないでください。公開の作業は、非公開の指示やファイルがコンテキストにない新しい会話で始めてください。
 
 ## 関連項目
 
@@ -255,4 +255,4 @@ Reply with the word local.
 - [Tapシステム](../integration/04-tap-system.ja.md)
 - [セッションコマンド](../reference/02-session-commands.ja.md)
 - [圧縮](../usage/08-compression.ja.md)
-- [スーパーバイザー](../usage/14-supervisor.ja.md)
+- [Besydrプラグイン](../usage/14-supervisor.ja.md)

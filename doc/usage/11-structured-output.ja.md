@@ -2,7 +2,7 @@
 
 このガイドでは、OctomindのセッションのアクティビティをJSONLとして受け取り、JSON Schemaの形に沿ったモデルの回答を機械可読で要求する方法を説明します。スクリプトとクライアント向けです。
 
-アクティビティのストリームとモデルの回答は別の出力です。`--format jsonl`はセッションのイベントを構造化し、`--schema`はモデルへのリクエストにJSON Schemaを付けます。WebSocketとACPは独自のプロトコルでアクティビティを公開します。
+この2つのオプションは役割が違います。`--format jsonl`はセッションの動きをJSONイベントとして出力し、`--schema`はJSON Schemaの形で答えるようモデルに求めます。WebSocketとACPは独自のプロトコルでアクティビティを公開します。
 
 ## JSONLを始める
 
@@ -33,7 +33,7 @@ echo "Summarize recent changes" | octomind run --format jsonl
 
 ## JSONLストリームの内容
 
-各行は、イベントの種類を示す`"type"`項目を持つ単一のJSONオブジェクトです。WebSocketサーバーが出すものと同じ`ServerMessage`の種類を、1行に1つシリアル化します。種類は次のとおりです：
+各行は、イベントの種類を示す`"type"`項目を持つ単一のJSONオブジェクトです。WebSocketサーバーも同じイベントを送ります。種類は次のとおりです：
 
 | `type` | 意味 | 主な項目 |
 |--------|---------|-----------|
@@ -44,6 +44,7 @@ echo "Summarize recent changes" | octomind run --format jsonl
 | `cost` | トークンと費用の計算 | `session_tokens`、`session_cost`、`input_tokens`、`output_tokens`、`cache_read_tokens`、`cache_write_tokens`、`reasoning_tokens`、`session_id` |
 | `status` | 重要でない状態や情報(コマンドの結果も`data`で運ぶ) | `message`、`session_id?`、`data?` |
 | `error` | エラーメッセージ | `message`、`request_id?` |
+| `retry` | 失敗したモデル呼び出しを再試行するところ。ターンはまだ終わっていない | `purpose`、`provider`、`model`、`attempt`、`max_retries`、`delay_ms`、`reason`、`message`、`session_id?` |
 | `mcp_notification` | MCPサーバーから転送された通知 | `server`、`method`、`params`、`tool_id?` |
 | `skill` | スキルのライフサイクルイベント(`activate` / `use` / `forget`) | `action`、`name`、`trigger?`、`session_id` |
 | `evolution` | 生成された振る舞いのライフサイクルイベント | `action`、`id`、`name`、`kind`、`state`、`scope`、`session_id` |
@@ -99,7 +100,7 @@ printf '%s\n' 'List three follow-up tasks for a completed deployment' | octomind
 ```
 
 - スキーマは、ツール後の継続やデーモンのターンを含め、このプロセスのすべてのモデルリクエストに付きます。アクティビティのイベントは通常の外側の形のままで、`assistant.content`の文字列がモデルの回答を運びます。
-- 解決されたプロバイダーは起動時に`supports_structured_output(model)`を返す必要があり、そうでないと実行は失敗します。この機能はインストール済みのプロバイダーライブラリが提供するもので、すべての経路で厳密なスキーマ強制を保証するものではありません。
+- モデルのプロバイダーが構造化出力への対応を報告する必要があり、そうでないと起動時に実行は失敗します。この報告はOctomindに組み込まれたプロバイダーライブラリによるもので、すべての経路がスキーマを強制することを保証するものではありません。
 - `--model`と同じく、スキーマは**実行時の上書き**です。セッションには保存されないので、再開時にもう一度渡してください。
 - ファイルはJSONとして解析でき、ルートがオブジェクトである必要があります。Octomindは読み込み時にスキーマ全体をコンパイルしません。すぐ使える例は[`config-templates/todos.schema.json`](../../config-templates/todos.schema.json)にあります。
 - `--schema`があるのは`octomind run`だけです。WebSocketとACPのセッション初期化メッセージはスキーマを受け付けません。
@@ -123,9 +124,9 @@ printf '%s\n' 'List deployment follow-up tasks' | octomind run --format jsonl --
 printf '%s\n' 'List remaining tasks' | octomind run --name deployment --format jsonl --schema todos.schema.json
 ```
 
-受け取った回答は、呼び出し側のアプリケーションでスキーマに照らして検証してください。CLIの機能確認とJSON解析は、返る回答すべてがスキーマを満たすことを独立して保証するものではありません。
+回答は自分のアプリケーションでスキーマに照らして検証してください。起動時の確認とJSON解析は、すべての回答がスキーマを満たすことを保証しません。
 
-圧縮は別の機能確認`enforces_response_schema(model)`を使います。その保証があると示される場合は厳密なJSONスキーマを送り、そうでなければXMLプロンプトとローカルの構造解析を使います。設定は[コンテキスト圧縮](08-compression.ja.md)を参照してください。
+圧縮はこれを別に確認します。プロバイダーがそのモデルでスキーマを強制すると報告する場合は厳密なJSONスキーマを送り、そうでなければXMLを求めてローカルで解析します。設定は[コンテキスト圧縮](08-compression.ja.md)を参照してください。
 
 ## 双方向のクライアント
 

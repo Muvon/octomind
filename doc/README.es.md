@@ -1,12 +1,12 @@
 # Documentación de Octomind: CLI de agente de programación con IA de código abierto
 
-Octomind es un agente de programación con IA y runtime de agentes de código abierto para la terminal: un binario en Rust, cualquier modelo, MCP nativo. Usa estas
-guías para instalar, configurar y operar el runtime de agentes por CLI de Octomind, o para contribuir a su código en Rust. Empieza con una sesión de terminal y
-sigue las guías de automatización, integraciones y desarrollo.
+Octomind es un agente de programación con IA y runtime de agentes de código abierto para la terminal. Es un único binario en Rust, funciona con el
+modelo que elijas y obtiene sus herramientas de servidores MCP. Estas guías explican cómo instalarlo, configurarlo y ejecutarlo, y cómo
+trabajar en su código Rust. Empieza con una sesión de terminal y pasa después a la automatización, las integraciones y el desarrollo.
 
 ## Empieza aquí
 
-Instala el binario e inicia sesión en una cuenta de Octomind para usar el modelo predeterminado de OctoHub que viene incluido:
+Instala el binario e inicia sesión en tu cuenta de Octomind. La configuración predeterminada toma sus modelos del hub de Octomind:
 
 ```bash
 curl -fsSL https://octomind.run/install.sh | bash
@@ -14,14 +14,14 @@ octomind login
 octomind
 ```
 
-`octomind login` te pide confirmar un código en el navegador y en la CLI, y guarda la clave del hub en el `config/.env` del
-usuario y las credenciales de la cuenta en `config/auth.json`. No cambia tu selección de modelo. Las configuraciones nuevas usan
+`octomind login` te pide confirmar un código en el navegador y en la CLI, y guarda la clave del hub en el `config/.env`
+propio de Octomind y las credenciales de tu cuenta en `config/auth.json`. No cambia tu selección de modelo. Las configuraciones nuevas usan
 `assistant` como agente predeterminado y `octohub:auto` como nombre de modelo. Consulta
 [Instalación](usage/01-installation.es.md) e [Inicio rápido](usage/02-quickstart.es.md) para la puesta en marcha completa.
 
 ## Configurar
 
-Revisa y valida tu configuración antes de añadir roles o herramientas:
+Antes de añadir roles o herramientas, mira tu configuración y comprueba que no tenga errores:
 
 ```bash
 octomind config --show
@@ -29,7 +29,7 @@ octomind config --validate
 ```
 
 La configuración predeterminada está en `~/.local/share/octomind/config/` en Linux/macOS y en `%LOCALAPPDATA%/octomind/config/` en
-Windows. `OCTOMIND_DATA_DIR` cambia la ubicación del estado de Octomind; por ejemplo:
+Windows. Define `OCTOMIND_DATA_DIR` para guardar todos los datos de Octomind en otra carpeta:
 
 ```bash
 OCTOMIND_DATA_DIR="$PWD/.octomind-data" octomind config --show
@@ -48,7 +48,7 @@ octomind run --name project-review
 octomind run --resume project-review
 ```
 
-Dentro de una sesión, descubre comandos y revisa las herramientas activas:
+Dentro de una sesión, lista los comandos y mira qué herramientas están activas:
 
 ```text
 /help
@@ -62,7 +62,7 @@ Para automatizar, pasa el prompt por stdin y elige salida `plain` o `jsonl`:
 printf '%s\n' 'Summarize the responsibilities of an MCP server in three sentences.' | octomind run --format plain
 ```
 
-`run` toma como argumento posicional un rol o etiqueta, no un mensaje. Consulta [Daemon y
+El argumento de `octomind run` es el agente que se arranca, así que el mensaje va por stdin. Consulta [Daemon y
 hooks](integration/03-daemon-and-hooks.es.md) para trabajadores persistentes y [Flujos de trabajo](usage/09-workflows.es.md) para ejecuciones
 de varios pasos.
 
@@ -73,7 +73,7 @@ de varios pasos.
 | [Instalación](usage/01-installation.es.md) | Configuración recomendada, instalaciones alternativas y autocompletado |
 | [Inicio rápido](usage/02-quickstart.es.md) | Primera sesión, comandos habituales y uso no interactivo |
 | [Configuración](usage/03-configuration.es.md) | Ubicaciones, fusión, modelos, roles y servidores MCP |
-| [Proveedores](usage/04-providers.es.md) | OctoHub, credenciales, selección de modelo y backends de CLI locales |
+| [Proveedores](usage/04-providers.es.md) | Hub de Octomind, credenciales, selección de modelo y backends de CLI locales |
 | [Sesiones](usage/05-sessions.es.md) | Sesiones interactivas, persistencia y entrada multimodal |
 | [Roles](usage/06-roles.es.md) | Roles, prompts, permisos y acceso a herramientas |
 | [Herramientas MCP](usage/07-mcp-tools.es.md) | Herramientas integradas y gestión de herramientas en ejecución |
@@ -83,11 +83,11 @@ de varios pasos.
 | [Salida estructurada](usage/11-structured-output.es.md) | Salida con JSON Schema para automatizar |
 | [Integración con editores](usage/12-editor-integration.es.md) | Configuración de Neovim, Zed y JetBrains |
 | [Aprendizaje](usage/13-learning.es.md) | Lecciones de sesiones pasadas, del plugin Besydr |
-| [Plugin Besydr](usage/14-supervisor.es.md) | Comprobaciones de finalización, planificación y condensación, del plugin Besydr |
+| [Plugin Besydr](usage/14-supervisor.es.md) | Comprobaciones de finalización, planes y resultados de herramientas más cortos, del plugin Besydr |
 | [Habilidades](usage/15-skills.es.md) | Habilidades y validadores que se activan solos |
-| [Eficiencia de tokens](usage/16-token-efficiency.es.md) | Eficiencia de contexto y capacidades |
+| [Eficiencia de tokens](usage/16-token-efficiency.es.md) | Cómo mantiene Octomind pequeño el contexto y qué puedes ajustar |
 | [Herramientas locales](usage/17-local-tools.es.md) | Scripts del proyecto expuestos como herramientas MCP |
-| [Salvaguardas](usage/18-guardrails.es.md) | Políticas y hooks deterministas del proyecto |
+| [Salvaguardas](usage/18-guardrails.es.md) | Reglas del proyecto que bloquean llamadas a herramientas y scripts que comprueban los resultados |
 
 ## Guía de integración
 
@@ -98,6 +98,7 @@ de varios pasos.
 | [Daemon y hooks](integration/03-daemon-and-hooks.es.md) | Sesiones de larga duración y escuchas de webhooks |
 | [Sistema de taps](integration/04-tap-system.es.md) | Registros de agentes, habilidades, capacidades y flujos |
 | [Plugins](integration/05-plugins.es.md) | Referencia para escribir un plugin: eventos, efectos y configuración |
+| [Motores externos](integration/06-outside-engines.es.md) | Un solo cliente para Claude Code, Codex, Antigravity, OpenCode y Pi |
 
 ## Casos de uso
 
@@ -133,7 +134,8 @@ de varios pasos.
 | [Compilar desde el código](dev/01-building-from-source.es.md) | Configuración de Rust y compilaciones de desarrollo |
 | [Arquitectura](dev/02-architecture.es.md) | Módulos del código y flujos internos |
 | [Desarrollo de servidores MCP](dev/03-mcp-server-development.es.md) | Crear servidores MCP para Octomind |
-| [Benchmark de aprendizaje](dev/05-learning-benchmark.es.md) | Benchmark del contrato de recuperación y consolidación |
+| [Benchmark de aprendizaje](dev/05-learning-benchmark.es.md) | Qué pasó con el benchmark de aprendizaje ahora que el aprendizaje lo hace Besydr |
+| [Añadir un motor](dev/06-adding-an-engine.es.md) | Conectar otro programa para escribir código que pueda ejecutar una sesión |
 
 ## Preguntas frecuentes
 

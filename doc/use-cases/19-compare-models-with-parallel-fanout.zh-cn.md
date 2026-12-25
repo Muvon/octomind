@@ -30,7 +30,7 @@ python3 --version
 octomind login
 ```
 
-示例两个分支都用 `octohub:auto`，有登录即可开始。它比较的是独立的审查视角，不保证是两个不同的底层模型。
+示例两个分支都用 `octohub:auto`，有登录即可开始。两个分支可能跑在同一个底层模型上，所以你比较的是两个审查视角。
 之后你可以指定不同的提供商模型。
 
 ## 步骤
@@ -153,7 +153,7 @@ octomind workflow compare.toml --dry-run
 
 ### 5. 运行并保存全部三个回答
 
-使用 `--format jsonl`：普通的工作流运行不在 stdout 上输出结果事件。进度写到 stderr；下面的文件在成功时收到各分支的回答、
+使用 `--format jsonl`：不带它时，工作流不向 stdout 写任何内容。进度写到 stderr；下面的文件在成功时收到各分支的回答、
 裁判的回答，以及末尾的成本事件。
 
 ```bash

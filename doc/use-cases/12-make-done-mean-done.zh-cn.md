@@ -9,7 +9,7 @@
 
 ## 你将搭建什么
 
-- Besydr 插件提供的完成度检查、计划管理器，以及对超大纯文本工具结果的精简。新配置默认列出该插件；见[监督器](../usage/14-supervisor.zh-cn.md)和
+- Besydr 插件提供的完成度检查、计划管理器，以及对超大纯文本工具结果的精简。新配置默认列出该插件；见[Besydr 插件](../usage/14-supervisor.zh-cn.md)和
   [Besydr 的工作机制](https://besydr.com/docs/mechanics)。
 - 一个运行测试套件的[回合后护栏验证器](../usage/18-guardrails.zh-cn.md)。
 - 一个带显式配置的 [MCP 服务器](../usage/07-mcp-tools.zh-cn.md)的[本地角色](../usage/06-roles.zh-cn.md)。
@@ -78,7 +78,7 @@ grep besydr .octomind-config/config.toml
 ```
 
 `besydr` 条目不能是 `enabled = false`。未安装 `besydr` 程序时，Octomind 会在首次使用时下载。
-Besydr 读取 `octomind login` 保存的 OctoHub 密钥，所以你不用设置密钥。
+Besydr 读取 `octomind login` 保存的 Octomind hub 密钥，所以你不用设置密钥。
 
 在 Besydr 自己的配置文件中，完成度检查（`[gate]`）、计划管理器（`[plan]`）和精简（`[condense]`）默认开启；
 见 [Besydr 的配置](https://besydr.com/docs/configuration)。Besydr 默认还保留会话中的经验；
@@ -250,7 +250,7 @@ python3 -c 'import json; r=json.load(open("validation.json")); print(r["exit_cod
 
 ## 另请参阅
 
-- [监督器](../usage/14-supervisor.zh-cn.md)
+- [Besydr 插件](../usage/14-supervisor.zh-cn.md)
 - [Besydr 的工作机制](https://besydr.com/docs/mechanics)
 - [护栏](../usage/18-guardrails.zh-cn.md)
 - [角色](../usage/06-roles.zh-cn.md)

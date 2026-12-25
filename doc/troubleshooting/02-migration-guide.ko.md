@@ -1,6 +1,6 @@
 # 마이그레이션 가이드: Octomind와 설정 업그레이드
 
-기존 Octomind 설치를 업그레이드하거나 직접 작성한 설정을 현재 설정 스키마(버전 32)로 옮길 때 사용하는 가이드입니다.
+기존 Octomind 설치를 업그레이드하거나 직접 작성한 설정을 현재 설정 스키마(버전 41)로 옮길 때 사용하는 가이드입니다.
 모델과 도구 설정의 변경, 업그레이드 후 설정을 로드할 수 없을 때의 복구를 다룹니다.
 
 ## 백업과 업그레이드
@@ -17,7 +17,7 @@ octomind config --validate
 ```
 
 `.before-upgrade`가 이미 있으면 사용하지 않는 백업 대상을 고르십시오. 등록된 마이그레이션 체인은 이전 파일을 스키마
-`35`로 업그레이드하며, 버전이 없으면 `0`으로 취급합니다. 선택한 파일을 원자적으로 교체하기 전에 백업을 만들고 백업
+`41`로 업그레이드하며, 버전이 없으면 `0`으로 취급합니다. 선택한 파일을 원자적으로 교체하기 전에 백업을 만들고 백업
 경로를 출력합니다. 마이그레이션 단계가 소유한 필드만 변환하므로, 업그레이드된 버전 표시가 과거 설정에 현재 필수 필드가
 모두 있음을 증명하지는 않습니다.
 
@@ -60,7 +60,8 @@ timeout_seconds = 30
 tools = []
 ```
 
-이는 앞선 `runtime` 항목을 대체합니다. 버전 업그레이드 체인은 선택한 설정 파일에만 실행되고 다른 파일 전체에 실행되지는 않습니다. 오버레이에 오래된 키, 중복 역할, 서버 타입이 있는지도 검토하십시오.
+이는 앞선 `runtime` 항목을 대체합니다. 업그레이드는 선택한 설정 파일을 다시 씁니다. 다른 파일에서는 폐기된 에이전트 태그를
+다시 쓰고 `[[agents]]`와 내장 `agent` 서버를 제거할 뿐이므로, 그 밖의 오래된 키, 중복 역할, 서버 타입은 직접 확인하십시오.
 
 ## 모델 프로필과 제공업체 형식
 
@@ -340,7 +341,7 @@ CLI는 명령 디스패치 전에 설정을 로드하고 검증합니다. 잘못
 octomind config --validate
 ```
 
-이미 `35`가 찍힌 파일은 다시 마이그레이션하지 않습니다. 빠진 필드를 고치려고 버전을 낮추지 말고, 템플릿의 빠진 필드를
+이미 `41`가 찍힌 파일은 다시 마이그레이션하지 않습니다. 빠진 필드를 고치려고 버전을 낮추지 말고, 템플릿의 빠진 필드를
 알맞은 테이블에 복원하십시오. 특히 스칼라 압축 키는 중첩 `[compression.attention]`이나 `[compression.model]` 헤더
 앞에 두십시오.
 
@@ -381,29 +382,26 @@ cp -R "${migration_config_dir}.before-upgrade" "$migration_config_dir"
 |---|---|
 | `3` | 없으면 `compression.analysis_findings_max_tokens`와 attention 설정 추가 |
 | `4` | `compression.pressure_levels`를 `threshold`로 대체 |
-| `5` | 빠진 supervisor gate와 plan 설정 추가 |
 | `6` | 쓰지 않는 압축 hint 설정 제거 |
-| `7` | 쓰지 않는 supervisor judges, delegate gate, detector 옵션, gate/plan 예산 설정 제거 |
 | `8` | `compression.decision.ignore_cost` 제거 |
-| `9` | `supervisor.condense.adaptive` 추가(템플릿 기본 `false`) |
-| `10` | 학습 `backend`, `store`, `retrieve` 제거. supervisor 학습은 파일 사용 |
-| `11` | `supervisor.learning.evolution.enabled` 추가(템플릿 기본 `false`) |
-| `12` | 모델 프로필을 중첩하고 별도 supervisor 하위 시스템 모델 설정 제거 |
-| `18` | `supervisor.learning.evolution` shadow 제어 임계값(`min_samples`, `noise_margin`, `cost_allowance`, `cost_per_gain`, `max_trial_uses`) 추가 |
-| `14`–`17`, `19` | 폐기된 평가 테이블 삽입 단계. 기존 레거시 값은 버전 22가 변환 |
+| `12` | 모델 프로필 중첩 |
 | `20` | timing 보정 섹션 추가 |
-| `21` | 선택적 hindsight 섹션 추가 |
-| `22` | 평가 라우팅을 `[decision]`으로 이동. 레거시 supervisor 스위치 6개를 `decision.supervisor`로 OR |
-| `27` | 선택적 advise 섹션 추가 |
+| `23` | `commit_attribution` 추가 |
+| `26` | `model.stream_timeout_seconds`와 `model.request_transport` 추가 |
+| `28` | `compression.idle` 추가 |
+| `30` | `default`와 `[taps]`의 이전 리드 에이전트 태그를 `chief`로 이름 변경 |
 | `32` | `[supervisor]`와 `[decision]` 제거, `max_identical_rounds`를 루트로 이동, Besydr 플러그인 항목 추가. 아래 참고 |
+| `33` | `mcp.code_mode` 추가 |
+| `34` | `temperature`, `top_p`, `top_k` 제거 |
 | `35` | `config.toml`과 옆의 다른 `.toml` 파일의 `default`, `[taps]` 키, 플러그인 `roles`, MCP `auto_bind`에서 폐기된 커뮤니티 tap 태그를 현재 에이전트로 다시 씀(예: `content:editor`를 `writer`로). 비공개 tap의 `acme:reviewer` 같은 변형을 포함한 다른 태그는 그대로. 다시 쓴 태그마다 한 줄 출력. 이전 템플릿이 제공한 것과 같은 로컬 `assistant` 역할도 제거(바꾼 역할은 tap 에이전트를 가린다는 알림과 함께 유지)하고, 템플릿의 `registry.tap`과 `registry.ref`를 추가 |
+| `36` | 기본 제공 `[[agents]]` 항목과 내장 `agent` 서버 제거. 사용자 정의 `[[agents]]` 항목이 있으면 업그레이드 중단 |
+| `37` | `compression.plan` 추가 |
+| `38` | `mcp.async_yield_seconds`와 `mcp.async_max_wait_seconds` 추가 |
+| `40` | `skills.activation_advice` 추가 |
+| `41` | `[jobs]` 제거 |
 
-버전 `22`는 레거시 model, recall, 스킬, capabilities, compression 값과 주석을 보존합니다.
-이전 authorizer, condense, distill, plan, gate, evolution 스위치는 `supervisor` 플래그 하나가 됩니다. 하나라도 true면
-적격 supervisor 결정과 evolution 채점을 켭니다. 빠진 필수 플래그는 템플릿에서 오며, 형식이 틀린 값과 충돌하는 신/구
-테이블은 쓰기 전에 업그레이드를 중단합니다. 단일 파일, 디렉터리 재정의, 에이전트 매니페스트 경계의 마이그레이션 안 된
-레거시 테이블은 거부합니다. 비었거나 없는 `decision.model`은 라우팅을 끄며, 불리언 다섯 개는 모두 필수이고 알 수 없는
-decision 키는 거부합니다.
+나머지 버전은 지금은 아무것도 바꾸지 않습니다. 대부분 `[supervisor]`나 `[decision]`을 편집하던 것인데, 버전 32에서 두
+테이블이 모두 제거됩니다.
 
 버전 `4`는 기존 임계값을 보존하고, 없으면 가장 낮은 이전 pressure-level 임계값, 이전 임계값도 없으면 템플릿 값을
 사용합니다.

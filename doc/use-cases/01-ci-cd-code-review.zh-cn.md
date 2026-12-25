@@ -14,14 +14,14 @@ octomind login
 
 ## 选择输出格式
 
-下文的所有内容都取决于两个事实，需要先说清楚：
+写脚本之前先了解这两点：
 
-1. **`--format plain` 是给人阅读的输出，不是数据。** 默认情况下，assistant 回复会用 `─────` 水平线框起来，并按 markdown 渲染；如果输出环境支持，还会加上终端样式。它不能作为 `jq` 的输入。
-2. **`--format jsonl` 是供机器读取的输出格式。** 它输出一个由带类型标签的 JSON 对象组成的*流*，每行一个对象，类型包括 `assistant`、`cost`，以及在相应情况发生时出现的 `thinking`、`tool_use`、`tool_result`、`status`。它并不是单个 JSON 对象。要得到模型的回答，需要从流中过滤出 `assistant` 行。
+1. **`--format plain` 是给人阅读的，不是给脚本用的。** 默认情况下，assistant 回复会用 `─────` 水平线框起来，并按 markdown 渲染；如果输出环境支持，还会加上终端样式。它不能作为 `jq` 的输入。
+2. **`--format jsonl` 是你的脚本可以解析的输出。** 它输出一个由带类型标签的 JSON 对象组成的*流*，每行一个对象，类型包括 `assistant`、`cost`，以及在相应情况发生时出现的 `thinking`、`tool_use`、`tool_result`、`status`。它并不是单个 JSON 对象。要得到模型的回答，需要从流中过滤出 `assistant` 行。
 
 > **结构化输出：** `octomind run --schema <PATH>` 会加载一个 JSON Schema，并要求解析出的模型支持按 schema 约束输出。传输方式仍由 `--format jsonl` 决定：模型的回复出现在 JSONL 流的 `assistant` 事件中。同时会要求提供商严格执行该 schema。
 
-> **关于智能体：** 下面的命令使用 `developer` 这个 tap 智能体。它随内置的默认 tap `muvon/tap` 提供，该 tap 在首次使用时自动克隆，之后每次解析时会尝试更新。参见 [Tap 系统](../integration/04-tap-system.zh-cn.md)。
+> **关于智能体：** 下面的命令使用 `developer` 这个 tap 智能体。它随内置的默认 tap `muvon/tap` 提供，该 tap 在首次使用时克隆，之后在后台刷新。参见 [Tap 系统](../integration/04-tap-system.zh-cn.md)。
 
 ### 基础：从 stdin 审查
 

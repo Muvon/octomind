@@ -44,13 +44,13 @@ uname -m
 ### Default OctoHub Sign-In
 
 The shipped main and compression model profiles both default to
-`octohub:auto`. Authenticate them with the device flow:
+`octohub:auto`, a model from the Octomind hub. Sign in to it:
 
 ```bash
 octomind login
 ```
 
-The successful login stores the minted model-gateway credential as
+A successful login stores your Octomind hub key as
 `OCTOHUB_API_KEY` in Octomind's user-scope `.env`. Use `octomind login --force`
 to replace an existing sign-in. On a machine without a browser, print the confirmation URL:
 
@@ -159,8 +159,8 @@ fails, follow the [Migration Guide](02-migration-guide.md).
 
 Select static servers through `server_refs` or an exact `auto_bind` match.
 Interactive CLI sessions also receive `schedule` and `monitor`; that implicit grant does not add `tap`.
-Runtime MCP tools and capabilities can add tools during a session. The shipped config declares four built-in
-servers: `core`, `orchestration`, `runtime`, and `agent`. `filesystem` is an external companion server, not a builtin;
+Runtime MCP tools and capabilities can add tools during a session. The shipped config declares three built-in
+servers: `core`, `orchestration`, and `runtime`. `filesystem` is an external companion server, not a builtin;
 a role reference alone does not configure it. Check the resolved tool surface:
 
 ```text
@@ -356,7 +356,7 @@ threshold = 120000
 ```
 
 `0` disables automatic compression; `/done` still bypasses its threshold/cooldown guards. Automatic checks run at
-API-call and tool-result boundaries; eligibility does not guarantee an immediate fold. See
+API-call and tool-result boundaries; reaching the trigger does not guarantee that compression runs right away. See
 [Compression](../usage/08-compression.md) for the full behavior.
 
 ### Cannot Send to a Running Session
@@ -441,8 +441,8 @@ Landlock requires kernel 5.13+:
 uname -r  # Check kernel version
 ```
 
-On older kernels the sandbox runs in best-effort mode and logs a warning instead
-of failing.
+On older kernels Octomind does not fail. It runs with partial restrictions, or with none if the kernel does not enforce
+Landlock. The info log says which.
 
 ### macOS: Sandbox Permissions
 

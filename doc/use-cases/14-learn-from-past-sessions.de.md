@@ -56,11 +56,11 @@ eingeschaltet werden. Prüfe, dass die erzeugte Konfiguration das Plugin auffüh
 grep besydr .octomind-config/config.toml
 ```
 
-Ist das Programm `besydr` nicht installiert, lädt Octomind es beim ersten Gebrauch herunter. Besydr liest den OctoHub-Schlüssel, den
-`octomind login` speichert. Lernen ist in Besydrs eigener Konfiguration standardmäßig an (`[learning] enabled = true`), und seine
-erzeugten Regeln (`[learning.evolution]`) sind standardmäßig aus; siehe
-[Besydrs Konfiguration](https://besydr.com/docs/configuration). In dieser Übung werden Lehren nicht zu erzeugten Skills oder
-Guardrails kompiliert.
+Ist das Programm `besydr` nicht installiert, lädt Octomind es beim ersten Gebrauch herunter. Besydr liest den Octomind-Hub-Schlüssel, den
+`octomind login` speichert. Lernen ist in Besydrs eigener Konfiguration standardmäßig an (`[learning] enabled = true`), ebenso
+seine erzeugten Regeln (`[learning.evolution]`), die aus Lehren Skills und Guardrails machen; siehe
+[Besydrs Konfiguration](https://besydr.com/docs/configuration). Setze dort `[learning.evolution] enabled = false`, damit es in
+dieser Übung bei Lehren bleibt.
 
 Speichere `.octomind-config/90-learning.toml`. Diese vollständigen Überschreibungstabellen werden mit der erzeugten Konfiguration zusammengeführt.
 
@@ -98,7 +98,7 @@ Apply that rule to a proposed cleanup of customer_label. Explain the constraint 
 ### 4. Die Aufgabe abschließen und die Extraktion prüfen
 
 Gib nach der Antwort `/done` ein. Octomind komprimiert das Gespräch und informiert das Besydr-Plugin, bevor es irgendetwas
-wegkomprimiert; Besydr beginnt dann, im Hintergrund Lehren zu extrahieren.
+entfernt; Besydr beginnt dann, im Hintergrund Lehren zu extrahieren.
 
 Führe `/learning list` erneut aus, wenn die Hintergrundarbeit fertig ist. Möglicherweise gibt es keinen neuen Eintrag: Die Extraktion verwirft
 Material, das nicht belegt oder nicht wiederverwendbar ist. Deute die Rückkehr des Befehls nicht als Beweis, dass eine Lehre gespeichert wurde.
@@ -169,8 +169,8 @@ I want to tidy customer_label and its callers. What constraint from our previous
 ### 7. Gespeicherten von abgerufenem Eintrag unterscheiden
 
 `/learning list` zeigt, was gespeichert ist. Der Abruf ist davon getrennt: Vor jeder deiner Anfragen wählt Besydr Lehren aus und fügt sie
-dem Kontext des Agenten hinzu. Die erste Anfrage einer Sitzung ordnet Lehren nach Stichwort und nach Bedeutung; spätere Anfragen nutzen
-nur die Bedeutung. Jede neue Auswahl ersetzt die vorherige.
+dem Kontext des Agenten hinzu. Lehren werden nach der Ähnlichkeit ihrer Bedeutung zu deiner Anfrage geordnet. Die erste Anfrage einer Sitzung kann
+zusätzlich Suchbegriffe nutzen, wenn das Embedding-Modell noch nicht geladen oder die Relevanzprüfung aus ist. Jede neue Auswahl ersetzt die vorherige.
 
 Die Auswahl umfasst höchstens 2.000 geschätzte Token, von denen globale Lehren höchstens 512 nutzen dürfen. Lehren werden nur ganz aufgenommen,
 nie abgeschnitten, sodass eine passende gespeicherte Lehre trotzdem wegen der Rangfolge oder aus Platzgründen außen vor bleiben kann.
@@ -204,8 +204,8 @@ das Speichern geklappt hat.
   prüfe `scope`, statt anzunehmen, dass die Regel global wurde.
 - Nutze für echte Arbeit eine bestehende Entwicklungsrolle. Der Agent `developer` verwendet `developer` als seinen Ordner
   für Lehren; der Wechsel von `memory_demo` nimmt die projektbezogenen Lehren dieser Übung nicht in diesen Ordner mit.
-- Lass in längeren Sitzungen eine vom Agenten gewählte Komprimierung die Extraktion auslösen. Besydr extrahiert, nachdem die Komprimierung
-  gelungen ist; es gibt keine Einstellung, die aus jedem Gespräch eine Lehre erzwingt.
+- In längeren Sitzungen kann die Extraktion auch starten, wenn Octomind von sich aus komprimiert. Besydr extrahiert, nachdem die
+  Komprimierung gelungen ist; es gibt keine Einstellung, die aus jedem Gespräch eine Lehre erzwingt.
 
 ## Fehlerbehebung
 
@@ -228,6 +228,6 @@ Befehl `/learning clear` löscht die aktiven und kalten Einträge der aktuellen 
 ## Siehe auch
 
 - [Lernen über Sitzungen](../usage/13-learning.de.md)
-- [Supervisor](../usage/14-supervisor.de.md)
+- [Besydr-Plugin](../usage/14-supervisor.de.md)
 - [Sitzungsbefehle](../reference/02-session-commands.de.md)
 - [Konfiguration](../usage/03-configuration.de.md)

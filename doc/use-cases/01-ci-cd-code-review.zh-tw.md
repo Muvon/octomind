@@ -14,14 +14,14 @@ octomind login
 
 ## 選擇輸出格式
 
-以下所有內容都取決於兩件事，請先弄清楚：
+寫腳本之前，先弄清楚兩件事：
 
-1. **`--format plain` 是給人看的輸出，不是資料。** 助理的回覆預設會用 `─────` 水平線框起來，並以 markdown 呈現；當輸出環境支援時還會套用終端機樣式。它不能當作 `jq` 的輸入。
-2. **`--format jsonl` 才是機器可讀的介面。** 它輸出的是一串帶有類型標記的 JSON 物件，每行一個：`assistant`、`cost`，以及（發生時的）`thinking`、`tool_use`、`tool_result`、`status`。它**不是**單一的 JSON 物件。要取得模型的答案，請從串流中篩出 `assistant` 行。
+1. **`--format plain` 是給人看的，不是給腳本用的。** 助理的回覆預設會用 `─────` 水平線框起來，並以 markdown 呈現；當輸出環境支援時還會套用終端機樣式。它不能當作 `jq` 的輸入。
+2. **`--format jsonl` 才是腳本可以解析的輸出。** 它輸出的是一串帶有類型標記的 JSON 物件，每行一個：`assistant`、`cost`，以及（發生時的）`thinking`、`tool_use`、`tool_result`、`status`。它**不是**單一的 JSON 物件。要取得模型的答案，請從串流中篩出 `assistant` 行。
 
 > **結構化輸出：** `octomind run --schema <PATH>` 會載入一個 JSON Schema，並要求解析出的模型支援受 schema 限制的輸出。`--format jsonl` 仍然控制傳輸方式：模型的回應出現在 JSONL 串流的 `assistant` 事件中。嚴格的 schema 強制是向供應商提出的請求。
 
-> **關於代理的說明：** 下列指令使用 `developer` 這個 tap 代理。它隨內建的預設 tap `muvon/tap` 提供，該 tap 會在首次使用時自動 clone，並在之後的解析中嘗試更新。請參閱 [Tap System](../integration/04-tap-system.zh-tw.md)。
+> **關於代理的說明：** 下列指令使用 `developer` 這個 tap 代理。它隨內建的預設 tap `muvon/tap` 提供，該 tap 會在首次使用時 clone，之後在背景重新整理。請參閱 [Tap System](../integration/04-tap-system.zh-tw.md)。
 
 ### 基本用法：從 stdin 審查
 

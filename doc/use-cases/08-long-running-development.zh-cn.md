@@ -5,7 +5,7 @@
 
 ## 开始并恢复一项任务
 
-具名会话把可重建的对话状态持久化到磁盘。恢复同一个会话即可继续它的任务；需要独立对话时就开一个新会话。
+Octomind 把具名会话保存到磁盘。恢复同一个会话即可继续它的任务；需要独立对话时就开一个新会话。
 
 ### 第 1 天：开始任务
 
@@ -50,8 +50,8 @@ and continue with the implementation phase.
 octomind run --resume-recent
 ```
 
-它选取最近修改过、且名称以**连字符分隔片段**形式包含当前目录名（例如 `-myproject-`）的会话。
-像 `auth-refactor` 这样的自定义名称可能完全匹配不到；对它请用 `--resume auth-refactor`。
+它选取最近修改过、且由 Octomind 按同名（basename 相同）目录命名的会话，例如 `<date>-myproject-<time>-<id>`。
+像 `auth-refactor` 这样的自定义名称匹配不到；对它请用 `--resume auth-refactor`。
 同名目录可能匹配到相同的已保存会话。
 
 要在已保存会话中交互式选择，使用不带参数的 `--resume`（需要终端）：
@@ -96,7 +96,7 @@ threshold = 120000
 普通压缩可以在智能体工作时后台运行；摘要在之后的某个轮次边界应用。接近上下文上限时会强制压缩并等待完成。
 如果剩余上下文仍超过可用上限，请求会失败，而不是发送超大的提示。
 
-自动压缩保留正在进行的交互和已生效的技能指引。`/done` 用同一套压缩机制作为显式的任务边界：它可以折叠整个任务，
+自动压缩保留正在进行的交互和已生效的技能指引。`/done` 用同一套压缩机制作为显式的任务边界：它可以压缩整个任务，
 并且不保留注入的技能。两条路径都不保证每个细节在摘要后仍然存在。压缩模型在 `[compression.model]` 单独配置；
 完整机制见[上下文压缩](../usage/08-compression.zh-cn.md)。
 
@@ -170,10 +170,10 @@ octomind run --resume auth-bugfix-csrf
 
 ### 与智能体配合
 
-对大型任务，把聚焦的调研委派出去，让主会话保留任务记录。在已配置默认模板的 `context_gatherer` 智能体时，可以这样提问：
+对大型任务，把聚焦的调研委派出去，让主会话保留任务记录。如果你的角色有 `tap` 工具（默认的 `assistant` 智能体就有），可以这样提问：
 
 ```text
-Use context_gatherer to inspect the authentication tests. Report what their assertions cover and identify
+Delegate this to another agent: inspect the authentication tests. Report what their assertions cover and identify
 missing cases before we change the implementation.
 ```
 
@@ -185,7 +185,7 @@ missing cases before we change the implementation.
 包括项目和角色记录以及全局用户规则。Octomind 本身不做这件事：没有插件就没有学习，相关设置在 Besydr 的配置中，
 不在 `config.toml` 里。
 
-`/done` 在对话折叠之前把内容告知插件，因此经验提取可以从原始消息开始。会话正常结束时 Besydr 也会提取；
+`/done` 在对话被压缩之前把内容告知插件，因此经验提取可以从原始消息开始。会话正常结束时 Besydr 也会提取；
 直接关掉终端可能让客户端来不及上报会话结束，那么该会话就什么都提取不到。
 
 召回会把数量有限的一组经验加入当前请求的上下文。它不会把另一个会话的完整历史复制到新会话，也不保证每条经验都被召回。
@@ -202,7 +202,7 @@ missing cases before we change the implementation.
 ## 恢复与压缩的故障排查
 
 **为什么 `/done` 提示没有可压缩的内容**？它的候选范围至少需要三条 user/assistant 消息（普通压缩需要五条）。
-这是范围的最小规模，不是尾部保留的消息数。对话很短，或任务已折叠后再次执行 `/done`，都可能没有合格的范围。
+这是范围的最小规模，不是尾部保留的消息数。对话很短，或任务已压缩后再次执行 `/done`，都可能没有合格的范围。
 
 **为什么找不到我的会话？**`--resume NAME` 要求存在一个可读的会话。使用 `/list` 或选择器给出的确切 ID、
 同一个 `OCTOMIND_DATA_DIR`，自定义名称要显式用 `--resume`。使用隔离数据时：

@@ -10,7 +10,7 @@ voulez qu’un planificateur identifie les enquêtes, lance une branche par él�
 
 ## Ce que vous allez mettre en place
 
-- [Une répartition en parallèle dynamique dans un workflow](../usage/09-workflows.fr.md) pilotée par la liste balisée d’un planificateur.
+- [Une répartition en parallèle dynamique dans un workflow](../usage/09-workflows.fr.md) : une branche par élément de la liste balisée d’un planificateur.
 - [Des rôles locaux](../usage/06-roles.fr.md) qui séparent les preuves fournies des inférences.
 - [Une exécution pilotée par stdin](../reference/01-cli-reference.fr.md) avec un dossier de recherche réutilisable.
 - [Des résultats JSONL](../usage/11-structured-output.fr.md) contenant le plan, les constats et la synthèse.
@@ -181,7 +181,7 @@ octomind workflow research.toml --dry-run
 
 ### 5. Passer le dossier de recherche par stdin
 
-L’orchestrateur retire les espaces au début et à la fin de stdin et refuse un dossier vide. La progression s’affiche sur stderr tandis que le JSONL va dans le fichier.
+Octomind retire les espaces au début et à la fin de stdin et refuse un dossier vide. La progression s’affiche sur stderr tandis que le JSONL va dans le fichier.
 Le budget est contrôlé après le travail terminé ; il ne peut pas arrêter à un montant exact des branches de recherche déjà en cours.
 
 ```bash

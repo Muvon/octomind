@@ -37,7 +37,7 @@ führen nie einen Befehl aus.
 | `/exit` (`/quit`) | Die Sitzung beenden |
 | `/clear` | Den Terminalbildschirm leeren |
 | `/list [PAGE]` | Gespeicherte Sitzungen auflisten |
-| `/new [TITLE]` | Eine frische Sitzung mit einheitlicher Benennung starten (optionaler Titel) |
+| `/new [TITLE]` | Eine frische Sitzung mit einem erzeugten Namen starten (optionaler Titel) |
 | `/rename [TITLE]` | Den Titel der Sitzung setzen oder löschen |
 | `/info` | Sitzungsstatistik zeigen (Token, Kosten, Cache, Komprimierung) |
 | `/status [agents [ID]\|monitors\|jobs]` | Aktuelle Prozessaktivität dieser Sitzung zeigen |
@@ -69,9 +69,9 @@ Befehle, die ein [Plugin](../usage/14-supervisor.de.md) registriert (etwa `/lear
 
 ## Unterstützung je Transport
 
-Jeder Befehl der Übersicht erreicht den gemeinsamen Dispatcher über CLI-Eingabe, ACP-Prompts oder `_octomind/command` und WebSocket-Nachrichten
-`type: "command"`. Die Tabelle unten listet Ausnahmen vom gleichen Verhalten; alle übrigen Befehle führen ihren gemeinsamen Handler auf dem
-Server aus und liefern dessen typisierte Ausgabe. Die CLI zeigt sie als Terminaltext. ACP-Prompts senden sie als JSON-Text in einer
+Jeden Befehl der Übersicht kannst du aus der CLI senden, als ACP-Prompt oder über `_octomind/command` und in einer
+WebSocket-Nachricht `type: "command"`. Die Tabelle unten listet die Befehle, die sich dabei unterschiedlich verhalten; alle
+anderen laufen auf dem Server gleich und liefern dieselbe typisierte Ausgabe. Die CLI zeigt sie als Terminaltext. ACP-Prompts senden sie als JSON-Text in einer
 Agentennachricht; ACP-Erweiterungen liefern `success`, `output` und `error`. WebSocket liefert `status.data` mit `command_type`. Eine
 behandelte Ausgabe kann selbst einen Fehler oder `success: false` enthalten; prüfe sie, nicht nur den Transportumschlag.
 
@@ -85,9 +85,8 @@ behandelte Ausgabe kann selbst einen Fehler oder `success: false` enthalten; pr�
 | `/done [INSTRUCTIONS]` | Komprimieren, dann Anweisungen verarbeiten, falls angegeben. | Der Prompt-Pfad verarbeitet die Anweisungen weiter; die Erweiterung komprimiert nur und liefert keine Ausgabe. | Status der Komprimierung, dann die zusammengefügten Argumente als Nachricht. |
 | `/analyze` | Gibt die Loopback-Bridge-URL aus. | URL zeigt auf den Loopback des Agenten-Hosts. | URL zeigt auf den Loopback des Server-Hosts. |
 
-Die ACP-Erkennung kündigt genau die Befehle an, die der Dispatcher routet (`build_available_commands()` wird in `acp/agent_tests.rs` gegen
-`COMMANDS` geprüft), ein Client kann der Liste also vertrauen — einschließlich `/reply`, `/new`, `/rename`, `/status`, `/share`, `/analyze`
-und `/workflow`. Die Befehle verbundener Plugins werden ebenfalls angekündigt, sobald das Plugin seinen Handshake beantwortet hat.
+ACP-Clients erfahren von jedem Befehl der Übersicht (nicht von den Aliasen `/?` und `/quit`), einschließlich `/reply`, `/new`, `/rename`, `/status`, `/share`, `/analyze`
+und `/workflow`. Die Befehle verbundener Plugins werden ebenfalls gelistet, sobald das Plugin seinen Handshake beantwortet hat.
 
 Für eine bestehende Sitzung mit der ID `demo` sind dies vollständige Befehlsumschläge:
 
@@ -135,7 +134,7 @@ Bei Erfolg wird die Sitzung gespeichert; bei Fehlschlag werden die vorige Rolle 
 
 ### `/effort [LEVEL]`
 
-Die Stufe des Reasoning-Efforts zeigen oder ändern. Ohne Argument wird sie angezeigt. Mit Argument setzt du `low`, `medium`, `high`, `xhigh` oder
+Die Stufe des Reasoning-Efforts zeigen oder ändern. Ohne Argument wird sie angezeigt. Mit Argument setzt du `none`, `low`, `medium`, `high`, `xhigh` oder
 `max`. Die Änderung wird **in der Sitzungsdatei** gespeichert (nicht global) und von Modellen ohne Denken ignoriert.
 
 ```text
@@ -215,7 +214,7 @@ Den Terminalbildschirm leeren.
 
 ### `/status [agents [ID]|monitors|jobs]`
 
-Die einzige Ansicht für Prozessaktivität der aktuellen Sitzung. Die alten Befehle `/agents` und `/monitor` wurden entfernt.
+Zeigt, was für die aktuelle Sitzung läuft. Ersetzt die entfernten Befehle `/agents` und `/monitor`.
 
 | Aufruf | Beschreibung |
 |-------|-------------|
@@ -225,11 +224,11 @@ Die einzige Ansicht für Prozessaktivität der aktuellen Sitzung. Die alten Befe
 | `/status monitors` | Volle Konfiguration und Laufzeit aktiver Befehlsmonitore |
 | `/status jobs` | Voller Live-Status und begrenzte Ausgabe aktiver MCP-ressourcengestützter Jobs |
 
-Tap-Läufe führen eine laufende oder gespeicherte Nutzungsabrechnung. `jobs` gilt für alle MCP-Server: ein Tool muss einen Standard-`ResourceLink` eines
+Tap-Läufe behalten ihre Nutzungszahlen, laufend oder gespeichert. `jobs` funktioniert mit jedem MCP-Server: ein Tool muss einen Standard-`ResourceLink` eines
 Servers zurückgeben, der die Standardfähigkeit `resources.subscribe` ankündigt, denn nur ein solcher Server kann das Ende eines Jobs melden. Links
-anderer Server sind reine Verweise und werden nicht verfolgt. Octomind merkt sich den Ursprungsserver und behandelt die URI als opak. Die volle
-Jobs-Ansicht macht je aktiver Ressource einen begrenzten Aufruf `resources/read`. Der Abschluss bleibt ereignisgesteuert über `resources/updated`
-und wird automatisch eingefügt.
+anderer Server sind reine Verweise und werden nicht verfolgt. Octomind merkt sich den Ursprungsserver und deutet die URI nicht. Die volle
+Jobs-Ansicht macht je aktiver Ressource einen begrenzten Aufruf `resources/read`. Endet ein Job, sendet der Server
+`resources/updated`, und Octomind fügt das Ergebnis ins Gespräch ein.
 
 Der gesamte Statuszustand ist prozesslokal und gilt je Sitzung. Ein fortgesetzter Prozess kann sich nicht wieder an Arbeit des früheren Prozesses hängen.
 
@@ -298,8 +297,8 @@ Buchhaltung der Sitzung. Ohne Anmeldung liefert der Befehl einen normalen Zustan
 ### `/login`
 
 Die im Browser bestätigte Anmeldung bei Octomind starten. In ACP-artigen Clients liefert es sofort die Verifizierungs-URL und den Code und pollt im
-Hintergrund; ein schon angemeldeter Prozess meldet das Konto, ohne einen neuen Ablauf zu starten. Der Abschluss aktualisiert die gespeicherten
-OctoHub-Zugangsdaten, die `octohub:auto` nutzt.
+Hintergrund; ein schon angemeldeter Prozess meldet das Konto, ohne einen neuen Ablauf zu starten. Schließt du die Anmeldung ab, wird der gespeicherte
+Octomind-Hub-Schlüssel aktualisiert, den `octohub:auto` nutzt.
 
 ```text
 /login
@@ -405,7 +404,7 @@ Den Gesprächskontext zwangsweise komprimieren, **vorbei an allen automatischen 
 Plugins sagen, dass die Sitzung neu beginnt. Damit holst du manuell Kontext zurück, wenn eine Arbeitseinheit fertig ist.
 
 - Die erzwungene Komprimierung behält keine eingefügten Skills, auch nicht per Umgebung geladene.
-- Bevor etwas wegkomprimiert wird, sendet octomind den verbundenen Plugins eine Mitteilung; nach erfolgreicher Komprimierung beginnt die Sitzung für das Plugin neu. Octomind selbst extrahiert keine Lehren mehr; siehe [Lernen](../usage/13-learning.de.md).
+- Bevor komprimiert wird, sendet Octomind den verbundenen Plugins eine Mitteilung; nach erfolgreicher Komprimierung beginnt die Sitzung für das Plugin neu. Octomind selbst extrahiert keine Lehren mehr; siehe [Lernen](../usage/13-learning.de.md).
 - Den aktiven Plan rührt es **nicht** an und committet nicht automatisch.
 
 ```text
@@ -511,7 +510,7 @@ Nutzernachricht zugestellt. Ohne Argument listet sie die Vorlagen. Eine Variable
 
 ### `/plan [ACTION]`
 
-Den von der Laufzeit verwalteten strukturierten Aufgabenplan anzeigen.
+Den aktuellen Aufgabenplan anzeigen.
 
 | Aufruf | Beschreibung |
 |-------|-------------|
@@ -556,8 +555,8 @@ Dieses Beispiel setzt voraus, dass `code-review` in deiner Skill-Liste steht.
 
 ### `/schedule [SUBCOMMAND] [ARGS]`
 
-Direkte Steuerung des eingebauten MCP-Tools `schedule` — eine Nachricht planen, die zu einem künftigen Zeitpunkt oder beim nächsten Leerlauf als
-Nutzernachricht eingefügt wird. Dieselben Operationen wie das MCP-Tool, gesteuert aus der Chat-Eingabe. Zum größeren Anwendungsfall siehe
+Nutze das eingebaute MCP-Tool `schedule` selbst: Du reihst eine Nachricht ein, die zu einem künftigen Zeitpunkt oder beim
+nächsten Leerlauf der Sitzung als Nutzernachricht ankommt. Es tut dasselbe wie das Tool für das Modell. Zum größeren Anwendungsfall siehe
 [Geplante Aufgaben](../use-cases/07-scheduled-tasks.de.md).
 
 | Aufruf | Beschreibung |

@@ -43,7 +43,7 @@ stderr (each step's response + per-step stats + totals)
 
 Enregistrez ceci sous `dev.toml` dans votre checkout. Son bloc de contexte lit `AGENTS.md` ; changez ce chemin pour votre
 fichier d’instructions de projet si nécessaire. Les tags de rôles se résolvent par les taps configurés, avec `muvon/tap` en repli intégré
-(cloné à la première utilisation, avec des mises à jour tentées aux résolutions suivantes). Vous pouvez les remplacer par des tags installés ou des
+(cloné à la première utilisation puis rafraîchi en arrière-plan). Vous pouvez les remplacer par des tags installés ou des
 `[[roles]]` locaux explicitement définis. L’étape d’exécution montre une surcharge de modèle Anthropic et exige `ANTHROPIC_API_KEY`
 plus l’accès à ce modèle ; omettez sa ligne `model` pour utiliser le modèle du rôle résolu.
 
@@ -230,19 +230,19 @@ quand l’implémentation doit dépendre d’un verdict.
 
 ## Usage des modèles et surcharges
 
-Octomind a deux usages de modèles : **principal** et **compression**. Les étapes de workflow sont des sous-processus
-`octomind run` ordinaires, le `model` optionnel d’une étape ne change donc que le modèle d’usage principal de ce sous-processus ; il
-ne crée pas de troisième usage. La valeur livrée par défaut utilise OctoHub par `octomind login`, avec `octohub:auto` pour les deux
-usages ; le workflow ci-dessus montre volontairement une surcharge concrète de l’usage principal.
+Octomind utilise deux modèles : le **principal**, qui fait le travail, et celui de **compression**, qui raccourcit la conversation. Les étapes
+de workflow sont des sous-processus `octomind run` ordinaires, le `model` optionnel d’une étape ne change donc que le modèle principal de ce
+sous-processus, pas le modèle de compression. Par défaut, les deux sont `octohub:auto`, servi par le hub Octomind après
+`octomind login`. Le workflow ci-dessus remplace le modèle principal sur une étape pour montrer comment faire.
 
-Le nom du modèle d’usage principal d’une étape de workflow est choisi dans cet ordre de priorité (le plus haut gagne) :
+Octomind choisit le modèle principal d’une étape de workflow dans cet ordre (le plus haut gagne) :
 
-1. **`model = "provider:model"` par étape** — le levier le plus simple et le plus direct, montré plus haut. Il ne remplace que le nom
-   et préserve tous les paramètres résolus.
+1. **`model = "provider:model"` par étape** — montré plus haut. Il ne remplace que le nom du modèle et conserve tous
+   les autres paramètres résolus.
 2. Le modèle déclaré par la définition du rôle ou de l’agent de tap de l’étape (une simple entrée `[[roles]]`, ou le rôle du manifeste d’un
    agent de tap).
-3. Une correspondance scalaire `[taps]` de nom de modèle indexée par le tag de l’agent.
-4. La base `[model]` obligatoire.
+3. Une entrée `[taps]` qui associe le tag de l’agent à un nom de modèle.
+4. La section `[model]`, que votre configuration doit avoir.
 
 ## Voir aussi
 

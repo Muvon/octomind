@@ -31,7 +31,7 @@ octomind run developer             # Tap agent developer
 octomind run task_refiner          # Plain config role
 ```
 
-tap 智能体不支持通配选择，必须传入确切的智能体名称。启动后，可以查看实际暴露了哪些工具：
+必须传入确切的智能体名称；通配写法无效。启动后，可以查看会话有哪些工具：
 
 ```text
 /role
@@ -75,7 +75,7 @@ octomind run helper
 
 `[roles.model]` 接受主 `[model]` 表的所有字段。
 
-**模型解析优先级。** 当多个来源都设置了模型时，按以下顺序确定生效模型（优先级从高到低）：
+**模型解析优先级。** 当多个来源都设置了模型时，Octomind 使用下面顺序中的第一个：
 
 ```text
 runtime override  >  role model profile  >  tap name mapping  >  [model]
@@ -136,7 +136,7 @@ allowed_tools = [
 
 ### 生效权限
 
-角色合并时不会回退到全局允许列表。如果写了 `[roles.mcp]`，两个字段都要指定：
+角色不会回退到全局允许列表。如果写了 `[roles.mcp]`，两个字段都要指定：
 
 ```toml
 [roles.mcp]
@@ -278,7 +278,7 @@ octomind run docs
 
 **为什么 `server_refs` 为空却仍有工具？** 请检查 auto-bind、交互模式下附加的 `schedule`/`monitor`、自动能力以及项目本地工具。显式授权为空，并不代表整个运行时里没有工具。
 
-**为什么编辑角色后旧设置不见了？** 多文件配置合并时，同名角色只保留最后一个完整条目。因此你需要在该条目中重复写出必填字段；tap 合并则不同，它保留基础条目。修改后请校验：
+**为什么编辑角色后旧设置不见了？** 当多个配置文件定义了同名角色时，最后一个条目会整体替换之前的条目。因此你需要在该条目中重复写出必填字段。tap 清单则相反：你的配置中已有的同名角色或 MCP 服务器会被保留。修改后请校验：
 
 ```bash
 octomind config --validate

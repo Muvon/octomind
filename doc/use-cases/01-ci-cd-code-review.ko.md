@@ -17,17 +17,17 @@ octomind login
 
 ## 출력 형식 선택
 
-두 가지 사실이 아래 내용을 좌우하므로 먼저 분명히 해 두십시오.
+스크립트를 쓰기 전에 다음 두 가지를 알아 두십시오.
 
-1. **`--format plain`은 데이터가 아니라 사람용 출력입니다.** assistant 답은 `─────` 수평선으로 감싸고 기본적으로 마크다운
+1. **`--format plain`은 스크립트가 아니라 사람이 읽기 위한 출력입니다.** assistant 답은 `─────` 수평선으로 감싸고 기본적으로 마크다운
    렌더하며, 출력 환경이 지원하면 터미널 스타일을 적용합니다. `jq`의 입력이 아닙니다.
-2. **`--format jsonl`이 기계가 읽는 출력입니다.** 타입 태그가 있는 JSON 객체를 줄당 하나씩 *스트림*으로 냅니다.
+2. **`--format jsonl`이 스크립트가 파싱할 수 있는 출력입니다.** 타입 태그가 있는 JSON 객체를 줄당 하나씩 *스트림*으로 냅니다.
    `assistant`, `cost`, (일어나면) `thinking`, `tool_use`, `tool_result`, `status`입니다. 단일 JSON 객체가 아닙니다.
    모델의 답을 얻으려면 스트림에서 `assistant` 줄을 걸러내십시오.
 
 > **구조화 출력:** `octomind run --schema <PATH>`는 JSON Schema를 로드하며 해석한 모델이 스키마 제한 출력을 지원해야 합니다. 전송은 여전히 `--format jsonl`이 정합니다. 모델 응답은 JSONL 스트림의 `assistant` 이벤트에 나타납니다. 엄격한 스키마 강제는 제공업체에 요청합니다.
 
-> **에이전트 참고:** 아래 명령은 tap 에이전트 `developer`를 사용합니다. 내장 기본 tap `muvon/tap`으로 제공되며, 처음 사용할 때 자동 클론하고 이후 해석 때 업데이트를 시도합니다. [Tap 시스템](../integration/04-tap-system.ko.md)을 참고하십시오.
+> **에이전트 참고:** 아래 명령은 tap 에이전트 `developer`를 사용합니다. 내장 기본 tap `muvon/tap`으로 제공되며, 처음 사용할 때 클론하고 이후에는 백그라운드에서 새로 고칩니다. [Tap 시스템](../integration/04-tap-system.ko.md)을 참고하십시오.
 
 ### 기본: stdin에서 리뷰
 

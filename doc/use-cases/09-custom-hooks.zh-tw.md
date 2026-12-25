@@ -70,7 +70,7 @@ Your Script (any language, any logic)
 AI Agent Session (processes message with its configured role and tool grants)
 ```
 
-從 HTTP 請求到 AI 看到的內容之間，全部由你控制。
+AI 從每個請求看到什麼，由你的腳本決定。
 
 **監聽器只接受 POST。** GET、PUT 或其他方法會回傳 `405 Method Not Allowed`，而且永遠不會執行你的腳本。腳本無法設定回應內文：stdout 會送進工作階段收件匣。如果你的事件來源需要回應驗證挑戰（challenge），請在把事件轉送給 Octomind 之前，用轉接器或代理伺服器處理。
 
@@ -354,7 +354,7 @@ printf '%s\n' 'Standby for adapter events.' | \
   --hook slack
 ```
 
-一個 AI 代理、四個事件來源，各有自己語言寫的腳本。每個掛鉤綁定不同的連接埠（`bind` 位址必須唯一）。事件進入同一個對話，受一般的脈絡和壓縮限制。腳本可能同時執行；不要依賴 HTTP 到達順序來序列化副作用。
+這樣可以讓一個代理接收四個事件來源，每個來源由不同語言的腳本處理。每個掛鉤綁定不同的連接埠（`bind` 位址必須唯一）。事件進入同一個對話，受一般的脈絡和壓縮限制。腳本可能同時執行；不要依賴 HTTP 到達順序來序列化副作用。
 
 ### 測試各個轉接器
 
@@ -483,7 +483,7 @@ script = "./hooks/deploy"
 timeout = 120
 ```
 
-請取代先前的 `deploy` 項目，不要附加重複項目。逾時涵蓋寫入腳本 stdin 和等待輸出，不含 AI 的回應或先前的 HTTP 內文上傳。逾時時監聽器回傳 `504` 並終止直接的子行程；不保證清理腳本啟動的後代行程。
+請取代先前的 `deploy` 項目，不要附加重複項目。逾時涵蓋寫入腳本 stdin 和等待輸出，不含 AI 的回應或先前的 HTTP 內文上傳。逾時時監聽器回傳 `504`，並終止腳本以及它啟動的行程。
 
 ## 常見問題
 

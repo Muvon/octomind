@@ -53,7 +53,7 @@ printf '%s' '{"message":"hello","uppercase":true}' | \
 | Aspect | Rule |
 |---|---|
 | **Path** | `<workdir>/.agents/tools/<tool-name>` (no extension) |
-| **Tool name** | The filename. Must match `[A-Za-z0-9_-]+`. Names beginning with `-` or `.` are also skipped, along with any other invalid characters (e.g. a `.` extension). |
+| **Tool name** | The filename. Must match `[A-Za-z0-9_-]+`. Octomind skips files whose names start with `-` or contain other characters, such as the `.` in an extension. |
 | **Executable** | On Unix, must be `chmod +x`; non-executable files are skipped (logged at debug). On non-Unix platforms (e.g. Windows) the executable bit check is bypassed — any existing file is treated as runnable and the OS decides whether it can run. |
 | **Shebang** | Line 1 may be a `#!...` shebang. Skipped during header parsing. Use an interpreter shebang for Unix text scripts; Windows direct spawning does not supply a Bash/shebang adapter. |
 | **Header** | Leading comment block. Comment prefixes `#`, `//`, `--` are recognized. Parsing stops at code, at the first blank line after comments begin, or after 80 lines. |
@@ -143,7 +143,7 @@ When the model invokes the tool, octomind spawns the script with:
 | **env `OCTOMIND_WORKDIR`** | The session's working directory (also `cwd`). |
 | **stdout** | Result content shown to the model. |
 | **stderr** | Non-whitespace stderr is appended to the result under an `[stderr]` marker — even on a successful (exit 0) run. Use stderr only for content you want the model to see; don't leak progress chatter there. |
-| **exit code** | Non-zero → tool error. The message is `local tool '<name>' exited with status <code>`, followed (when non-empty) by an `[stderr]` block and then a separate `[stdout]` block. |
+| **exit code** | Non-zero → tool error. The message is `local tool '<name>' exited with status <status>`, followed (when non-empty) by an `[stderr]` block and then a separate `[stdout]` block. |
 
 Pick whichever input style fits the language. Bash scripts usually read env vars; Python scripts often parse stdin JSON.
 The JSON payload and supplied parameter variables arrive on each call. The child also inherits the parent environment,
@@ -223,11 +223,11 @@ printf '%s' '{"text":"hello"}' | .agents/tools/capitalize
 
 - **When**: whenever Octomind rebuilds the available function list, and again when routing/executing a local tool.
   Discovery is a `read_dir` plus header parsing; there is no cache.
-- **Where**: the **session's current working directory**. If the workdir tool changes the directory mid-session, the
-  next turn's tool list reflects the new location.
-- **Always-on**: appended to every role's tool list automatically. There is no `[[mcp.servers]]` entry to add and no
-  `allowed_tools` filter — local tools are role-agnostic by design (matches the `OCTOMIND_SKILLS` shape, but driven by
-  file presence rather than env).
+- **Where**: the **session's current working directory**: where you started Octomind, or the directory your ACP or
+  WebSocket client set.
+- **Always-on**: added to every role's tool list automatically. There is no `[[mcp.servers]]` entry to add and no
+  `allowed_tools` filter. Exceptions: read-only sessions, roles made with `tap create`, and roles with no MCP servers
+  get no local tools.
 - **Name clashes**: if a local tool has the same name as a tool from one of the role's servers, session start fails
   with `Duplicate tool names` and names both sources; rename the script. If the name matches a tool added during the
   session, the added tool wins. You can't accidentally hijack `shell` by naming a script `shell`.
@@ -242,12 +242,12 @@ printf '%s' '{"text":"hello"}' | .agents/tools/capitalize
 | Tool doesn't appear under server `local` in `/mcp` | Header missing `@description` | Add the line; debug log shows `parse … failed: missing @description` |
 | Tool doesn't appear under server `local` in `/mcp` | Filename has `.` (e.g. `mytool.sh`) or starts with `-`/`.` | Drop the extension and leading punctuation — `mytool` |
 | Output has replacement characters | Binary/non-UTF-8 stdout is decoded lossily | Return UTF-8 text; JSON is optional |
-| Tool times out | 300-second output-wait timeout after stdin delivery; not configurable for local tools | Make the script faster or split into multiple calls |
+| Tool times out | 300-second limit on sending the input and waiting for output; not configurable for local tools | Make the script faster or split into multiple calls |
 | Param values look wrong | Script assumed presence/type without validating it | Mark required schema fields and validate inputs in the script |
 
-The 300-second timer wraps waiting for output, not spawn retries or stdin writes. On timeout/cancellation the direct
-child is killed on drop; descendant process-tree cleanup is not guaranteed. Keep scripts bounded and read stdin when
-accepting large JSON payloads.
+The 300-second timer covers writing stdin and waiting for output, not spawn retries. When a call ends, times out or is
+cancelled, Octomind kills the script and the processes it started. Keep scripts bounded and read stdin when accepting
+large JSON payloads.
 
 To see why specific files were skipped during discovery, raise the log level with config `log_level = "debug"`, the
 `/loglevel debug` session command, or tracing configuration. `--log-level` belongs to `octomind config` and persists
@@ -267,8 +267,8 @@ octomind config --log-level debug
 
 ## Security Notes
 
-Local tools are **arbitrary code on disk** — by definition they run with the same privileges as octomind. The intent is
-"the project author wrote these scripts and committed them to the repo." Treat `.agents/tools/` like `package.json`
+Local tools are **arbitrary code on disk**, and they run with the same privileges as octomind. They are meant for
+scripts the project authors wrote and committed to the repo. Treat `.agents/tools/` like `package.json`
 `scripts:` or a `Makefile`: trust the source.
 
 If you check out a third-party project that ships local tools, audit them before allowing the model to call them.

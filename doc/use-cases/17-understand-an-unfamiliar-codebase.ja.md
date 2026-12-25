@@ -104,7 +104,7 @@ tutorial_config_dir="$(dirname "$tutorial_config_file")"
 printf '%s\n' "$tutorial_config_dir/onboarding.toml"
 ```
 
-表示された`onboarding.toml`のパスに、次の完全なロール宣言を保存します。新しいファイルを使ってください。同名がすでにある場合は、同じディレクトリで別の未使用の`.toml`名を選びます。Octomindはこれらのファイルをメイン設定とマージします。`core`の参照は同梱の組み込みサーバーを使い、検出のためのMCPツール一覧の経路を有効に保ちます。
+表示された`onboarding.toml`のパスに、次の完全なロール宣言を保存します。新しいファイルを使ってください。同名がすでにある場合は、同じディレクトリで別の未使用の`.toml`名を選びます。Octomindはこれらのファイルをメイン設定とマージします。`core`はOctomindに組み込まれたサーバーです。ロールには少なくとも1つのMCPサーバーが必要で、ないとOctomindはローカルツールも含め、ツールを一覧に出しません。
 
 ```toml
 [[roles]]
@@ -135,7 +135,7 @@ octomind run onboarding --name legacy-map
 
 各コマンドを別々に入力します。`/info`は`onboarding`ロール、モデル、セッション名を示します。`/context user`にはREADMEの内容と追跡ツリーを含む展開済みの指示があるはずです。`/mcp full`には必須の文字列引数`path`を持つ`read_project_file`があるはずです。
 
-コンテキストの表示は保存されたメッセージを調べるものです。コンテキストの表示を頼んでも、新しいファイルは読みません。
+`/context`はセッションがすでに持っているメッセージを表示します。ファイルは読みません。
 
 ```text
 /info

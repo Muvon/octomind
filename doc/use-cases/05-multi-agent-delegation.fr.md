@@ -9,13 +9,13 @@ Pour démarrer un rôle installé, appelez `tap` :
 {"action": "run", "prompt": "Audit src/auth/ for security bugs. Do not edit files. Return file:line evidence and concrete failure scenarios."}
 ```
 
-Le runtime associe le prompt au meilleur agent installé et le démarre ; la réponse nomme le `role` et le
+Octomind associe le prompt au meilleur agent installé et le démarre ; la réponse nomme le `role` et le
 `title` retenus. Si aucun agent ne convient, `run` ne démarre rien et renvoie une erreur qui liste les plus proches. Si l’utilisateur ou vos
 instructions précisent un rôle, passez directement ce nom exact dans `role`. Il n’a pas besoin de figurer dans les suggestions ; Tap
 démarre le rôle demandé ou explique pourquoi il ne peut pas.
 
-`run` démarre en arrière-plan et renvoie son ID. À la fin, la boîte de réception reçoit un résultat d’exécution de tap étiqueté avec
-l’ID et le rôle. Utilisez ces arguments pour l’examiner, lui écrire, le reprendre ou l’arrêter :
+`run` démarre en arrière-plan et renvoie son ID. Quand il se termine, son résultat arrive dans votre session comme un nouveau
+message étiqueté avec l’ID et le rôle. Utilisez ces arguments pour l’examiner, lui écrire, le reprendre ou l’arrêter :
 
 ```json
 {"action": "list"}
@@ -43,9 +43,9 @@ Un agent qui déclare la capacité `orchestration` peut démarrer des copies de 
 `list` liste les exécutions de la session courante, pas le catalogue des rôles installés. Omettre `session` dans une suite démarre un
 agent neuf. Reprendre un tap encore en cours renvoie une erreur d’occupation.
 
-La correspondance exige des embeddings initialisés. Un prompt vague peut ne correspondre à aucun agent. L’action distincte `capability` de `tap`
-tente l’activation automatique de capacités et peut renvoyer une liste d’activation vide ; elle ne partage pas le contrat d’erreur explicite
-d’embedding de la correspondance :
+La correspondance a besoin que le modèle d’embedding local soit prêt, et `run` renvoie une erreur s’il échoue. Un prompt vague peut ne
+correspondre à aucun agent. L’action `capability` est différente : elle active les outils dont votre prompt a besoin et ne démarre jamais d’agent.
+Si rien ne correspond, elle renvoie une liste vide au lieu d’une erreur :
 
 ```json
 {"action": "capability", "prompt": "I need to search the project's source code."}

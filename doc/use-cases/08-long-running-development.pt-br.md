@@ -5,7 +5,7 @@ e contexto sob controle. Este guia também explica o que uma sessão retomada co
 
 ## Iniciar e retomar uma tarefa
 
-Sessões nomeadas persistem no disco o estado reconstruível da conversa. Retome a mesma sessão para continuar a tarefa; inicie uma
+O Octomind salva uma sessão nomeada no disco. Retome a mesma sessão para continuar a tarefa; inicie uma
 sessão diferente quando precisar de uma conversa independente.
 
 ### Dia 1: começar a tarefa
@@ -53,9 +53,9 @@ Não lembra o nome exato da sessão? Use `--resume-recent`:
 octomind run --resume-recent
 ```
 
-Isto escolhe a sessão modificada mais recentemente cujo nome contém o nome base do diretório atual como um
-**trecho delimitado por hifens**, como `-myproject-`. Um nome personalizado como `auth-refactor` pode não corresponder; use
-`--resume auth-refactor` para ele. Diretórios com o mesmo nome base podem corresponder às mesmas sessões salvas.
+Isto escolhe a sessão modificada mais recentemente que o Octomind nomeou a partir de um diretório com o mesmo nome base,
+como `<date>-myproject-<time>-<id>`. Um nome personalizado como `auth-refactor` não corresponde; use
+`--resume auth-refactor` para ele. Diretórios com o mesmo nome base compartilham essas correspondências.
 
 Para um seletor interativo das sessões salvas, use `--resume` sem argumento (exige um terminal):
 
@@ -103,7 +103,7 @@ e aguardada. Se o contexto restante ainda passar do teto utilizável, a requisi�
 prompt grande demais.
 
 A compressão automática preserva a troca ativa e a orientação das skills ativas. `/done` usa o mesmo mecanismo de compressão
-como uma fronteira explícita de tarefa: pode compactar a tarefa inteira e não preserva as skills injetadas. Nenhum dos dois caminhos garante
+como uma fronteira explícita de tarefa: pode comprimir a tarefa inteira e não preserva as skills injetadas. Nenhum dos dois caminhos garante
 que todo detalhe sobreviva ao resumo. O modelo de compressão é configurado à parte em `[compression.model]`; veja
 [Compressão de contexto](../usage/08-compression.pt-br.md) para o funcionamento completo.
 
@@ -181,11 +181,11 @@ Cada sessão tem estado de conversa independente. Não cria um branch Git nem is
 
 ### Combinar com agentes
 
-Em tarefas grandes, delegue pesquisas focadas e mantenha a sessão principal como o registro da tarefa. Com o agente
-`context_gatherer` do template padrão configurado, peça:
+Em tarefas grandes, delegue pesquisas focadas e mantenha a sessão principal como o registro da tarefa. Se o seu papel tiver a
+ferramenta `tap`, como o agente padrão `assistant` tem, peça:
 
 ```text
-Use context_gatherer to inspect the authentication tests. Report what their assertions cover and identify
+Delegate this to another agent: inspect the authentication tests. Report what their assertions cover and identify
 missing cases before we change the implementation.
 ```
 
@@ -198,7 +198,7 @@ fundamentadas selecionadas para recuperação posterior entre sessões, incluind
 O Octomind não faz isso sozinho: sem o plugin não há aprendizado, e as configurações dele ficam na configuração do Besydr,
 não no `config.toml`.
 
-`/done` avisa o plugin sobre a conversa antes de ela ser compactada, para a extração de lições poder partir das mensagens
+`/done` avisa o plugin sobre a conversa antes de ela ser comprimida, para a extração de lições poder partir das mensagens
 originais. O Besydr também extrai quando uma sessão termina normalmente; fechar o terminal de forma brusca pode encerrar o cliente antes de ele
 informar o fim da sessão, e então nada é extraído dela.
 
@@ -218,7 +218,7 @@ a [página de aprendizado do Besydr](https://besydr.com/docs/learning) para sabe
 
 **Por que `/done` diz que não há nada a comprimir?** O intervalo candidato precisa de ao menos três mensagens de usuário/assistente
 (a compressão comum precisa de cinco). São tamanhos mínimos de intervalo, não mensagens retidas no final. Uma conversa curta
-ou um segundo `/done` depois de a tarefa já ter sido compactada podem não ter intervalo elegível.
+ou um segundo `/done` depois de a tarefa já ter sido comprimida podem não ter intervalo elegível.
 
 **Por que minha sessão não foi encontrada?** `--resume NAME` exige uma sessão existente e legível. Use o ID exato de `/list`
 ou do seletor, o mesmo `OCTOMIND_DATA_DIR` e `--resume` explícito em nomes personalizados. Para dados isolados:

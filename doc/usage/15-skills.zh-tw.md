@@ -45,21 +45,22 @@ octomind run developer
 2. **專案通用目錄**：`<workdir>/.agents/skills/<name>/SKILL.md`
 3. **全域通用目錄**：`~/.agents/skills/<name>/SKILL.md`
 4. **代理外掛**：已探索到的外掛根目錄底下的技能（`plugins/<plugin>/skills/<name>/SKILL.md`）
-5. **產生的演化技能**：本機上符合資格的試用或啟用中成品，權威性永遠最低
+5. **外掛註冊的技能**：例如 Besydr 外掛根據過往工作階段產生的技能；優先順序永遠最低
 
-Octomind 第一次啟動時，會把 `~/.config/agents/skills/` 裡的技能移到 `~/.agents/skills/`。如果目的地已經有同名的技能，該技能會留在舊資料夾，並記錄這個衝突。
+Octomind 啟動時，會把 `~/.config/agents/skills/` 裡還留著的技能移到 `~/.agents/skills/`。如果目的地已經有同名的技能，該技能會留在舊資料夾，並記錄這個衝突。
 
-代理的專長應該做成技能，而不是新的代理；變體是例外（見[技能或變體](../integration/04-tap-system.zh-tw.md#技能還是變體)）。命名空間就是 tap 裡的 `agents/<namespace>/` 目錄。它的基本代理標籤是 `<namespace>`，變體的標籤是 `<namespace>:<variant>`；請參閱 [Tap 系統](../integration/04-tap-system.zh-tw.md#tap-目錄結構)。手動清單會列出所有已安裝代理命名空間的 tap 技能。目前命名空間的技能用單純的名稱，其他命名空間的技能用 `namespace/name`。跨命名空間載入只會注入指示，不會啟用技能的能力、不開放附帶的資源，也不執行它的驗證器。如果任務需要該技能的工具，請執行擁有它的代理，或委派給該代理。切換命名空間時，跨命名空間載入的技能會被清除。系統不會搜尋舊式的頂層 `<tap>/skills/` 目錄；請把那些技能移到所屬的命名空間底下，並移除 `domains:`。
+要讓代理具備專長，請新增技能，而不是新的代理；變體是例外（見[技能或變體](../integration/04-tap-system.zh-tw.md#技能還是變體)）。命名空間就是 tap 裡的 `agents/<namespace>/` 目錄。它的基本代理標籤是 `<namespace>`，變體的標籤是 `<namespace>:<variant>`；請參閱 [Tap 系統](../integration/04-tap-system.zh-tw.md#tap-目錄結構)。手動清單會列出所有已安裝代理命名空間的 tap 技能。目前命名空間的技能用單純的名稱，其他命名空間的技能用 `namespace/name`。跨命名空間載入只會注入指示，不會啟用技能的能力、不開放附帶的資源，也不執行它的驗證器。如果任務需要該技能的工具，請執行擁有它的代理，或委派給該代理。切換命名空間時，跨命名空間載入的技能會被清除。系統不會搜尋舊式的頂層 `<tap>/skills/` 目錄；請把那些技能移到所屬的命名空間底下，並移除 `domains:`。
 
-放在任一通用目錄裡的技能包，不需要 tap 就能使用。外掛技能支援列出，以及手動或透過環境變數載入，但自動啟用池目前只掃描 tap、通用目錄和產生的綁定。[透過 MCP 提供的技能](07-mcp-tools.zh-tw.md#skill管理-tap-裡的技能)由 `skill` 工具另外探索，載入前需要互動式核准。tap 的命名空間所有權不適用於本機、外掛或 MCP 技能。
+放在任一通用目錄裡的技能包，不需要 tap 就能使用。外掛技能支援列出，以及手動或透過環境變數載入，但自動啟用目前只查找 tap、通用目錄和外掛註冊的技能。[透過 MCP 提供的技能](07-mcp-tools.zh-tw.md#skill管理-tap-裡的技能)由 `skill` 工具另外探索，載入前需要互動式核准。tap 的命名空間所有權不適用於本機、外掛或 MCP 技能。
 
 ## 設定
 
-隨附範本提供這個必要的 `[skills]` 區段。解析後的設定中，五個欄位全部必填；請直接編輯既有的區段，不要用部分片段取代整個設定：
+隨附範本提供這個必要的 `[skills]` 區段。除了 `activation_advice` 以外，每個欄位都是必填的。請直接編輯既有的區段，不要用部分片段取代你的設定：
 
 ```toml
 [skills]
 auto_activation = true       # enable/disable auto-activation via declarative rules
+activation_advice = true     # suggest relevant skills when none activated and the model can use the skill tool
 auto_validation = false      # enable/disable auto-validation via validate scripts (default: false)
 activation_timeout = 3       # reserved (rules are in-process, no timeout needed)
 validation_timeout = 60      # seconds per script; 0 uses a one-hour timeout
@@ -182,7 +183,7 @@ rules:
 
 ### 啟用門檻
 
-自動啟用並不是每則訊息都執行。為了避免誤判導致載入代價高昂的 MCP 伺服器，它設有以下門檻：
+自動啟用會略過某些訊息，以免隨口一個字就啟動你不需要的 MCP 伺服器：
 
 - **意圖門檻**：使用者訊息（去除 XML 之後）必須有**至少 8 個非空白字元**。像 `try`、`ok`、`do it` 或 `fix bug` 這類簡短回應，永遠不會觸發任何技能（或能力）的自動啟用。
 - **移除 XML 區塊**：在做任何 `content`、`match` 或 `semantic` 評估之前，會先從訊息中移除 `<tag>...</tag>` 區塊（注入的 `<skill>` 內容、`<validation>` 回饋、貼上的記錄、系統標籤），讓注入的脈絡無法造成誤判。

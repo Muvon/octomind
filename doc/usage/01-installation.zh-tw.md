@@ -1,6 +1,6 @@
 # 安裝 Octomind：開源 AI 程式設計代理 CLI
 
-安裝 Octomind（在終端機中使用的開源 AI 程式設計代理），登入預設的 OctoHub 閘道，並設定 shell 自動補全。
+安裝 Octomind（在終端機中使用的開源 AI 程式設計代理），登入 Octomind hub（預設的模型服務），並設定 shell 自動補全。
 
 ## 開始使用
 
@@ -28,7 +28,7 @@ Windows 版本需要 Microsoft Visual C++ Redistributable，大多數系統已�
 octomind login
 ```
 
-這個指令會顯示一組核准代碼，在瀏覽器中開啟核准頁面，然後等待你確認。如果無法開啟瀏覽器，它會改為印出網址。登入完成後，`OCTOHUB_API_KEY` 會儲存在 `<data-dir>/config/.env`，因此透過該閘道使用的模型不需要另外設定憑證。
+這個指令會顯示一組核准代碼，在瀏覽器中開啟核准頁面，然後等待你確認。如果無法開啟瀏覽器，它會改為印出網址。登入完成後，`OCTOHUB_API_KEY` 會儲存在 `<data-dir>/config/.env`，因此透過 hub 使用的模型不需要另外設定憑證。
 
 ### 3. 啟動 Octomind
 
@@ -36,7 +36,7 @@ octomind login
 octomind
 ```
 
-不帶子指令執行 `octomind`，會啟動和 `octomind run` 相同的互動式工作階段。預設設定中，主模型和壓縮模型這兩種用途都使用 `octohub:auto`。如果還沒有設定檔，而且 stdin 和 stdout 都是終端機，啟動時會先開啟模型設定畫面，之後才建立設定檔。你可以選擇使用 hub、改用自己的供應商，或跳過這一步以保留預設值。之後想重新設定時，執行 `octomind configure` 即可；詳見 [CLI 參考](../reference/01-cli-reference.zh-tw.md#octomind-configure)。非互動執行時不會詢問，直接以預設值建立設定。新的設定檔也會列出 Besydr 外掛，octomind 會在第一次使用時下載它，之後絕不會自行更新；詳見 [Besydr 外掛](14-supervisor.zh-tw.md)。
+不帶子指令執行 `octomind`，會啟動和 `octomind run` 相同的互動式工作階段。預設情況下，工作階段和壓縮（把長對話縮短）都使用 `octohub:auto`。如果還沒有設定檔，而且 stdin 和 stdout 都是終端機，啟動時會先開啟模型設定畫面，之後才建立設定檔。你可以選擇使用 hub、改用自己的供應商，或跳過這一步以保留預設值。之後想重新設定時，執行 `octomind configure` 即可；詳見 [CLI 參考](../reference/01-cli-reference.zh-tw.md#octomind-configure)。非互動執行時不會詢問，直接以預設值建立設定。新的設定檔也會列出 Besydr 外掛，octomind 會在第一次使用時下載它，之後絕不會自行更新；詳見 [Besydr 外掛](14-supervisor.zh-tw.md)。
 
 ## 安裝程式需求與目標平台
 

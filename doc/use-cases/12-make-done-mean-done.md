@@ -12,7 +12,7 @@ log. You need completion review tied to your request and a test runner that chec
 ## What you will set up
 
 - The completion check, plan manager and condensing of oversized plain-text tool results, which the Besydr plugin
-  provides. A new configuration lists the plugin by default; see [Supervisor](../usage/14-supervisor.md) and
+  provides. A new configuration lists the plugin by default; see [Besydr plugin](../usage/14-supervisor.md) and
   [Besydr's mechanics](https://besydr.com/docs/mechanics).
 - A [post-turn guardrail validator](../usage/18-guardrails.md) that runs the test suite.
 - A [local role](../usage/06-roles.md) with an explicitly configured [MCP server](../usage/07-mcp-tools.md).
@@ -83,7 +83,7 @@ grep besydr .octomind-config/config.toml
 ```
 
 The `besydr` entry must not have `enabled = false`. When the `besydr` program is not installed, Octomind downloads it on
-first use. Besydr reads the OctoHub key that `octomind login` stores, so you set no key.
+first use. Besydr reads the Octomind hub key that `octomind login` stores, so you set no key.
 
 In Besydr's own configuration file, the completion check (`[gate]`), the plan manager (`[plan]`) and condensing
 (`[condense]`) are on by default; see [Besydr's configuration](https://besydr.com/docs/configuration). Besydr also
@@ -266,7 +266,7 @@ validation does not validate `.agents/guardrails.toml`.
 
 ## See also
 
-- [Supervisor](../usage/14-supervisor.md)
+- [Besydr plugin](../usage/14-supervisor.md)
 - [Besydr mechanics](https://besydr.com/docs/mechanics)
 - [Guardrails](../usage/18-guardrails.md)
 - [Roles](../usage/06-roles.md)

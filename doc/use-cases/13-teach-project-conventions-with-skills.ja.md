@@ -10,7 +10,7 @@
 
 - セッション開始時に読み込む[プロジェクトの`AGENTS.md`指示](../usage/03-configuration.ja.md)。
 - [内容による有効化ルールを持つ、namespace所有のスキル](../usage/15-skills.ja.md)。
-- スキルと実行できる検証器を含む[ローカルtap](../integration/04-tap-system.ja.md)。
+- スキルと検証器(結果を確認するスクリプト)を収めた[ローカルtap](../integration/04-tap-system.ja.md)(Octomindが読み込むエージェントとスキルのフォルダー)。
 - [`/skill`の確認と切り替え](../reference/02-session-commands.ja.md)。
 - ファイルを読みコマンドを実行する、明示的に設定した[MCPサーバー](../usage/07-mcp-tools.ja.md)。
 
@@ -131,7 +131,7 @@ test -s project-tap/agents/conventions/skills/customer-domain/SKILL.md
 
 下のコマンドでスクリプトを保存します。スキルの検証器は、第1引数に`assistant`、stdinに最終のアシスタントの文章を受け取ります。この検証器はその文章を読み捨て、実際のプロジェクトを確認します。
 
-0以外の終了と空でないstderrが、修正のフィードバックになります。成功時は0を返し、スキルの失敗回数をリセットします。保存される`skill-validation.json`で、実際に実行された確認を観察できます。
+検証器が0以外で終了してstderr(stderrが空ならstdout)にエラーを出力すると、Octomindはその文章をエージェントに送り返して修正させます。終了コード0はスキルの失敗回数をリセットします。`skill-validation.json`で、どの確認が実行されたかがわかります。
 
 ```bash
 cat > project-tap/agents/conventions/skills/customer-domain/validate <<'EOF'
@@ -187,7 +187,7 @@ timeout_seconds = 300
 tools = []
 ```
 
-スキルのディレクトリをローカルtapとして登録します。`tutorial/conventions`はここで作るローカル登録です。検証器の実行は現在tapを検索するため、同じ検証器を`.agents/skills`にだけ置いても実行されません。
+`project-tap`を`tutorial/conventions`という名前のローカルtapとして登録します。Octomindが検証器を実行するのは、現在tap内のスキルだけです。同じスクリプトを`.agents/skills`に置いても実行されません。
 
 ```bash
 octomind tap tutorial/conventions ./project-tap
@@ -197,7 +197,7 @@ octomind run conventions
 
 ### 6. 自動の有効化を確認して修正する
 
-依頼を1つのメッセージとして送ります。空白以外の文字が8文字を超え、キーワード`customer`を含むため、意図のゲートを通過し、スキルのルールに一致します。有効になったスキルの本文がモデルのコンテキストに入ります。
+依頼を1つのメッセージとして送ります。自動有効化には空白以外の文字が8文字以上必要で、このルールには`customer`という語が必要です。スキルが有効になると、その指示がモデルのコンテキストに追加されます。
 
 応答後、`/skill`で`customer-domain`が有効と表示されるはずです。規約確認のツール出力を探し、「動作を確認する」で保存された検証結果を調べます。
 
@@ -242,7 +242,7 @@ python3 -c 'import json; r=json.load(open("skill-validation.json")); print(r["ex
 
 ## トラブルシューティング
 
-**スキルが一覧にあるのに有効にならない。** 所有ディレクトリ、ルール、ディレクトリ名とfrontmatterの名前の一致を確認します。スキルを追加した後は再起動してください。「ok」のような短い返事は自動有効化の意図のゲートを通過しません。
+**スキルが一覧にあるのに有効にならない。** 所有ディレクトリ、ルール、ディレクトリ名とfrontmatterの名前の一致を確認します。スキルを追加した後は再起動してください。自動有効化は、「ok」のように空白以外の文字が8文字に満たないメッセージを飛ばします。
 
 **検証器が実行されない。** `validate`は登録したtap内に置き、`auto_validation`を有効にし、スクリプトを実行可能にします。`/loglevel debug`で起動とタイムアウトのエラーが表示されます。これらのエラー自体は修正のフィードバックを生みません。
 

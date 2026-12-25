@@ -200,7 +200,7 @@ octomind config --show
 ## 応用
 
 - 自分のOpenAI認証情報を使う場合は、`test -n "$OPENAI_API_KEY"`を確認し、ロールのモデル名か`"spend-brief"`の対応に`openai:gpt-5.6-sol`を使います。[プロバイダーの設定](../usage/04-providers.ja.md)に従い、測定したレポートを比べてください。
-- 完了確認が必要なタスクでBesydrプラグインを再び動かすには、`plugins`の上書きを外し、そのモデル呼び出しも利用額の比較に含めます。[スーパーバイザー](../usage/14-supervisor.ja.md)を参照してください。
+- 完了確認が必要なタスクでBesydrプラグインを再び動かすには、`plugins`の上書きを外し、そのモデル呼び出しも利用額の比較に含めます。[Besydrプラグイン](../usage/14-supervisor.ja.md)を参照してください。
 - `cache_keepalive_enabled = true`は、対応プロバイダーのキャッシュ更新が必要な場合にだけ有効にします。pingの予算はモデルの価格から決まり、自動で止まります。keepaliveの方針がないプロバイダーは飛ばします。
 
 ## トラブルシューティング

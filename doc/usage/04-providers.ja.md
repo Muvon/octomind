@@ -1,27 +1,27 @@
 # AIプロバイダー：複数LLMのルーティングとローカルモデル
 
-`provider:model`でモデルを選び、認証します。このガイドは、OctoHub、直接のプロバイダー、ローカルエンドポイント、CLI経由のモデルを設定するユーザー向けです。
+`provider:model`でモデルを選び、認証します。このガイドは、Octomind hub、直接のプロバイダー、ローカルエンドポイント、CLI経由のモデルを設定するユーザー向けです。
 
 ## OctoHubで始める
 
-OctoHubは同梱の設定の既定プロバイダーです。最短の手順は、ターミナルで`octomind`を実行して初回画面でhubを選ぶか、直接サインインすることです：
+同梱の設定は、既定でOctomind hub(`octohub:`のモデル)を使います。最短の手順は、ターミナルで`octomind`を実行して初回画面でhubを選ぶか、直接サインインすることです：
 
 ```bash
 octomind login
 octomind
 ```
 
-`octomind login`はデバイス認可の流れを開始し、短いコードを表示して、ブラウザの承認ページを開きます。承認後、Octomindは`OCTOHUB_API_KEY`を`<data-dir>/config/.env`に、アカウントのセッションを`<data-dir>/config/auth.json`に保存します。このゲートウェイ経由のモデルに別の認証情報は不要です。
+`octomind login`はデバイス認可の流れを開始し、短いコードを表示して、ブラウザの承認ページを開きます。承認後、Octomindは`OCTOHUB_API_KEY`を`<data-dir>/config/.env`に、アカウントのセッションを`<data-dir>/config/auth.json`に保存します。hub経由で使うモデルに別の認証情報は不要です。
 
-既定のモデルは`octohub:auto`です。1回のセッションだけゲートウェイが公開する別のモデルを選ぶには、モデルの上書きを明示して渡します：
+既定のモデルは`octohub:auto`です。hubが提供する別のモデルを1回のセッションだけ使うには、モデルの上書きを明示して渡します：
 
 ```bash
 octomind run -m 'octohub:<model>'
 ```
 
-`<model>`をゲートウェイのモデル識別子に置き換えてください。OctoHubクライアントは空でないモデル名なら受け付け、その認証情報で使えるかはゲートウェイが判断します。
+`<model>`をhubが提供するモデル名に置き換えてください。Octomindは空でない名前ならそのまま送り、あなたのキーでそのモデルが使えるかはhubが判断します。
 
-別の場所にある既存のOctoHubを使う場合は、`OCTOHUB_API_URL`にそのベースURL、`OCTOHUB_API_KEY`にその環境が発行した認証情報を設定します。たとえばゲートウェイがローカルのポート8080で待ち受けている場合：
+別のOctoHubゲートウェイを使う場合は、`OCTOHUB_API_URL`にそのベースURL、`OCTOHUB_API_KEY`にその環境が発行した認証情報を設定します。たとえばゲートウェイがローカルのポート8080で待ち受けている場合：
 
 ```bash
 export OCTOHUB_API_URL="http://localhost:8080"
@@ -31,7 +31,7 @@ octomind run -m octohub:auto
 
 ### `octohub:auto`の用途別ルーティング
 
-Octomindは、ゲートウェイが`octohub:auto`を用途別に振り分けられるよう、プロバイダーへのリクエストに`X-Model-Purpose`を付けます。送る値は次の2つのどちらかです：
+Octomindは各リクエストの用途を`X-Model-Purpose`ヘッダーで伝えるため、ゲートウェイは`octohub:auto`のモデルを用途別に選べます。送る値は次の2つのどちらかです：
 
 | 用途 | Octomindのプロファイル |
 |---------|------------------|
@@ -48,7 +48,7 @@ name = "octohub:auto"
 name = "octohub:auto"
 ```
 
-ヘッダーの契約には`supervisor`という値も予約されていますが、octomindはもう送りません。スーパーバイザーの処理はBesydrプラグインで動き、独自の設定で独自のリクエストをします。ルーティングとモデルの利用可否はゲートウェイが制御し、Octomindはルーティング方針を実装しません。
+ヘッダーでは`supervisor`という値も予約されていますが、Octomindはもう送りません。その処理は現在Besydrプラグインが担当し、独自のリクエストと設定を使います。ルーティングとモデルの利用可否はゲートウェイが制御し、Octomindはルーティング方針を実装しません。
 
 ## 自分のキーを使う
 
@@ -66,7 +66,7 @@ octomind configure
 export OPENAI_API_KEY="your_key"
 ```
 
-`your_key`を自分の認証情報に置き換えてください。生成された設定で、既存の2つのプロファイルの`name`を変え、他の設定は残します。メインモデルだけを上書きすると、同梱の圧縮プロファイルはOctoHubのままです：
+`your_key`を自分の認証情報に置き換えてください。生成された設定で、既存の2つのプロファイルの`name`を変え、他の設定は残します。メインモデルだけを上書きすると、同梱の圧縮プロファイルはOctomind hubのままです：
 
 ```toml
 [model]
@@ -143,7 +143,7 @@ export CODEX_SKIP_GIT_CHECK="false"
 octomind run -m cli:codex/gpt-5.6-sol
 ```
 
-`CLI_CODEX_COMMAND`と`CLI_CODEX_REASONING_EFFORT`は、`CODEX_`の別名より優先されます。内部のプロファイルには、引き続き動くプロバイダーが必要です。
+`CLI_CODEX_COMMAND`と`CLI_CODEX_REASONING_EFFORT`は、`CODEX_`の別名より優先されます。圧縮には、引き続き専用の動作するプロバイダーが必要です。
 
 ## モデルを切り替える
 
@@ -178,7 +178,7 @@ printf '%s\n' 'Reply with OK.' | octomind run --format plain
 
 - `Invalid model format`：`provider:model`の両方を指定してください。
 - `Unsupported provider`：下のプロバイダー一覧の接頭辞を使ってください。
-- 認証情報がない：選んだ接頭辞の変数を設定するか、既定のOctoHub経由なら`octomind login`を実行してください。
+- 認証情報がない：選んだ接頭辞の変数を設定するか、既定のOctomind hubなら`octomind login`を実行してください。
 - OctoHubの認証が拒否される：新しいログインを強制して、マシンに保存したゲートウェイの認証情報を置き換えます：
 
 ```bash
@@ -187,7 +187,7 @@ octomind login --force
 
 ## プロバイダー一覧
 
-表は`Cargo.lock`で固定された`octolib` 0.43.1の内容です。エンドポイントの変数は任意の上書きです。
+表は`Cargo.lock`で固定された`octolib` 0.62.3の内容です。エンドポイントの変数は任意の上書きです。
 
 | プロバイダー | 接頭辞 | 認証情報とルーティングの変数 | エンドポイントの上書き |
 |----------|--------|----------------------------------|-------------------|
@@ -199,17 +199,17 @@ octomind login --force
 | Google AI Studio | `google-studio` | `GOOGLE_STUDIO_API_KEY` | `GOOGLE_STUDIO_API_URL` |
 | Amazon Bedrock | `amazon` | `AWS_BEARER_TOKEN_BEDROCK`。任意で`AWS_BEDROCK_REGION` | `AWS_BEDROCK_API_URL` |
 | Cloudflare Workers AI | `cloudflare` | `CLOUDFLARE_API_KEY`と`CLOUDFLARE_ACCOUNT_ID` | `CLOUDFLARE_API_URL` |
-| DeepSeek | `deepseek` | `DEEPSEEK_API_KEY` | — |
+| DeepSeek | `deepseek` | `DEEPSEEK_API_KEY` | `DEEPSEEK_API_URL` |
 | Cerebras | `cerebras` | `CEREBRAS_API_KEY` | `CEREBRAS_API_URL` |
 | Groq | `groq` | `GROQ_API_KEY` | `GROQ_API_URL` |
-| Together | `together` | `TOGETHER_API_KEY` | — |
+| Together | `together` | `TOGETHER_API_KEY` | `TOGETHER_API_URL` |
 | Fireworks | `fireworks` | `FIREWORKS_API_KEY` | `FIREWORKS_API_URL` |
 | NVIDIA | `nvidia` | `NVIDIA_API_KEY` | `NVIDIA_API_URL` |
 | MiniMax | `minimax` | `MINIMAX_API_KEY` | `MINIMAX_API_URL` |
-| Moonshot / Kimi | `moonshot`または`kimi` | `MOONSHOT_API_KEY` | — |
+| Moonshot / Kimi | `moonshot`または`kimi` | `MOONSHOT_API_KEY` | `MOONSHOT_API_URL` |
 | Z.AI | `zai` | `ZAI_API_KEY` | `ZAI_API_URL` |
 | BytePlus | `byteplus` | `BYTEPLUS_API_KEY` | `BYTEPLUS_API_URL` |
-| Alibaba Model Studio | `alibaba` | `ALIBABA_API_KEY` | `ALIBABA_API_URL` |
+| Alibaba Model Studio | `alibaba` | `ALIBABA_API_KEY`。任意で`ALIBABA_WORKSPACE_ID` | `ALIBABA_API_URL` |
 | Featherless | `featherless` | `FEATHERLESS_API_KEY` | `FEATHERLESS_API_URL` |
 | Hetzner | `hetzner` | `HETZNER_API_KEY` | `HETZNER_API_URL` |
 | Meta | `meta` | `META_API_KEY`。ない場合は`MODEL_API_KEY` | `META_API_URL` |
@@ -218,6 +218,9 @@ octomind login --force
 | xAI | `xai` | `XAI_API_KEY` | `XAI_API_URL` |
 | Inception Labs | `inception` | `INCEPTION_API_KEY` | `INCEPTION_API_URL` |
 | Tinker | `tinker` | `TINKER_API_KEY` | `TINKER_API_URL` |
+| Isoquant | `isoquant` | `ISOQUANT_API_KEY` | `ISOQUANT_API_URL` |
+| Reflection | `reflection` | `REFLECTION_API_KEY` | `REFLECTION_API_URL` |
+| Xiaomi MiMo | `xiaomi` | `XIAOMI_API_KEY` | `XIAOMI_API_URL` |
 | OctoHub | `octohub` | 必要な場合は`OCTOHUB_API_KEY` | `OCTOHUB_API_URL` |
 | WebWright | `webwright` | `WEBWRIGHT_API_KEY` | `WEBWRIGHT_API_URL` |
 | Ollama | `ollama` | `OLLAMA_API_KEY`は任意 | `OLLAMA_API_URL` |

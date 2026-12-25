@@ -23,38 +23,53 @@ use crate::engine::tests::{event_channel, told, transcript};
 /// prompt and at the end.
 fn replay(dialect: &'static dyn Dialect, name: &str) -> Vec<String> {
 	let (events, mut receiver) = event_channel();
-	let mut turns = Turns::new(dialect, events.clone());
-	turns.session = Some("s1".to_string());
+	let mut state = ConversationState::new(dialect, events.clone());
+	state.session = Some("s1".to_string());
 	let mut prompt = Value::Null;
-	let silence = |turns: &mut Turns| {
-		if let Some((_, heard)) = turns.awaited_silence() {
-			turns.silent_since(heard);
+	let silence = |state: &mut ConversationState| {
+		if let Some((_, heard)) = state.awaited_silence() {
+			state.silent_since(heard);
 		}
 	};
 	for (sent, message) in transcript(name) {
 		if sent {
 			if message["method"] == "session/prompt" {
 				prompt = message["id"].clone();
-				silence(&mut turns);
-				turns.open_prompt();
+				silence(&mut state);
+				state.open_prompt();
 			}
 		} else if message["method"] == "session/update" {
 			let notification: SessionNotification = serde_json::from_value(message["params"].clone()).unwrap();
-			turns.update(notification.update);
+			state.update(notification.update);
 		} else if message["method"] == "elicitation/create" {
 			let request: CreateElicitationRequest = serde_json::from_value(message["params"].clone()).unwrap();
 			assert!(ask_form(&request, &events).is_some());
 		} else if message["result"]["configOptions"].is_array() {
-			turns.learn_options(serde_json::from_value(message["result"]["configOptions"].clone()).unwrap());
+			state.learn_options(serde_json::from_value(message["result"]["configOptions"].clone()).unwrap());
 		} else if !prompt.is_null() && message["id"] == prompt {
-			turns.answered(match message.get("error") {
+			state.answered(match message.get("error") {
 				Some(error) => Err(serde_json::from_value(error.clone()).unwrap()),
 				None => Ok(message["result"].clone()),
 			});
 		}
 	}
-	silence(&mut turns);
+	silence(&mut state);
 	told(&mut receiver)
+}
+
+fn new_conversation(instructions: &str) -> Launch {
+	Launch {
+		cwd: "/work".into(),
+		instructions: instructions.to_string(),
+		tools: crate::engine::tools::PipeCommand {
+			command: String::new(),
+			args: Vec::new(),
+			env: Vec::new(),
+		},
+		conversation_id: None,
+		model: None,
+		effort: None,
+	}
 }
 
 /// The lines about steps, without the ones in between that only repeat.
@@ -202,14 +217,16 @@ fn a_failure_told_as_an_answer_is_one() {
 		"ended ours Failed(Failure { kind: SignIn, words: \"API key not valid. Please pass a valid API key.\" }) 35"
 	);
 
-	let failure = |text: &str| Antigravity.told_failure(text).unwrap();
+	let failure = |text: &str| Antigravity.failure_in_text(text).unwrap();
 	let overloaded = failure(
 		"\n⚠ agent executor error: generating and executing: Error 503, Message: The model is overloaded., Status: UNAVAILABLE, Details: []\n",
 	);
 	assert_eq!(overloaded.kind, FailureKind::Failed);
 	assert_eq!(overloaded.words, "The model is overloaded.");
 	assert_eq!(failure("\n⚠ agent executor error: no reason\n").words, "no reason");
-	assert!(Antigravity.told_failure("It said: ⚠ agent executor error: x").is_none());
+	assert!(Antigravity
+		.failure_in_text("It said: ⚠ agent executor error: x")
+		.is_none());
 }
 
 #[test]
@@ -222,11 +239,11 @@ fn the_words_of_a_failure_are_text_when_the_model_goes_on_or_is_stopped() {
 		.unwrap()
 	};
 	let (events, mut receiver) = event_channel();
-	let mut turns = Turns::new(&Antigravity, events);
-	turns.open_prompt();
-	turns.update(chunk("step-1", words));
-	turns.update(chunk("step-2", "That is how it looks."));
-	turns.answered(Ok(json!({ "stopReason": "end_turn" })));
+	let mut state = ConversationState::new(&Antigravity, events);
+	state.open_prompt();
+	state.update(chunk("step-1", words));
+	state.update(chunk("step-2", "That is how it looks."));
+	state.answered(Ok(json!({ "stopReason": "end_turn" })));
 	assert_eq!(
 		told(&mut receiver),
 		[
@@ -237,9 +254,9 @@ fn the_words_of_a_failure_are_text_when_the_model_goes_on_or_is_stopped() {
 		]
 	);
 
-	turns.open_prompt();
-	turns.update(chunk("step-3", words));
-	turns.answered(Ok(json!({ "stopReason": "cancelled" })));
+	state.open_prompt();
+	state.update(chunk("step-3", words));
+	state.answered(Ok(json!({ "stopReason": "cancelled" })));
 	assert_eq!(
 		told(&mut receiver),
 		[words, "background false false", "ended ours Stopped 0"]
@@ -255,18 +272,7 @@ fn codex_forgets_only_a_key_that_came_from_us() {
 	for key in KEYS {
 		std::env::remove_var(key);
 	}
-	let launch = Launch {
-		cwd: "/work".into(),
-		instructions: String::new(),
-		tools: crate::engine::tools::Endpoint {
-			command: String::new(),
-			args: Vec::new(),
-			env: Vec::new(),
-		},
-		conversation: None,
-		model: None,
-		effort: None,
-	};
+	let launch = new_conversation("");
 	assert!(matches!(Codex.sign_in(), SignIn::Stored));
 
 	std::env::set_var("OPENAI_API_KEY", "dummy");
@@ -279,6 +285,43 @@ fn codex_forgets_only_a_key_that_came_from_us() {
 	};
 	std::fs::remove_file(mark).unwrap();
 	assert!(matches!(Codex.sign_in(), SignIn::Stored));
+}
+
+#[test]
+#[serial_test::serial]
+fn opencode_starts_without_npms_security_check() {
+	let _data = crate::directories::test_support::SharedDataDir::new();
+	let mut command = Command::new("opencode");
+	let _instructions = OpenCode.prepare(&mut command, &new_conversation("Be kind.")).unwrap();
+	assert!(command
+		.as_std()
+		.get_envs()
+		.any(|(name, value)| name == "npm_config_audit" && value == Some("false".as_ref())));
+}
+
+#[test]
+#[cfg(unix)]
+fn what_pi_says_about_itself_is_not_shown() {
+	let greeting = "pi v1.11.0\n\nContext\n/work/AGENTS.md\n";
+	let chunk = |text: &str| -> SessionUpdate {
+		serde_json::from_value(json!({
+			"sessionUpdate": "agent_message_chunk", "content": { "type": "text", "text": text }
+		}))
+		.unwrap()
+	};
+	let startup_text = |meta: Value| super::pi::Pi.startup_text(&serde_json::from_value(meta).unwrap());
+	assert_eq!(startup_text(json!({ "piAcp": { "startupInfo": null } })), None);
+	assert_eq!(startup_text(json!({})), None);
+
+	let (events, mut receiver) = event_channel();
+	let mut state = ConversationState::new(&super::pi::Pi, events);
+	state.startup_text = startup_text(json!({ "piAcp": { "startupInfo": greeting } }));
+	state.open_prompt();
+	state.update(chunk(greeting));
+	state.update(chunk("Hello."));
+	// Asked to repeat it, the model may.
+	state.update(chunk(greeting));
+	assert_eq!(told(&mut receiver), [format!("Hello.{greeting}")]);
 }
 
 #[test]
@@ -333,13 +376,18 @@ fn a_stopped_turn_is_no_failure_and_the_next_one_works() {
 #[test]
 fn a_command_opencode_stopped_did_not_succeed() {
 	let told = replay(&OpenCode, "opencode-interrupt");
-	assert!(steps(&told).last().unwrap().starts_with("Failed bash"), "{told:?}");
+	let steps = steps(&told);
+	let last = steps.last().unwrap();
+	assert!(last.starts_with("Failed bash"), "{told:?}");
+	assert!(last.contains("User aborted the command"), "{told:?}");
+	assert!(!last.contains("Exit code"), "OpenCode gives none: {told:?}");
 }
 
 #[test]
 fn a_command_that_outlives_its_turn_is_background_work() {
 	let told = replay(&Codex, "codex-bg");
 	let ended = told.iter().position(|line| line.starts_with("ended ours")).unwrap();
+	assert!(told[ended - 2].starts_with("OutlivesTurn shell"), "{told:?}");
 	assert_eq!(told[ended - 1], "background true false", "{told:?}");
 	// Its end belongs to no turn, so it is no step any more.
 	assert_eq!(told[ended + 1..], ["background false false"], "{told:?}");
@@ -349,6 +397,7 @@ fn a_command_that_outlives_its_turn_is_background_work() {
 fn what_follows_a_server_that_ended_is_a_turn_of_its_own() {
 	let told = replay(&Antigravity, "antigravity-daemon");
 	let ended = told.iter().position(|line| line.starts_with("ended ours")).unwrap();
+	assert!(told[ended - 2].starts_with("OutlivesTurn shell"), "{told:?}");
 	assert_eq!(told[ended - 1], "background true false", "{told:?}");
 	assert_eq!(
 		told[ended + 1..],
@@ -369,7 +418,7 @@ fn what_follows_a_server_that_ended_is_a_turn_of_its_own() {
 #[test]
 fn a_turn_nobody_marks_ends_with_a_silence_without_open_steps() {
 	let (events, mut receiver) = event_channel();
-	let mut turns = Turns::new(&Antigravity, events);
+	let mut state = ConversationState::new(&Antigravity, events);
 	let command = |update: &str, id: &str, status: &str, daemon: bool| -> SessionUpdate {
 		serde_json::from_value(json!({
 			"sessionUpdate": update, "toolCallId": id, "name": "run_command", "title": "make", "status": status,
@@ -377,31 +426,31 @@ fn a_turn_nobody_marks_ends_with_a_silence_without_open_steps() {
 		}))
 		.unwrap()
 	};
-	let mut silence = |turns: &mut Turns| {
-		let (_, heard) = turns.awaited_silence().unwrap();
-		turns.silent_since(heard);
+	let mut silence = |state: &mut ConversationState| {
+		let (_, heard) = state.awaited_silence().unwrap();
+		state.silent_since(heard);
 		told(&mut receiver).last().unwrap().clone()
 	};
-	turns.update(command("tool_call", "c1", "in_progress", false));
-	let (_, early) = turns.awaited_silence().unwrap();
-	assert!(silence(&mut turns).starts_with("Running shell"));
-	turns.update(command("tool_call_update", "c1", "completed", false));
-	turns.update(command("tool_call", "c2", "in_progress", true));
+	state.update(command("tool_call", "c1", "in_progress", false));
+	let (_, early) = state.awaited_silence().unwrap();
+	assert!(silence(&mut state).starts_with("Running shell"));
+	state.update(command("tool_call_update", "c1", "completed", false));
+	state.update(command("tool_call", "c2", "in_progress", true));
 	// Something came since.
-	turns.silent_since(early);
-	assert!(turns.own_turn);
+	state.silent_since(early);
+	assert!(state.own_turn);
 	// A server may run for good, so nothing waits for it.
-	assert_eq!(silence(&mut turns), "ended its own Done 0");
-	assert!(turns.awaited_silence().is_none());
+	assert_eq!(silence(&mut state), "ended its own Done 0");
+	assert!(state.awaited_silence().is_none());
 }
 
 #[test]
 fn antigravity_names_our_tools_in_two_ways() {
 	let step = |name: &str, input: Value| {
 		let (events, mut receiver) = event_channel();
-		let mut turns = Turns::new(&Antigravity, events);
-		turns.open_prompt();
-		turns.update(
+		let mut state = ConversationState::new(&Antigravity, events);
+		state.open_prompt();
+		state.update(
 			serde_json::from_value(json!({
 				"sessionUpdate": "tool_call", "toolCallId": "c1", "name": name, "title": "Run it",
 				"status": "in_progress", "rawInput": input,
@@ -429,18 +478,7 @@ fn antigravity_names_our_tools_in_two_ways() {
 
 #[test]
 fn antigravity_gets_full_access_our_tools_and_our_instructions() {
-	let launch = Launch {
-		cwd: "/work".into(),
-		instructions: "Be kind.".to_string(),
-		tools: crate::engine::tools::Endpoint {
-			command: String::new(),
-			args: Vec::new(),
-			env: Vec::new(),
-		},
-		conversation: None,
-		model: None,
-		effort: None,
-	};
+	let launch = new_conversation("Be kind.");
 	let mut command = Command::new("agy");
 	Antigravity.prepare(&mut command, &launch).unwrap();
 	assert!(command
@@ -495,7 +533,7 @@ fn a_question_is_asked_as_the_program_wrote_it() {
 #[test]
 fn a_turn_without_a_prompt_is_the_programs_own() {
 	let (events, mut receiver) = event_channel();
-	let mut turns = Turns::new(&Codex, events);
+	let mut state = ConversationState::new(&Codex, events);
 	let status = |status: &str| -> SessionUpdate {
 		serde_json::from_value(json!({
 			"sessionUpdate": "session_info_update",
@@ -503,14 +541,14 @@ fn a_turn_without_a_prompt_is_the_programs_own() {
 		}))
 		.unwrap()
 	};
-	turns.update(status("active"));
-	turns.update(
+	state.update(status("active"));
+	state.update(
 		serde_json::from_value(json!({
 			"sessionUpdate": "agent_message_chunk", "messageId": "m1", "content": { "type": "text", "text": "Blue then." }
 		}))
 		.unwrap(),
 	);
-	turns.update(status("idle"));
+	state.update(status("idle"));
 	assert_eq!(
 		told(&mut receiver),
 		[
@@ -523,20 +561,63 @@ fn a_turn_without_a_prompt_is_the_programs_own() {
 }
 
 #[test]
+fn what_comes_outside_of_a_turn_opens_none() {
+	let chunk = |kind: &str| -> SessionUpdate {
+		serde_json::from_value(json!({
+			"sessionUpdate": kind, "messageId": "m1", "content": { "type": "text", "text": "Late." }
+		}))
+		.unwrap()
+	};
+	// These have no way to say that such a turn is over.
+	for dialect in [&OpenCode as &dyn Dialect, &Codex] {
+		let (events, mut receiver) = event_channel();
+		let mut state = ConversationState::new(dialect, events);
+		state.update(chunk("agent_message_chunk"));
+		state.update(chunk("agent_thought_chunk"));
+		assert!(told(&mut receiver).is_empty());
+	}
+}
+
+#[test]
+fn an_mcp_call_that_was_never_closed_is_no_background_work() {
+	let (events, mut receiver) = event_channel();
+	let mut state = ConversationState::new(&OpenCode, events);
+	state.open_prompt();
+	state.update(
+		serde_json::from_value(json!({
+			"sessionUpdate": "tool_call", "toolCallId": "c1", "title": "octo_account", "status": "in_progress"
+		}))
+		.unwrap(),
+	);
+	state.answered(Ok(json!({ "stopReason": "end_turn" })));
+	assert!(state.calls.is_empty());
+	assert_eq!(
+		told(&mut receiver)[1..],
+		["background false false", "ended ours Done 0"]
+	);
+}
+
+#[test]
 fn thought_is_not_counted_twice() {
 	let (events, _receiver) = event_channel();
 	let usage = json!({ "inputTokens": 10, "cachedReadTokens": 5, "outputTokens": 42, "thoughtTokens": 7 });
-	assert_eq!(Turns::new(&Codex, events.clone()).tokens(&usage).output, 35);
-	assert_eq!(Turns::new(&OpenCode, events.clone()).tokens(&usage).output, 42);
+	assert_eq!(ConversationState::new(&Codex, events.clone()).tokens(&usage).output, 35);
+	assert_eq!(
+		ConversationState::new(&OpenCode, events.clone()).tokens(&usage).output,
+		42
+	);
 	// Pi reports none, and a turn stopped early has `null`.
-	assert_eq!(Turns::new(&Codex, events).tokens(&Value::Null), Tokens::default());
+	assert_eq!(
+		ConversationState::new(&Codex, events).tokens(&Value::Null),
+		Tokens::default()
+	);
 }
 
 #[test]
 fn only_offered_settings_are_taken() {
 	let (events, mut receiver) = event_channel();
-	let mut turns = Turns::new(&Codex, events);
-	turns.learn_options(
+	let mut state = ConversationState::new(&Codex, events);
+	state.learn_options(
 		serde_json::from_value(json!([
 			{ "id": "model", "name": "Model", "type": "select", "currentValue": "a",
 			  "options": [{ "value": "a", "name": "A" }, { "value": "b", "name": "B" }] },
@@ -546,15 +627,15 @@ fn only_offered_settings_are_taken() {
 		.unwrap(),
 	);
 	assert_eq!(told(&mut receiver), ["model a"]);
-	assert!(turns.check_option(MODEL_OPTION, "b").is_ok());
-	assert_eq!(turns.check_option(MODEL_OPTION, "c").unwrap_err(), "has no model 'c'");
+	assert!(state.check_option(MODEL_OPTION, "b").is_ok());
+	assert_eq!(state.check_option(MODEL_OPTION, "c").unwrap_err(), "has no model 'c'");
 	assert_eq!(
-		turns.check_option("reasoning_effort", "max").unwrap_err(),
+		state.check_option("reasoning_effort", "max").unwrap_err(),
 		"has no effort 'max' for this model. It offers: low"
 	);
 
 	// The next model has no efforts, so the setting is gone from the list.
-	turns.learn_options(
+	state.learn_options(
 		serde_json::from_value(json!([
 			{ "id": "model", "name": "Model", "type": "select", "currentValue": "b",
 			  "options": [{ "value": "a", "name": "A" }, { "value": "b", "name": "B" }] },
@@ -563,7 +644,7 @@ fn only_offered_settings_are_taken() {
 	);
 	assert_eq!(told(&mut receiver), ["model b"]);
 	assert_eq!(
-		turns.check_option("reasoning_effort", "low").unwrap_err(),
+		state.check_option("reasoning_effort", "low").unwrap_err(),
 		"offers no choice of effort for this model"
 	);
 }

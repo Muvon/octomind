@@ -1,6 +1,6 @@
 # Deinem Team einen wiederverwendbaren Release-Review-Agenten geben
 
-Verpacke einen Release-Review-Agenten als Tap für dein ganzes Team, damit jedes Review dieselbe Checkliste samt Rollout und Rollback abarbeitet.
+Verpacke einen Release-Review-Agenten als Tap (ein Ordner oder Git-Repository mit Agenten) für dein ganzes Team, damit jedes Review dieselbe Checkliste samt Rollout und Rollback abarbeitet.
 
 ## Das Problem
 
@@ -60,10 +60,11 @@ octomind tap init "$TAP_OWNER/release-kit" --agent release-reviewer
 
 ### 2. Finden, wo der Agent hingehört
 
-Der Starter-Agent ist `agents/release-reviewer/default.toml` im Tap. Das Verzeichnis `release-reviewer` ist der Namensraum des Agenten, die Datei
-`default.toml` sein Basis-Agent, das Tag ist also `release-reviewer`. Release-Review-Skills kommen unter `agents/release-reviewer/skills/`.
-Fähigkeiten, Abhängigkeits-Installer, Workflows und Agent-Plugins haben eigene Verzeichnisse auf oberster Ebene. Dieser Agent braucht nur sein
-Manifest, weil du die Release-Notiz im Gespräch lieferst.
+Der Starter-Agent ist `agents/release-reviewer/default.toml` im Tap. Das Verzeichnis `release-reviewer` ist der Namensraum des
+Agenten (der Name, den seine Skills und Varianten teilen). Die Datei `default.toml` ist sein Basis-Agent, das Tag, das du
+startest, ist also `release-reviewer`. Release-Review-Skills kommen unter `agents/release-reviewer/skills/`. Fähigkeiten,
+Abhängigkeits-Installer, Workflows und Agent-Plugins haben eigene Verzeichnisse auf oberster Ebene. Dieser Agent braucht nur
+sein Manifest, weil du die Release-Notiz im Gespräch lieferst.
 
 Sieh dir den erzeugten Starter an, bevor du ihn ersetzt:
 
@@ -76,8 +77,8 @@ cat octomind-release-kit/agents/release-reviewer/default.toml
 Ersetze `octomind-release-kit/agents/release-reviewer/default.toml` durch dieses vollständige Manifest. Speichere es, bevor du den Agenten das erste
 Mal ausführst, damit die erste Cache-Kopie deine Anweisungen enthält.
 
-Titel- und Beschreibungs-Header beschreiben den Agenten für die Entdeckung. Das Namensraum-Verzeichnis liefert das Laufzeit-Tag, das Octomind in das
-`name` der ersten Rolle einsetzt. Halte den ausdrücklichen Namen passend zum Pfad.
+Die Kommentarzeilen `Title` und `Description` beschreiben den Agenten, wenn jemand nach einem sucht. Octomind setzt das `name`
+der ersten Rolle auf das Tag aus dem Verzeichnis, halte den Namen, den du schreibst, also passend zum Pfad.
 
 `TEAM_PRODUCT` ist eine nicht geheime Eingabe. Die Ersetzung setzt ihren Wert direkt in den Prompt; nutze das Feld nicht für Zugangsdaten. Lasse ein
 Modellprofil weg, damit jeder Installierende sein Modell selbst wählt.
@@ -113,7 +114,8 @@ allowed_tools = []
 Nutze für den ersten Lauf den Beispielwert. Jedes Teammitglied kann einen anderen exportieren, ohne den Tap zu ändern. Dieselbe Eingabe erscheint in
 der Willkommensmeldung und gibt dir vor dem ersten Senden eine sichtbare Ersetzungsprüfung.
 
-Fehlt die Variable, kann die Manifest-Auflösung fragen und einen Fallback in der `.env` des aktuellen Verzeichnisses speichern. Vorheriges
+Ist die Variable nicht gesetzt, kann Octomind dich nach einem Wert fragen und ihn in der `.env` des aktuellen Verzeichnisses
+speichern. Vorheriges
 Exportieren vermeidet Eingabeabfragen auch bei gepipten Läufen. Nutze einfachen Text ohne TOML-Begrenzungszeichen.
 
 ```bash
@@ -196,7 +198,7 @@ Willkommensmeldung. Vergleiche dieselbe Eingabe auf dem zweiten Rechner, um das 
 ## Skill oder Variante
 
 Ein Agent deckt ein ganzes Arbeitsgebiet ab und macht die Arbeit selbst. Ein Spezialgebiet darin (ein Verfahren, ein Format, eine Rechtsordnung,
-eine Plattform) ist ein Skill im Namensraum des Agenten. Das ist der Standard, und so ist der Community-Tap aufgebaut: 34 Basis-Agenten, Hunderte
+eine Plattform) ist ein Skill im Namensraum des Agenten. Das ist der Standard, und so ist der Community-Tap aufgebaut: 36 Basis-Agenten, Hunderte
 Skills im eigenen Namensraum, keine Varianten.
 
 Eine Variante (`<namespace>:<variant>`) ist die Ausnahme. Sie ist für einen privaten Tap und nur, wenn ein Skill die Aufgabe nicht schafft.

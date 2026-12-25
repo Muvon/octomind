@@ -39,7 +39,7 @@ stderr (each step's response + per-step stats + totals)
 ## 워크플로 설정
 
 체크아웃에 `dev.toml`로 저장합니다. 컨텍스트 블록은 `AGENTS.md`를 읽으며, 필요하면 프로젝트 지침 파일 경로로 바꾸십시오.
-역할 태그는 설정한 tap에서 해석하며 `muvon/tap`이 내장 대체입니다(처음 사용 시 클론, 이후 해석 때 업데이트 시도). 설치한
+역할 태그는 설정한 tap에서 해석하며 `muvon/tap`이 내장 대체입니다(처음 사용 시 클론하고 이후에는 백그라운드에서 새로 고침). 설치한
 태그나 명시적으로 정의한 로컬 `[[roles]]`로 바꿀 수 있습니다. execute 단계는 Anthropic 모델 재정의를 보여 주며
 `ANTHROPIC_API_KEY`와 그 모델 접근이 필요합니다. 해석 역할의 모델을 쓰려면 `model` 줄을 빼십시오.
 
@@ -218,18 +218,18 @@ printf 'Fix the login bug: valid credentials return 401.\n' | octomind workflow 
 
 ## 모델 용도와 재정의
 
-Octomind에는 모델 용도가 **main**과 **compression** 두 가지입니다. 워크플로 단계는 일반 `octomind run` 하위 프로세스라서,
-단계의 선택적 `model`은 그 하위 프로세스의 main 용도 모델만 바꾸며 세 번째 용도를 만들지 않습니다. 제공되는 기본값은
-`octomind login`을 통한 OctoHub이며 두 용도 모두 `octohub:auto`입니다. 위 워크플로는 대신 구체적 main 용도 재정의를
-의도적으로 보여 줍니다.
+Octomind는 모델 두 개를 사용합니다. 작업을 하는 **main**과 대화를 줄이는 **compression**입니다. 워크플로 단계는 일반
+`octomind run` 하위 프로세스이므로, 단계의 선택적 `model`은 그 하위 프로세스의 main 모델만 바꾸고 compression 모델은
+바꾸지 않습니다. 기본값은 둘 다 `octohub:auto`이며 `octomind login` 후 Octomind 허브가 제공합니다. 위 워크플로는 한
+단계에서 main 모델을 재정의해 방법을 보여 줍니다.
 
-워크플로 단계의 main 용도 모델 이름은 다음 우선순위(높은 것 우선)로 고릅니다.
+Octomind는 워크플로 단계의 main 모델을 다음 순서(높은 것 우선)로 고릅니다.
 
-1. **단계별 `model = "provider:model"`** — 위에서 본 가장 단순하고 직접적인 수단. 이름만 재정의하고 해석한 매개변수는 모두
-   보존합니다.
+1. **단계별 `model = "provider:model"`** — 위에서 본 방법. 모델 이름만 재정의하고 해석한 다른 매개변수는 모두
+   유지합니다.
 2. 단계의 역할/tap 에이전트 정의가 선언한 모델(일반 `[[roles]]` 항목이나 tap 에이전트 매니페스트 역할).
-3. 에이전트 태그를 키로 한 스칼라 `[taps]` 모델 이름 매핑.
-4. 필수 `[model]` 기준.
+3. 에이전트 태그를 모델 이름에 대응시키는 `[taps]` 항목.
+4. 설정에 반드시 있어야 하는 `[model]` 섹션.
 
 ## 함께 보기
 

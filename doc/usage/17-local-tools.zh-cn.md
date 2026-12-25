@@ -51,7 +51,7 @@ printf '%s' '{"message":"hello","uppercase":true}' | \
 | 方面 | 规则 |
 |---|---|
 | **路径** | `<workdir>/.agents/tools/<tool-name>`（无扩展名） |
-| **工具名** | 文件名。须匹配 `[A-Za-z0-9_-]+`。以 `-` 或 `.` 开头的名称以及含其他非法字符（如 `.` 扩展名）的也会跳过。 |
+| **工具名** | 文件名。须匹配 `[A-Za-z0-9_-]+`。文件名以 `-` 开头或含其他字符（如扩展名里的 `.`）时，Octomind 会跳过该文件。 |
 | **可执行** | Unix 上须 `chmod +x`；不可执行文件被跳过（记调试日志）。非 Unix 平台（如 Windows）不检查可执行位——任何现存文件都视为可运行，能否运行由操作系统决定。 |
 | **Shebang** | 第 1 行可以是 `#!...` shebang。头解析时跳过。Unix 文本脚本用解释器 shebang；Windows 直接启动不提供 Bash/shebang 适配。 |
 | **头** | 开头的注释块。识别注释前缀 `#`、`//`、`--`。解析在遇到代码、注释开始后的第一个空行或 80 行后停止。 |
@@ -134,7 +134,7 @@ schema 告诉模型发送哪些值。本地执行器在启动脚本前不校验�
 | **env `OCTOMIND_WORKDIR`** | 会话工作目录（也是 `cwd`）。 |
 | **stdout** | 给模型看的结果内容。 |
 | **stderr** | 非空白 stderr 以 `[stderr]` 标记追加到结果——即使成功（退出 0）。stderr 只放你想让模型看到的内容；不要在那里泄漏进度闲话。 |
-| **退出码** | 非零 → 工具错误。消息为 `local tool '<name>' exited with status <code>`，其后（非空时）是 `[stderr]` 块，再是单独的 `[stdout]` 块。 |
+| **退出码** | 非零 → 工具错误。消息为 `local tool '<name>' exited with status <status>`，其后（非空时）是 `[stderr]` 块，再是单独的 `[stdout]` 块。 |
 
 按语言选合适的输入方式。Bash 脚本通常读环境变量；Python 脚本常解析 stdin JSON。每次调用都带 JSON 载荷和所提供的参数变量。子进程还继承父环境，因此避免全局导出 `OCTOMIND_PARAM_*`。不提供位置参数。
 
@@ -211,8 +211,8 @@ printf '%s' '{"text":"hello"}' | .agents/tools/capitalize
 ## 发现与生命周期
 
 - **何时**：每当 Octomind 重建可用函数列表时，以及路由/执行本地工具时再次进行。发现就是 `read_dir` 加头解析；没有缓存。
-- **何处**：**会话当前工作目录**。若工作目录工具在会话中途改变目录，下一回合的工具列表反映新位置。
-- **始终启用**：自动追加到每个角色的工具列表。无需添加 `[[mcp.servers]]` 条目，也没有 `allowed_tools` 过滤——本地工具按设计与角色无关（形状类似 `OCTOMIND_SKILLS`，但由文件是否存在而非环境变量驱动）。
+- **何处**：**会话当前工作目录**：即你启动 Octomind 的目录，或你的 ACP 或 WebSocket 客户端设置的目录。
+- **始终启用**：自动添加到每个角色的工具列表。无需添加 `[[mcp.servers]]` 条目，也没有 `allowed_tools` 过滤。例外：只读会话、用 `tap create` 创建的角色，以及没有 MCP 服务器的角色，不会得到本地工具。
 - **重名**：本地工具与角色某服务器的工具同名时，会话启动以 `Duplicate tool names` 失败并指出两个来源；请改脚本名。若名称与会话中添加的工具匹配，以添加的工具为准。你无法靠把脚本命名为 `shell` 意外劫持 `shell`。
 - **热重载**：编辑保存即可——执行时重新读脚本；下次函数列表重建时公布更新的 schema。无需重启会话。
 
@@ -224,10 +224,10 @@ printf '%s' '{"text":"hello"}' | .agents/tools/capitalize
 | 工具未出现在 `/mcp` 的服务器 `local` 下 | 头缺少 `@description` | 加上该行；调试日志显示 `parse … failed: missing @description` |
 | 工具未出现在 `/mcp` 的服务器 `local` 下 | 文件名含 `.`（如 `mytool.sh`）或以 `-`/`.` 开头 | 去掉扩展名和前导标点——`mytool` |
 | 输出含替换字符 | 二进制/非 UTF-8 stdout 有损解码 | 返回 UTF-8 文本；JSON 可选 |
-| 工具超时 | stdin 交付后输出等待超时 300 秒；本地工具不可配置 | 让脚本更快或拆成多次调用 |
+| 工具超时 | 发送输入并等待输出的 300 秒上限；本地工具不可配置 | 让脚本更快或拆成多次调用 |
 | 参数值看起来不对 | 脚本未校验就假定存在/类型 | 标记必填 schema 字段并在脚本中校验输入 |
 
-300 秒的计时只覆盖等待输出的阶段，不包括启动重试和写入 stdin。超时或取消时，直接子进程会在 drop 时被杀掉，但不保证清理它派生的整个进程树。请让脚本的运行时间保持有限；如果要接收大型 JSON 载荷，请从 stdin 读取。
+300 秒的计时覆盖写入 stdin 和等待输出，不包括启动重试。当调用结束、超时或被取消时，Octomind 会杀掉脚本及其启动的进程。请让脚本的运行时间保持有限；如果要接收大型 JSON 载荷，请从 stdin 读取。
 
 要查看发现时特定文件为何被跳过，用配置 `log_level = "debug"`、会话命令 `/loglevel debug` 或 tracing 配置提高日志级别。`--log-level` 属于 `octomind config` 并会持久化设置。
 
@@ -245,7 +245,7 @@ octomind config --log-level debug
 
 ## 安全说明
 
-本地工具是**磁盘上的任意代码**——按定义它们以与 octomind 相同的权限运行。意图是“项目作者写了这些脚本并提交到仓库”。像对待 `package.json` 的 `scripts:` 或 `Makefile` 一样对待 `.agents/tools/`：信任来源。
+本地工具是**磁盘上的任意代码**，以与 octomind 相同的权限运行。它们是给项目作者写好并提交到仓库的脚本用的。像对待 `package.json` 的 `scripts:` 或 `Makefile` 一样对待 `.agents/tools/`：信任来源。
 
 检出带本地工具的第三方项目时，先审计再让模型调用。发现只公布 schema；被选中的工具脚本随后以 Octomind 进程权限运行。
 

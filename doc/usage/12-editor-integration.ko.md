@@ -72,8 +72,8 @@ octomind acp assistant --model octohub:auto --sandbox
 만들거나 로드한 세션에 적용합니다. 프로젝트 디렉터리에서 프로세스를 시작하십시오. `session/new`도 세션 작업 디렉터리를
 제공합니다.
 
-편집기 플러그인 설정 형식은 이 저장소에 구현되어 있지 않습니다. 클라이언트의 외부 에이전트 설정에서 위의 실행 파일과 인수
-목록을 쓰십시오. 아래 프로토콜 예는 연결의 Octomind 쪽을 정의합니다.
+편집기 플러그인은 자체 설정 형식을 정합니다. 외부 에이전트 설정에서 위의 실행 파일과 인수 목록을 쓰십시오. 아래 프로토콜
+예는 Octomind가 기대하고 반환하는 것을 보여 줍니다.
 
 ## Neovim
 
@@ -234,26 +234,22 @@ ACP는 텍스트 블록, 내장 텍스트 리소스(@ 멘션 파일), 로컬 파
 
 ## 사용 가능한 슬래시 명령
 
-ACP 에이전트는 현재 세션 중 **명령 이름 26개**를 알립니다. 이름은 **앞의 `/` 없이** 보내며 클라이언트가 표시할 때
-붙입니다.
+ACP 에이전트는 세션 중 **명령 이름 30개**와 그 뒤에 연결된 플러그인의 명령을 알립니다. 이름은 **앞의 `/` 없이** 보내며
+클라이언트가 표시할 때 붙입니다.
 
-`help`, `role`, `model`, `done`, `info`, `clear`, `copy`, `context`, `list`, `session`, `run`, `workflow`, `mcp`,
-`plan`, `prompt`, `image`, `video`, `loglevel`, `report`, `skill`, `effort`, `schedule`, `agents`, `usage`, `login`,
-`exit`
+`help`, `role`, `model`, `done`, `info`, `clear`, `copy`, `context`, `list`, `new`, `rename`, `reply`, `run`,
+`workflow`, `mcp`, `plan`, `prompt`, `image`, `video`, `loglevel`, `report`, `skill`, `effort`, `schedule`, `status`,
+`share`, `analyze`, `usage`, `login`, `exit`
 
 참고:
 
-- 메뉴는 등록 명령 일부를 빼고 지원하지 않는 이름 두 개도 포함합니다. `/share`, `/analyze`, `/rename`, `/reply`,
-  `/status` 같은 명령은 ACP에서 알리지 않습니다. `/reply`는 입력하면 여전히 실행되지만 편집기 입력을 채우는 대신 인용을
-  JSON 텍스트로 반환합니다.
+- `/reply`는 편집기 입력란을 채우는 대신 인용을 JSON 텍스트로 반환합니다.
 - `/done`은 ACP에서 특별히 처리합니다. 대화를 압축하고 결과를 보고합니다. 뒤에 지침(`/done <instructions>`)을 넘기면
   에이전트는 먼저 압축해 압축 상태를 보낸 뒤 지침을 일반 프롬프트로 처리합니다.
-- 알리는 이름 둘, `session`과 `agents`는 공유 슬래시 명령 디스패처에 연결되어 있지 않아 호출하면 ACP가 미지원으로
-  보고합니다. 클라이언트 세션 관리는 ACP `session/new`/`session/load`를, 활동은 `/status agents`를 쓰십시오.
 - `/workflow`는 tap 워크플로를 이름으로 실행합니다. 인수 없는 `/workflow`는 나열하고, `/workflow <name>`은 실행 없이 정의를
   보여 주고, `/workflow <name> <input>`은 실행해 끝나면 출력과 비용을 반환합니다. 디스크의 워크플로 파일은 여전히
   `octomind workflow` CLI로 실행합니다.
-- `/effort`는 `low`, `medium`, `high`, `xhigh`, `max`를 받습니다(안내되는 입력 힌트는 앞의 셋만 표시).
+- `/effort`는 `none`, `low`, `medium`, `high`, `xhigh`, `max`를 받습니다.
 - 임의 슬래시 입력을 지원하는 편집기는 메뉴에 없는 등록 명령도 보낼 수 있습니다. 알 수 없는 슬래시 명령은 모델에 도달하지
   않고 미지원 명령 응답을 받습니다.
 
@@ -267,7 +263,7 @@ ACP 에이전트는 현재 세션 중 **명령 이름 26개**를 알립니다. �
 /done Review the next requirement.
 ```
 
-메뉴의 `/done` 설명은 자동 커밋을 언급하지만 핸들러는 대화를 압축합니다(세션에서 배우는 플러그인이 있으면 교훈 추출도
+`/done`은 대화를 압축합니다(세션에서 배우는 플러그인이 있으면 교훈 추출도
 시작). 변경을 커밋하지 않습니다. 뒤 지침이 있는 `/done`은 프롬프트 경로에서 특별합니다.
 
 ### 프로그램 명령 실행
@@ -288,7 +284,7 @@ ACP 에이전트는 현재 세션 중 **명령 이름 26개**를 알립니다. �
 세션이 실행되면 에이전트는 세션 알림의 `_meta["octomind.usage"]` 페이로드에 `session_tokens`, `session_cost`,
 `input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_write_tokens`, `reasoning_tokens`를 담은
 `SessionInfoUpdate` 알림을 냅니다. `_meta`를 통과시키는 클라이언트는 실시간 비용과 토큰 사용을 표시할 수 있습니다. 사용
-블록의 형태(값은 예시):
+블록의 형태(값은 예시이며 `model`과 `supervisor_accounting` 필드는 생략):
 
 ```json
 {"octomind.usage":{"session_tokens":1200,"session_cost":0.01,"input_tokens":1000,"output_tokens":200,"cache_read_tokens":0,"cache_write_tokens":0,"reasoning_tokens":0}}
@@ -311,7 +307,7 @@ octomind acp --help
 
 **응답 없음 / 멈춤:**
 
-- 기본 제공 `octohub:auto` 프로필은 `octomind login`을 실행하고, 직접 제공업체 모델은 그 자격 증명 변수가 편집기 프로세스에
+- 기본 모델 `octohub:auto`(Octomind 허브가 제공)는 `octomind login`을 실행하고, 직접 제공업체 모델은 그 자격 증명 변수가 편집기 프로세스에
   도달하는지 확인하십시오
 - 편집기가 셸 환경 변수를 상속해야 할 수 있습니다
 - 런타임 오류는 `~/.local/share/octomind/logs/acp-debug.log`를 확인하십시오

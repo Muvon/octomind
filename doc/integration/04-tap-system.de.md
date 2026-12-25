@@ -69,7 +69,7 @@ Nutze beim Veröffentlichen eine Tap-ID unter deinem eigenen GitHub-Konto. Die e
 
 ### Eingebauter Tap
 
-Der Standard-Tap `muvon/tap` ist immer als **Fallback mit niedrigster Priorität** vorhanden. Er wird beim ersten Einsatz automatisch
+Der Standard-Tap `muvon/tap` ist immer vorhanden und steht **hinter den Taps, die du hinzufügst**. Er wird beim ersten Einsatz automatisch
 geklont und lässt sich weder hinzufügen (`tap muvon/tap` wird abgelehnt) noch entfernen (`untap muvon/tap` wird abgelehnt).
 
 Der Abschnitt `[registry]` deiner Konfiguration nennt ihn und die bereitzustellende Revision:
@@ -90,6 +90,7 @@ Bei einer nicht gecachten Manifestsuche gilt:
 
 1. Vom Nutzer hinzugefügte Taps (in Reihenfolge des Hinzufügens)
 2. Eingebauter Standard-Tap (`muvon/tap`)
+3. Dein persönlicher Tap mit den Agenten, die du mit `tap(action="persist")` gespeichert hast
 
 Bietet mehr als ein Tap denselben Agentennamen, **hat der zuerst gelistete Vorrang**, und eine Logzeile auf Debug-Ebene wird ausgegeben
 (`'…' found in multiple taps — using first match`). Auch bei Skills hat der erste Vorrang. Fähigkeitsverweise ohne Präfix in Manifesten versuchen
@@ -144,8 +145,8 @@ fortgesetzt, und das Log sagt auf Info-Ebene `` `<tag>` is an alias of `<target>
 Agentenlisten lassen den Alias weg. Ein Link aus dem Verzeichnis hinaus ist kein Alias, und ein echtes Manifest gleichen Namens ist ein
 eigener Agent und wird nie umgeleitet. Eine Datei `agents/<name>.toml` direkt unter `agents/` ist ein Fehler, der den nötigen Pfad nennt,
 `agents/<name>/default.toml`. Eine Variante ist ein vollständiges eigenes Manifest; sie erbt nichts vom Basis-Agenten. Für die Entdeckung
-sind die Kopfkommentare `# Title:` und `# Description:` erforderlich und speisen das Agenten-Matching des Tools `tap` (sie sind der
-Embedding-Korpus). Die Shell-Autovervollständigung von `octomind run` nutzt sie **nicht**; sie leitet das Tag rein aus dem Dateinamen ab:
+sind die Kopfkommentare `# Title:` und `# Description:` erforderlich: Das Tool `tap` gleicht deine Aufgabe mit ihnen ab, um
+einen Agenten zu wählen. Die Shell-Autovervollständigung von `octomind run` nutzt sie **nicht**; sie leitet das Tag rein aus dem Dateinamen ab:
 
 ```toml
 # agents/developer/default.toml
@@ -180,7 +181,7 @@ Braucht die Rolle Tools zum Verwalten ihrer Konfiguration (`mcp` / `skill` / `ca
 
 Ein Agent deckt ein ganzes Arbeitsfeld ab und tut die Arbeit selbst. Eine Spezialität darin (ein Verfahren, ein Format, eine
 Rechtsordnung, eine Plattform) ist ein Skill im Namensraum des Agenten. Das ist der Standard, und so ist der Community-Tap `muvon/tap`
-gebaut: 34 Basis-Agenten, Hunderte Skills im Besitz von Namensräumen, keine Varianten.
+gebaut: 36 Basis-Agenten, Hunderte Skills im Besitz von Namensräumen, keine Varianten.
 
 Eine Variante (`<namespace>:<variant>`) ist die Ausnahme. Sie ist für einen privaten Tap und nur dann, wenn ein Skill die Aufgabe nicht erfüllen kann.
 Entscheide, indem du in dieser Reihenfolge fragst:
@@ -260,9 +261,9 @@ MCP-Initialisierung. CWD wird später beim Rendern der Prompts aufgelöst. Maski
 Verdoppeln der Klammern (`{{{{INPUT:KEY}}}}`).
 
 - **`{{INPUT:KEY}}`** — dauerhafter Wertespeicher. Wird **einmal** beim Nutzer erfragt, dann in `inputs.toml` im Datenverzeichnis
-  gespeichert und bei jedem späteren Lauf wiederverwendet. Nutze ihn für Zugangsdaten und IDs, die du nur einmal eingeben willst. (Im
-  nicht-interaktiven Auflösungsbereich scheitern fehlende Werte. Ein im Sitzungsprozess bedienter Tap-Lauf ist in diesem Bereich; ein
-  für sich gestarteter `octomind acp`-Prozess nicht. Fülle die Inputs vor unbeaufsichtigten Läufen.)
+  gespeichert und bei jedem späteren Lauf wiederverwendet. Nutze ihn für Zugangsdaten und IDs, die du nur einmal eingeben willst. Tap-Läufe,
+  `octomind acp` und `octomind server` können nicht nachfragen und scheitern deshalb an einem fehlenden Wert. Fülle die Inputs
+  vor unbeaufsichtigten Läufen aus.
 
 - **`{{ENV:KEY}}`** — Umgebungsvariable. Ist `KEY` gesetzt, auch als leere Zeichenkette, wird er direkt genutzt; sonst wird der Nutzer
   gefragt, der Wert an `./.env` im aktuellen Verzeichnis angehängt (beim nächsten Lauf automatisch geladen) und im laufenden Prozess
@@ -271,13 +272,13 @@ Verdoppeln der Klammern (`{{{{INPUT:KEY}}}}`).
 - **`{{CWD}}`** — das aktuelle Arbeitsverzeichnis zur Laufzeit (von der Prompt-Platzhalter-Schicht aufgelöst, z. B. in einem
   `system`-Prompt einer Rolle).
 
-Ruft ein Agent `tap(action="run", prompt=…)` auf, wählt die Laufzeit den Ziel-Agenten aus denen, die der Aufrufer erreichen darf:
+Ruft ein Agent `tap(action="run", prompt=…)` auf, wählt Octomind den Ziel-Agenten aus denen, die der Aufrufer erreichen darf:
 
 - Ein Basis-Agent mit der Fähigkeit `orchestration` erreicht ohne Header die Varianten des eigenen Namensraums.
 - Der Header `# Uses:` eines Basis-Agenten ergänzt Agenten: eine kommagetrennte Liste mit Einträgen `<namespace>`,
   `<namespace>:<variant>` oder `*` für jeden anderen Agenten, Varianten eingeschlossen. Ein Agent mit dem Header deklariert die Fähigkeit
   `orchestration`. Ein leerer Eintrag, der eigene Name oder ein nicht existierender Agent ist ein Fehler beim Laden.
-- Eine Variante hat keinen Header `# Uses:` (die Laufzeit liest keinen) und erreicht nur Kopien von sich selbst.
+- Eine Variante hat keinen Header `# Uses:` (Octomind liest keinen) und erreicht nur Kopien von sich selbst.
 - Ein Aufrufer, der kein Tap-Agent ist, etwa eine Rolle aus deiner lokalen Konfiguration, erreicht jeden installierten Agenten.
 
 ```toml
@@ -390,7 +391,7 @@ server_refs = ["runtime"]
 allowed_tools = ["runtime:*"]
 ```
 
-`[roles.mcp]` ist hier ein Anbieterfragment, das die Manifest-Erweiterung verbraucht, keine Rollendeklaration. Behalte in einem
+Hier ist `[roles.mcp]` ein Stück, das Octomind in das Agenten-Manifest einfügt; es deklariert keine Rolle. Behalte in einem
 Agenten-Manifest `[[roles]]` mit ausdrücklichem `name`. Die Aktivierung zur Laufzeit braucht konkrete `[[mcp.servers]]`-Verdrahtung oder
 zu installierende Abhängigkeiten; ein Fragment nur mit Verweisen ist für die statische Erweiterung.
 
@@ -528,7 +529,7 @@ ACP-Agenten und Tap-Läufe automatisierst; erwarte nicht, dass ihr stdin für di
 ### Aus einer Sitzung heraus — das Orchestrierungs-Tool `tap`
 
 In einer laufenden Sitzung kann das Modell mit dem Tool `tap` des eingebauten Servers `orchestration` eine Aufgabe an einen anderen Agenten
-übergeben. Die Laufzeit ordnet den Prompt einem Agenten zu. Das Modell kann auch einen per `role`, einem Agentennamen, nennen. Ein Agent kann
+übergeben. Octomind ordnet den Prompt einem Agenten zu. Das Modell kann auch einen per `role`, einem Agentennamen, nennen. Ein Agent kann
 so Kopien von sich starten (`role` auf den eigenen Namen oder kein `role`, wenn er keinen anderen erreicht), und `readonly: true` startet eine
 Nur-Lese-Kopie.
 
@@ -596,7 +597,7 @@ Nutzernachricht im nächsten Zug an. Das volle Schema steht unter [MCP-Tools —
 | Lokale Änderungen erscheinen nicht | Symlinks sind live, aber ein frischer Manifest-Cache hat Vorrang. Prüfe die gecachte Datei des Tags. |
 | Ein entfernter Tap-Agent löst trotzdem auf | Das Entfernen eines Taps löscht gecachte Manifeste nicht. |
 | Entdeckung scheitert an Metadaten | Füge nicht leere Kopfkommentare `# Title:` und `# Description:` vor der ersten TOML-Tabelle ein. |
-| Hintergrundlauf wartet vor der Initialisierung | Fülle INPUT- und ENV-Werte vorab interaktiv, bevor du ACP nutzt. |
+| Hintergrundlauf scheitert an einem fehlenden Wert | Fülle zuerst die INPUT- und ENV-Werte in einem interaktiven Lauf aus. |
 | Eine Fähigkeit ist nicht verfügbar | Prüfe die gewählte Anbieterdatei, den exakten Namen bzw. Präfix und die Domain-Schranke zur Laufzeit. |
 | Eine Modell-Überschreibung scheint ignoriert | Der ausdrückliche Modellname einer Rolle und die Laufzeit-Überschreibung haben Vorrang vor `[taps]`. |
 
@@ -632,13 +633,13 @@ taps/
 ```
 
 GitHub-Taps werden von `github.com/<user>/octomind-<repo>` geklont (beachte das Präfix `octomind-` am Repo-Namen) und beim vollen Laden der
-Taps synchronisiert, höchstens alle 15 Minuten und sofort beim ersten Lauf einer neuen octomind-Version. Die Entdeckung im heißen Pfad nutzt
-schon lokale Tap-Daten ohne Sync. Lokale Taps sind Live-Symlinks, die Agentenauflösung nutzt aber den separaten Manifest-Cache unten. Der
+Taps synchronisiert, höchstens alle 15 Minuten und sofort beim ersten Lauf einer neuen octomind-Version. Das Auflisten und Vervollständigen von Agentennamen liest
+die lokale Kopie ohne Sync. Lokale Taps sind Live-Symlinks, die Agentenauflösung nutzt aber den separaten Manifest-Cache unten. Der
 Standard-Tap `muvon/tap` wird beim ersten Einsatz automatisch geklont.
 
 Der Klon eines GitHub-Taps ist ein Nur-Lese-Spiegel: jeder Sync setzt ihn auf den Standard-Branch upstream zurück (den eingebauten Tap: auf
 `[registry] ref`) und verwirft lokale Änderungen, Commits und neue Dateien. Scheitert ein Sync des eingebauten Taps, gibt Octomind eine
-Zeile auf stderr aus (`Could not update tap …; the previous checkout is still in use`) und versucht es beim nächsten Start erneut. Um Agenten
+Zeile auf stderr aus (`Could not update tap … The previous checkout is still in use.`) und versucht es beim nächsten Start erneut. Um Agenten
 anzupassen, nutze einen lokalen Tap oder pushe in das Repository des Taps.
 
 Der Sync läuft im Hintergrund. Ein Agentenname, den der Klon noch nicht hat, wartet auf den von diesem Lauf gestarteten Sync, bis zu
@@ -682,7 +683,7 @@ Gespeicherte `{{INPUT:KEY}}`-Antworten liegen neben dem Cache in `inputs.toml` i
 - [Parsen von Registry und Fähigkeiten](../../src/agent/registry.rs), [Input-Ersetzung](../../src/agent/inputs.rs),
   [Abhängigkeitsskripte](../../src/agent/deps.rs) und [tap-Tool](../../src/mcp/orchestration/tap.rs).
 
-- [MCP-Tools](../usage/07-mcp-tools.de.md) — Argumente der Tools tap, runtime und agent.
+- [MCP-Tools](../usage/07-mcp-tools.de.md) — Argumente der Tools `tap`, `mcp`, `skill` und `capability`.
 - [Skills](../usage/15-skills.de.md) — Regeln zum Verfassen und Aktivieren von Skills.
 - [Workflows](../usage/09-workflows.de.md) — Tap-Workflow-Dateien und Ausführung über die CLI.
 - [Konfigurationsreferenz](../reference/03-config-reference.de.md) — Rollen- und Modelleinstellungen.

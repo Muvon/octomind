@@ -12,7 +12,8 @@ deja huecos. Necesitas instrucciones de proyecto permanentes, una habilidad que 
 
 - [Instrucciones de proyecto `AGENTS.md`](../usage/03-configuration.es.md) cargadas al arrancar la sesión.
 - Una [habilidad propiedad de un espacio de nombres con reglas de activación por contenido](../usage/15-skills.es.md).
-- Un [tap local](../integration/04-tap-system.es.md) con la habilidad y su validador ejecutable.
+- Un [tap local](../integration/04-tap-system.es.md) (una carpeta de agentes y habilidades que Octomind carga) con la habilidad
+  y su validador, un script que comprueba el resultado.
 - [Inspección y conmutación con `/skill`](../reference/02-session-commands.es.md).
 - Un [servidor MCP](../usage/07-mcp-tools.es.md) configurado explícitamente para leer archivos y ejecutar comandos.
 
@@ -140,8 +141,9 @@ test -s project-tap/agents/conventions/skills/customer-domain/SKILL.md
 Guarda el script con el comando de abajo. Los validadores de habilidades reciben `assistant` como primer argumento y el texto
 final del asistente por stdin. Este validador consume ese texto y después comprueba el proyecto real.
 
-Su salida distinta de cero más stderr no vacío produce avisos de reparación. Si va bien, devuelve 0 y reinicia el contador
-de fallos de la habilidad. El `skill-validation.json` guardado permite observar qué comprobación corrió.
+Cuando sale con un código distinto de cero e imprime un error en stderr (o en stdout, si stderr está vacío), Octomind devuelve ese
+texto al agente para que lo arregle. La salida 0 reinicia el contador de fallos de la habilidad. `skill-validation.json` muestra
+qué comprobación corrió.
 
 ```bash
 cat > project-tap/agents/conventions/skills/customer-domain/validate <<'EOF'
@@ -199,8 +201,8 @@ timeout_seconds = 300
 tools = []
 ```
 
-Registra el directorio de la habilidad como tap local. `tutorial/conventions` es el registro local que creas aquí.
-El ejecutor de validadores busca actualmente en los taps; poner este mismo validador solo en `.agents/skills` no lo ejecutaría.
+Registra `project-tap` como tap local con el nombre `tutorial/conventions`. Octomind ejecuta hoy validadores solo para las
+habilidades de los taps. El mismo script bajo `.agents/skills` no se ejecutaría.
 
 ```bash
 octomind tap tutorial/conventions ./project-tap
@@ -210,8 +212,8 @@ octomind run conventions
 
 ### 6. Comprobar la activación automática y hacer la reparación
 
-Envía la petición como un solo mensaje. Tiene más de ocho caracteres que no son espacios y la palabra clave `customer`,
-así que puede pasar la filtro de intención y coincidir con la regla. El cuerpo de la habilidad activa se une al contexto del modelo.
+Envía la petición como un solo mensaje. La activación automática necesita al menos ocho caracteres que no sean espacios, y esta
+regla necesita la palabra `customer`. Cuando la habilidad se activa, sus instrucciones se añaden al contexto del modelo.
 
 Tras la respuesta, `/skill` debe mostrar `customer-domain` como activa. Busca la salida de la herramienta de la comprobación de convenciones
 y luego inspecciona el resultado guardado del validador en «Comprobar que funciona».
@@ -264,7 +266,8 @@ python3 -c 'import json; r=json.load(open("skill-validation.json")); print(r["ex
 ## Solución de problemas
 
 **La habilidad aparece listada pero nunca se activa.** Comprueba su directorio propietario, la regla y que el directorio y el nombre del frontmatter coincidan.
-Reinicia tras añadirla. Los acuses cortos como «ok» no pasan la filtro de intención de la activación automática.
+Reinicia tras añadirla. La activación automática se salta los mensajes con menos de ocho caracteres que no sean espacios,
+como «ok».
 
 **El validador nunca corre.** Deja `validate` dentro del tap registrado, activa `auto_validation` y haz el script
 ejecutable. `/loglevel debug` muestra errores de arranque y tiempos agotados; esos errores no generan por sí solos avisos de reparación.

@@ -1,6 +1,6 @@
 # Octomind AI 代理執行環境架構
 
-這是一份給貢獻者的指南，你可以用它追蹤一個請求在 Octomind 執行環境中的完整路徑：從 CLI 設定出發，經過工作階段、MCP 工具和監督機制。指南也標出了你在修改程式碼時必須維持的各個執行期邊界。
+這是一份給貢獻者的指南，你可以用它追蹤一個請求在 Octomind 執行環境中的完整路徑：從 CLI 設定出發，經過工作階段、MCP 工具和外掛。指南也標出了你在修改程式碼時必須維持的各個執行期邊界。
 
 ## 進入點與工作階段的設置
 
@@ -85,14 +85,14 @@ Octomind 發出模型請求的用途有兩種，由 `src/providers.rs` 中的 `M
 
 | 伺服器 | 提供的工具 |
 |--------|--------------|
-| `core` | code mode（`code` 和目錄搜尋）；啟用注意力或注意力治理功能時另有 `recall` |
+| `core` | code mode（`code` 和目錄搜尋）；啟用注意力或注意力治理功能時另有 `recall`；在委派的工作階段中另有 `context` |
 | `orchestration` | `tap`、`schedule`、`monitor` |
 | `runtime` | `mcp`、`skill`、`capability` 的管理 |
 | `local` | `<workdir>/.agents/tools/` 底下的專案可執行工具 |
 
 `initialize_servers_for_role_with_callback` 會啟動設定中的 stdio 和 HTTP 伺服器，並回報進度。接著 `tool_map::initialize_tool_map` 把每個可見的工具名稱對應到所屬伺服器的設定。一次工具呼叫會依序經過 `execute_tool_call` 和 `try_execute_tool_call`；內建工具的呼叫會進到 `route_builtin_tool`，外部工具的呼叫則經由 `mcp::server::execute_tool_call` 轉發出去。
 
-系統中有兩份工具清單。`get_available_functions` 回傳所有可以呼叫的工具，供路由和顯示使用。`get_model_functions` 回傳的則是實際送給模型的工具。當 `[mcp] code_mode` 開啟時（這是預設值），送給模型的是內建工具；如果工作階段有外部工具，還會加上 `code`。外部工具的名稱會整理成目錄，放在 `code` 的描述中。當這份索引超過 MCP 回應的 token 門檻（門檻值大於零時才適用），`src/mcp/code/mod.rs` 會改為只送出伺服器索引，並提供 `search_tools`；腳本也可以用 `help("server")` 查詢某個伺服器。腳本中的工具呼叫會回到 `execute_tool_call` 處理，所以每一次呼叫都會經過防護規則和 `tool.before` 檢查。
+系統中有兩份工具清單。`get_available_functions` 回傳所有可以呼叫的工具，供路由和顯示使用。`get_model_functions` 回傳的則是實際送給模型的工具。當 `[mcp] code_mode` 開啟時（這是預設值），送給模型的是內建工具；如果工作階段有外部工具，還會加上 `code`。外部工具的名稱會整理成目錄，放在 `code` 的描述中。當這份目錄超過 `mcp_response_tokens_threshold` 個 token（預設 20000，設為 `0` 表示不限制）時，`src/mcp/code/mod.rs` 會改為送出伺服器清單，並加入 `search_tools` 工具；腳本也可以用 `help("server")` 查詢某個伺服器。腳本中的工具呼叫會回到 `execute_tool_call` 處理，所以每一次呼叫都會經過防護規則和 `tool.before` 檢查。
 
 動態 MCP 伺服器會在執行期更新工具對應表。當工作階段脈絡處於啟用狀態時，它們的登錄表以工作階段為鍵，執行前的檢查也會拒絕呼叫屬於其他工作階段的動態工具。`<workdir>/.agents/tools/` 底下的專案本機可執行工具使用名為 `local` 的虛擬伺服器，並會依照目前的工作目錄重新驗證。
 
@@ -118,7 +118,7 @@ Unix 的 IPC socket 位於 `$XDG_RUNTIME_DIR/octomind`，或是系統暫存目�
 
 每個回合會先處理斜線指令，再針對使用者輸入執行技能啟用，之後提示詞才會進入防護規則、pipe、工作流程和各個層。下列位置都必須保留 `run_activation`：兩個 CLI 迴圈、ACP 的 `prompt`、WebSocket 的 `handle_user_message`，以及 `add_inbox_batch` 中處理 inbox 使用者回合的部分。行內的 tap capability 也會啟用技能。要追蹤模型請求，請從 `src/session/chat/session/api_executor.rs` 開始看；要追蹤回應處理、工具迴圈和 `run_validators`，請從 `src/session/chat/response.rs` 開始看。
 
-符合條件的工具呼叫如果執行時間超過 `mcp.async_yield_seconds`，就可能轉為背景工作繼續執行。讓出控制權、交接、「執行中」回覆和 `wait` 的邏輯都在 `src/session/chat/response/async_calls.rs`。結果會儲存在 `src/session/background_jobs.rs`，再透過 `src/session/chat/response/tool_execution.rs` 中的 `add_late_tool_results` 併回對話紀錄。`src/providers.rs` 中的 `project_async_results` 會依供應商是否原生支援非同步，把結果整理成對應的格式。
+符合條件的工具呼叫如果執行時間超過 `mcp.async_yield_seconds`，就可能轉為背景工作繼續執行（預設值 `0` 表示關閉此功能）。讓出控制權、交接、「執行中」回覆和 `wait` 的邏輯都在 `src/session/chat/response/async_calls.rs`。結果會儲存在 `src/session/background_jobs.rs`，再透過 `src/session/chat/response/tool_execution.rs` 中的 `add_late_tool_results` 併回對話紀錄。`src/providers.rs` 中的 `project_async_results` 會依供應商是否原生支援非同步，把結果整理成對應的格式。
 
 ### 輸出介面
 
@@ -134,9 +134,9 @@ ACP 會把同樣的內部事件轉換成 ACP 的 `session/update` 通知和擴�
 
 每個工作階段都有一份只能附加寫入、以 zstd 壓縮的 JSONL 紀錄檔，其路徑由 `src/session/logger.rs` 決定。`src/session/persistence.rs` 會重播紀錄中的摘要、訊息、指令紀錄、壓縮點與還原點，以及保留下來的知識。plan 和 schedule 模組則另外從同一份紀錄還原它們的快照。
 
-負責協調壓縮的是 `src/session/chat/conversation_compression/` 中的 `check_and_compress_conversation`。自動壓縮會遵守自適應觸發線和冷卻時間；`/done` 使用同一套引擎，觸發類型是 `CompressionTrigger::Done`。摺疊成功後，系統會寫入一個 `COMPRESSION_POINT`、儲存壓縮後的狀態、保留數量有上限的關鍵知識，並且通常會保存一份無損封存，用來保留目前摘要中省略的細節。在 `conversation_compression/apply.rs` 中，如果封存驗證失敗，選用的 PACT 壓縮會中止；如果是儲存失敗，強制壓縮仍然可以繼續，只是該次壓縮週期無法精確回想原始內容。
+負責協調壓縮的是 `src/session/chat/conversation_compression/` 中的 `check_and_compress_conversation`。自動壓縮通常會等到內容脈絡超過 Octomind 自行調整的某個 token 水位（觸發線）才執行。一項計畫任務完成，或是你送出新訊息時提示詞快取已過期，都可能讓它提早啟動。冷卻時間可能讓壓縮延後，但不會拖到超過內容脈絡上限。`/done` 使用同一套引擎，觸發類型是 `CompressionTrigger::Done`。壓縮成功後，系統會寫入一個 `COMPRESSION_POINT`、儲存新的狀態、保留數量有限的關鍵知識，並且通常會保存一份無損封存，用來保留摘要省略的內容。PACT 是由 `compression.attention.enabled` 或 `compression.attention.governance.enabled` 啟用的壓縮模式（後者預設開啟）。在 `conversation_compression/apply.rs` 中，如果封存驗證失敗，選用的 PACT 壓縮會中止；強制的 PACT 壓縮在儲存失敗後仍可繼續，只是該次週期無法精確回想原始內容。
 
-在上面那個互動式的 `architecture-notes` 工作階段中，先完成任務並要求摺疊，然後離開：
+在上面那個互動式的 `architecture-notes` 工作階段中，先完成任務並壓縮對話，然後離開：
 
 ```text
 /done
@@ -155,7 +155,7 @@ octomind run --resume architecture-notes
 
 Octomind 保留了 `max_identical_rounds` 這個強制停止上限、防護規則、壓縮和計畫狀態（可用 `/plan` 查看）。不要根據某一個可觀測性資料去處的內容，推斷另一個去處的內容：
 
-- **費用記帳：** `src/session/accounting/` 追蹤外掛和背景摺疊代替工作階段花掉的費用，這些費用會顯示在 `/info`，以及費用紀錄的 `supervisor_accounting` 區段中。
+- **費用記帳：** `src/session/accounting/` 追蹤外掛和背景壓縮代替工作階段花掉的費用，這些費用會顯示在 `/info`，以及費用紀錄的 `supervisor_accounting` 區段中。
 - **持久化：** `src/session/mod.rs` 中的 `SessionInfo` 是會持久化的工作階段紀錄。只有在某項指標必須在重新啟動後仍然存在時，才把它加在這裡；加入時請使用 `#[serde(default)]`，並為續接工作階段補上測試。暫時性的狀態可以繼續以工作階段為鍵存放在記憶體中。
 - **遙測：** `src/telemetry.rs` 中的 `Event` 定義了匿名傳輸資料的結構描述（schema）。呼叫 `record_count` 時請使用固定的 `Count` 變體，不要使用來自使用者設定的字串。`SessionScope::Served` 的資料列在 `record_session` 中取用其任務本地（task-local）工作階段的計數；其餘的計數歸到 `Process` 資料列。新增傳輸欄位時，請同時檢查產生端，以及接收端 `../octomind-api/app/src/Telemetry/EventModel.php` 中的欄位允許清單。另外要逐一檢查 CLI 結束和切換工作階段、ACP 中斷連線、WebSocket 關閉、結束和伺服器關閉，以及工作流程遙測（`record_workflow`）。panic 掛鉤會把一筆錯誤資料寫入 `telemetry-crashes.jsonl`，其中包含 `error_kind = "panic"` 和只指向原始碼的 `location`，留待下次執行時送出；絕對不要在那裡記錄使用者的路徑。
 
@@ -243,6 +243,7 @@ src/
 
 - [從原始碼建置](01-building-from-source.zh-tw.md)
 - [MCP 伺服器開發](03-mcp-server-development.zh-tw.md)
+- [新增引擎](06-adding-an-engine.zh-tw.md)
 - [設定參考](../reference/03-config-reference.zh-tw.md)
 - [ACP 整合](../integration/02-acp-protocol.zh-tw.md)
 - [WebSocket 伺服器](../integration/01-websocket-server.zh-tw.md)

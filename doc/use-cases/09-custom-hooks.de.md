@@ -76,7 +76,7 @@ Your Script (any language, any logic)
 AI Agent Session (processes message with its configured role and tool grants)
 ```
 
-Alles zwischen HTTP-Anfrage und dem, was die KI sieht, steuerst du.
+Dein Skript entscheidet, was die KI von jeder Anfrage sieht.
 
 **Der Listener nimmt nur POST an.** GET, PUT oder andere Methoden liefern `405 Method Not Allowed`, und dein Skript läuft nie. Das Skript kann den
 Antwort-Body nicht setzen: stdout geht in die Sitzungs-Inbox. Braucht deine Ereignisquelle eine Challenge-Antwort, behandle sie in einem Adapter oder
@@ -374,7 +374,7 @@ printf '%s\n' 'Standby for adapter events.' | \
   --hook slack
 ```
 
-Ein KI-Agent, vier Ereignisquellen, jede mit eigenem Skript in eigener Sprache. Jeder Hook bindet einen eigenen Port (die `bind`-Adressen müssen
+Hier läuft ein Agent mit vier Ereignisquellen, jede von einem Skript in einer anderen Sprache bedient. Jeder Hook bindet einen eigenen Port (die `bind`-Adressen müssen
 eindeutig sein). Die Ereignisse gehen ins selbe Gespräch, mit seinen normalen Grenzen für Kontext und Komprimierung. Skripte können gleichzeitig
 laufen; verlasse dich nicht auf die HTTP-Ankunftsreihenfolge, um Seiteneffekte zu serialisieren.
 
@@ -514,8 +514,8 @@ timeout = 120
 ```
 
 Ersetze den früheren `deploy`-Eintrag; hänge kein Duplikat an. Der Timeout umfasst das Schreiben auf stdin und das Warten auf Ausgabe, nicht die
-Antwort der KI oder den vorherigen Upload des HTTP-Bodys. Bei Ablauf liefert der Listener `504` und beendet das direkte Kind; das Aufräumen vom Skript
-gestarteter Nachfahren ist nicht garantiert.
+Antwort der KI oder den vorherigen Upload des HTTP-Bodys. Bei Ablauf liefert der Listener `504` und beendet das Skript samt den Prozessen,
+die es gestartet hat.
 
 ## Häufige Fragen
 

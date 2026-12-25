@@ -1,6 +1,6 @@
 # 给团队一个可复用的发布审查智能体
 
-把发布审查智能体打包成全团队都能安装的 tap，让每一次发布审查都跑同一份清单，其中包括上线和回滚的细节。
+把发布审查智能体打包成全团队都能安装的 tap（存放智能体的文件夹或 Git 仓库），让每一次发布审查都跑同一份清单，其中包括上线和回滚的细节。
 
 ## 问题
 
@@ -56,10 +56,10 @@ octomind tap init "$TAP_OWNER/release-kit" --agent release-reviewer
 
 ### 2. 确定智能体放在哪里
 
-起步智能体是 tap 内的 `agents/release-reviewer/default.toml`。目录 `release-reviewer` 是智能体的命名空间，
-文件 `default.toml` 是它的基础智能体，所以标签是 `release-reviewer`。发布审查相关的技能放在
-`agents/release-reviewer/skills/` 下。能力、依赖安装器、工作流和 Agent Plugin 各有自己的顶层目录。
-本智能体只需要清单，因为发布说明由你在对话中提供。
+起步智能体是 tap 内的 `agents/release-reviewer/default.toml`。目录 `release-reviewer` 是智能体的命名空间
+（它的技能和变体共用的名称）。文件 `default.toml` 是它的基础智能体，所以你运行的标签是 `release-reviewer`。
+发布审查相关的技能放在 `agents/release-reviewer/skills/` 下。能力、依赖安装器、工作流和 Agent Plugin 各有
+自己的顶层目录。本智能体只需要清单，因为发布说明由你在对话中提供。
 
 替换之前先查看生成的起步文件：
 
@@ -72,8 +72,8 @@ cat octomind-release-kit/agents/release-reviewer/default.toml
 用下面这份完整清单替换 `octomind-release-kit/agents/release-reviewer/default.toml`。首次运行智能体之前就保存，
 让最初的缓存副本包含你的指令。
 
-标题和描述头部供发现时描述智能体。命名空间目录提供运行时标签，Octomind 把它注入第一个角色的 `name`。
-显式名称要与路径保持一致。
+`Title` 和 `Description` 注释行在人们搜索智能体时描述它。Octomind 把第一个角色的 `name` 设为来自目录的标签，
+所以你写的名称要与路径保持一致。
 
 `TEAM_PRODUCT` 是非机密输入。替换会把它的值直接写进提示词，不要用这个字段放凭据。省略模型配置档，让每个安装者自选模型。
 
@@ -107,7 +107,7 @@ allowed_tools = []
 
 首次运行使用示例产品值。每位队友可以导出不同的值而无需编辑 tap。同一输入出现在欢迎消息里，让你在发请求前就能看到替换结果。
 
-如果变量缺失，清单解析可能提示输入并把兜底值保存到当前目录的 `.env`。先导出它，也能避免管道运行时的输入提示。
+如果变量没有设置，Octomind 可能向你询问值并保存到当前目录的 `.env`。先导出它，也能避免管道运行时的输入提示。
 使用不含 TOML 定界字符的简单文本。
 
 ```bash
@@ -187,7 +187,7 @@ printf '%s\n' 'Review: Harbor Reports changes a CSV column name. No rollout or r
 ## 技能还是变体
 
 一个智能体覆盖一整个工作领域，并亲自完成工作。领域内的专长（某个流程、格式、司法辖区、平台）是该智能体命名空间下的技能。
-这是默认做法，社区 tap 就是这样建的：34 个基础智能体、数百个归属命名空间的技能，没有变体。
+这是默认做法，社区 tap 就是这样建的：36 个基础智能体、数百个归属命名空间的技能，没有变体。
 
 变体（`<namespace>:<variant>`）是例外。它用于私有 tap，且只在技能做不到时使用。按以下顺序提问来选择：
 

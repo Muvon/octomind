@@ -55,11 +55,11 @@ ser ligado. Confira se a configuração gerada lista o plugin e se a entrada del
 grep besydr .octomind-config/config.toml
 ```
 
-Quando o programa `besydr` não está instalado, o Octomind o baixa no primeiro uso. O Besydr lê a chave do OctoHub que
-`octomind login` armazena. O aprendizado vem ligado por padrão na configuração do próprio Besydr (`[learning] enabled = true`), e as
-regras geradas (`[learning.evolution]`) vêm desligadas por padrão; veja a
-[configuração do Besydr](https://besydr.com/docs/configuration). Neste exercício, as lições não são compiladas em skills ou
-guardrails gerados.
+Quando o programa `besydr` não está instalado, o Octomind o baixa no primeiro uso. O Besydr lê a chave do hub do Octomind
+que `octomind login` armazena. O aprendizado vem ligado por padrão na configuração do próprio Besydr
+(`[learning] enabled = true`), e as regras geradas (`[learning.evolution]`), que transformam lições em skills e guardrails,
+também; veja a [configuração do Besydr](https://besydr.com/docs/configuration). Defina
+`[learning.evolution] enabled = false` ali para limitar este exercício a lições.
 
 Salve `.octomind-config/90-learning.toml`. Estas tabelas completas de sobrescrita são mescladas com a configuração gerada.
 
@@ -96,7 +96,7 @@ Apply that rule to a proposed cleanup of customer_label. Explain the constraint 
 
 ### 4. Termine a tarefa e inspecione a extração
 
-Digite `/done` depois da resposta. O Octomind compacta a conversa e avisa o plugin Besydr antes de compactar
+Digite `/done` depois da resposta. O Octomind comprime a conversa e avisa o plugin Besydr antes de remover
 qualquer coisa; o Besydr então começa a extrair lições em segundo plano.
 
 Use `/learning list` de novo depois que o trabalho em segundo plano terminar. Pode não haver registro novo: a extração rejeita
@@ -168,8 +168,9 @@ I want to tidy customer_label and its callers. What constraint from our previous
 ### 7. Distinga um registro guardado de um registro recuperado
 
 `/learning list` mostra o armazenamento. A recuperação é outra coisa: antes de cada pedido seu, o Besydr escolhe lições e as acrescenta
-ao contexto do agente. O primeiro pedido de uma sessão classifica as lições por palavra-chave e por significado; os pedidos seguintes usam
-só o significado. Cada novo conjunto substitui o anterior.
+ao contexto do agente. As lições são classificadas pela semelhança de significado com o seu pedido. O primeiro pedido de uma
+sessão também pode usar palavras-chave de busca, quando o modelo de embeddings ainda não está carregado ou a verificação de
+relevância está desligada. Cada novo conjunto substitui o anterior.
 
 O conjunto tem no máximo 2.000 tokens estimados, dos quais as lições globais podem usar no máximo 512. Entram lições inteiras,
 nunca cortadas, então uma lição guardada e relevante ainda pode ficar de fora por causa da classificação ou do espaço.
@@ -203,8 +204,8 @@ o armazenamento tenha dado certo.
   de forma conservadora; inspecione `scope` em vez de presumir que a regra virou global.
 - Use um papel de desenvolvimento existente para trabalho de verdade. O agente `developer` usa `developer` como sua pasta de
   lições; trocar de `memory_demo` não leva as lições com escopo deste exercício para essa pasta.
-- Deixe que uma compactação escolhida pelo agente dispare a extração em sessões mais longas. O Besydr extrai depois que a compactação
-  é concluída; não há configuração que force toda conversa a virar uma lição.
+- Em sessões mais longas, a extração também pode começar quando o Octomind comprime por conta própria. O Besydr extrai
+  depois que a compressão é concluída; não há configuração que force toda conversa a virar uma lição.
 
 ## Solução de problemas
 
@@ -227,6 +228,6 @@ Os registros frios são mantidos no disco e considerados por meio de uma recuper
 ## Veja também
 
 - [Aprendizado entre sessões](../usage/13-learning.pt-br.md)
-- [Supervisor](../usage/14-supervisor.pt-br.md)
+- [Plugin Besydr](../usage/14-supervisor.pt-br.md)
 - [Comandos de sessão](../reference/02-session-commands.pt-br.md)
 - [Configuração](../usage/03-configuration.pt-br.md)

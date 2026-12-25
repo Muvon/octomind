@@ -7,7 +7,7 @@ obtê-lo, como desligá-lo e para onde foram as configurações.
 ## De onde vem
 
 O Besydr é um programa separado que o Octomind roda como plugin. Uma configuração nova o lista na chave raiz `plugins`, e o
-Octomind baixa o programa no primeiro uso quando ele não está instalado. Veja [Supervisor](14-supervisor.pt-br.md) para como o Octomind
+Octomind baixa o programa no primeiro uso quando ele não está instalado. Veja [Plugin Besydr](14-supervisor.pt-br.md) para como o Octomind
 lista e inicia o plugin e o que acontece quando ele falha.
 
 O aprendizado vem ligado por padrão no Besydr. As páginas do próprio Besydr cobrem o que é guardado, como as lições são extraídas, recuperadas e
@@ -22,8 +22,8 @@ Com o Besydr conectado, o plugin registra `/learning` na sessão, com os subcoma
 `clear` e `evolution`. Eles estão listados na página do Besydr acima. Sem o plugin, o Octomind não tem o comando
 `/learning`, e o comando oculto `octomind distill` sumiu.
 
-A extração ainda acompanha sua sessão: `/done` pede ao Octomind que compacte a conversa, e o Octomind avisa o plugin
-antes de compactar qualquer coisa.
+A extração ainda acompanha sua sessão: `/done` pede ao Octomind que comprima a conversa, e o Octomind avisa o plugin
+antes de remover qualquer coisa.
 
 ## Desligar
 
@@ -43,7 +43,7 @@ diretório de dados do Besydr.
 
 ## Veja também
 
-- [Supervisor](14-supervisor.pt-br.md)
+- [Plugin Besydr](14-supervisor.pt-br.md)
 - [Skills](15-skills.pt-br.md)
 - [Guardrails](18-guardrails.pt-br.md)
 - [Comandos de sessão](../reference/02-session-commands.pt-br.md)

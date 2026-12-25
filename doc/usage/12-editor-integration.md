@@ -74,8 +74,8 @@ octomind acp assistant --model octohub:auto --sandbox
 sessions created or loaded for the lifetime of the ACP process. Start the process in the project directory;
 `session/new` also supplies a session working directory.
 
-Editor plugin configuration formats are not implemented in this repository. In your client's external-agent setup, use
-the executable and argument list above; the protocol examples below define the Octomind side of the connection.
+Your editor plugin defines its own configuration format. In its external-agent setup, use
+the executable and argument list above; the protocol examples below show what Octomind expects and returns.
 
 ## Neovim
 
@@ -238,28 +238,23 @@ text. The URI labels the resource; the handler consumes `blob`. The selected mod
 
 ## Available Slash Commands
 
-The ACP agent currently advertises **26 command names** during the session. Names are sent **without the leading `/`** —
-the client prepends it when displaying:
+The ACP agent advertises **30 command names** during the session, followed by any commands from connected plugins.
+Names are sent **without the leading `/`**; your client adds it when it shows them:
 
-`help`, `role`, `model`, `done`, `info`, `clear`, `copy`, `context`, `list`, `session`, `run`, `workflow`, `mcp`,
-`plan`, `prompt`, `image`, `video`, `loglevel`, `report`, `skill`, `effort`, `schedule`, `agents`, `usage`, `login`,
-`exit`
+`help`, `role`, `model`, `done`, `info`, `clear`, `copy`, `context`, `list`, `new`, `rename`, `reply`, `run`,
+`workflow`, `mcp`, `plan`, `prompt`, `image`, `video`, `loglevel`, `report`, `skill`, `effort`, `schedule`, `status`,
+`share`, `analyze`, `usage`, `login`, `exit`
 
 Notes:
 
-- The menu omits some registered commands and also includes two unsupported names. Commands such as
-  `/share`, `/analyze`, `/rename`, `/reply`, and `/status` are not advertised over ACP. `/reply` still runs when typed,
-  but returns the quote as JSON text instead of filling the editor's input.
+- `/reply` returns the quote as JSON text instead of filling the editor's input.
 - `/done` is handled specially in ACP: it compresses the conversation and reports the result. If you pass trailing
   instructions (`/done <instructions>`), the agent compresses first, sends the compression status, then processes the
   instructions as a normal prompt.
-- Two advertised names are not wired into the shared slash-command dispatcher: `session` and `agents`. ACP reports them
-  as unsupported if invoked. Use ACP `session/new`/`session/load` for client session management and `/status agents`
-  for activity.
 - `/workflow` runs tap workflows by name: bare `/workflow` lists them, `/workflow <name>` shows a definition without
   running it, and `/workflow <name> <input>` runs it and returns its output and cost when it finishes. Workflow files
   on disk still run through the `octomind workflow` CLI.
-- `/effort` accepts `low`, `medium`, `high`, `xhigh`, or `max` (the advertised input hint only shows the first three).
+- `/effort` accepts `none`, `low`, `medium`, `high`, `xhigh`, or `max`.
 - Editors that support arbitrary slash input may send other registered commands even when they are absent from the menu;
   unknown slash commands receive an unsupported-command response rather than reaching the model.
 
@@ -273,7 +268,7 @@ For clients accepting arbitrary slash input:
 /done Review the next requirement.
 ```
 
-The advertised `/done` description mentions auto-commit, but its handler compresses the conversation (and, with a plugin that learns from sessions, starts lesson extraction); it does not
+`/done` compresses the conversation (and, with a plugin that learns from sessions, starts lesson extraction); it does not
 commit changes. `/done` with trailing instructions is special to the prompt path.
 
 ### Programmatic command execution
@@ -296,7 +291,7 @@ follow-up behavior.
 As a session runs, the agent emits a `SessionInfoUpdate` notification carrying a `_meta["octomind.usage"]` payload on
 the session notification with `session_tokens`, `session_cost`, `input_tokens`, `output_tokens`, `cache_read_tokens`,
 `cache_write_tokens`, and `reasoning_tokens`. Clients that pass `_meta` through can display live cost and token usage.
-The usage block has this shape (values are illustrative):
+The usage block has this shape (values are illustrative; its `model` and `supervisor_accounting` fields are left out):
 
 ```json
 {"octomind.usage":{"session_tokens":1200,"session_cost":0.01,"input_tokens":1000,"output_tokens":200,"cache_read_tokens":0,"cache_write_tokens":0,"reasoning_tokens":0}}
@@ -320,8 +315,8 @@ octomind acp --help
 
 **No response / hangs:**
 
-- For the shipped `octohub:auto` profile, run `octomind login`; for a direct provider model, ensure its credential
-  variable reaches the editor process
+- For the default model `octohub:auto` (served by the Octomind hub), run `octomind login`; for a direct provider model,
+  make sure its credential variable reaches the editor process
 - Editor may need to inherit shell environment variables
 - Check `~/.local/share/octomind/logs/acp-debug.log` for runtime errors
 

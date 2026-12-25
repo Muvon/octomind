@@ -46,8 +46,8 @@ octomind run -c max_identical_rounds=0 -c log_level=debug
 
 Le fichier de configuration global se trouve à `~/.local/share/octomind/config/config.toml` sous macOS et Linux
 (`%LOCALAPPDATA%\octomind\config\config.toml` sous Windows). Remplacez le chemin de chargement avec `OCTOMIND_CONFIG_PATH`, ou
-déplacez l’arborescence des données avec `OCTOMIND_DATA_DIR`. Voir [Variables d’environnement](04-environment-variables.fr.md) pour les différences de
-chemins de chargement et d’enregistrement.
+déplacez l’arborescence des données avec `OCTOMIND_DATA_DIR`. Voir [Variables d’environnement](04-environment-variables.fr.md) pour savoir comment le chargement
+et l’enregistrement utilisent ces chemins.
 
 ### Rechargement de la configuration (Unix)
 
@@ -75,8 +75,8 @@ autre valeur.
 ## `octomind configure`
 
 Un écran liste d’abord le hub Octomind (recommandé), puis tous les fournisseurs pris en charge, puis « Skip for now ». Tapez pour
-filtrer, Entrée pour choisir, Échap agit comme Skip. La mise en place du hub réutilise `octomind login` et met les trois
-modèles à `octohub:auto`. Les fournisseurs dont la clé est déjà présente sont listés en premier. Pour un fournisseur direct, la mise en place demande
+filtrer, Entrée pour choisir, Échap agit comme Skip. La mise en place du hub réutilise `octomind login` et met le modèle principal
+et le modèle de compression à `octohub:auto`. Les fournisseurs dont la clé est déjà présente sont listés en premier. Pour un fournisseur direct, la mise en place demande
 en saisie masquée sa clé et toute autre variable requise manquante (une saisie vide redemande), puis propose une
 liste de modèles filtrable avec une ligne « other » pour taper un ID de modèle. Les listes d’OpenRouter et d’Ollama Cloud sont récupérées dans
 leurs catalogues publics ; en cas d’échec, vous tapez l’ID. Après le modèle principal, la mise en place demande `Use <model> for compression too? It shortens long conversations; a cheaper model often fits. [Y/n]` ; Entrée le garde pour les deux, `n` ouvre un sélecteur pour le modèle de compression.
@@ -99,7 +99,7 @@ pour l’automatisation, utilisez `octomind config --model provider:model` et mo
 
 ## `octomind login`
 
-Se connecter par le flux d’appareil confirmé dans le navigateur et stocker la clé OctoHub créée dans le fichier d’environnement d’Octomind.
+Se connecter au hub Octomind : vous confirmez un code dans le navigateur, et Octomind stocke votre clé du hub dans son fichier `.env`.
 
 | Option | Description |
 |------|-------------|
@@ -124,9 +124,10 @@ Ajoutez `--force` pour vous reconnecter ou `--no-browser` pour afficher l’URL 
 
 ## `octomind config [OPTIONS]`
 
-Créer, valider, afficher ou mettre à niveau la configuration. Sans option, voir la note d’exemple ci-dessous.
+Créer, valider, afficher ou mettre à niveau la configuration. Sans option, la commande crée une configuration par défaut si aucune
+n’existe ; sinon la commande elle-même ne change rien.
 
-Le chargement précède la distribution de la commande et peut créer ou migrer la configuration même avec `--show` ou `--validate`.
+Octomind charge la configuration avant d’exécuter la sous-commande, même `--show` ou `--validate` peut donc la créer ou la migrer.
 
 **Options modifiantes** (appliquent les changements, puis enregistrent au chemin de configuration chargé) :
 
@@ -151,8 +152,7 @@ Le chargement précède la distribution de la commande et peut créer ou migrer 
 
 **Note sur `--api-key` :** l’analyseur accepte un argument `--api-key provider:key`, mais la voie de modification le refuse à
 l’exécution : les clés d’API ne peuvent jamais être stockées dans le fichier de configuration, pour des raisons de sécurité. Définissez plutôt la variable
-d’environnement du fournisseur, avec l’exemple d’identifiants des [Variables d’environnement](04-environment-variables.fr.md). Voir [Variables
-d’environnement](04-environment-variables.fr.md) pour les variables d’identifiants.
+d’environnement du fournisseur ; les [Variables d’environnement](04-environment-variables.fr.md) listent les variables d’identifiants et donnent un exemple.
 
 `--list-themes`, `--show`, `--validate` et `--upgrade` s’utilisent seules : en combiner une avec une autre d’entre elles ou avec une
 option modifiante (dont `--api-key`) est refusé comme erreur d’usage. Les options à valeur prennent une valeur. `--markdown-enable` exige
@@ -162,7 +162,7 @@ option modifiante (dont `--api-key`) est refusé comme erreur d’usage. Les opt
 octomind config --model octohub:auto --log-level debug
 octomind config --markdown-enable true --markdown-theme dark
 octomind config --system default
-octomind config --mcp-providers core,runtime,orchestration,agent
+octomind config --mcp-providers core,runtime,orchestration
 octomind config --upgrade
 ```
 
@@ -387,8 +387,7 @@ Afficher toutes les variables d’espaces réservés et leurs valeurs actuelles.
 | `--preview` | `-p` | Afficher un court aperçu (3 lignes au plus) de chaque valeur |
 | `--expand` | `-e` | Afficher les valeurs complètes des espaces réservés |
 
-Sans option, `vars` tourne en mode **liste** (noms et descriptions). Si les deux options sont données, `--expand` l’emporte
-sur `--preview`.
+Sans option, `vars` tourne en mode **liste** (noms et descriptions). Vous ne pouvez pas combiner `--preview` et `--expand`.
 
 ```bash
 octomind vars
@@ -486,18 +485,22 @@ octomind completion zsh > ~/.zfunc/_octomind
 
 Ajoutez `~/.zfunc` au `fpath` de Zsh avant `compinit` dans la configuration de votre shell.
 
-La complétion dynamique des tags d’agents pour `octomind run <TAB>` et des workflows de taps pour `octomind workflow <TAB>` n’est
-injectée que dans les scripts **bash**, **zsh** et **fish**, par l’assistant caché `complete`. PowerShell et
-Elvish restent statiques.
+Seuls les scripts **bash**, **zsh** et **fish** complètent les tags d’agents pour `octomind run <TAB>`, les workflows de taps pour
+`octomind workflow <TAB>` et les taps installés pour `octomind untap <TAB>`. Ils obtiennent les noms par la commande cachée
+`complete`. Les scripts PowerShell et Elvish ne complètent pas ces noms.
 
 ## Commandes internes cachées
 
-Ces commandes sont absentes de l’aide normale mais restent appelables. `complete` lit les données de taps en cache ; une sous-commande inconnue
-n’affiche rien.
+L’aide normale ne les liste pas, mais vous pouvez toujours les appeler. Octomind et votre shell les exécutent pour vous. `complete` lit
+les données de taps en cache ; une sous-commande inconnue n’affiche rien.
 
 | Commande / argument | Obligatoire / défaut | Signification |
 |---|---|---|
-| `complete SUBCOMMAND` | Obligatoire | `run` liste les tags d’agents et les rôles configurés ; `workflow` liste les workflows publics. |
+| `complete SUBCOMMAND` | Obligatoire | `run` liste les tags d’agents et les rôles configurés ; `workflow` liste les workflows publics ; `untap` liste les taps installés. |
+| `compact --fold PATH --session-file PATH` | Les deux obligatoires | Un `run` en mode unique la lance à sa sortie pour terminer en arrière-plan une compression en attente. |
+| `engine-tools` | Aucun argument ; seulement dans les builds avec `server` | Un moteur externe la lance pour accéder aux outils de sa session. |
+| `acp --copy` | Désactivé | Posé par une session qui démarre une copie d’elle-même ; la copie ne peut pas démarrer d’autres copies. |
+| `acp --bound-tap` | Désactivé ; exige `TAG` et `--name` | Posé par une exécution de tap pour charger exactement le manifeste épinglé à cette exécution. |
 
 ```bash
 octomind complete run
@@ -523,7 +526,7 @@ octomind run developer --sandbox
 | `1` | La commande a échoué ; l’erreur est affichée sur stderr. Un `run` sans démon sort aussi avec `1` quand un appel au fournisseur échoue. |
 | `2` | Arguments de ligne de commande invalides (signalés par l’analyseur avant toute exécution). |
 | `75` | Un `run` non interactif s’est arrêté à un seuil de dépense (`max_request_spending_threshold` ou `max_session_spending_threshold`). stderr se termine par `Stopped: request spending threshold reached` ou `Stopped: session spending threshold reached`. La session est enregistrée, l’exécution peut donc être reprise (`EX_TEMPFAIL`). |
-| `130` | Une session `run` a été arrêtée de force : un second Ctrl+C, ou SIGTERM sous Unix. Le premier Ctrl+C annule seulement l’opération en cours. |
+| `130` | Une session `run` a été arrêtée de force : un second Ctrl+C, ou SIGTERM sous Unix. Le premier Ctrl+C annule seulement l’opération en cours. Un `server` quitte aussi avec `130` si une seconde demande d’arrêt écourte son extinction. |
 
 Dans un TTY interactif, un seuil de dépense de session demande `Do you want to continue? (y/N)` au lieu d’arrêter le
 processus avec `75`.

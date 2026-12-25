@@ -2,7 +2,7 @@
 
 用 `.agents/guardrails.toml` 設定 AI 代理的防護規則：轉換工作階段的輸入、拒絕符合條件的工具呼叫，以及執行回饋腳本。本指南適合要設定這些規則、並了解它們執行邊界的專案作者。
 
-如果需要針對使用者請求做語意檢查，Besydr 外掛提供一項選用的工具放行檢查（預設關閉）。它會在工具執行前進行，詳見[監督器](14-supervisor.zh-tw.md)和 [Besydr 的運作機制](https://besydr.com/docs/mechanics)。
+如果需要針對使用者請求做語意檢查，Besydr 外掛有一項工具放行檢查（預設開啟）。它會在工具執行前進行，詳見 [Besydr 外掛](14-supervisor.zh-tw.md)和 [Besydr 的運作機制](https://besydr.com/docs/mechanics)。
 
 ## 開始使用
 
@@ -75,7 +75,7 @@ capability(arg_name=regex)       # regex matched against a specific arg
 
 > **一個詞、兩個命名空間。**「capability」這個詞出現在三個地方，卻有**兩種不同的意思**，請特別小心：
 > - 在 `match` / `when` 的目標以及掛鉤的輸入資料（`capability` 欄位 / `OCTOMIND_CAPABILITY` 環境變數）裡，它指**能力名稱**，也就是擁有這個工具、解析出的 tap 能力（例如 `shell`、`filesystem-read`）。
-> - 在 `[[guard]] has` 裡，它指**MCP 伺服器名稱**，也就是角色啟用中的某個 `[[mcp.servers]]` 項目名稱（例如 `core`、`runtime`、`agent`、`filesystem`）。這些*不是*能力名稱，所以 `has = "filesystem-read"` 只有在它剛好也是實際設定的伺服器名稱時才有效。
+> - 在 `[[guard]] has` 裡，它指**MCP 伺服器名稱**，也就是角色啟用中的某個 `[[mcp.servers]]` 項目名稱（例如 `core`、`runtime`、`orchestration`、`filesystem`）。這些*不是*能力名稱，所以 `has = "filesystem-read"` 只有在它剛好也是實際設定的伺服器名稱時才有效。
 
 ### 工具呼叫如何解析成能力
 
@@ -246,7 +246,7 @@ message = "rm -rf blocked."              # required: shown to the model
   - `match` 目標符合目前的呼叫，而且
   - 每一個 `has` 項目都是合併後角色設定裡某個 MCP **伺服器**的名稱，而且
   - 每一個 `when` 項目都符合工作階段的呼叫記錄。
-- **`has` 使用的是 MCP 伺服器名稱，不是能力名稱。** 它檢查的是目前角色啟用中的 `[[mcp.servers]]` 項目集合（例如 `core`、`runtime`、`agent`、`filesystem`），_不是_ `match`／`when` 使用的能力詞彙。這項檢查讀的是合併後設定裡的伺服器名稱，不會確認是否實際連上，也不包含所有動態註冊的伺服器。
+- **`has` 使用的是 MCP 伺服器名稱，不是能力名稱。** 它檢查的是目前角色啟用中的 `[[mcp.servers]]` 項目集合（例如 `core`、`runtime`、`orchestration`、`filesystem`），_不是_ `match`／`when` 使用的能力詞彙。這項檢查讀的是合併後設定裡的伺服器名稱，不會確認是否實際連上，也不包含所有動態註冊的伺服器。
 - 規則觸發時，呼叫會在執行器啟動之前就被**擋下**。模型收到一個合成的工具錯誤：`[guardrail] <message>`。
 
 ### 欄位
@@ -473,7 +473,7 @@ printf '%s' '{"validator":"validation-statement","role":"developer","assistant_t
 
 這些條件追蹤的是嘗試過的呼叫，而不是結果。`+shell(command=cargo test)` 條件可能因為一次失敗的測試，或同一批次裡較早被允許的呼叫而成立。要確認是否成功，請使用實際的腳本檢查或工具結果。
 
-主工作階段裡單一呼叫的 `tap` 動作 `capability` 有一條特殊的行內路徑，會略過一般的批次檢查、呼叫記錄和結果掛鉤。防護規則並不是完整的行程或檔案系統沙箱。
+主工作階段裡單一呼叫的 `tap` 動作 `capability` 會行內執行。`[[guard]]` 規則適用於它，它也會進入呼叫記錄，但 `[[hook]]` 腳本不會為它執行。防護規則並不是完整的行程或檔案系統沙箱。
 
 ---
 
@@ -527,7 +527,7 @@ Inbox feedback flows into a subsequent API request as system-managed user-role c
 | `guardrail_hook` | 某個 `[[hook]]` 腳本以非零結束（且修剪後的標準輸出非空） |
 | `guardrail_validator` | 某個 `[[validator]]` 腳本以非零結束（且修剪後的標準輸出非空） |
 
-這兩個值讓你能把防護規則注入的內容，和共用同一佇列的其他收件匣來源區分開來——`skill_validator`、`schedule`、`webhook`、`background_agent`、`tap_run`、`skill` 和 `inject`。在 JSONL/WebSocket 串流裡依 `source_kind` 搜尋，就能只篩出防護規則的輸出。完整的結構化輸出格式請參閱 [WebSocket 伺服器](../integration/01-websocket-server.zh-tw.md)。
+這兩個值讓你能把防護規則注入的內容，和共用同一佇列的其他收件匣來源區分開來——`skill_validator`、`schedule`、`monitor`、`background_job`、`webhook`、`tap_run`、`skill` 和 `inject`。在 JSONL/WebSocket 串流裡依 `source_kind` 搜尋，就能只篩出防護規則的輸出。完整的結構化輸出格式請參閱 [WebSocket 伺服器](../integration/01-websocket-server.zh-tw.md)。
 
 ---
 
@@ -574,7 +574,7 @@ octomind run developer
 
 **為什麼沒有腳本回饋？** 掛鉤和驗證器只在非零結束且標準輸出非空時注入。逾時或啟動失敗不會注入修正回饋。請檢查執行權限和腳本路徑。逾時時直接子行程會被終止，但不保證清理它的後代行程。
 
-**自動產生的規則會覆寫這個檔案嗎？** 不會。外掛可以為工作階段註冊規則，Octomind 會把它們接在自訂規則後面。Besydr 外掛對它產生的規則就是這麼做的，這些規則預設關閉；用它的 `/learning evolution` 指令管理。詳見[學習](13-learning.zh-tw.md)。
+**自動產生的規則會覆寫這個檔案嗎？** 不會。外掛可以為工作階段註冊規則，Octomind 會把它們接在自訂規則後面。Besydr 外掛對它產生的規則就是這麼做的，這些規則預設開啟；用它的 `/learning evolution` 指令管理。詳見[學習](13-learning.zh-tw.md)。
 
 ## 原始碼參考
 

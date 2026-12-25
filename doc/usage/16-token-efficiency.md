@@ -1,7 +1,8 @@
 # Token Efficiency: Reduce LLM Token Usage and Cost
 
 Use this guide to reduce LLM token usage by keeping tool schemas focused with on-demand capabilities and by inspecting
-the context your session sends. It covers runtime activation, tool eviction, and the limits of those mechanisms.
+the context your session sends. It covers runtime activation, tool eviction (unloading tools again), and the limits of
+those mechanisms.
 
 ## Get started
 
@@ -36,7 +37,7 @@ max_session_tokens_threshold = 300000
 | `max_session_tokens_threshold` | `300000` | Configured session context ceiling, also bounded by model capacity |
 
 For history compression, see [Compression](08-compression.md). Condensing of oversized tool results is done by the Besydr
-plugin, not by Octomind; see [Supervisor](14-supervisor.md) and [Besydr mechanics](https://besydr.com/docs/mechanics).
+plugin, not by Octomind; see [Besydr plugin](14-supervisor.md) and [Besydr mechanics](https://besydr.com/docs/mechanics).
 Capability eviction does not shrink prior conversation text.
 
 ### Anatomy of a Capability
@@ -99,9 +100,9 @@ project-read = "default"
 
 ## The `capability` Tool
 
-A built-in `runtime` MCP tool. The `runtime` server hosts `mcp`, `agent`, `skill`, and `capability`; `orchestration`
+A built-in `runtime` MCP tool. The `runtime` server hosts `mcp`, `skill`, and `capability`; `orchestration`
 hosts `tap`, `schedule`, and `monitor`; `core` conditionally exposes `recall`. Planning is not a tool: a plugin owns it
-(see [Supervisor](14-supervisor.md)).
+(see [Besydr plugin](14-supervisor.md)).
 
 | Action | Description |
 |--------|-------------|
@@ -130,7 +131,8 @@ Pass one arguments object per call to the `capability` MCP tool. The enable/disa
 ```
 
 `enable` and `disable` are idempotent. The auto-activator and env preloading use this runtime registry. Skill-declared
-capabilities use a separate server-loading/refcount path; they are not governed by the direct-mode LRU.
+capabilities use a separate server-loading/refcount path. The limit of four active capabilities in direct mode
+(`mcp.code_mode = false`, see [LRU Eviction](#lru-eviction)) does not govern them. LRU means least recently used.
 
 **Domains.** Listing, discovery, and new named activation are scoped to the current session's *domain* — the name
 of the active role's tag without its `:<variant>` (for example `developer` for `developer:acme`). A capability with a non-empty `domains` list is only
@@ -169,7 +171,7 @@ Inside `prepare_for_api_call`, during request preparation (activation itself req
 
 ```text
 user message arrives
-  → skill activation on the CLI input path
+  → skill activation
   → optional input pipe
   → prepare_for_api_call
        ├─ compression check
@@ -242,8 +244,8 @@ provides the disambiguating signal.
 
 Descriptions are written for humans and tend to use abstract domain language ("PostgreSQL adapter for relational
 queries"). User messages are concrete and verbal ("I want to look at the slow query in our Postgres prod").
-Mean-of-top-K cosine over hand-authored example triggers ("query a postgres database", "EXPLAIN ANALYZE a slow postgres
-query", "look at the postgres schema") puts the cap centroid where users actually live.
+Hand-written example triggers ("query a postgres database", "EXPLAIN ANALYZE a slow postgres query", "look at the
+postgres schema") sound like what users type, so mean-of-top-K cosine over them matches a message better.
 
 ## Domain Gating
 

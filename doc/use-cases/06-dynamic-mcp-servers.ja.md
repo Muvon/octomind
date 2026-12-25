@@ -4,10 +4,10 @@
 
 ## 始める
 
-`mcp`ツールは`runtime`組み込みMCPサーバーにあります。ロールにこのサーバーを含め、`runtime:mcp`か`runtime:*`を許可する必要があります。テンプレートの`assistant`ロールは`runtime:*`を許可しています。
+`mcp`ツールは`runtime`組み込みMCPサーバーにあります。ロールにこのサーバーを含め、`runtime:mcp`か`runtime:*`を許可する必要があります。組み込みのtapでは`octomind`エージェントがこれを持ち、既定の`assistant`エージェントは持ちません。
 
 ```bash
-octomind run assistant
+octomind run octomind
 ```
 
 サーバーを追加する前に、AIに現在のサーバーを確認させます：
@@ -115,7 +115,7 @@ auto_bind = ["assistant"]
 }
 ```
 
-末尾の`*`は名前の前方一致です。`tools: []`はすべてのツールを公開します：
+末尾の`*`は名前の前方一致です。`tools: []`はすべてのツールを公開します。`enable`のたびに公開中のツールに追加されるので、絞り込むにはまずサーバーを`disable`してください：
 
 ```json
 {
@@ -177,7 +177,7 @@ auto_bind = ["assistant"]
 設定ディレクトリは、macOS/Linuxでは`~/.local/share/octomind/config`、Windowsでは`%LOCALAPPDATA%/octomind/config`です。`OCTOMIND_DATA_DIR`が設定されていれば`$OCTOMIND_DATA_DIR/config`です。`OCTOMIND_CONFIG_PATH`で起動時に別のディレクトリを読み込む場合でも、`persist`は常にここに書きます。永続化を試すときは通常のデータディレクトリを使ってください：
 
 ```bash
-OCTOMIND_DATA_DIR="$PWD/.octomind-data" octomind run assistant
+OCTOMIND_DATA_DIR="$PWD/.octomind-data" octomind run octomind
 ```
 
 永続化した`mcp-*.toml`は通常の設定ファイルの後に読み込まれ、同名のサーバーを上書きします。サーバーを無効にしても影響するのは実行中のツールだけで、保存した設定は書き換えません：
@@ -220,7 +220,7 @@ OCTOMIND_DATA_DIR="$PWD/.octomind-data" octomind run assistant
 /mcp validate
 ```
 
-**有効化に失敗する、またはツールが出ないのはなぜですか。** stdioは実行ファイルと引数を、HTTPは実際のMCPエンドポイントと認証を確認してください。`/mcp health`と`/mcp full`を使い、フィルターの文字列を返されたツール名と比べます。`mcp`自体がない場合は、ロールの`server_refs`と`allowed_tools`で`runtime`へのアクセスを確認してください。
+**有効化に失敗する、またはツールが出ないのはなぜですか。** stdioは実行ファイルと引数を、HTTPは実際のMCPエンドポイントと認証を確認してください。`/mcp health`と`/mcp full`を使い、フィルターの文字列を返されたツール名と比べます。`mcp`自体がない場合は、ロールの`server_refs`と`allowed_tools`で`runtime`へのアクセスを確認してください。tapエージェントには`runtime`機能が必要です。
 
 **次のセッションでサーバーが戻ったのはなぜですか。** `disable`と`remove`は保存した設定を変えません。`unpersist`で保存した上書きを消し、他の宣言や明示的なロール参照も確認してください。
 
@@ -236,7 +236,7 @@ OCTOMIND_DATA_DIR="$PWD/.octomind-data" octomind run assistant
 | `persist` | `name` | 登録した設定を保存し、`auto_bind`を設定または消去 |
 | `unpersist` | `name` | 対応する`mcp-<name>.toml`の上書きを削除 |
 
-動的エージェントには専用の`agent`管理ツールがあります。準備と実行は[複数エージェントへの委任](05-multi-agent-delegation.ja.md)を参照してください。
+セッション中にエージェントを作るには、`tap`を`action="create"`で使います。準備と実行は[複数エージェントへの委任](05-multi-agent-delegation.ja.md)を参照してください。
 
 実装：[ランタイムのサーバー管理](../../src/mcp/runtime/dynamic.rs)、[ツール一覧とフィルター](../../src/mcp/server.rs)、[ロールとサーバーの選択](../../src/config/mcp.rs)。
 

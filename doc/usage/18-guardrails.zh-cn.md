@@ -3,7 +3,7 @@
 用 `.agents/guardrails.toml` 设置 AI 智能体护栏：转换会话输入、拒绝匹配的工具调用、运行反馈脚本。
 本指南面向配置这些规则并检查其执行边界的项目作者。
 
-如需针对用户请求的语义检查，Besydr 插件提供可选的工具准入检查（默认关闭）。它在工具执行前运行；见[监督器](14-supervisor.zh-cn.md)和
+如需针对用户请求的语义检查，Besydr 插件提供工具准入检查（默认开启）。它在工具执行前运行；见[Besydr 插件](14-supervisor.zh-cn.md)和
 [Besydr 的工作机制](https://besydr.com/docs/mechanics)。
 
 ## 开始使用
@@ -89,7 +89,7 @@ capability(arg_name=regex)       # regex matched against a specific arg
 > - 在 `match` / `when` 目标和钩子载荷（`capability` 字段 / `OCTOMIND_CAPABILITY` 环境变量）中，指
 > **能力名**——拥有该工具的、解析出的 tap 能力（例如 `shell`、`filesystem-read`）。
 > - 在 `[[guard]] has` 中指 **MCP 服务器名**——角色中生效的已配置 `[[mcp.servers]]` 条目名
-> （例如 `core`、`runtime`、`agent`、`filesystem`）。它们*不是*能力名，所以 `has = "filesystem-read"`
+> （例如 `core`、`runtime`、`orchestration`、`filesystem`）。它们*不是*能力名，所以 `has = "filesystem-read"`
 > 只有当它同时也是实际配置的服务器名时才有效。
 
 ### 工具调用如何解析到能力
@@ -270,7 +270,7 @@ message = "rm -rf blocked."              # required: shown to the model
   - 每个 `has` 条目都是合并后角色配置中某 MCP **服务器**的名称，且
   - 每个 `when` 项对会话调用日志都成立。
 - **`has` 使用 MCP 服务器名，不是能力名**。它对照当前角色生效的已配置 `[[mcp.servers]]` 条目集合（例如 `core`、
-  `runtime`、`agent`、`filesystem`）——*不是* `match`/`when` 用的能力词汇。该检查读取合并配置的服务器名；
+  `runtime`、`orchestration`、`filesystem`）——*不是* `match`/`when` 用的能力词汇。该检查读取合并配置的服务器名；
   不验证实时连接，也不包含每个动态注册的服务器。
 - 规则触发时，调用在执行器运行前被**拦截**。模型收到合成的工具错误：`[guardrail] <message>`。
 
@@ -510,7 +510,7 @@ printf '%s' '{"validator":"validation-statement","role":"developer","assistant_t
 这些条件跟踪的是尝试过的调用，不是结果。`+shell(command=cargo test)` 条件可由失败的测试或同一批次中较早放行的调用满足。
 要确认成功，请用实际脚本检查或工具结果。
 
-主会话中单次调用的 `tap` 动作 `capability` 有一条特殊的内联路径，绕过普通批次检查、调用日志记录和结果钩子。
+主会话中单次调用的 `tap` 动作 `capability` 以内联方式运行。`[[guard]]` 规则对它生效，它也进入调用日志，但 `[[hook]]` 脚本不会为它运行。
 护栏并不是完整的进程或文件系统沙箱。
 
 ---
@@ -566,7 +566,7 @@ Inbox feedback flows into a subsequent API request as system-managed user-role c
 | `guardrail_hook` | 某个 `[[hook]]` 脚本非零退出（且修剪后 stdout 非空） |
 | `guardrail_validator` | 某个 `[[validator]]` 脚本非零退出（且修剪后 stdout 非空） |
 
-这两个值让你区分护栏注入与同一队列中的其他来源——`skill_validator`、`schedule`、`webhook`、`background_agent`、
+这两个值让你区分护栏注入与同一队列中的其他来源——`skill_validator`、`schedule`、`monitor`、`background_job`、`webhook`、
 `tap_run`、`skill` 和 `inject`。按 `source_kind` 搜索 JSONL/WebSocket 流即可只过滤出护栏输出。
 完整的结构化输出 schema 见 [WebSocket 服务器](../integration/01-websocket-server.zh-cn.md)。
 
@@ -619,7 +619,7 @@ octomind run developer
 超时时直接子进程被杀掉；但不保证清理它的后代进程。
 
 **生成的规则会覆盖这个文件吗**？不会。插件可以为会话注册规则，Octomind 把它们追加在自定义规则之后。Besydr 插件对其生成的规则就是这样做的，
-默认关闭；用它的 `/learning evolution` 命令管理。见[学习](13-learning.zh-cn.md)。
+默认开启；用它的 `/learning evolution` 命令管理。见[学习](13-learning.zh-cn.md)。
 
 ## 源码参考
 

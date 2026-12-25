@@ -24,7 +24,7 @@ websocat ws://127.0.0.1:8080
 {"type":"message","request_id":"message-1","session_id":"my-session","content":"Explain src/main.rs"}
 ```
 
-`session` 框架會初始化工作階段的各項服務和背景收件匣監控器。已經存在的工作階段也可以直接由 `message` 或 `command` 框架載入，但這兩種框架永遠不會建立不存在的工作階段。
+`session` 框架會讓工作階段準備就緒，並啟動負責遞送排程結果和委派結果的背景任務。`message` 和 `command` 也可以直接載入已經存在的工作階段，但永遠不會建立不存在的工作階段。
 
 ## 啟動伺服器
 
@@ -37,7 +37,7 @@ octomind server --host 127.0.0.1 --port 8080 --sandbox
 | `TAG` | `default`（`assistant`） | 代理名稱（例如 `developer`）或本機角色名稱 |
 | `--host` | `127.0.0.1` | 綁定位址 |
 | `--port`、`-p` | `8080` | 連接埠。設為 `0` 時會挑選一個可用的連接埠；啟動訊息 `WebSocket server started on ws://<addr>` 會印出實際綁定的位址 |
-| `--sandbox` | 設定裡的 `sandbox`（`false`） | 把所有檔案系統寫入限制在目前工作目錄 |
+| `--sandbox` | 設定裡的 `sandbox`（`false`） | 把檔案系統寫入限制在目前工作目錄，以及 `~/.local/share`、`~/.npm` 和暫存資料夾等少數其他路徑 |
 | `--allow-origin` | 無 | 允許連線的瀏覽器來源。可重複指定 |
 
 | 環境變數 | 說明 |
@@ -64,7 +64,7 @@ Authorization: Bearer <OCTOMIND_SERVER_TOKEN>
 
 ## 瀏覽器來源
 
-伺服器在握手時會明確檢查瀏覽器來源，因為單靠綁定本機回送位址，並無法認證瀏覽器用戶端。一旦連線被接受，它就能使用已設定的工具組，也能讀取工作階段的回應。
+伺服器會在握手時檢查瀏覽器來源，因為單靠監聽本機回送位址，擋不住你瀏覽器裡的網頁連進來。一旦連線被接受，它就能使用已設定的工具，也能讀取工作階段的回應。
 
 因此，只要握手帶有的 `Origin` 標頭不在 `--allow-origin` 清單中，伺服器就會在送出歡迎框架之前以 `HTTP 403` 拒絕它：
 
@@ -76,7 +76,7 @@ octomind server --allow-origin http://localhost:3000 --allow-origin https://dash
 
 ## 一個行程只代表一個身分
 
-伺服器沒有「使用者」的概念。一個行程只代表一個身分：設定、MCP 伺服器行程和 OAuth 權杖都屬於整個行程，並由所有工作階段共用，所以每個工作階段發出的工具呼叫都使用同一組憑證。`session_id` 只是一個名稱，並不代表權限，任何連線都可以續接任何工作階段。
+伺服器沒有「使用者」的概念。一個行程只代表一個身分：設定、MCP 伺服器行程和 OAuth 權杖都屬於整個行程，並由所有工作階段共用，所以每個工作階段發出的工具呼叫都使用同一組憑證。`session_id` 只是一個名稱，並不是密碼：任何連線都可以續接任何工作階段。
 
 如果要服務多位使用者，請為每位使用者各執行一個行程，並讓每個行程使用獨立的 `OCTOMIND_DATA_DIR`。這樣在所有支援的平台上，各行程的設定、OAuth 狀態、工作階段、記錄和快取都會彼此分開。媒體檔案使用另一個根目錄，所以多人共用同一台主機時，也要一併設定 `OCTOMIND_MEDIA_ROOT`。如果你需要檔案系統層級的隔離，請使用不同的作業系統帳號或容器，因為執行階段的 socket 目錄是依作業系統使用者決定的，而不是依 `OCTOMIND_DATA_DIR` 決定。
 
@@ -518,7 +518,7 @@ OCTOMIND_MEDIA_ROOT="$HOME/.octomind-media" octomind server
 }
 ```
 
-`source_kind` 是下列之一：`schedule`、`monitor`、`background_agent`、`background_job`、`tap_run`、`skill`、`skill_validator`、`inject`、`webhook`、`guardrail_hook`、`guardrail_validator`。
+`source_kind` 是下列之一：`schedule`、`monitor`、`background_job`、`tap_run`、`skill`、`skill_validator`、`inject`、`webhook`、`guardrail_hook`、`guardrail_validator`。
 
 工作階段載入之後（不論是透過綁定，還是因為對磁碟上的工作階段送出 `message` 或 `command`），伺服器會為它執行一個背景監控器，直到工作階段卸載（`close`、`/exit`）為止。監控器負責監看工作階段收件匣（排程、背景代理、webhook、委派結果）。這些來源會在**沒有任何使用者提示詞的情況下非同步觸發**，先產生 `injected` 框架，接著是一般的 `thinking`／`tool_use`／`tool_result`／`assistant`／`cost` 串流。監控器屬於工作階段，而不是某個連線：即使所有用戶端都已斷線，定時或閒置排程，以及這之後才送達的委派結果仍然會執行，它們的框架會進入工作階段的串流。之後以 `resume` 綁定的用戶端可以讀到這些框架；[觀察者](#觀察者連線)則會即時收到。用戶端應該隨時準備處理伺服器送來的框架，而不只是在直接回應 `message` 的時候。
 
@@ -579,7 +579,7 @@ OCTOMIND_MEDIA_ROOT="$HOME/.octomind-media" octomind server
 
 #### 外部引擎
 
-工作階段可以交給另一個程式開發工具執行，而不是由 octomind 自己執行。這個工具使用它自己的登入、自己的模型和自己的工具。建立工作階段時，請在 `engine` 中指定它：
+工作階段可以交給另一個程式開發工具執行，而不是由 octomind 自己執行。這個工具使用它自己的登入、自己的模型和自己的工具。[外部引擎](06-outside-engines.zh-tw.md)提供完整的用戶端、各個程式的登入方式，以及它們之間的差異。建立工作階段時，請在 `engine` 中指定該程式：
 
 ```json
 {"type":"session","session_id":"my-session","engine":"claude","cwd":"/home/me/projects/app","role":"developer"}

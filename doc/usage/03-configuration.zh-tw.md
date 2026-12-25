@@ -14,7 +14,7 @@ octomind config --upgrade   # run the current migration explicitly
 octomind configure          # interactive provider, credentials, and model setup
 ```
 
-第一次以互動方式啟動 `octomind` 或 `octomind run` 時，如果還沒有設定檔，設定程式會在寫入範本之前讓你選擇：使用 hub、使用自己的供應商，或是略過。`octomind configure` 只會修改主要模型和壓縮模型的名稱，註解和其他設定都會保留；憑證則另外存放在使用者的 `.env` 檔案裡。
+第一次以互動方式啟動 `octomind` 或 `octomind run` 時，如果還沒有設定檔，設定程式會在寫入範本之前讓你選擇：使用 Octomind hub、使用自己的供應商，或是略過。`octomind configure` 只會修改主要模型和壓縮模型的名稱，註解和其他設定都會保留；憑證則另外存放在使用者的 `.env` 檔案裡。
 
 預設範本來自 `config-templates/default.toml`，已內嵌在執行檔中。較舊的設定會在載入時自動升級；遷移流程在取代原始檔案之前，會先在旁邊寫入一份帶版本號的備份。
 
@@ -54,7 +54,7 @@ OCTOMIND_CONFIG_PATH="$HOME/.config/octomind/config.toml" octomind config --vali
 隨附的根層設定開頭如下。請在任何 TOML 表格標頭之前修改這些既有的鍵，不要把它們加在 `[model]` 底下。`version` 交給遷移系統處理，不要自己修改。
 
 ```toml
-version = 25
+version = 41
 log_level = "info"
 default = "assistant"
 sandbox = false
@@ -69,6 +69,7 @@ enable_markdown_rendering = true
 markdown_theme = "default"
 max_session_spending_threshold = 0.0
 max_request_spending_threshold = 0.0
+max_identical_rounds = 10
 auto_capabilities = true
 ```
 
@@ -85,14 +86,14 @@ octomind config --markdown-theme dark
 
 ## 模型設定檔和用途
 
-Octomind 自己發出的請求只有兩種用途：
+Octomind 本身呼叫模型只做兩件事：
 
 | 用途 | 設定 | 用在哪裡 |
 |---------|---------------|----------|
 | `main` | `[model]` | 目前工作階段的對話及其快取保溫 |
 | `compression` | `[compression.model]` | 壓縮對話時所做的決定和摘要 |
 
-主要設定檔是一份完整的設定，也是其他設定檔繼承的基準：
+`[model]` 設定了每一個欄位，其他設定檔都從它出發：
 
 ```toml
 [model]
@@ -118,7 +119,7 @@ runtime override > active role profile > tap model mapping > main [model]
 octomind run -m 'openai:gpt-5.6-sol'
 ```
 
-這樣改的是工作階段的模型名稱。壓縮仍然使用自己的模型設定檔；如果你要改用 OctoHub 以外的供應商，也要一併設定它。請參閱 [AI 供應商](04-providers.zh-tw.md#使用你自己的金鑰)。
+這樣改的是工作階段的模型名稱。壓縮仍然使用自己的模型設定檔；如果你要改用 Octomind hub 以外的供應商，也要一併設定它。請參閱 [AI 供應商](04-providers.zh-tw.md#使用你自己的金鑰)。
 
 ## 角色和標籤
 
@@ -126,7 +127,7 @@ octomind run -m 'openai:gpt-5.6-sol'
 
 ## MCP 伺服器
 
-預設的登錄清單宣告了四個內建 MCP 伺服器：
+預設的登錄清單宣告了三個內建 MCP 伺服器：
 
 | 伺服器 | 工具群組 |
 |--------|------------|
@@ -201,9 +202,9 @@ octomind config --validate
 kill -HUP <pid>
 ```
 
-不論是互動模式或常駐模式的 `octomind run`，還是 `octomind acp` 和 `octomind server`，都會依照平常的合併順序重新讀取原本的設定目錄，並套用啟動時的 `-c` 覆寫。重新載入不會建立或遷移任何檔案，也不會重新讀取 `.env`。如果行程拒絕這次重新載入，它會把原因寫到 stderr 或服務記錄，並繼續使用上一次接受的設定。請修正檔案後再送一次訊號。
+收到 SIGHUP 時，不論是互動模式或常駐模式的 `octomind run`，還是 `octomind acp` 和 `octomind server`，都會依照平常的合併順序重新讀取原本的設定目錄，並套用啟動時的 `-c` 覆寫。重新載入不會建立或遷移任何檔案，也不會重新讀取 `.env`。如果行程拒絕這次重新載入，它會把原因寫到 stderr 或服務記錄，並繼續使用上一次接受的設定。請修正檔案後再送一次訊號。
 
-以下項目必須通過和新工作階段相同的本機憑證檢查：有變更的預設模型和已設定的角色模型、新增或變更的 `[taps]` 模型覆寫，以及新增或變更的明確壓縮模型（`[compression.model]` 的 `name`）。移除 tap 或明確壓縮模型的覆寫需要重新啟動，因為移除之後可能會改用某個依賴固定清單的備援模型。沒有變更的選擇在套用新設定時不會再次檢查，過程中也不會聯絡任何供應商。如果你使用分割的設定檔，請把所有檔案都寫完再送出訊號。
+以下項目必須通過和新工作階段相同的本機憑證檢查：有變更的預設模型和已設定的角色模型、新增或變更的 `[taps]` 模型覆寫，以及新增或變更的明確壓縮模型（`[compression.model]` 的 `name`）。移除 tap 或明確壓縮模型的覆寫需要重新啟動，因為移除之後改用的模型，可能取決於啟動時載入的代理定義。沒有變更的選擇在套用新設定時不會再次檢查，過程中也不會聯絡任何供應商。如果你使用分割的設定檔，請把所有檔案都寫完再送出訊號。
 
 同一個行程會繼續執行，既有的工作階段和 WebSocket 連線保持開啟。新的工作階段，以及下一個請求或收件匣回合，會使用通過檢查的變更，例如模型預設值、請求上限和設定的指令。進行中的回合仍沿用原本的設定。
 
@@ -289,5 +290,5 @@ octomind config --show
 - [環境變數](../reference/04-environment-variables.zh-tw.md)：執行期和憑證相關變數
 - [AI 供應商](04-providers.zh-tw.md)：模型閘道和供應商的設定
 - [壓縮](08-compression.zh-tw.md)：壓縮的行為和設定
-- [外掛和監督器](14-supervisor.zh-tw.md)：`plugins` 清單，以及 Besydr 為 octomind 做什麼
+- [Besydr 外掛](14-supervisor.zh-tw.md)：`plugins` 清單，以及 Besydr 為 octomind 做什麼
 - [工作流程](09-workflows.zh-tw.md)：外部工作流程的設定

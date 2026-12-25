@@ -250,7 +250,7 @@ La section `[profile.release]` de `Cargo.toml` s’applique à `cargo build --re
 - **macOS** : bac à sable Seatbelt
 - **Windows** : `%LOCALAPPDATA%/octomind` est le répertoire de données par défaut
 
-Ces backends de bac à sable sont sélectionnés quand le sandboxing est activé, par exemple :
+`--sandbox` active le bac à sable Linux ou macOS, par exemple :
 
 ```bash
 ./target/debug/octomind run --sandbox

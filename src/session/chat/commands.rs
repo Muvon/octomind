@@ -88,7 +88,7 @@ pub const BUILTIN_COMMANDS: [(&str, &str, &str, Reach); 30] = [
 	(
 		DONE_COMMAND,
 		"[instructions]",
-		"Finalize task with memorize/summarize/commit",
+		"Compress the conversation now to free up context",
 		Reach::Anywhere,
 	),
 	(

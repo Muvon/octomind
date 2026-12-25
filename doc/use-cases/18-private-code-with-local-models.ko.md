@@ -11,7 +11,7 @@ Ollama 로컬 모델 세션을 설정해 비공개 코드를 컴퓨터에 두고
 ## 설정할 것
 
 - 명시적 로컬 `OLLAMA_API_URL`을 통한 [Ollama 제공업체 라우팅](../usage/04-providers.ko.md).
-- 로컬 main·compression 프로필과 꺼진 Besydr 플러그인을 가진 [격리 설정](../usage/03-configuration.ko.md).
+- 로컬 main 모델, 압축(긴 대화를 줄이는 기능)용 로컬 모델, 꺼진 Besydr 플러그인을 가진 [격리 설정](../usage/03-configuration.ko.md).
 - 비공개·공개 대화용 [역할별 모델 선택](../usage/06-roles.ko.md).
 - 로컬에서 만드는 에이전트의 [tap 모델 매핑](../integration/04-tap-system.ko.md).
 - `-m`과 `/info`를 쓰는 [런타임 재정의와 확인](../reference/02-session-commands.ko.md).
@@ -60,8 +60,9 @@ OLLAMA_NO_CLOUD=1 ollama serve
 `ollama ls`에 나온 그대로, `ollama:` 제공업체 접두사 없이 모델 이름을 입력합니다. 셸이 Octomind용 접두사를 붙입니다. 예를
 들어 제공업체 가이드에 `ollama:glm-5.3`이 있지만 서버가 실제로 그 모델을 호스팅할 수 있어야 씁니다. 이미 가진 모델을 고르십시오.
 
-Octolib의 `ollama:` 어댑터 기본값은 `https://ollama.com/v1/chat/completions`입니다. 전체 로컬 Chat Completions URL을
-명시적으로 설정하십시오. Ollama는 이 API를 [OpenAI 호환](https://docs.ollama.com/api/openai-compatibility)에 설명합니다.
+기본적으로 `ollama:` 모델은 Ollama 클라우드인 `https://ollama.com/v1/chat/completions`로 요청을 보냅니다. 전체 로컬 Chat
+Completions URL을 직접 설정하십시오. Ollama는 이 API를 [OpenAI 호환](https://docs.ollama.com/api/openai-compatibility)에
+설명합니다.
 
 ```bash
 printf 'Installed local Ollama model name: '
@@ -92,7 +93,7 @@ unset OCTOMIND_CAPABILITIES OCTOMIND_SKILLS
 이 완전한 오버레이를 `octomind-private-lab/settings/privacy.toml`에 저장합니다. 생성된 `config.toml`과 병합합니다.
 다음 단계에서 대화 시작 전에 예시 로컬 이름을 실제 선택으로 바꿉니다.
 
-메인 기준과 compression 프로필은 로컬에 남습니다. Besydr 플러그인은 끕니다. Besydr는 자체 모델(기본 `octohub:auto`, 클라우드 게이트웨이)을 따로 호출하면서 세션 텍스트를 보내기 때문입니다. 비공개 역할에는 자체 모델 테이블이 있고 공개 역할은 명시적으로 OctoHub를 씁니다.
+메인 모델과 압축 모델은 로컬에 남습니다. Besydr 플러그인은 끕니다. Besydr는 자체 모델(기본 `octohub:auto`, 클라우드의 Octomind 허브)을 따로 호출하면서 세션 텍스트를 보내기 때문입니다. 비공개 역할에는 자체 모델 테이블이 있고 공개 역할은 Octomind 허브를 씁니다.
 서버 참조를 비우고 자동 활성화를 꺼서 이 예를 붙여 넣은 텍스트에 집중시킵니다. 프로젝트 로컬 도구나 지시 없이 이 새 디렉터리에서
 시작하십시오.
 
@@ -167,7 +168,7 @@ octomind config --validate
 
 ### 6. 비공개 코드를 붙여 넣기 전 로컬 답 확인
 
-새 세션을 씁니다. 명시적 `-m` 재정의는 이 호출의 메인 모델을 고릅니다. 두 내부 프로필은 계속 방금 저장한 오버레이를 따릅니다.
+새 세션을 씁니다. `-m`은 이 실행의 메인 모델을 고릅니다. 압축은 계속 방금 저장한 오버레이의 모델을 씁니다.
 
 ```bash
 octomind run private_review --name local-code-check -m "$PRIVATE_MODEL"
@@ -193,8 +194,8 @@ Explain this Python function: def total(items): return sum(items[:-1])
 mkdir -p octomind-private-notes/agents/private-notes-review
 ```
 
-역할이 `[roles.model]`을 생략해 `privacy.toml`의 `[taps]` 매핑이 메인 모델을 고를 수 있습니다. 환경 입력은 비밀이 아닌
-작업 공간 라벨이며 매니페스트 로드 때 해석합니다.
+역할에 `[roles.model]`이 없으므로 `privacy.toml`의 `[taps]` 항목이 메인 모델을 고릅니다. `PRIVATE_WORKSPACE`는 비밀이
+아닌 라벨이며 Octomind가 매니페스트를 로드할 때 채웁니다.
 
 ```toml
 # Title: Private Code Notes
@@ -259,7 +260,7 @@ Reply with the word local.
   `[decision] model`입니다([Besydr 설정](https://besydr.com/docs/configuration) 참고). `plugins` 재정의를 제거하기
   전에 둘 다 `ollama:` 모델로 지정하고, Besydr가 쓸 모델을 출력하는 `besydr config`를 실행하십시오. Octomind의 설정은
   Besydr가 텍스트를 보내는 곳을 통제하지 않습니다.
-- **비공개 전용 설정.** 클라우드 예를 빼려면 `public_brief` 역할 선언과 중첩 테이블을 제거하십시오. 내부 프로필은 모두 로컬로
+- **비공개 전용 설정.** 클라우드 예를 빼려면 `public_brief` 역할 선언과 중첩 테이블을 제거하십시오. 압축 모델은 로컬로
   두십시오.
 - **일반 설정으로 복귀.** 새 셸에는 export한 설정 경로가 없습니다. 이 셸에서는 새 실행 전에
   `unset OCTOMIND_CONFIG_PATH`로 기본 설정 위치를 복원하십시오.
@@ -276,7 +277,7 @@ cloud-disabled 로그 메시지를 확인하십시오. 설정을 바꾼 뒤 서�
 **tap 매핑이 무시되는 것 같습니다.** 명시적 매니페스트 역할 모델이 `[taps]`보다, `-m`이 둘보다 우선합니다. 예 매니페스트는
 의도적으로 역할 모델을 생략합니다. 첫 실행 후 편집했다면 tap 가이드의 캐시 절차에 따라 태그의 캐시 매니페스트를 확인하십시오.
 
-**첫 로컬 답은 되는데 이후 요청이 다른 모델을 씁니다.** compression 프로필 이름, 역할 재정의, 선택한 설정 디렉터리, `besydr`
+**첫 로컬 답은 되는데 이후 요청이 다른 모델을 씁니다.** compression 모델 이름, 역할 재정의, 선택한 설정 디렉터리, `besydr`
 플러그인 항목 비활성을 확인하십시오. 비공개 대화를 클라우드 제공업체로 바꾸는 데 `/model`을 쓰지 마십시오. 공개 작업은 비공개 지시나
 파일이 컨텍스트에 없는 새 대화에서 시작하십시오.
 
@@ -288,4 +289,4 @@ cloud-disabled 로그 메시지를 확인하십시오. 설정을 바꾼 뒤 서�
 - [Tap 시스템](../integration/04-tap-system.ko.md)
 - [세션 명령](../reference/02-session-commands.ko.md)
 - [압축](../usage/08-compression.ko.md)
-- [Supervisor](../usage/14-supervisor.ko.md)
+- [Besydr 플러그인](../usage/14-supervisor.ko.md)

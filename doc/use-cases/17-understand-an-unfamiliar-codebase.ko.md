@@ -116,8 +116,8 @@ printf '%s\n' "$tutorial_config_dir/onboarding.toml"
 ```
 
 출력한 `onboarding.toml` 경로에 다음 완전한 역할 선언을 저장합니다. 새 파일을 쓰십시오. 같은 이름이 있으면 같은 디렉터리에서 쓰지
-않는 다른 `.toml` 이름을 고르십시오. Octomind는 이 파일들을 메인 설정과 병합합니다. `core` 참조는 제공 내장 서버를 써서 MCP
-도구 목록 경로를 검색에 활성화된 상태로 유지합니다.
+않는 다른 `.toml` 이름을 고르십시오. Octomind는 이 파일들을 메인 설정과 병합합니다. `core`는 Octomind에 내장된 서버입니다.
+역할에는 MCP 서버가 하나 이상 필요하며, 없으면 Octomind는 로컬 도구를 포함해 어떤 도구도 나열하지 않습니다.
 
 ```toml
 [[roles]]
@@ -150,7 +150,7 @@ octomind run onboarding --name legacy-map
 내용과 추적 트리를 포함한 확장 지시가 있어야 합니다. `/mcp full`에는 필수 문자열 `path` 인수가 있는
 `read_project_file`이 있어야 합니다.
 
-컨텍스트 표시는 저장 메시지를 봅니다. 컨텍스트를 보여 달라고 해서 새 파일을 읽지는 않습니다.
+`/context`는 세션이 이미 가진 메시지를 보여 줍니다. 파일은 읽지 않습니다.
 
 ```text
 /info

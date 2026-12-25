@@ -44,13 +44,13 @@ uname -m
 ### Connexion OctoHub par défaut
 
 Les profils de modèle principal et de compression livrés valent tous deux par défaut
-`octohub:auto`. Authentifiez-les avec le flux d’appareil :
+`octohub:auto`, un modèle du hub Octomind. Connectez-vous-y :
 
 ```bash
 octomind login
 ```
 
-La connexion réussie stocke l’identifiant de passerelle émis sous
+Une connexion réussie stocke votre clé du hub Octomind sous
 `OCTOHUB_API_KEY` dans le `.env` utilisateur d’Octomind. Utilisez `octomind login --force`
 pour remplacer une connexion existante. Sur une machine sans navigateur, affichez l’URL de confirmation :
 
@@ -159,8 +159,8 @@ Les anciennes configurations sont mises à niveau au démarrage avant la validat
 
 Sélectionnez les serveurs statiques par `server_refs` ou une correspondance `auto_bind` exacte.
 Les sessions CLI interactives reçoivent aussi `schedule` et `monitor` ; cette attribution implicite n’ajoute pas `tap`.
-Les outils MCP d’exécution et les capacités peuvent ajouter des outils pendant une session. La configuration livrée déclare quatre serveurs
-intégrés : `core`, `orchestration`, `runtime` et `agent`. `filesystem` est un serveur compagnon externe, pas un serveur intégré ;
+Les outils MCP d’exécution et les capacités peuvent ajouter des outils pendant une session. La configuration livrée déclare trois serveurs
+intégrés : `core`, `orchestration` et `runtime`. `filesystem` est un serveur compagnon externe, pas un serveur intégré ;
 la seule référence d’un rôle ne le configure pas. Vérifiez la surface d’outils résolue :
 
 ```text
@@ -356,7 +356,7 @@ threshold = 120000
 ```
 
 `0` désactive la compression automatique ; `/done` contourne toujours ses garde-fous de seuil et de temps de recharge. Les contrôles automatiques tournent aux
-limites des appels d’API et des résultats d’outils ; l’éligibilité ne garantit pas un repli immédiat. Voir
+limites des appels d’API et des résultats d’outils ; atteindre le déclencheur ne garantit pas que la compression s’exécute aussitôt. Voir
 [Compression](../usage/08-compression.fr.md) pour le comportement complet.
 
 ### Impossible d’envoyer à une session en marche
@@ -441,8 +441,8 @@ Landlock exige un noyau 5.13+ :
 uname -r  # Check kernel version
 ```
 
-Sur les noyaux plus anciens, le bac à sable tourne au mieux et journalise un avertissement au lieu
-d’échouer.
+Sur les noyaux plus anciens, Octomind n’échoue pas. Il tourne avec des restrictions partielles, ou sans aucune si le noyau n’applique pas
+Landlock. Le journal de niveau info indique lequel des deux.
 
 ### macOS : permissions du bac à sable
 

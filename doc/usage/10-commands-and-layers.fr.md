@@ -24,11 +24,10 @@ Voir la [référence de configuration](../reference/03-config-reference.fr.md) p
 ## Types d’extensions
 
 - **Commandes** — étapes adossées à ACP, déclenchées de façon interactive avec `/run <name>` (`[[commands]]`).
-- **Agents** — rôles de tap installés ou privés à la session, auxquels on délègue par `orchestration:tap`.
+- **Agents** — rôles de tap installés ou privés à la session, à qui le modèle confie du travail avec `orchestration:tap`.
 - **Prompts** — modèles de prompts réutilisables mis en file avec `/prompt <name>` (`[[prompts]]`).
 
-Tous sont définis par l’utilisateur (ou fournis par un tap). La configuration par défaut livre une commande (`reduce`) et un agent
-(`context_gatherer`).
+Vous les définissez tous vous-même, ou vous les obtenez d’un tap. La configuration par défaut livre une commande (`reduce`).
 
 ## Commandes personnalisées
 
@@ -54,8 +53,8 @@ output_mode = "append"
 output_role = "assistant"
 ```
 
-`input_mode`, `output_mode` et `output_role` sont **tous obligatoires** : ils n’ont pas de valeur par défaut serde, omettre l’un
-d’eux est donc une erreur d’analyse TOML. Seul `workdir` a une valeur par défaut (`"."`).
+`input_mode`, `output_mode` et `output_role` sont **tous obligatoires** : ils n’ont pas de valeur par défaut, en omettre un
+est donc une erreur d’analyse TOML. Seul `workdir` a une valeur par défaut (`"."`).
 
 ### Modes d’entrée
 
@@ -63,8 +62,8 @@ Comment la commande reçoit la conversation en entrée :
 
 | Mode | Description |
 |------|-------------|
-| `"last"` | Entrée explicite plus la dernière réponse de l’assistant ; avec une entrée vide, la dernière réponse de l’assistant ou la dernière vraie tâche de l’utilisateur |
-| `"all"` | Transcription chronologique sans messages système, suivie de la tâche en cours |
+| `"last"` | La dernière réponse de l’assistant plus votre entrée ; sans entrée, `/run` utilise votre dernier message comme entrée |
+| `"all"` | Tous les messages sauf les messages système, du plus ancien au plus récent, suivis de la tâche en cours |
 | `"summary"` | Texte de l’assistant concaténé et tronqué à 2000 caractères, plus l’entrée en cours et une demande de résumé |
 
 ### Modes de sortie
@@ -117,10 +116,10 @@ allowed_tools = []
 /run analysis Check the assumptions in this design
 ```
 
-`/run` résout les commandes par `Config::get_role_config` ; la fusion actuelle de la configuration fournit aux rôles l’ensemble global
-`[[commands]]`. Le parent utilise l’ensemble de commandes résolu du rôle courant ; l’exécutable de `command` sélectionne le rôle enfant.
-Les mots ajoutés après le nom de la commande deviennent son entrée explicite. Sans eux, `/run` fournit la dernière vraie tâche de
-l’utilisateur. Les contrôles de dépense de session et de requête peuvent refuser l’exécution avant le démarrage de l’enfant.
+Tous les rôles voient la même liste `[[commands]]` ; la valeur `command` choisit le rôle qui fait le travail.
+Les mots qui suivent le nom de la commande deviennent son entrée. Sans eux, `/run` envoie le dernier message que vous avez tapé.
+À la limite de dépense de requête, la commande ne démarre pas. À la limite de session, une session en terminal demande d’abord y/N ;
+une session non interactive ne la démarre pas.
 
 ## Agents
 
@@ -128,10 +127,9 @@ Voir [Déléguer du travail à des rôles de tap](../use-cases/05-multi-agent-de
 
 ## Modèles de prompts
 
-Des prompts réutilisables envoyés dans la session par `/prompt <name>`. Le texte du prompt est mis dans la boîte de réception de la session et repris
-par la boucle principale comme un **message utilisateur** normal au tour suivant : l’IA y répond donc comme à un nouveau tour utilisateur, il n’est pas
-ajouté en silence. Le modèle est envoyé tel quel : la substitution de variables de modèle de prompt (`{role}`, `{model}`, etc.)
-n’est pas implémentée aujourd’hui.
+Des prompts réutilisables que vous envoyez avec `/prompt <name>`. Le texte est mis en file et arrive comme un **message utilisateur** normal au
+tour suivant, le modèle y répond donc. Il est envoyé exactement tel qu’écrit : les variables comme `{role}` ou `{model}` ne sont pas
+remplacées.
 
 Le champ `description` est optionnel ; les exemples ci-dessous le définissent, mais il peut être omis.
 

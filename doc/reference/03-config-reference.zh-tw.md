@@ -51,7 +51,7 @@ octomind config --validate
 
 | 欄位 | 型別 | 預設值 | 說明 |
 |-------|------|---------|-------------|
-| `version` | u32 | `37` | 設定版本。請勿修改，用於自動升級。 |
+| `version` | u32 | `41` | 設定版本。請勿修改，用於自動升級。 |
 | `log_level` | 字串 | `"info"` | 記錄詳細程度：`"none"`、`"info"`、`"debug"` |
 | `default` | 字串 | `"assistant"` | 單獨執行 `run`、`acp`、`server` 時的預設代理。見下方說明。 |
 | `sandbox` | 布林 | `false` | 限制 `run`、`acp`、`server` 的寫入；這些指令也接受 `--sandbox`。 |
@@ -61,7 +61,7 @@ octomind config --validate
 > **關於 `default` 的值**：`"assistant"` 是內建預設 tap `muvon/tap`（解析到 GitHub 儲存庫 `github.com/muvon/octomind-tap`）提供的 **tap 代理**，*不是*這個設定檔裡定義的角色。它是全域助理。名稱會先對照你本機的 `[[roles]]` 解析，所以和某個 tap 代理同名的本機角色優先；否則就啟動該名稱的 tap 代理。這個值是一個標籤：`<namespace>` 代表命名空間的基本代理，`<namespace>:<variant>` 代表私有 tap 的變體，而 `<namespace>:default` 就是基本代理。
 
 ```toml
-version = 37
+version = 41
 log_level = "info"
 default = "assistant"
 sandbox = false
@@ -141,7 +141,7 @@ plugins = [
 | `install_manifest` | 字串 | 無 | 已簽署發行清單的 `https://` 網址。當 `command` 未安裝時，octomind 從中下載本機適用的程式。僅限 `stdio` 和 `socket`；需要 `command` 和 `install_key`。 |
 | `install_key` | 字串 | 無 | 清單必須用它簽署的 Ed25519 公鑰（32 位元組的 base64）。需要 `install_manifest`；兩者缺一即無效。 |
 
-項目裡的未知鍵會被拒絕。當外掛無法啟動或沒有回應時，octomind 在沒有它的情況下繼續，並顯示通知；連續 3 個事件沒有回應後，外掛暫停 30 秒再重試（見[失敗處理](../integration/05-plugins.zh-tw.md#失敗)）。Besydr 自己的設定在 Besydr 的設定檔裡，不在這裡，見 [Besydr 的設定](https://besydr.com/docs/configuration)。
+項目裡的未知鍵會被拒絕。當外掛無法啟動或沒有回應時，octomind 在沒有它的情況下繼續，並顯示通知；連續 3 個事件失敗或沒有回應後，它會把外掛暫停 30 秒再重試。每次重試失敗，暫停時間加倍，最長 10 分鐘（見[失敗處理](../integration/05-plugins.zh-tw.md#失敗)）。Besydr 自己的設定在 Besydr 的設定檔裡，不在這裡，見 [Besydr 的設定](https://besydr.com/docs/configuration)。
 
 ## `[model]`
 
@@ -213,11 +213,10 @@ codesearch = "octocode"  # uses capabilities/codesearch/octocode.toml
 | `system` | 字串 | 是 | 系統提示詞。支援範本變數。 |
 | `welcome` | 字串 | 是 | 工作階段開始時顯示的歡迎訊息。支援範本變數；不要橫幅就用 `""`。 |
 
-隨附的角色項目如下；完整的預設 `system` 字串在連結的範本裡。這四個項目都沒有宣告模型覆寫。`system` 和 `welcome` 是必填字串，新角色沒有通用預設值。
+隨附的角色項目如下；完整的預設 `system` 字串在連結的範本裡。這三個項目都沒有宣告模型覆寫。`system` 和 `welcome` 是必填字串，新角色沒有通用預設值。
 
 | 名稱 | 預設系統用途 / 歡迎訊息 | 預設 `server_refs` | 預設 `allowed_tools` |
 |---|---|---|---|
-| `assistant` | 帶工作目錄的助理；`Hello! Ready to code. Working in {{CWD}} (Role: {{ROLE}})` | `["core", "orchestration", "runtime", "filesystem"]` | `["core:*", "orchestration:*", "runtime:*", "filesystem:*"]` |
 | `task_refiner` | 精煉使用者真正的請求；歡迎訊息 `""`。 | `[]` | `[]` |
 | `task_researcher` | 蒐集聚焦的脈絡；歡迎訊息 `""`。 | `["filesystem"]` | `["view"]` |
 | `reduce` | 保留架構性歷史；歡迎訊息 `""`。 | `[]` | `[]` |
@@ -259,7 +258,7 @@ allowed_tools = ["core:*", "orchestration:*", "runtime:*", "filesystem:*"]
 
 | 欄位 | 型別 | 預設值 | 說明 |
 |-------|------|---------|-------------|
-| `allowed_tools` | 字串陣列 | `[]` | 全域工具過濾；角色合併時會用該角色的 `allowed_tools` 取代它（包括空清單）。 |
+| `allowed_tools` | 字串陣列 | `[]` | 所有角色、以及你在工作階段中啟用的所有伺服器，其工具的外層上限；沒有任何允許工具的伺服器永遠不會啟動。空清單 = 不限制。 |
 | `code_mode` | 布林 | `true` | 開啟：外部 MCP 工具（stdio/http）不以工具定義送給模型；內建 `code` 工具列出它們的簽章，模型從腳本呼叫它們，無論角色授予什麼，每個工作階段皆如此。關閉：每個工具以工具定義送出，沒有 `code` 工具。 |
 | `async_yield_seconds` | 整數 | `0` | 對 MCP 伺服器、專案工具或 `code` 的呼叫最多執行幾秒，之後該回合就不等它先回覆。呼叫以工作階段工作的形式繼續，結束時結果送達模型。`0` = 關閉：呼叫會佔住回合直到返回，工作階段呼叫回傳的伺服器任務仍以背景工作執行。見[長時間執行的工具呼叫](../usage/07-mcp-tools.zh-tw.md#長時間執行的工具呼叫)。 |
 | `async_max_wait_seconds` | 整數 | `600` | 單次 `wait` 呼叫最多等待進行中呼叫結果的秒數（1 到 86400）。只在 `async_yield_seconds` 不是 `0` 時讀取。 |
@@ -274,7 +273,7 @@ MCP 伺服器定義。支援三種類型：`builtin`、`http`、`stdio`。
 |--------|-------|-------------|
 | `core` | `recall`（啟用注意力或治理時） | 工作階段記憶取回；治理預設開啟 |
 | `orchestration` | `tap`、`schedule`、`monitor` | 委派、排程訊息和事件串流監控 |
-| `runtime` | `mcp`、`skill`、`capability` | 調整代理框架和工具範圍 |
+| `runtime` | `mcp`、`skill`、`capability` | 在工作階段中變更伺服器、技能和能力 |
 
 > **`filesystem` 不在這裡宣告。** 它是由 octofs 支撐、透過 tap 能力提供的外部 `stdio` 伺服器。工具是否可用取決於已安裝的外部伺服器。`/mcp full` 顯示已安裝伺服器的權威結構描述。
 
@@ -306,7 +305,7 @@ MCP 伺服器定義。支援三種類型：`builtin`、`http`、`stdio`。
 | `env` | 字串對應表 | 否；`{}` | 子行程環境項目；值支援 `{{ENV:KEY}}` 佔位符 |
 | `cwd` | 字串 | 否；無 | 子行程工作目錄；省略時沿用 Octomind 的工作目錄（外掛可能設定自己的根目錄） |
 
-範本宣告 `core`、`runtime` 和 `orchestration`，每個都是 `type = "builtin"`、`timeout_seconds = 30`、`tools = []`。HTTP／stdio 項目是註解掉的範例，不是作用中的預設值。逾時必須是 1–3600 秒。自動綁定的伺服器在合併後的角色裡也會得到 `server_refs`，受限制時還會得到 `server:*` 授權。`.agents/tools/` 裡的執行檔構成另一個動態註冊的本機工具範圍，它們不是另一個範本伺服器項目。
+範本宣告 `core`、`runtime` 和 `orchestration`，每個都是 `type = "builtin"`、`timeout_seconds = 30`、`tools = []`。HTTP／stdio 項目是註解掉的範例，不是作用中的預設值。逾時必須是 1–3600 秒。自動綁定的伺服器在合併後的角色裡也會得到 `server_refs`，受限制時還會得到 `server:*` 授權。`.agents/tools/` 裡的執行檔也會成為工具；你不需要為它們宣告伺服器。
 
 ```toml
 [mcp]
@@ -439,6 +438,7 @@ prompt = """Please review the code above focusing on:
 | 欄位 | 型別 | 預設值 | 說明 |
 |-------|------|---------|-------------|
 | `auto_activation` | 布林 | `true` | 啟用宣告式規則啟用（每則使用者訊息都檢查） |
+| `activation_advice` | 布林 | `true` | 當沒有技能被啟用、且模型能使用 `skill` 工具時，建議相關技能 |
 | `auto_validation` | 布林 | `false` | 在助理回合結束時執行驗證腳本 |
 | `activation_timeout` | u64 | `3` | 保留欄位。規則在行程內評估（不需逾時） |
 | `validation_timeout` | u64 | `60` | 每個驗證腳本的秒數。`0` = 無限制 |
@@ -447,6 +447,7 @@ prompt = """Please review the code above focusing on:
 ```toml
 [skills]
 auto_activation = true
+activation_advice = true
 auto_validation = false
 activation_timeout = 3
 validation_timeout = 60
@@ -489,15 +490,16 @@ switch_cost_dhe = 0.05
 | `knowledge_retention` | usize | `25` | 跨多次壓縮保留的關鍵知識條目上限 |
 | `analysis_findings_max_tokens` | usize | `6000` | 保留分析發現的硬性 token 預算；`0` 停用保留 |
 | `threshold` | usize | `120000` | 自動壓縮的基準觸發 token 數；`0` 停用自動檢查，`/done` 仍可強制壓縮 |
+| `idle` | 布林 | `true` | 當你在供應商的提示詞快取過期後才送出訊息時，如果成本試算顯示能省錢，就先壓縮 |
 | `plan` | 布林 | `true` | 當外掛確認一項任務完成、且還有下一項計畫任務時，在一般成本和安全檢查下考慮提早摺疊一次 |
 
-自動觸發會在長回合內自適應：連續摺疊使基準呈幾何成長，上限在可用天花板之下；真正的使用者回合會重設它。因此壓縮可能超過 `threshold` 才發生。
+觸發點會在長回合內自適應：每次壓縮都讓它呈幾何成長，上限在可用天花板之下，你的下一則訊息會重設它。因此壓縮可能超過 `threshold` 才發生。
 
 > **深度是計算出來的，不是設定的。** 當壓縮具備資格時，每次壓多深是依量測到的工作階段成長率和脈絡天花板（`max_session_tokens_threshold`，見效能與上限，和模型可用視窗兩者較低者）逐次推導。推導出的比率一定落在 [2.0, 16.0]。
 
 ### `[compression.attention]`
 
-壓縮周邊的選用 PACT 風格出處與封存治理。
+壓縮周邊的選用 PACT 風格紀錄管理：記錄每一項證據的來源，並保護目前任務的狀態。
 
 | 欄位 | 型別 | 預設值 | 說明 |
 |-------|------|---------|-------------|
@@ -545,6 +547,7 @@ verify_hash = true
 knowledge_retention = 25
 analysis_findings_max_tokens = 6000
 threshold = 120000
+idle = true
 plan = true
 
 [compression.model]
@@ -558,7 +561,7 @@ request_timeout_seconds = 300
 
 ## 會解析但作用中範本沒有的欄位
 
-這些是可接受的設定介面，不是額外的隨附預設值。只在執行階段使用的 `role_map`、`runtime_output_mode`、`working_directory` 和 `config_path` 會被 serde 略過，無法在 TOML 裡設定。
+下列欄位 Octomind 也會讀取，雖然範本沒有設定它們。`role_map`、`runtime_output_mode`、`working_directory` 和 `config_path` 則由 Octomind 在執行時自行填入；你無法在 TOML 裡設定它們。
 
 | 路徑 | 型別 | 省略時行為 | 意義 |
 |---|---|---|---|
@@ -587,7 +590,7 @@ request_timeout_seconds = 300
 | `tap` | 字串 | 無；必填，範本設為 `"muvon/tap"` | 內建 tap，`user/repo` 格式。永遠載入，排在你用 `octomind tap` 新增的 tap 之後，不能用該指令新增或移除。 |
 | `ref` | 字串 | 無；必填，由設定範本設定 | 要提供的內建 tap 分支、標籤或提交。你自己新增的 tap 跟隨各自的預設分支。兩個鍵 Octomind 都沒有內建備援，由設定升級寫入。 |
 
-取得的清單快取在 `<data>/agents/<tag>.<source>.toml`，變體標籤的 `:` 寫成 `_`；`<source>` 是 tap，內建 tap 還包含 `ref`。TTL 內快取清單立即提供；過期後仍先提供快取副本（stale-serve），同時在背景抓最新版本。登錄行為見 [Tap 系統](../integration/04-tap-system.zh-tw.md)。
+取得的清單快取在 `<data>/agents/<tag>.<source>.toml`，變體標籤的 `:` 寫成 `_`；`<source>` 是 tap，內建 tap 還包含 `ref`。快取清單會立即提供。超過 TTL 之後，Octomind 仍然使用快取副本，並在背景抓取最新版本。登錄行為見 [Tap 系統](../integration/04-tap-system.zh-tw.md)。
 
 ```toml
 [registry]

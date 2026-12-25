@@ -33,7 +33,7 @@ Tab 打开补全选择器（Enter 选中，Esc 关闭）。路径在本地补全
 | `/exit`（`/quit`） | 退出会话 |
 | `/clear` | 清空终端屏幕 |
 | `/list [PAGE]` | 列出已保存会话 |
-| `/new [TITLE]` | 以统一命名开始新会话（可选标题） |
+| `/new [TITLE]` | 用生成的名称开始新会话（可选标题） |
 | `/rename [TITLE]` | 设置或清除当前会话标题 |
 | `/info` | 显示会话统计（token、成本、缓存、压缩） |
 | `/status [agents [ID]\|monitors\|jobs]` | 显示本会话当前进程活动 |
@@ -79,9 +79,8 @@ WebSocket 返回带 `command_type` 的 `status.data`。已处理的输出本身�
 | `/done [INSTRUCTIONS]` | 压缩，若提供指令则随后处理。 | 提示词路径继续执行指令；扩展只压缩且无输出。 | 返回压缩状态，再把拼接的参数作为消息处理。 |
 | `/analyze` | 打印回环桥接 URL。 | URL 指向智能体主机回环地址。 | URL 指向服务器主机回环地址。 |
 
-ACP 发现公布的命令恰好是分派器路由的那些（`build_available_commands()` 在 `acp/agent_tests.rs` 中与 `COMMANDS` 核对），
-因此客户端可信任公布列表——包括 `/reply`、`/new`、`/rename`、`/status`、`/share`、`/analyze` 和 `/workflow`。
-已连接插件的命令在插件应答握手后也会公布。
+ACP 客户端会得知汇总中的每一个命令（不含别名 `/?` 和 `/quit`），包括 `/reply`、`/new`、`/rename`、`/status`、`/share`、
+`/analyze` 和 `/workflow`。已连接插件的命令在插件应答握手后也会列出。
 
 对 ID 为 `demo` 的现有会话，完整命令信封如下：
 
@@ -129,7 +128,7 @@ ACP 发现公布的命令恰好是分派器路由的那些（`build_available_co
 
 ### `/effort [LEVEL]`
 
-显示或更改推理强度级别。不带参数时显示当前级别。带参数时设为 `low`、`medium`、`high`、`xhigh`、`max` 之一。
+显示或更改推理强度级别。不带参数时显示当前级别。带参数时设为 `none`、`low`、`medium`、`high`、`xhigh`、`max` 之一。
 改动**保存到会话文件**（不是全局配置），非思考模型忽略它。
 
 ```text
@@ -206,7 +205,7 @@ ACP 发现公布的命令恰好是分派器路由的那些（`build_available_co
 
 ### `/status [agents [ID]|monitors|jobs]`
 
-当前会话唯一的进程活动入口。旧的 `/agents` 和 `/monitor` 命令已移除。
+显示当前会话正在运行的内容。它取代了已移除的 `/agents` 和 `/monitor` 命令。
 
 | 用法 | 说明 |
 |-------|-------------|
@@ -216,9 +215,9 @@ ACP 发现公布的命令恰好是分派器路由的那些（`build_available_co
 | `/status monitors` | 活动命令 monitor 的完整配置和已用时间 |
 | `/status jobs` | 基于 MCP 资源的活动任务的完整实时状态和有界输出 |
 
-tap 运行带实时或持久化的用量记账。`jobs` 对所有 MCP 服务器通用：工具须从公布标准 `resources.subscribe` 能力的服务器返回标准 `ResourceLink`，
-因为只有这样的服务器能发出任务结束信号。其他服务器的链接是普通引用，不跟踪。Octomind 保留来源服务器并把 URI 当作不透明值。
-完整 jobs 视图对每个活动资源做一次有界 `resources/read` 调用。完成仍经 `resources/updated` 事件驱动并自动注入。
+tap 运行保留它们的用量计数，无论是实时的还是已保存的。`jobs` 适用于任何 MCP 服务器：工具须从公布标准 `resources.subscribe` 能力的服务器返回标准 `ResourceLink`，
+因为只有这样的服务器能发出任务结束信号。其他服务器的链接是普通引用，不跟踪。Octomind 记住链接来自哪个服务器，不解释 URI 的内容。
+完整 jobs 视图对每个活动资源做一次有界 `resources/read` 调用。任务结束时，服务器发送 `resources/updated`，Octomind 把结果添加到对话中。
 
 所有状态都是进程本地、会话范围的。恢复的进程无法重新挂接到先前进程拥有的工作。
 
@@ -281,7 +280,7 @@ tap 运行带实时或持久化的用量记账。`jobs` 对所有 MCP 服务器�
 ### `/login`
 
 启动 Octomind 浏览器确认的登录流程。在 ACP 类客户端中它立即返回验证 URL 和代码，同时在后台轮询；已登录进程直接报告账户而不另起流程。
-完成后更新 `octohub:auto` 使用的已存 OctoHub 凭据。
+登录完成后，`octohub:auto` 使用的已保存 Octomind hub 密钥会更新。
 
 ```text
 /login
@@ -379,7 +378,7 @@ Ctrl+C 丢弃草稿。未知编号或没有回复包含的词返回错误。其�
 **绕过所有自动阈值、冷却和成本保护**强制压缩对话上下文，然后告知已连接插件会话重新开始。完成一个工作单元后用它手动回收上下文。
 
 - 强制压缩不保留任何注入的技能，包括环境变量加载的。
-- 在压缩掉任何内容之前，octomind 会向已连接插件发送通知；压缩成功后，它会让插件的会话重新开始。Octomind 自身不再提取经验；见[学习](../usage/13-learning.zh-cn.md)。
+- 在压缩之前，Octomind 会向已连接插件发送通知；压缩成功后，它会让插件的会话重新开始。Octomind 自身不再提取经验；见[学习](../usage/13-learning.zh-cn.md)。
 - 它**不**动活动计划，也不自动提交。
 
 ```text
@@ -477,7 +476,7 @@ Ctrl+C 丢弃草稿。未知编号或没有回复包含的词返回错误。其�
 
 ### `/plan [ACTION]`
 
-显示运行时拥有的结构化任务计划。
+显示当前任务计划。
 
 | 用法 | 说明 |
 |-------|-------------|
@@ -519,7 +518,7 @@ Ctrl+C 丢弃草稿。未知编号或没有回复包含的词返回错误。其�
 
 ### `/schedule [SUBCOMMAND] [ARGS]`
 
-直接控制内置 `schedule` MCP 工具——安排消息在将来某时或下次空闲时作为用户消息注入。操作与 MCP 工具相同，但从聊天输入驱动。更广的用例见[定时任务](../use-cases/07-scheduled-tasks.zh-cn.md)。
+自己使用内置 `schedule` MCP 工具：排入一条消息，让它在将来某时或会话下次空闲时作为用户消息送达。它做的事和这个工具为模型做的一样。更广的用例见[定时任务](../use-cases/07-scheduled-tasks.zh-cn.md)。
 
 | 用法 | 说明 |
 |-------|-------------|

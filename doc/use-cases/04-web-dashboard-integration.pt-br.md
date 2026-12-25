@@ -150,9 +150,10 @@ Numa conexão estabelecida, envie o nome simples do comando, sem `/`. Numa sess�
 ```
 
 Espere um `status` com `data` para concluir um comando como `info`; comandos em geral não emitem `cost`. Uma
-mensagem normal em primeiro plano bem-sucedida termina com `cost`; na falha, trate `error` sem esperar o custo. `request_id`
-aparece nas confirmações e em alguns erros, mas não em eventos de assistente, custo ou status de comando. Acompanhe uma operação
-pendente por conexão e não presuma que todo erro tem um ID de correlação.
+turno de mensagem termina com `cost`, depois de um `error` se tiver falhado; uma mensagem recusada antes do turno recebe
+só `error`. `request_id` aparece nas confirmações, em alguns erros e no quadro `cost` que termina o seu turno, mas não em
+eventos `assistant` ou `status` de comando. Acompanhe uma operação pendente por conexão e não presuma que todo erro tem um
+ID de correlação.
 
 ## Enviar referências de mídia
 
@@ -196,8 +197,8 @@ detalhes completos do payload.
 
 ## Operar várias sessões
 
-Use conexões separadas para trabalho em primeiro plano simultâneo; o loop da conexão espera cada requisição antes de ler a
-próxima. O auxiliar acima abre uma conexão por chamada e omite o nome da sessão para obter sessões distintas:
+Use conexões separadas para trabalho em primeiro plano simultâneo, porque uma conexão trata uma requisição por vez. O
+auxiliar acima abre uma conexão por chamada e omite o nome da sessão para obter sessões distintas:
 
 ```javascript
 Promise.all([
@@ -217,8 +218,9 @@ processo do servidor, o acesso ao sistema de arquivos e as ferramentas configura
   nativos sem cabeçalho `Origin` ignoram essa verificação; uma lista permitida não os autentica.
 - **Por que um ack chegou antes de uma falha?** Ack significa que uma entrada interpretada e validada foi recebida, não que a sessão
   dela existe, que obteve um lock ou que a execução deu certo. JSON inválido ou erros de validação semântica não recebem ack.
-- **Por que uma resposta está incompleta?** Trate `error`, fechamento antecipado do socket e um timeout do cliente. Eventos de assistente contêm
-  blocos de resposta, não deltas de token garantidos. Continue consumindo eventos em sessões com produtores em segundo plano.
+- **Por que uma resposta está incompleta?** Trate `error`, fechamento antecipado do socket e um timeout do cliente. Um evento
+  `assistant` contém um bloco da resposta, não necessariamente um token. Continue lendo eventos em sessões que rodam trabalho
+  em segundo plano.
 - **Por que um payload grande desconectou?** Os limites de frame/mensagem e a validação de conteúdo usam 10 MiB. O envelope
   serializado conta para o limite de transporte; frames grandes demais podem fechar a conexão sem erro de aplicação.
 
@@ -234,13 +236,13 @@ processo do servidor, o acesso ao sistema de arquivos e as ferramentas configura
 | Servidor -> Cliente | `thinking` | Pensamento estendido (`content`, se o modelo suportar) |
 | Servidor -> Cliente | `tool_use` | Ferramenta sendo chamada (`tool`, `tool_id`, `server`, `params`) |
 | Servidor -> Cliente | `tool_result` | Resultado da execução da ferramenta (`tool`, `tool_id`, `server`, `content`, `success`) |
-| Servidor -> Cliente | `cost` | Uso/custo acumulado da sessão; conclui uma mensagem em primeiro plano bem-sucedida e também é emitido pelo processamento em segundo plano |
-| Servidor -> Cliente | `status` | Texto de status livre em `message` (por exemplo, as boas-vindas da conexão, `Session created: <id>` / `Session resumed: <id>`, avisos de comando executado, `Session ended`, `Conversation compressed`). Status de conclusão de comando levam `data`; mensagens em primeiro plano bem-sucedidas terminam com `cost`. Pode levar um `session_id` opcional. |
+| Servidor -> Cliente | `cost` | Uso/custo acumulado da sessão; termina um turno de mensagem (também um que falhou ou foi cancelado) e cada turno que a sessão inicia sozinha |
+| Servidor -> Cliente | `status` | Texto de status livre em `message` (por exemplo, as boas-vindas da conexão, `Session created: <id>` / `Session resumed: <id>`, avisos de comando executado, `Session ended`, `Conversation compressed`). Status de conclusão de comando levam `data`; turnos de mensagem terminam com `cost`. Pode levar um `session_id` opcional. |
 | Servidor -> Cliente | `error` | Texto de erro em `message`, com `request_id` em alguns caminhos de falha; não é garantido |
 | Servidor -> Cliente | `mcp_notification` | Notificação repassada de um servidor MCP (`server`, `method`, `params`, `tool_id` opcional) |
 | Servidor -> Cliente | `skill` | Evento do ciclo de vida de skill (`action` = activate/use/forget, `name`, `trigger` opcional) |
-| Servidor -> Cliente | `evolution` | Evento do ciclo de vida de comportamento fundamentado (`action`, `id`, `name`, `kind`, `state`, `scope`) |
-| Servidor -> Cliente | `injected` | Entrada do inbox sendo adicionada à conversa (`source_kind` = schedule/monitor/background_agent/background_job/tap_run/skill/skill_validator/inject/webhook/guardrail_hook/guardrail_validator, `source_label`, `content`); emitida logo antes de a IA responder para a interface mostrar o que a disparou |
+| Servidor -> Cliente | `evolution` | Evento do ciclo de vida de comportamento fundamentado (`action`, `id`, `name`, `kind`, `state`, `scope`); definido, mas hoje não é enviado |
+| Servidor -> Cliente | `injected` | Entrada do inbox sendo adicionada à conversa (`source_kind` = schedule/monitor/background_job/tap_run/skill/skill_validator/inject/webhook/guardrail_hook/guardrail_validator, `source_label`, `content`); emitida logo antes de a IA responder para a interface mostrar o que a disparou |
 
 Todo frame que uma sessão produz também leva `stream_seq` (1, 2, 3 … por stream), então um painel que reconecta pode
 vincular com `resume` e renderizar só o que perdeu.

@@ -209,17 +209,16 @@ ACPは、テキストブロック、埋め込みテキストリソース(@で参
 
 ## 使えるスラッシュコマンド
 
-ACPエージェントは現在、セッション中に**26個のコマンド名**を通知します。名前は**先頭の`/`なし**で送られ、表示時にクライアントが付けます：
+ACPエージェントは現在、セッション中に**30個のコマンド名**を通知し、接続したプラグインのコマンドがあればそれに続きます。名前は**先頭の`/`なし**で送られ、表示時にクライアントが付けます：
 
-`help`、`role`、`model`、`done`、`info`、`clear`、`copy`、`context`、`list`、`session`、`run`、`workflow`、`mcp`、`plan`、`prompt`、`image`、`video`、`loglevel`、`report`、`skill`、`effort`、`schedule`、`agents`、`usage`、`login`、`exit`
+`help`、`role`、`model`、`done`、`info`、`clear`、`copy`、`context`、`list`、`new`、`rename`、`reply`、`run`、`workflow`、`mcp`、`plan`、`prompt`、`image`、`video`、`loglevel`、`report`、`skill`、`effort`、`schedule`、`status`、`share`、`analyze`、`usage`、`login`、`exit`
 
 補足：
 
-- メニューは登録済みのコマンドの一部を省き、未対応の名前を2つ含みます。`/share`、`/analyze`、`/rename`、`/reply`、`/status`などはACPでは通知しません。`/reply`は入力すれば動きますが、エディターの入力欄を埋めるのではなく引用をJSONテキストで返します。
+- `/reply`は、エディターの入力欄を埋めるのではなく、引用をJSONテキストで返します。
 - `/done`はACPで特別に扱います。会話を圧縮して結果を報告します。後ろに指示を付ける(`/done <instructions>`)と、まず圧縮して圧縮の状態を送り、次に指示を通常のプロンプトとして処理します。
-- 通知する名前のうち2つは共通のスラッシュコマンドの振り分けに接続されていません。`session`と`agents`です。呼ぶとACPは未対応と報告します。クライアントのセッション管理にはACPの`session/new`/`session/load`を、動作の確認には`/status agents`を使ってください。
 - `/workflow`は名前でtapのワークフローを実行します。引数なしの`/workflow`は一覧し、`/workflow <name>`は実行せずに定義を表示し、`/workflow <name> <input>`は実行して終了時に出力と費用を返します。ディスク上のワークフローファイルは引き続き`octomind workflow` CLIで実行します。
-- `/effort`は`low`、`medium`、`high`、`xhigh`、`max`を受け付けます(通知する入力ヒントは最初の3つだけ)。
+- `/effort`は`none`、`low`、`medium`、`high`、`xhigh`、`max`を受け付けます。
 - 任意のスラッシュ入力に対応するエディターは、メニューにない登録済みコマンドも送れます。未知のスラッシュコマンドは、モデルに届かず未対応の応答を受け取ります。
 
 任意のスラッシュ入力を受け付けるクライアントの場合：
@@ -232,7 +231,7 @@ ACPエージェントは現在、セッション中に**26個のコマンド名*
 /done Review the next requirement.
 ```
 
-通知する`/done`の説明はauto-commitに触れていますが、処理は会話を圧縮する(セッションから学ぶプラグインがあれば教訓の抽出も始める)もので、変更はコミットしません。後ろに指示を付けた`/done`はプロンプト経路だけの特別な動作です。
+`/done`は会話を圧縮します(セッションから学ぶプラグインがあれば教訓の抽出も始めます)。変更はコミットしません。後ろに指示を付けた`/done`はプロンプト経路だけの特別な動作です。
 
 ### プログラムからのコマンド実行
 
@@ -246,7 +245,7 @@ ACPエージェントは現在、セッション中に**26個のコマンド名*
 
 ## 費用と使用量の報告
 
-セッションの実行中、エージェントはセッション通知に`_meta["octomind.usage"]`ペイロードを持つ`SessionInfoUpdate`通知を出します。`session_tokens`、`session_cost`、`input_tokens`、`output_tokens`、`cache_read_tokens`、`cache_write_tokens`、`reasoning_tokens`を含みます。`_meta`を通すクライアントは、費用とトークン使用量を随時表示できます。使用量ブロックは次の形です(値は説明用)：
+セッションの実行中、エージェントはセッション通知に`_meta["octomind.usage"]`ペイロードを持つ`SessionInfoUpdate`通知を出します。`session_tokens`、`session_cost`、`input_tokens`、`output_tokens`、`cache_read_tokens`、`cache_write_tokens`、`reasoning_tokens`を含みます。`_meta`を通すクライアントは、費用とトークン使用量を随時表示できます。使用量ブロックは次の形です(値は説明用。`model`と`supervisor_accounting`のフィールドは省略)：
 
 ```json
 {"octomind.usage":{"session_tokens":1200,"session_cost":0.01,"input_tokens":1000,"output_tokens":200,"cache_read_tokens":0,"cache_write_tokens":0,"reasoning_tokens":0}}
@@ -267,7 +266,7 @@ octomind acp --help
 
 **応答がない、または固まる：**
 
-- 同梱の`octohub:auto`プロファイルでは`octomind login`を実行します。直接のプロバイダーのモデルでは、その認証情報の変数がエディターのプロセスに届くようにします
+- 既定のモデル`octohub:auto`(Octomind hubが提供)では`octomind login`を実行します。直接のプロバイダーのモデルでは、その認証情報の変数がエディターのプロセスに届くようにします
 - エディターがシェルの環境変数を引き継ぐ必要がある場合があります
 - 実行時のエラーは`~/.local/share/octomind/logs/acp-debug.log`を確認します
 

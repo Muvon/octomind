@@ -26,8 +26,8 @@ Después de `Session created: my-session` o `Session resumed: my-session`:
 {"type":"message","request_id":"message-1","session_id":"my-session","content":"Explain src/main.rs"}
 ```
 
-Una trama `session` inicializa los servicios de sesión y el monitor de la bandeja de entrada en segundo plano. Las sesiones existentes también pueden cargarse
-directamente con `message` o `command`; estas tramas nunca crean una sesión que no exista.
+Una trama `session` deja la sesión lista y arranca la tarea en segundo plano que entrega los resultados programados y delegados.
+`message` y `command` también pueden cargar directamente una sesión existente, pero nunca crean una que no exista.
 
 ## Arrancar el servidor
 
@@ -40,7 +40,7 @@ octomind server --host 127.0.0.1 --port 8080 --sandbox
 | `TAG` | `default` (`assistant`) | Nombre del agente (p. ej. `developer`) o del rol local |
 | `--host` | `127.0.0.1` | Dirección de escucha |
 | `--port`, `-p` | `8080` | Puerto. `0` elige uno libre; la línea de arranque `WebSocket server started on ws://<addr>` imprime la dirección enlazada |
-| `--sandbox` | config `sandbox` (`false`) | Restringe todas las escrituras en disco al directorio de trabajo actual |
+| `--sandbox` | config `sandbox` (`false`) | Restringe las escrituras en disco al directorio de trabajo actual y a unas pocas rutas más, como `~/.local/share`, `~/.npm` y las carpetas temporales |
 | `--allow-origin` | ninguno | Origen de navegador autorizado a conectar. Repetible |
 
 | Entorno | Descripción |
@@ -73,8 +73,8 @@ origen permitido sigue necesitando el token o recibe `401`.
 
 ## Orígenes de navegador
 
-El handshake comprueba explícitamente los orígenes de navegador porque enlazar solo en loopback no autentica a los clientes de navegador. Una
-conexión aceptada puede usar el conjunto de herramientas configurado y leer las respuestas de la sesión.
+El servidor comprueba los orígenes de navegador durante el handshake, porque escuchar solo en loopback no impide que una página web
+de tu navegador se conecte. Una conexión aceptada puede usar las herramientas configuradas y leer las respuestas de la sesión.
 
 Por eso el servidor rechaza cualquier handshake con una cabecera `Origin` no listada en `--allow-origin`, con `HTTP
 403` antes de la trama de bienvenida:
@@ -91,7 +91,7 @@ conectan sin configuración.
 
 El servidor no tiene noción de usuario. Un proceso sirve una identidad: la configuración, los procesos de servidores MCP y los tokens OAuth son
 globales del proceso y los comparten todas las sesiones, así que las llamadas de herramientas de cualquier sesión salen con las mismas credenciales.
-`session_id` es un nombre, no una capacidad: cualquier conexión puede reanudar cualquier sesión.
+`session_id` es solo un nombre, no una contraseña: cualquier conexión puede reanudar cualquier sesión.
 
 Para servir a varios usuarios, ejecuta un proceso por usuario y da a cada uno un `OCTOMIND_DATA_DIR` distinto. Eso separa
 su configuración, estado OAuth, sesiones, registros y cachés en todas las plataformas admitidas. Los medios usan una raíz aparte, así que define
@@ -664,7 +664,7 @@ lo procese:
 }
 ```
 
-`source_kind` es uno de: `schedule`, `monitor`, `background_agent`, `background_job`, `tap_run`, `skill`,
+`source_kind` es uno de: `schedule`, `monitor`, `background_job`, `tap_run`, `skill`,
 `skill_validator`, `inject`, `webhook`, `guardrail_hook`, `guardrail_validator`.
 
 Después de cargar una sesión (por un enlace, o por un `message` o `command` de una sesión en disco), el servidor ejecuta un
@@ -762,7 +762,8 @@ cargada, o esta conexión no la enlazó con `oauth_v1`.
 #### Motores externos
 
 Una sesión puede ejecutarla otro programa para escribir código en lugar del propio octomind. El programa trabaja con su propio
-inicio de sesión, sus propios modelos y sus propias herramientas. Indícalo en `engine` al crear la sesión:
+inicio de sesión, sus propios modelos y sus propias herramientas. [Motores externos](06-outside-engines.es.md) tiene un cliente completo, el inicio de sesión de cada programa
+y las diferencias entre ellos. Indica el programa en `engine` al crear la sesión:
 
 ```json
 {"type":"session","session_id":"my-session","engine":"claude","cwd":"/home/me/projects/app","role":"developer"}

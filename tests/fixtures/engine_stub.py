@@ -7,10 +7,12 @@ when it is started as `codex-acp`. What it does is up to the first word of a mes
   hi          answers, and says how many prompts the conversation had
   steps       runs a command, then answers
   slow        starts a command that ends only when it is stopped
-  stuck       the same, and it ignores a stop
+  stuck       the same with a subagent in the background, and it ignores a stop
   ask         asks "Which colour?" and repeats the answer
   background  answers, and starts a turn of its own a moment later
   agent       the same with a subagent, whose report is announced
+  orphan      starts a subagent, answers, and exits before the report
+  watch       answers, and starts a turn of its own that ends only when it is stopped
   crash       writes a line to stderr and exits
   signin      nobody is signed in
   limit       the account ran out
@@ -137,14 +139,26 @@ class Claude:
             sys.stderr.flush()
             os._exit(1)
         count = remember(self.id, content)
-        if word in ("slow", "stuck"):
+        if word == "slow":
+            return self.run_until_stopped("human")
+        if word == "stuck":
+            self.tasks([{"task_id": "b1", "task_type": "local_agent"}])
             self.say("Starting.")
-            call = self.call("Bash", {"command": "sleep"})
-            self.stopped.wait()
-            if word == "stuck":
-                return None
-            self.result_of(call, "stopped", True)
-            return self.end(is_error=True, terminal_reason="aborted_tools")
+            self.call("Bash", {"command": "sleep"})
+            return None
+        if word == "orphan":
+            self.tasks([{"task_id": "b1", "task_type": "local_agent"}])
+            self.say("Started it.")
+            self.end()
+            time.sleep(0.3)
+            os._exit(1)
+        if word == "watch":
+            self.say("Watching.")
+            self.end()
+            time.sleep(0.3)
+            self.stopped.clear()
+            self.init()
+            return self.run_until_stopped("task-notification")
         if word == "steps":
             self.say("I will run it.")
             self.result_of(self.call("Bash", {"command": "ls"}), "notes.txt")
@@ -180,6 +194,13 @@ class Claude:
             return self.end("task-notification")
         self.say(f"Hello, prompt {count}.")
         return self.end()
+
+    def run_until_stopped(self, kind):
+        self.say("Starting.")
+        call = self.call("Bash", {"command": "sleep"})
+        self.stopped.wait()
+        self.result_of(call, "stopped", True)
+        return self.end(kind, is_error=True, terminal_reason="aborted_tools")
 
     def tasks(self, tasks):
         send({"type": "system", "subtype": "background_tasks_changed", "tasks": tasks})

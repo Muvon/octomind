@@ -20,6 +20,7 @@
 
 use std::os::unix::fs::PermissionsExt;
 
+use agent_client_protocol::v1::schema::Meta;
 use agent_client_protocol::Error;
 use serde_json::{json, Map, Value};
 use tokio::process::Command;
@@ -71,6 +72,11 @@ impl Dialect for Pi {
 		Ok(Some(instructions))
 	}
 
+	/// Version, files and skills, the way `pi` greets in a terminal.
+	fn startup_text(&self, meta: &Meta) -> Option<String> {
+		meta.get("piAcp")?["startupInfo"].as_str().map(str::to_string)
+	}
+
 	fn can_resume(&self) -> bool {
 		false
 	}
@@ -80,9 +86,9 @@ impl Dialect for Pi {
 	}
 
 	/// The first title is the tool's name; that of a command becomes the command.
-	fn describe(&self, step: &Call) -> (String, Option<String>, Value) {
-		let input = step.call.raw_input.clone();
-		if let Some((server, tool)) = split_mcp_name(&step.opened_as) {
+	fn describe(&self, call: &Call) -> (String, Option<String>, Value) {
+		let input = call.latest.raw_input.clone();
+		if let Some((server, tool)) = split_mcp_name(&call.opened_as) {
 			return (
 				tool.to_string(),
 				Some(server.to_string()),
@@ -90,13 +96,13 @@ impl Dialect for Pi {
 			);
 		}
 		let input = input.unwrap_or_else(|| {
-			if step.call.title == step.opened_as {
+			if call.latest.title == call.opened_as {
 				json!({})
 			} else {
-				json!({ "command": step.call.title })
+				json!({ "command": call.latest.title })
 			}
 		});
-		(step.opened_as.clone(), None, input)
+		(call.opened_as.clone(), None, input)
 	}
 
 	fn output_meta(&self) -> Option<&'static str> {

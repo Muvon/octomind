@@ -1,13 +1,13 @@
 # Провайдеры ИИ: маршрутизация между LLM и локальные модели
 
-Выбирайте модели и проходите аутентификацию через `provider:model`: настройка OctoHub, прямых провайдеров, локальных
+Выбирайте модели и проходите аутентификацию через `provider:model`: настройка хаба Octomind, прямых провайдеров, локальных
 эндпоинтов и моделей на базе CLI. Среди прямых провайдеров есть OpenRouter и DeepSeek, а локальным эндпоинтом может быть
 сервер Ollama.
 
 ## Начните с OctoHub
 
-OctoHub — провайдер по умолчанию в поставляемой конфигурации. Проще всего запустить `octomind` в терминале и выбрать хаб
-на экране первого запуска либо войти напрямую:
+Поставляемая конфигурация по умолчанию использует хаб Octomind (модели `octohub:`). Проще всего запустить `octomind` в
+терминале и выбрать хаб на экране первого запуска либо войти напрямую:
 
 ```bash
 octomind login
@@ -16,19 +16,19 @@ octomind
 
 `octomind login` запускает device-authorization flow, показывает короткий код и открывает страницу подтверждения в
 браузере. После подтверждения Octomind сохраняет `OCTOHUB_API_KEY` в `<data-dir>/config/.env`, а сессию аккаунта — в
-`<data-dir>/config/auth.json`. Отдельные учётные данные для моделей, доступных через этот шлюз, не нужны.
+`<data-dir>/config/auth.json`. Отдельные учётные данные для моделей, которые вы используете через хаб, не нужны.
 
-Модель по умолчанию — `octohub:auto`. Чтобы выбрать для одной сессии другую модель, которую предоставляет шлюз,
+Модель по умолчанию — `octohub:auto`. Чтобы использовать для одной сессии другую модель, которую предлагает хаб,
 передайте явное переопределение модели:
 
 ```bash
 octomind run -m 'octohub:<model>'
 ```
 
-Замените `<model>` идентификатором модели шлюза. Клиент OctoHub принимает любое непустое имя модели; доступность модели
-для этих учётных данных определяет сам шлюз.
+Замените `<model>` именем модели, которую предлагает хаб. Octomind отправляет любое непустое имя, а хаб решает, доступна
+ли эта модель вашему ключу.
 
-Для существующего альтернативного развёртывания OctoHub задайте в `OCTOHUB_API_URL` его базовый URL, а в
+Чтобы использовать другое развёртывание шлюза OctoHub, задайте в `OCTOHUB_API_URL` его базовый URL, а в
 `OCTOHUB_API_KEY` — учётные данные, выданные этим развёртыванием. Например, если ваш шлюз слушает локально на порту
 8080:
 
@@ -40,8 +40,8 @@ octomind run -m octohub:auto
 
 ### Маршрутизация по назначению с `octohub:auto`
 
-Octomind добавляет к запросам провайдеру заголовок `X-Model-Purpose`, чтобы шлюз мог маршрутизировать `octohub:auto`
-по назначению. Отправляется одно из двух значений:
+Octomind сообщает назначение каждого запроса в заголовке `X-Model-Purpose`, чтобы шлюз мог подобрать модель для
+`octohub:auto` по назначению. Отправляется одно из двух значений:
 
 | Назначение | Профиль Octomind |
 |---------|------------------|
@@ -59,9 +59,9 @@ name = "octohub:auto"
 name = "octohub:auto"
 ```
 
-Контракт заголовка также резервирует значение `supervisor`, которое octomind больше не отправляет: работа супервизора
-теперь выполняется в плагине Besydr, который делает собственные запросы со своими настройками. Маршрутизацией и
-доступностью моделей управляет шлюз; политику маршрутизации Octomind не реализует.
+Заголовок также резервирует значение `supervisor`, которое Octomind больше не отправляет: эту работу теперь выполняет
+плагин Besydr со своими запросами и настройками. Маршрутизацией и доступностью моделей управляет шлюз; политику
+маршрутизации Octomind не реализует.
 
 ## Свои ключи
 
@@ -84,7 +84,7 @@ export OPENAI_API_KEY="your_key"
 
 Замените `your_key` своими учётными данными. В созданной конфигурации измените `name` в обоих существующих профилях,
 сохранив остальные настройки. Если переопределить только основную модель, поставляемый профиль сжатия останется на
-OctoHub:
+хабе Octomind:
 
 ```toml
 [model]
@@ -173,8 +173,8 @@ export CODEX_SKIP_GIT_CHECK="false"
 octomind run -m cli:codex/gpt-5.6-sol
 ```
 
-`CLI_CODEX_COMMAND` и `CLI_CODEX_REASONING_EFFORT` имеют приоритет над своими алиасами с префиксом `CODEX_`. Внутренним
-профилям по-прежнему нужны собственные работающие провайдеры.
+`CLI_CODEX_COMMAND` и `CLI_CODEX_REASONING_EFFORT` имеют приоритет над своими алиасами с префиксом `CODEX_`. Сжатию
+по-прежнему нужен собственный работающий провайдер.
 
 ## Смена модели
 
@@ -213,9 +213,9 @@ printf '%s\n' 'Reply with OK.' | octomind run --format plain
 
 - `Invalid model format`: укажите обе части `provider:model`.
 - `Unsupported provider`: используйте префикс из справочника по провайдерам ниже.
-- Отсутствуют учётные данные: задайте переменные для выбранного префикса или выполните `octomind login` для пути
-  OctoHub по умолчанию.
-- Аутентификация OctoHub отклонена: выполните вход заново, чтобы заменить сохранённые на машине учётные данные шлюза:
+- Отсутствуют учётные данные: задайте переменные для выбранного префикса или выполните `octomind login` для хаба Octomind,
+  используемого по умолчанию.
+- Хаб Octomind отклоняет ваш ключ: выполните вход заново, чтобы заменить сохранённые на машине учётные данные:
 
 ```bash
 octomind login --force
@@ -223,7 +223,7 @@ octomind login --force
 
 ## Справочник по провайдерам
 
-Таблица соответствует `octolib` 0.43.1, зафиксированной в `Cargo.lock`. Переменные эндпоинтов — необязательные
+Таблица соответствует `octolib` 0.62.3, зафиксированной в `Cargo.lock`. Переменные эндпоинтов — необязательные
 переопределения.
 
 | Провайдер | Префикс | Переменные учётных данных и маршрутизации | Переопределение эндпоинта |
@@ -236,17 +236,17 @@ octomind login --force
 | Google AI Studio | `google-studio` | `GOOGLE_STUDIO_API_KEY` | `GOOGLE_STUDIO_API_URL` |
 | Amazon Bedrock | `amazon` | `AWS_BEARER_TOKEN_BEDROCK`; необязательно `AWS_BEDROCK_REGION` | `AWS_BEDROCK_API_URL` |
 | Cloudflare Workers AI | `cloudflare` | `CLOUDFLARE_API_KEY` и `CLOUDFLARE_ACCOUNT_ID` | `CLOUDFLARE_API_URL` |
-| DeepSeek | `deepseek` | `DEEPSEEK_API_KEY` | — |
+| DeepSeek | `deepseek` | `DEEPSEEK_API_KEY` | `DEEPSEEK_API_URL` |
 | Cerebras | `cerebras` | `CEREBRAS_API_KEY` | `CEREBRAS_API_URL` |
 | Groq | `groq` | `GROQ_API_KEY` | `GROQ_API_URL` |
-| Together | `together` | `TOGETHER_API_KEY` | — |
+| Together | `together` | `TOGETHER_API_KEY` | `TOGETHER_API_URL` |
 | Fireworks | `fireworks` | `FIREWORKS_API_KEY` | `FIREWORKS_API_URL` |
 | NVIDIA | `nvidia` | `NVIDIA_API_KEY` | `NVIDIA_API_URL` |
 | MiniMax | `minimax` | `MINIMAX_API_KEY` | `MINIMAX_API_URL` |
-| Moonshot / Kimi | `moonshot` или `kimi` | `MOONSHOT_API_KEY` | — |
+| Moonshot / Kimi | `moonshot` или `kimi` | `MOONSHOT_API_KEY` | `MOONSHOT_API_URL` |
 | Z.AI | `zai` | `ZAI_API_KEY` | `ZAI_API_URL` |
 | BytePlus | `byteplus` | `BYTEPLUS_API_KEY` | `BYTEPLUS_API_URL` |
-| Alibaba Model Studio | `alibaba` | `ALIBABA_API_KEY` | `ALIBABA_API_URL` |
+| Alibaba Model Studio | `alibaba` | `ALIBABA_API_KEY`; необязательно `ALIBABA_WORKSPACE_ID` | `ALIBABA_API_URL` |
 | Featherless | `featherless` | `FEATHERLESS_API_KEY` | `FEATHERLESS_API_URL` |
 | Hetzner | `hetzner` | `HETZNER_API_KEY` | `HETZNER_API_URL` |
 | Meta | `meta` | `META_API_KEY`, а если его нет — `MODEL_API_KEY` | `META_API_URL` |
@@ -255,6 +255,9 @@ octomind login --force
 | xAI | `xai` | `XAI_API_KEY` | `XAI_API_URL` |
 | Inception Labs | `inception` | `INCEPTION_API_KEY` | `INCEPTION_API_URL` |
 | Tinker | `tinker` | `TINKER_API_KEY` | `TINKER_API_URL` |
+| Isoquant | `isoquant` | `ISOQUANT_API_KEY` | `ISOQUANT_API_URL` |
+| Reflection | `reflection` | `REFLECTION_API_KEY` | `REFLECTION_API_URL` |
+| Xiaomi MiMo | `xiaomi` | `XIAOMI_API_KEY` | `XIAOMI_API_URL` |
 | OctoHub | `octohub` | `OCTOHUB_API_KEY`, когда требуется | `OCTOHUB_API_URL` |
 | WebWright | `webwright` | `WEBWRIGHT_API_KEY` | `WEBWRIGHT_API_URL` |
 | Ollama | `ollama` | `OLLAMA_API_KEY` необязателен | `OLLAMA_API_URL` |

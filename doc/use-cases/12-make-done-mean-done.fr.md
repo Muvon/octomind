@@ -11,7 +11,7 @@ journal. Il vous faut une revue d’achèvement rattachée à votre demande et u
 ## Ce que vous allez mettre en place
 
 - Le contrôle d’achèvement, le gestionnaire de plan et la condensation des résultats d’outils trop grands en texte brut, que le plugin Besydr
-  fournit. Une nouvelle configuration liste le plugin par défaut ; voir [Superviseur](../usage/14-supervisor.fr.md) et
+  fournit. Une nouvelle configuration liste le plugin par défaut ; voir [Plugin Besydr](../usage/14-supervisor.fr.md) et
   [les mécanismes de Besydr](https://besydr.com/docs/mechanics).
 - Un [validateur de garde-fou après le tour](../usage/18-guardrails.fr.md) qui lance la suite de tests.
 - Un [rôle local](../usage/06-roles.fr.md) avec un [serveur MCP](../usage/07-mcp-tools.fr.md) configuré explicitement.
@@ -82,7 +82,7 @@ grep besydr .octomind-config/config.toml
 ```
 
 L’entrée `besydr` ne doit pas avoir `enabled = false`. Quand le programme `besydr` n’est pas installé, Octomind le télécharge à la
-première utilisation. Besydr lit la clé OctoHub que stocke `octomind login`, vous ne définissez donc aucune clé.
+première utilisation. Besydr lit la clé du hub Octomind que stocke `octomind login`, vous ne définissez donc aucune clé.
 
 Dans le fichier de configuration de Besydr, le contrôle d’achèvement (`[gate]`), le gestionnaire de plan (`[plan]`) et la condensation
 (`[condense]`) sont activés par défaut ; voir [la configuration de Besydr](https://besydr.com/docs/configuration). Besydr conserve aussi
@@ -265,7 +265,7 @@ principale ne valide pas `.agents/guardrails.toml`.
 
 ## Voir aussi
 
-- [Superviseur](../usage/14-supervisor.fr.md)
+- [Plugin Besydr](../usage/14-supervisor.fr.md)
 - [Mécanismes de Besydr](https://besydr.com/docs/mechanics)
 - [Garde-fous](../usage/18-guardrails.fr.md)
 - [Rôles](../usage/06-roles.fr.md)

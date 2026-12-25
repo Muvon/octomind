@@ -16,22 +16,22 @@ octomind run --name project-monitor
 /schedule
 ```
 
-대화형 CLI 역할은 항상 `orchestration` 서버의 `schedule`과 `monitor` 도구를 받습니다. 비대화형, ACP, WebSocket 세션은
-일반 역할 허용을 씁니다. 템플릿의 `assistant` 역할은 `orchestration:*`를 포함합니다. `/schedule`은 AI가 도구를 호출할
-필요 없이 스케줄러에 바로 디스패치합니다.
+대화형 CLI 세션에서는 역할을 `tap create`로 만들었거나 전역 `mcp.allowed_tools`가 이 도구를 제외하는 경우가 아니면 `orchestration` 서버의 `schedule`과 `monitor` 도구를
+받습니다. 비대화형, ACP, WebSocket 세션은 역할이 허용한 것만 제공하며, 기본 `assistant` tap 에이전트에는 orchestration이
+포함됩니다. `/schedule`은 AI가 도구를 호출할 필요 없이 스케줄러에 바로 디스패치합니다.
 
 AI 도구에서 `command="add"`는 `message`가 필요합니다. `when`과 `every`를 모두 빼면 다음 유휴 때 일회성이 기본입니다.
 `"10m"` 같은 시간 `every`도 첫 발동을 지정하는 `when`이 필요합니다.
 
 ## 후속 작업 예약
 
-다음 기록은 리터럴 셸 명령이 아니라 프롬프트와 AI 도구 인수를 보여 줍니다. 예약 메시지는 세션 inbox에 들어가 응답 루프가
+다음 기록은 리터럴 셸 명령이 아니라 프롬프트와 AI 도구 인수를 보여 줍니다. 예약 메시지는 세션 inbox(대기 중인 메시지 큐)에 들어가 응답 루프가
 처리할 수 있을 때 처리하며, 진행 중 모델 응답을 끊지 않습니다. schedule 출처 메타데이터를 유지하며 활성 사람 작업을 대체하지
 않습니다.
 
 ### 기본: 다음 유휴에 발동(기본값)
 
-가장 단순한 예약은 시간이 없습니다. 세션이 유휴가 되는 즉시(실행 중 tap, 분리 셸 job, 백그라운드 에이전트 job 없음)
+가장 단순한 예약은 시간이 없습니다. 세션이 유휴가 되는 즉시(실행 중 tap이나 분리 셸 job 없음)
 발동합니다.
 
 ```text
@@ -192,7 +192,7 @@ AI는 `when="in 30m"`, `every="30m"` 항목을 추가할 수 있습니다. `--da
 octomind run --resume project-monitor
 ```
 
-**파이프 실행이 왜 종료되지 않나요?** `--daemon` 없이 비대화형 실행은 예약, 모니터, tap 실행, 백그라운드 에이전트, 분리 셸
+**파이프 실행이 왜 종료되지 않나요?** `--daemon` 없이 비대화형 실행은 예약, 모니터, tap 실행, 분리 셸
 job이 남아 있는 동안 기다립니다. 따라서 반복 예약은 무기한 살려 둘 수 있습니다. 대화형 세션과 데몬 실행은 예약 대기열과 무관하게
 살아 있습니다. `/schedule`이나 `schedule(command="list")`의 ID로 원치 않는 반복을 제거하십시오.
 
@@ -202,12 +202,12 @@ job이 남아 있는 동안 기다립니다. 따라서 반복 예약은 무기�
 **유휴 반복이 왜 계속 프롬프트를 보내나요?** 자신의 응답이 정리된 뒤 다시 발동할 수 있습니다. 타이머가 아니라 자율 루프입니다.
 제거하거나 `edit ... every="none"`으로 다음 유휴 발동만 남기십시오.
 
-**시간 항목을 유휴 항목으로 바꿀 수 있나요?** 현재 `edit` 처리기는 시계 시각과 숫자 간격을 받지만 트리거 모드를 바꾸거나
-`when="idle"`/`every="idle"`을 받지 않습니다. 항목을 제거하고 다시 추가하십시오.
+**시간 항목을 유휴 항목으로 바꿀 수 있나요?** 네, `edit`는 `when="idle"`을 받습니다. 항목이 타이머로 반복된다면
+`every="idle"`이나 `every="none"`도 함께 넘기십시오.
 
 ```text
-/schedule remove abc12345
-/schedule add when="idle" message="Summarize the completed work"
+/schedule edit abc12345 when="idle"
+/schedule edit def67890 when="idle" every="idle"
 ```
 
 **어느 시간대를 쓰나요?** 실행 프로세스의 로컬 시간대입니다. 지난 시각(time-of-day)은 내일로 넘어가고, 지난 절대 날짜 시각은
@@ -220,7 +220,7 @@ ACP와 WebSocket에도 시간·유휴 항목을 전달하는 schedule/inbox 모�
 
 | 형식 | 예 | 설명 |
 |--------|---------|-------------|
-| 유휴 | `idle` | 세션이 다음에 유휴일 때 발동(실행 중 tap, 셸 job, 에이전트 없음) |
+| 유휴 | `idle` | 세션이 다음에 유휴일 때 발동(실행 중 tap이나 셸 job 없음) |
 | 즉시 | `now` | 다음 스케줄러 틱에 발동 |
 | 상대 | `in 5m` | 지금부터 분 |
 | 상대 | `in 2h` | 지금부터 시간 |

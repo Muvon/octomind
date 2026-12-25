@@ -26,13 +26,13 @@ Projektskripte:
 
 | Server | Typ | Beschreibung |
 |--------|------|-------------|
-| `core` | builtin | Abruf aus dem Sitzungsgedächtnis (`recall`, wenn attention oder governance an ist, `context` in berechtigten Tap-Kindern) und `code` (Skripte, die externe Tools aufrufen; siehe [unten](#externe-tools-aus-skripten-aufrufen-tool-code)) |
+| `core` | builtin | Abruf aus dem Sitzungsgedächtnis (`recall`, wenn attention oder governance an ist, `context` in Agenten, die `tap` gestartet hat) und `code` (Skripte, die externe Tools aufrufen; siehe [unten](#externe-tools-aus-skripten-aufrufen-tool-code)) |
 | `orchestration` | builtin | Delegation (`tap`), geplante Nachrichten bzw. Tool-Aufrufe (`schedule`) und Ereignisströme (`monitor`) |
-| `runtime` | builtin | Neukonfiguration des Harness: MCP-Server registrieren, Skills laden, Fähigkeiten |
+| `runtime` | builtin | Die laufende Sitzung ändern: MCP-Server hinzufügen (`mcp`), Skills laden (`skill`), Fähigkeiten aktivieren (`capability`) |
 | `local` | builtin | Projektlokale Shebang-Skript-Tools, automatisch aus `<workdir>/.agents/tools/` entdeckt. Siehe [Lokale Tools](17-local-tools.de.md). |
 
-Dateisystem-Tools kommen von externen Servern wie `octofs`; Octomind implementiert sie nicht. Aktiviere sie über deine installierten
-Fähigkeitsmanifeste oder eine ausdrückliche Serverkonfiguration.
+Dateisystem-Tools kommen von externen Servern wie `octofs`; Octomind implementiert sie nicht. Um sie zu aktivieren, nutze eine
+installierte Fähigkeit (ein benanntes Bündel von MCP-Servern aus einem Tap) oder konfiguriere den Server selbst.
 
 Die Planung macht ein Plugin (Besydr, wenn installiert und aktiv) statt eines MCP-Tools. Octomind bewahrt den Planzustand, den das Plugin schreibt,
 und zeigt ihn mit `/plan`. Siehe [Besydr-Plugin](14-supervisor.de.md).
@@ -188,8 +188,8 @@ das den Plan ändert, den octomind für die Sitzung bewahrt. Mit diesem Sitzungs
 ### `recall` — archivierte Komprimierungsblöcke abrufen
 
 `recall` wird nur angekündigt, wenn die Komprimierungs-attention oder ihre governance-Schicht aktiv ist. Es nimmt `ids`, ein Array aus einem oder
-zwei Sitzungs-Handles wie `block17` (oder alten `b:<hex>`-IDs), die komprimierte Einheiten `<folded_state>` nennen, prüft sie gegen die
-Sidecar-Registry der Sitzung und liefert ihre Rollenlabels und den Originaltext (umgebender Leerraum entfernt). Unbekannte IDs und Sitzungen ohne
+zwei Sitzungs-Handles wie `block17` (oder alten `b:<hex>`-IDs), die komprimierte Einheiten `<folded_state>` nennen, sucht sie im Archiv der
+aktuellen Sitzung und liefert ihre Rollenlabels und den Originaltext (umgebender Leerraum entfernt). Unbekannte IDs und Sitzungen ohne
 Archiv ergeben Fehler; größere Abrufe brauchen einen weiteren Aufruf. Kopiere eine echte ID aus deiner Zusammenfassung in diese Nutzlast:
 
 ```json
@@ -202,12 +202,13 @@ Die gezeigte ID veranschaulicht das Format; ersetze sie durch eine in deiner Sit
 
 ### `context` — das Gespräch hinter einer Delegation durchsuchen
 
-`tap run`-Agenten im selben Arbeitsbereich können frühere Nutzerentscheidungen, Diskussionen des Assistenten und ausgewählte Belege ihrer
-berechtigten Vorfahren durchsuchen. Übergib `query` und optional `scope` (`ancestors`, `parent` oder `root`) und `limit` (Standard 5, höchstens 12).
+Ein Agent, den `tap run` im selben Arbeitsbereich gestartet hat, kann durchsuchen, was die Agenten über ihm gesehen haben: deine
+früheren Entscheidungen, Diskussionen des Assistenten und ausgewählte Belege. Übergib `query` und optional `scope` (`ancestors`, `parent` oder `root`) und `limit` (Standard 5, höchstens 12).
 Die Ergebnisse enthalten Quellenlabel, Vorfahrentiefe, Referenz und den exakten Ausschnitt. Prüfe die lexikalischen und semantischen
 Abdeckungs-Flags, bevor du ein leeres Ergebnis als endgültig wertest.
 
-Jeder Vorfahr ist an seiner Übergabegrenze fixiert. Das Fortsetzen eines Laufs behält dieselben Grenzen. Mit `tap send` schickst du einem laufenden
+Die Suche sieht das Gespräch jedes Vorfahren nur bis zu dem Moment, in dem er den Lauf abgeschickt hat. Das Fortsetzen eines Laufs
+behält diese Grenze. Mit `tap send` schickst du einem laufenden
 Agenten neue Anweisungen. Mit `recall` und einer Block-ID holst du exakt archiviertes Material der aktuellen Sitzung.
 
 Bricht der Elternteil ab und entfernt einen Zug, schließt die Vorfahrensuche ihn aus, auch für bestehende Freigaben.
@@ -248,8 +249,8 @@ einen Fehler, der sie anweist, ihren Teil selbst zu erledigen.
 | `run` | `prompt` einem Agenten zuordnen und im Hintergrund starten (oder per `session` einen Lauf fortsetzen, der die ursprüngliche Rolle ohne Zuordnung nutzt). Mit `role` wird dieser Agent ohne Zuordnung gestartet. Liefert sofort `{id, role, title, workdir, message}` und fügt die Antwort später ein. Passt kein Agent, startet nichts, und ein Fehler listet die nächstliegenden. Siehe [Agentenzuordnung](#agentenzuordnung). Das Fortsetzen eines Laufs mit noch laufendem Zug wird mit einem Beschäftigt-Fehler abgelehnt; reihe mit `send` eine Folgenachricht ein, während er läuft. |
 | `send` | Einen Nutzerprompt für einen laufenden Agenten dieser Sitzung einreihen. Kehrt sofort zurück; das Kind verarbeitet Prompts der Reihe nach in folgenden Zügen und behält Gespräch und Arbeit. Verlangt nicht leere `session` und `prompt`. Beendete Läufe setzt du mit `run` fort; Workflows nehmen keine Prompts an. Volle Warteschlange oder ein schließender Eingang ergeben einen Fehler. |
 | `list` | Alle Läufe der Sitzung zeigen: ID, Rolle, Arbeitsverzeichnis, Status (`running` / `done` / `failed` / `cancelled`), Startzeit. |
-| `stop` | Eine laufende Rolle per ID abbrechen. Sendet ein Watch-Channel-Signal; der Lauf bricht am nächsten Kontrollpunkt ab. |
-| `capability` | Den Prompt durch denselben Weg der automatischen Skill- und Fähigkeitsaktivierung wie Nutzernachrichten schicken. |
+| `stop` | Eine laufende Rolle per ID abbrechen. Der Lauf bricht am nächsten Kontrollpunkt ab. |
+| `capability` | Die Fähigkeiten (Tool-Bündel) aktivieren, die zum Prompt passen, wie es bei deinen eigenen Nachrichten automatisch geschieht. |
 | `workflow` | Einen installierten Tap-Workflow (`name` + `input`) als Hintergrundlauf ausführen; die Ausgabe des letzten Schritts wird später eingefügt. Ohne `name` die installierten Workflows listen. `stop` mit der ID bricht ab. |
 
 ```jsonl
@@ -415,7 +416,7 @@ MCP-Server zur Laufzeit verwalten, ohne die Konfiguration zu ändern.
 |--------|-------------|
 | `list` | Alle Server mit Status und Speicherinfo zeigen |
 | `add` | Einen neuen Server registrieren (verbindet noch nicht) |
-| `enable` | Tools eines registrierten Servers verbinden und aktivieren. Nimmt ein optionales Array `tools` als Filter je Aktivierung (überschreibt den registrierten; leer oder weggelassen = alle angekündigten Tools). |
+| `enable` | Tools eines registrierten Servers verbinden und aktivieren. Nimmt ein optionales Array `tools` als Filter je Aktivierung (überschreibt den registrierten; leer oder weggelassen = alle angekündigten Tools). Bei einem schon aktivierten Server kommen die neu passenden Tools zu den offengelegten hinzu. |
 | `disable` | Tools des Servers deaktivieren (Konfiguration bleibt) |
 | `remove` | Ganz abmelden |
 | `persist` | Serverkonfiguration ins Konfigurationsverzeichnis speichern. Ist der Server aktiv, wird er automatisch an die aktuelle Rolle gebunden; ist er deaktiviert, wird `auto_bind` gelöscht (Datei bleibt, lädt aber nicht automatisch). |
@@ -481,7 +482,7 @@ MCP-Skills verlangen ein statisches Manifest und eine Sitzung, die Elicitation b
 **Skill-Ressourcen:** Skills können Unterverzeichnisse `scripts/`, `references/` und `assets/` enthalten. Beim Aktivieren wird für lokale und
 besitzereigene Aktivierung ein Ressourcenkatalog mit absoluten Pfaden geliefert.
 
-> **Interne Notiz:** `use_silent` erledigt besitzerbezogenes Vorladen, `use_manual_silent` erledigt `/skill`. Keines steht im Tool-Schema.
+> **Hinweis:** der Befehl `/skill` und das Vorladen beim Start laden Skills ohne einen Tool-Aufruf des Modells.
 
 Um beim Sitzungsstart einen installierten Skill erzwungen zu laden, nutze seinen exakten Namen:
 

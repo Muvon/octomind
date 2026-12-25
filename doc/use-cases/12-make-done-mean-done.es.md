@@ -11,7 +11,7 @@ grande. Necesitas una revisión de finalización ligada a tu petición y un ejec
 ## Qué vas a preparar
 
 - La comprobación de finalización, el gestor de planes y la condensación de resultados grandes de herramientas en texto plano, que aporta el plugin
-  Besydr. Una configuración nueva lista el plugin por defecto; ver [Supervisor](../usage/14-supervisor.es.md) y la
+  Besydr. Una configuración nueva lista el plugin por defecto; ver [Plugin Besydr](../usage/14-supervisor.es.md) y la
   [mecánica de Besydr](https://besydr.com/docs/mechanics).
 - Un [validador de salvaguardas tras el turno](../usage/18-guardrails.es.md) que ejecuta la batería de pruebas.
 - Un [rol local](../usage/06-roles.es.md) con un [servidor MCP](../usage/07-mcp-tools.es.md) configurado explícitamente.
@@ -82,7 +82,7 @@ grep besydr .octomind-config/config.toml
 ```
 
 La entrada `besydr` no debe tener `enabled = false`. Si el programa `besydr` no está instalado, Octomind lo descarga en el
-primer uso. Besydr lee la clave de OctoHub que guarda `octomind login`, así que no configuras ninguna.
+primer uso. Besydr lee la clave del hub de Octomind que guarda `octomind login`, así que no configuras ninguna.
 
 En el archivo de configuración propio de Besydr, la comprobación de finalización (`[gate]`), el gestor de planes (`[plan]`) y la condensación
 (`[condense]`) están activados por defecto; ver la [configuración de Besydr](https://besydr.com/docs/configuration). Besydr
@@ -265,7 +265,7 @@ configuración principal no valida `.agents/guardrails.toml`.
 
 ## Ver también
 
-- [Supervisor](../usage/14-supervisor.es.md)
+- [Plugin Besydr](../usage/14-supervisor.es.md)
 - [Mecánica de Besydr](https://besydr.com/docs/mechanics)
 - [Salvaguardas](../usage/18-guardrails.es.md)
 - [Roles](../usage/06-roles.es.md)

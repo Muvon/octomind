@@ -7,7 +7,7 @@ provides it. This page says how to get it, how to turn it off, and where the set
 ## Where it comes from
 
 Besydr is a separate program that Octomind runs as a plugin. A new configuration lists it in the root key `plugins`, and
-Octomind downloads the program on first use when it is not installed. See [Supervisor](14-supervisor.md) for how Octomind
+Octomind downloads the program on first use when it is not installed. See [Besydr plugin](14-supervisor.md) for how Octomind
 lists and starts the plugin and what happens when it fails.
 
 Learning is on by default in Besydr. Besydr's own pages cover what is stored, how lessons are extracted, recalled and
@@ -22,8 +22,8 @@ With Besydr connected, the plugin registers `/learning` in the session, with the
 `clear` and `evolution`. They are listed on the Besydr page above. Without the plugin, Octomind has no `/learning`
 command, and the hidden `octomind distill` command is gone.
 
-Extraction still follows your session: `/done` asks Octomind to compact the conversation, and Octomind tells the plugin
-before it folds anything away.
+Extraction still follows your session: `/done` asks Octomind to compress the conversation, and Octomind tells the plugin
+before it removes anything.
 
 ## Turning it off
 
@@ -43,7 +43,7 @@ directory from then on.
 
 ## See also
 
-- [Supervisor](14-supervisor.md)
+- [Besydr plugin](14-supervisor.md)
 - [Skills](15-skills.md)
 - [Guardrails](18-guardrails.md)
 - [Session commands](../reference/02-session-commands.md)

@@ -104,7 +104,7 @@ tutorial_config_dir="$(dirname "$tutorial_config_file")"
 printf '%s\n' "$tutorial_config_dir/onboarding.toml"
 ```
 
-把下面这份完整的角色声明保存到打印出来的 `onboarding.toml` 路径。请使用一个新文件；如果已经有同名文件，就在同一目录里另选一个没有用过的 `.toml` 文件名。Octomind 会把这些文件和主配置合并起来。其中的 `core` 引用使用随发行版提供的内置服务器，并保证 MCP 工具列表的发现路径保持可用。
+把下面这份完整的角色声明保存到打印出来的 `onboarding.toml` 路径。请使用一个新文件；如果已经有同名文件，就在同一目录里另选一个没有用过的 `.toml` 文件名。Octomind 会把这些文件和主配置合并起来。`core` 是 Octomind 内置的服务器。角色至少需要一个 MCP 服务器，否则 Octomind 不会为它列出任何工具，包括你的本地工具。
 
 ```toml
 [[roles]]
@@ -135,7 +135,7 @@ octomind run onboarding --name legacy-map
 
 下面的命令要一条一条单独输入。`/info` 会显示 `onboarding` 角色、模型和会话名称。`/context user` 里应当包含展开后的指令，包括 README 的内容和已跟踪的文件树。`/mcp full` 里应当有 `read_project_file`，并带一个必填的字符串参数 `path`。
 
-上下文显示查看的是已经保存的消息。它并不会因为你要求查看上下文就去读取新的文件。
+`/context` 显示会话已经持有的消息。它不读取任何文件。
 
 ```text
 /info

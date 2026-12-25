@@ -63,7 +63,7 @@ octomind acp assistant --model octohub:auto --sandbox
 
 `--name`、`--resume` 和 `--resume-recent` 只作用于第一个 `session/new` 请求。模型选项对 ACP 进程整个生命周期内创建或加载的所有会话都有效。请在项目目录中启动进程；`session/new` 也会提供会话的工作目录。
 
-本仓库没有实现各编辑器插件的配置格式。请在客户端的外部智能体设置中填写上面的可执行文件和参数列表；下面的协议示例说明连接中 Octomind 这一端的行为。
+编辑器插件有自己的配置格式。请在它的外部智能体设置中填写上面的可执行文件和参数列表；下面的协议示例说明 Octomind 期望什么、返回什么。
 
 ## Neovim
 
@@ -209,17 +209,16 @@ ACP 接受文本块、嵌入文本资源（@ 提及的文件）、本地文件�
 
 ## 可用斜杠命令
 
-ACP 智能体目前在会话中声明 **26 个命令名**。发送时名称**不带开头的 `/`**，由客户端在显示时补上：
+ACP 智能体在会话中声明 **30 个命令名**，之后是已连接插件的命令。发送时名称**不带开头的 `/`**，由客户端在显示时补上：
 
-`help`、`role`、`model`、`done`、`info`、`clear`、`copy`、`context`、`list`、`session`、`run`、`workflow`、`mcp`、`plan`、`prompt`、`image`、`video`、`loglevel`、`report`、`skill`、`effort`、`schedule`、`agents`、`usage`、`login`、`exit`
+`help`、`role`、`model`、`done`、`info`、`clear`、`copy`、`context`、`list`、`new`、`rename`、`reply`、`run`、`workflow`、`mcp`、`plan`、`prompt`、`image`、`video`、`loglevel`、`report`、`skill`、`effort`、`schedule`、`status`、`share`、`analyze`、`usage`、`login`、`exit`
 
 说明：
 
-- 菜单里缺少一些已注册的命令，同时包含两个不受支持的名称。`/share`、`/analyze`、`/rename`、`/reply` 和 `/status` 等命令没有通过 ACP 声明。手动输入 `/reply` 仍会运行，但它以 JSON 文本返回引用内容，而不是填入编辑器的输入框。
+- `/reply` 以 JSON 文本返回引用内容，而不是填入编辑器的输入框。
 - `/done` 在 ACP 中有专门处理：它压缩对话并报告结果。如果后面带有指令（`/done <instructions>`），智能体会先压缩、发送压缩状态，再把这些指令当作普通提示词处理。
-- 有两个已声明的名称没有接入共享的斜杠命令分发器：`session` 和 `agents`。调用它们时，ACP 会报告不支持。客户端的会话管理请用 ACP 的 `session/new`/`session/load`，查看活动请用 `/status agents`。
 - `/workflow` 按名称运行 tap 工作流：单独输入 `/workflow` 会列出工作流，`/workflow <name>` 显示定义但不运行，`/workflow <name> <input>` 运行工作流，并在结束时返回输出和费用。磁盘上的工作流文件仍然通过 `octomind workflow` CLI 运行。
-- `/effort` 接受 `low`、`medium`、`high`、`xhigh` 或 `max`（声明的输入提示只显示前三个）。
+- `/effort` 接受 `none`、`low`、`medium`、`high`、`xhigh` 或 `max`。
 - 支持任意斜杠输入的编辑器可能会发送菜单里没有的其他已注册命令；未知的斜杠命令会收到“不支持”的响应，而不会传给模型。
 
 如果客户端接受任意斜杠输入，可以这样使用：
@@ -232,7 +231,7 @@ ACP 智能体目前在会话中声明 **26 个命令名**。发送时名称**不
 /done Review the next requirement.
 ```
 
-声明的 `/done` 描述中提到了自动提交，但它的处理程序实际做的是压缩对话（装有从会话中学习的插件时，还会启动经验提取），并不提交任何改动。带后续指令的 `/done` 只在提示词路径中有这种特殊行为。
+`/done` 会压缩对话（装有从会话中学习的插件时，还会启动经验提取），并不提交任何改动。带后续指令的 `/done` 只在提示词路径中有这种特殊行为。
 
 ### 编程式命令执行
 
@@ -246,7 +245,7 @@ ACP 智能体目前在会话中声明 **26 个命令名**。发送时名称**不
 
 ## 费用和用量上报
 
-会话运行期间，智能体会在会话通知中发出 `SessionInfoUpdate`，其 `_meta["octomind.usage"]` 载荷包含 `session_tokens`、`session_cost`、`input_tokens`、`output_tokens`、`cache_read_tokens`、`cache_write_tokens` 和 `reasoning_tokens`。能透传 `_meta` 的客户端可以实时显示费用和 token 用量。用量块的结构如下（数值仅为示例）：
+会话运行期间，智能体会在会话通知中发出 `SessionInfoUpdate`，其 `_meta["octomind.usage"]` 载荷包含 `session_tokens`、`session_cost`、`input_tokens`、`output_tokens`、`cache_read_tokens`、`cache_write_tokens` 和 `reasoning_tokens`。能透传 `_meta` 的客户端可以实时显示费用和 token 用量。用量块的结构如下（数值仅为示例；省略了它的 `model` 和 `supervisor_accounting` 字段）：
 
 ```json
 {"octomind.usage":{"session_tokens":1200,"session_cost":0.01,"input_tokens":1000,"output_tokens":200,"cache_read_tokens":0,"cache_write_tokens":0,"reasoning_tokens":0}}
@@ -267,7 +266,7 @@ octomind acp --help
 
 **无响应/卡住：**
 
-- 使用出厂的 `octohub:auto` 配置档时，先运行 `octomind login`；直接使用某个提供商的模型时，要确保它的凭据变量能传到编辑器进程
+- 使用默认模型 `octohub:auto`（由 Octomind hub 提供）时，先运行 `octomind login`；直接使用某个提供商的模型时，要确保它的凭据变量能传到编辑器进程
 - 编辑器可能需要继承 shell 的环境变量
 - 运行时错误请查看 `~/.local/share/octomind/logs/acp-debug.log`
 

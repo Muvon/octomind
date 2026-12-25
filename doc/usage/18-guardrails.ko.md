@@ -3,8 +3,8 @@
 `.agents/guardrails.toml`로 AI 에이전트 가드레일을 설정합니다. 세션 입력 변환, 일치하는 도구 호출 거부, 피드백 스크립트
 실행입니다. 이 규칙을 설정하고 실행 경계를 확인하는 프로젝트 작성자를 위한 가이드입니다.
 
-사용자 요청에 대한 의미 검사는 Besydr 플러그인이 선택적 도구 허가 검사(기본 꺼짐)를 제공합니다. 도구 실행 전에 동작합니다.
-[Supervisor](14-supervisor.ko.md)와 [Besydr mechanics](https://besydr.com/docs/mechanics)를 참고하십시오.
+사용자 요청에 대한 의미 검사는 Besydr 플러그인의 도구 허가 검사(기본 켜짐)가 담당합니다. 도구 실행 전에 동작합니다.
+[Besydr 플러그인](14-supervisor.ko.md)과 [Besydr mechanics](https://besydr.com/docs/mechanics)를 참고하십시오.
 
 ## 시작하기
 
@@ -94,7 +94,7 @@ capability(arg_name=regex)       # regex matched against a specific arg
 
 > **단어 하나, 네임스페이스 둘.** "capability"라는 단어는 **서로 다른 두 의미**로 세 곳에 나오므로 주의하십시오.
 > - `match` / `when` 대상과 훅 페이로드(`capability` 필드 / `OCTOMIND_CAPABILITY` 환경 변수)에서는 **기능 이름**, 즉 도구를 소유한 해석된 tap 기능(예: `shell`, `filesystem-read`)입니다.
-> - `[[guard]] has`에서는 **MCP 서버 이름**, 즉 역할에서 활성인 설정 `[[mcp.servers]]` 항목 이름(예: `core`, `runtime`, `agent`, `filesystem`)입니다. 기능 이름이 *아니므로* `has = "filesystem-read"`는 실제 설정 서버 이름이기도 할 때만 작동합니다.
+> - `[[guard]] has`에서는 **MCP 서버 이름**, 즉 역할에서 활성인 설정 `[[mcp.servers]]` 항목 이름(예: `core`, `runtime`, `orchestration`, `filesystem`)입니다. 기능 이름이 *아니므로* `has = "filesystem-read"`는 실제 설정 서버 이름이기도 할 때만 작동합니다.
 
 ### 도구 호출이 기능으로 해석되는 방식
 
@@ -277,7 +277,7 @@ message = "rm -rf blocked."              # required: shown to the model
   - 모든 `has` 항목이 병합 역할 설정의 MCP **서버** 이름이며,
   - 모든 `when` 항목이 세션 호출 로그에 대해 충족.
 - **`has`는 기능 이름이 아니라 MCP 서버 이름입니다.** 현재 역할에서 활성인 설정 `[[mcp.servers]]` 항목 집합(예:
-  `core`, `runtime`, `agent`, `filesystem`)에 대해 확인하며, `match`/`when`의 기능 어휘가 *아닙니다*. 병합 설정의
+  `core`, `runtime`, `orchestration`, `filesystem`)에 대해 확인하며, `match`/`when`의 기능 어휘가 *아닙니다*. 병합 설정의
   서버 이름을 읽을 뿐 살아 있는 연결을 검증하거나 동적 등록 서버를 모두 포함하지 않습니다.
 - 규칙이 발동하면 실행기 전에 호출을 **차단**합니다. 모델은 합성 도구 오류 `[guardrail] <message>`를 받습니다.
 
@@ -522,8 +522,8 @@ printf '%s' '{"validator":"validation-statement","role":"developer","assistant_t
 이 조건은 결과가 아니라 시도한 호출을 추적합니다. `+shell(command=cargo test)` 조건은 실패한 테스트나 같은 배치의 앞선
 허용 호출로도 충족될 수 있습니다. 성공 여부는 실제 스크립트 확인이나 도구 결과로 판단하십시오.
 
-메인 세션의 단일 호출 `tap` action `capability`에는 일반 배치 검사, 호출 로그 기록, 결과 훅을 우회하는 특별한 인라인
-경로가 있습니다. 가드레일은 완전한 프로세스·파일 시스템 샌드박스가 아닙니다.
+메인 세션의 단일 호출 `tap` action `capability`는 인라인으로 실행합니다. `[[guard]]` 규칙이 적용되고 호출 로그에도
+기록되지만 `[[hook]]` 스크립트는 실행되지 않습니다. 가드레일은 완전한 프로세스·파일 시스템 샌드박스가 아닙니다.
 
 ---
 
@@ -579,7 +579,7 @@ API 요청 전에 inbox를 비웁니다. 다듬은 stdout이 비어 있지 않�
 | `guardrail_hook` | `[[hook]]` 스크립트가 0이 아닌 코드로 종료(다듬은 stdout이 비어 있지 않음) |
 | `guardrail_validator` | `[[validator]]` 스크립트가 0이 아닌 코드로 종료(다듬은 stdout이 비어 있지 않음) |
 
-이 두 값으로 같은 대기열을 쓰는 다른 inbox 출처(`skill_validator`, `schedule`, `webhook`, `background_agent`,
+이 두 값으로 같은 대기열을 쓰는 다른 inbox 출처(`skill_validator`, `schedule`, `monitor`, `background_job`, `webhook`,
 `tap_run`, `skill`, `inject`)와 가드레일 주입을 구분합니다. 가드레일 출력만 거르려면 JSONL/WebSocket 스트림을
 `source_kind`로 grep하십시오. 전체 구조화 출력 스키마는 [WebSocket 서버](../integration/01-websocket-server.ko.md)를
 참고하십시오.
@@ -643,7 +643,7 @@ octomind run developer
 프로세스 정리는 보장하지 않습니다.
 
 **생성 규칙이 이 파일을 덮어쓰나요?** 아닙니다. 플러그인은 세션에 규칙을 등록할 수 있고, Octomind는 직접 작성한 규칙 뒤에
-덧붙입니다. Besydr 플러그인은 생성 규칙(기본 꺼짐)에 이를 사용하며, `/learning evolution` 명령으로 관리합니다.
+덧붙입니다. Besydr 플러그인은 생성 규칙(기본 켜짐)에 이를 사용하며, `/learning evolution` 명령으로 관리합니다.
 [학습](13-learning.ko.md)을 참고하십시오.
 
 ## 소스 참고

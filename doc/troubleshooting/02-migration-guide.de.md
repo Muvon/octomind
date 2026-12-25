@@ -1,6 +1,6 @@
 # Migrationsanleitung: Octomind und seine Konfiguration aktualisieren
 
-Aktualisiere eine bestehende Octomind-Installation oder übertrage eine handgeschriebene Konfiguration auf das aktuelle Schema, Version 32.
+Aktualisiere eine bestehende Octomind-Installation oder übertrage eine handgeschriebene Konfiguration auf das aktuelle Schema, Version 41.
 Diese Anleitung behandelt Änderungen an Modell- und Tool-Konfiguration und die Wiederherstellung, wenn ein Upgrade nicht geladen werden kann.
 
 ## Sichern und aktualisieren
@@ -15,7 +15,7 @@ octomind config --upgrade
 octomind config --validate
 ```
 
-Wähle ein unbenutztes Sicherungsziel, wenn `.before-upgrade` schon existiert. Die registrierte Migrationskette hebt ältere Dateien auf Schema `35`
+Wähle ein unbenutztes Sicherungsziel, wenn `.before-upgrade` schon existiert. Die registrierte Migrationskette hebt ältere Dateien auf Schema `41`
 an; eine fehlende Version gilt als `0`. Sie legt vor dem atomaren Ersetzen der Datei eine Sicherung an und gibt deren Pfad aus. Sie wandelt nur
 Felder um, die ihren Schritten gehören: ein angehobener Versionsstempel belegt nicht, dass eine historische Konfiguration jedes heute erforderliche
 Feld hat.
@@ -60,8 +60,9 @@ timeout_seconds = 30
 tools = []
 ```
 
-Das ersetzt jeden früheren Eintrag `runtime`. Die versionierte Upgrade-Kette läuft auf der gewählten Datei, nicht auf jeder Nachbardatei; prüfe auch
-Overlays auf alte Schlüssel, doppelte Rollen und Servertypen.
+Das ersetzt jeden früheren Eintrag `runtime`. Das Upgrade schreibt die gewählte Konfigurationsdatei neu. In Nachbardateien ersetzt es nur
+ausgemusterte Agenten-Tags und entfernt `[[agents]]` und den eingebauten Server `agent`; prüfe sie also selbst auf andere alte
+Schlüssel, doppelte Rollen und Servertypen.
 
 ## Modellprofil und Anbieterformat
 
@@ -337,7 +338,7 @@ Repariere die im Fehler genannte Datei, vergleiche die Pflichtfelder mit [der Vo
 octomind config --validate
 ```
 
-Eine bereits mit `35` gestempelte Datei wird nicht erneut migriert. Senke ihre Version nicht, um fehlende Felder zu reparieren; ergänze die Felder aus
+Eine bereits mit `41` gestempelte Datei wird nicht erneut migriert. Senke ihre Version nicht, um fehlende Felder zu reparieren; ergänze die Felder aus
 der Vorlage in ihren richtigen Tabellen. Stelle insbesondere skalare Komprimierungsschlüssel vor die verschachtelten Köpfe
 `[compression.attention]` oder `[compression.model]`.
 
@@ -378,29 +379,26 @@ Dies sind die Umwandlungen der registrierten Kette; du musst sie bei einer unter
 |---|---|
 | `3` | Ergänzt `compression.analysis_findings_max_tokens` und die attention-Konfiguration, wenn sie fehlen |
 | `4` | Ersetzt `compression.pressure_levels` durch `threshold` |
-| `5` | Ergänzt fehlende Gate- und Plan-Einstellungen des Supervisors |
 | `6` | Entfernt veraltete Einstellungen zu Komprimierungshinweisen |
-| `7` | Entfernt veraltete Judges des Supervisors, Delegate-Gate, Detektor-Regler und Gate-/Plan-Budgeteinstellungen |
 | `8` | Entfernt `compression.decision.ignore_cost` |
-| `9` | Ergänzt `supervisor.condense.adaptive` (Vorlagenstandard `false`) |
-| `10` | Entfernt beim Lernen `backend`, `store` und `retrieve`; das Lernen des Supervisors nutzt Dateien |
-| `11` | Ergänzt `supervisor.learning.evolution.enabled` (Vorlagenstandard `false`) |
-| `12` | Verschachtelt Modellprofile und entfernt eigene Modelleinstellungen der Supervisor-Teilsysteme |
-| `18` | Ergänzt die Schwellen der Schattensteuerung von `supervisor.learning.evolution` (`min_samples`, `noise_margin`, `cost_allowance`, `cost_per_gain`, `max_trial_uses`) |
-| `14`–`17`, `19` | Ausgemusterte Schritte zum Einfügen von Evaluationstabellen; vorhandene Altwerte übersetzt Version 22 |
+| `12` | Verschachtelt Modellprofile |
 | `20` | Ergänzt den Abschnitt zur Zeitkalibrierung |
-| `21` | Ergänzt den optionalen Abschnitt hindsight |
-| `22` | Verschiebt das Evaluations-Routing nach `[decision]`; verodert die sechs alten Supervisor-Schalter zu `decision.supervisor` |
-| `27` | Ergänzt den optionalen Abschnitt advise |
+| `23` | Ergänzt `commit_attribution` |
+| `26` | Ergänzt `model.stream_timeout_seconds` und `model.request_transport` |
+| `28` | Ergänzt `compression.idle` |
+| `30` | Benennt die alten Tags des Lead-Agenten in `default` und `[taps]` zu `chief` um |
 | `32` | Entfernt `[supervisor]` und `[decision]`, verschiebt `max_identical_rounds` in die Wurzel, ergänzt den Besydr-Plugin-Eintrag; siehe unten |
+| `33` | Ergänzt `mcp.code_mode` |
+| `34` | Entfernt `temperature`, `top_p` und `top_k` |
 | `35` | Schreibt die ausgemusterten Community-Tap-Tags auf die heutigen Agenten um (etwa `content:editor` zu `writer`) in `default`, den Schlüsseln von `[taps]`, `roles` von Plugins und `auto_bind` von MCP, in `config.toml` und in den anderen `.toml`-Dateien daneben; jedes andere Tag, auch eine Variante eines privaten Taps wie `acme:reviewer`, bleibt wie geschrieben. Je umgeschriebenem Tag wird eine Zeile ausgegeben. Außerdem entfernt es eine lokale Rolle `assistant`, die der alten Vorlage gleicht (eine geänderte bleibt, mit Hinweis, dass sie den Tap-Agenten verdeckt), und ergänzt `registry.tap` und `registry.ref` aus der Vorlage |
+| `36` | Entfernt den Standardeintrag `[[agents]]` und den eingebauten Server `agent`; ein eigener `[[agents]]`-Eintrag stoppt das Upgrade |
+| `37` | Ergänzt `compression.plan` |
+| `38` | Ergänzt `mcp.async_yield_seconds` und `mcp.async_max_wait_seconds` |
+| `40` | Ergänzt `skills.activation_advice` |
+| `41` | Entfernt `[jobs]` |
 
-Version `22` bewahrt die alten Werte und Kommentare zu Modell, recall, Skills, Fähigkeiten und Komprimierung. Die alten Schalter authorizer,
-condense, distill, plan, gate und evolution werden zu einem Flag `supervisor`: jeder wahre Schalter aktiviert die zulässigen
-Supervisor-Entscheidungen und die Bewertung der Evolution. Fehlende erforderliche Flags kommen aus der Vorlage; fehlerhafte Werte und
-widersprüchliche alte/neue Tabellen brechen das Upgrade vor jedem Schreiben ab. Nicht migrierte alte Tabellen an Grenzen von Einzeldatei,
-Verzeichnis-Override oder Agentenmanifest werden abgelehnt. Ein leeres oder fehlendes `decision.model` schaltet das Routing ab; alle fünf
-Booleans bleiben erforderlich, und unbekannte decision-Schlüssel werden abgelehnt.
+Die übrigen Versionen ändern heute nichts. Die meisten bearbeiteten `[supervisor]` oder `[decision]`, und Version 32 entfernt
+beide Tabellen.
 
 Version `4` bewahrt eine vorhandene Schwelle; sonst nimmt sie die niedrigste alte Druckstufen-Schwelle oder den Vorlagenwert, wenn keine alte
 existiert.

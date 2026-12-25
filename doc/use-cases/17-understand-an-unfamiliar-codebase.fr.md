@@ -120,7 +120,8 @@ printf '%s\n' "$tutorial_config_dir/onboarding.toml"
 
 Enregistrez la déclaration de rôle complète suivante au chemin `onboarding.toml` affiché. Utilisez un nouveau fichier ; si vous en avez déjà
 un de ce nom, choisissez un autre nom `.toml` libre dans le même répertoire. Octomind fusionne ces fichiers avec la
-configuration principale. La référence `core` utilise un serveur intégré livré et garde actif le chemin de liste d’outils MCP pour la découverte.
+configuration principale. `core` est un serveur intégré à Octomind. Un rôle a besoin d’au moins un serveur MCP, sinon Octomind ne liste aucun
+outil pour lui, y compris votre outil local.
 
 ```toml
 [[roles]]
@@ -153,7 +154,7 @@ Tapez chaque commande séparément. `/info` identifie le rôle `onboarding`, le 
 contenir les instructions développées, avec le contenu du README et l’arbre des fichiers suivis. `/mcp full` doit contenir
 `read_project_file` avec un argument chaîne `path` obligatoire.
 
-L’affichage du contexte examine les messages stockés. Il ne lit pas de nouveaux fichiers simplement parce que vous demandez à voir le contexte.
+`/context` montre les messages que la session détient déjà. La commande ne lit aucun fichier.
 
 ```text
 /info

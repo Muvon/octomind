@@ -1,6 +1,6 @@
 # Kontextkomprimierung und Verwaltung des Kontextfensters
 
-Konfiguriere und prüfe die Kontextkomprimierung, die das Kontextfenster langer Octomind-Sitzungen automatisch und an Aufgabengrenzen verdichtet. Diese Anleitung erklärt auch den behaltenen Kontext und die Wiederherstellung aus dem Archiv.
+Konfiguriere und prüfe die Kontextkomprimierung, die das Kontextfenster langer Octomind-Sitzungen automatisch und an Aufgabengrenzen verdichtet. Ein Durchlauf der Komprimierung heißt `fold`. Diese Anleitung erklärt auch den behaltenen Kontext und die Wiederherstellung aus dem Archiv.
 
 ## Loslegen
 
@@ -26,7 +26,7 @@ Wachsen Sitzungen, steigen die Token-Kosten, und die Kontextfenster füllen sich
 3. Fasst ältere Wortwechsel in einer von der KI erzeugten Zusammenfassung zusammen und fügt die neueste Absicht wieder ein
 4. Behält kritisches Wissen über Komprimierungen hinweg
 
-Zwei verwandte Sicherheitsnetze liegen über der adaptiven Engine:
+Zwei verwandte Funktionen arbeiten neben der automatischen Komprimierung:
 
 - **Die Kontextobergrenze** — der niedrigere Wert aus `max_session_tokens_threshold` (Wurzelkonfiguration, Standard `300000`) und dem nutzbaren Fenster des
   Sitzungsmodells; das Erreichen ihres Sicherheitsabstands fordert eine erzwungene Komprimierung an (siehe [Die harte Obergrenze](#die-harte-obergrenze)).
@@ -63,6 +63,7 @@ Das Beispiel nutzt eine ausdrückliche Überschreibung des Komprimierungsmodells
 | Feld | Ausgelieferter Standard | Zweck |
 |-------|-----------------|---------|
 | `compression.threshold` | `120000` | Weiche automatische Schwelle; `0` schaltet die automatische Komprimierung ab |
+| `compression.idle` | `true` | Vor einer neuen Nachricht komprimieren, wenn der Prompt-Cache abgelaufen ist und das Geld spart |
 | `compression.plan` | `true` | Einmal eine frühe Komprimierung erwägen, wenn ein Plugin einen Plan zur nächsten Aufgabe weiterschaltet |
 | `compression.knowledge_retention` | `25` | Höchstzahl rollierender kritischer Wissenseinträge |
 | `compression.analysis_findings_max_tokens` | `6000` | Budget für behaltene Ergebnisse; `0` schaltet den Kanal ab |
@@ -110,7 +111,7 @@ cache_keepalive_enabled = true  # opt in; shipped default is false
 ```
 
 - Gepingt werden nur Modelle, deren Anbieter eine Keepalive-Richtlinie liefert; andere überspringt die Laufzeit.
-- Über `octohub:` entscheidet der Hub je Lane: ein Ping geht nur an den Anbieter, der das Gespräch bediente, und eine Lane, deren Anbieter sich nicht
+- Über `octohub:` entscheidet der Hub je Lane: ein Ping geht nur an den Anbieter, der das Gespräch bediente, und eine Lane (ein Weg zu einem Modellanbieter), die sich nicht
   vorwärmen lässt, antwortet mit null Lesen und null Kosten, was das Warmhalten beendet. Braucht octohub >= 0.16.3.
 - Das **Ping-Intervall ist 0,9 × die TTL der neuesten Cache-Marke** (270s beim 5m-Gesprächscache), kein Konfigurationswert.
 - Wie viele Pings eine Wartezeit bekommt, ergibt sich aus dem Preis, nicht aus einem Konfigurationswert. Ein Ping kostet ein Cache-Lesen des Prompts;
@@ -202,6 +203,10 @@ Die Komprimierung wird zulässig, wenn der volle Kontext (Nachrichten + System-P
 **Auslöselinie** übersteigt: `compression.threshold`, automatisch heruntergezogen, wenn das Modellfenster klein ist, sodass mindestens 5 API-Aufrufe
 gemessenen Wachstums noch unter die Obergrenze passen.
 
+Die Leerlauf-Komprimierung wartet nicht auf die Auslöselinie. Wenn du eine Nachricht sendest, nachdem der Prompt-Cache des
+Sitzungsmodells abgelaufen ist, komprimiert Octomind zuerst, sofern das Geld spart. `compression.idle = false` oder
+`threshold = 0` schaltet das ab.
+
 **Berechnete Tiefe.** Wie tief jede Komprimierung geht, wird nicht konfiguriert. Der Regler wählt das Token-Ziel nach der Komprimierung direkt aus der
 gemessenen Sitzungsdynamik:
 
@@ -245,7 +250,7 @@ Hintergrundkomprimierung setzt getrennt `fold_cooldown_until_call` für eine Rei
 
 ### Amortisationsschranke
 
-Hinter der Auslöselinie muss eine Komprimierung ihren Platz verdienen. Zwei Regime:
+Hinter der Auslöselinie muss eine Komprimierung mehr sparen, als sie kostet. Es gibt zwei Fälle:
 
 - **Echte Zuggrenze** (zwischen einer Nutzernachricht und ihrem ersten API-Aufruf): nach Zulässigkeits- und Machbarkeitsprüfung akzeptiert die
 Wirtschaftlichkeitsschranke die Komprimierung ohne Amortisation.
@@ -280,7 +285,8 @@ Rundengrenze angewendet, nur auf genau den Bereich, aus dem sie berechnet wurde 
 Bereich verwirft sie). Es läuft immer nur eine Komprimierung.
 
 - **Zugende**: eine fertige Komprimierung wird vor dem Speichern der Sitzung angewendet — nur Ersetzen, nie automatisches Fortsetzen. Eine noch laufende
-  bleibt geparkt und wird in der nächsten Runde eingesammelt; das Zugende wartet nie auf sie.
+  bleibt geparkt und wird in der nächsten Runde eingesammelt; das Zugende wartet nie auf sie. Endet ein One-Shot-Lauf
+  vorher, übergibt Octomind die Komprimierung an einen Kindprozess, damit ein späteres Fortsetzen sie einsammeln kann.
 - **Abstand zur Obergrenze**: auf eine offene Komprimierung wird gewartet und ihr Ergebnis ohne Veto angewendet; ohne offene läuft der Auslöser inline und
   erzwungen (siehe [Die harte Obergrenze](#die-harte-obergrenze)).
 - **Fehler-Abkühlzeit**: eine gescheiterte, abgebrochene oder verworfene Komprimierung hält unerzwungene Versuche für eine Reichweite von Aufrufen zurück
@@ -340,13 +346,13 @@ Obergrenze) drei.
 
 ### Verlustfreies Archiv und Recall
 
-Komprimierung ist keine Einbahnstraße. Überführte Nachrichten werden in JSONL-Archive je Sitzung geschrieben, und (wenn die PACT-Maschinerie aus
+Komprimierten Text bekommst du zurück. Überführte Nachrichten werden in JSONL-Archive je Sitzung geschrieben, und (wenn die PACT-Maschinerie aus
 attention und governance an ist — governance ist standardmäßig an) jede Überführung schreibt auch einen Sidecar-Index inhaltsadressierter **Block-IDs**
 (`b:<hex>`). Die laufende Zusammenfassung nennt stattdessen stabile Sitzungs-Handles wie `block17`. Wiederholte Komprimierungen nutzen für denselben Block
 dasselbe Handle; recall prüft weiter den zugrunde liegenden Block und akzeptiert kanonische IDs älterer Zusammenfassungen. Archiv und
 sitzungslokale Namenskarte bleiben auf der Disk.
 
-Das **Tool `recall`** schließt den Kreis: das Modell übergibt bis zu 2 genannte Block-IDs je Aufruf und bekommt ihren Originaltext mit Rollenlabels
+Mit dem **Tool `recall`** übergibt das Modell bis zu 2 genannte Block-IDs je Aufruf und bekommt ihren Originaltext mit Rollenlabels
 (umgebender Leerraum entfernt). Der Inhalt kommt als normales Tool-Ergebnis — am Ende angehängt, ohne die Geschichte umzuschreiben — und unterliegt
 dem globalen `mcp_response_tokens_threshold`. Hat die Sitzung noch keine Block-Registry oder ist eine ID unbekannt, liefert das Tool einen Fehler,
 statt zu raten oder ein nicht genanntes Archiv zu durchsuchen.

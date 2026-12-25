@@ -9,13 +9,13 @@ To start an installed role, call `tap`:
 {"action": "run", "prompt": "Audit src/auth/ for security bugs. Do not edit files. Return file:line evidence and concrete failure scenarios."}
 ```
 
-The runtime matches the prompt to the best installed agent and starts it; the reply names the matched `role` and
+Octomind matches the prompt to the best installed agent and starts it; the reply names the matched `role` and
 `title`. If no agent fits, `run` starts nothing and returns an error that lists the closest ones. If the user or your
 instructions specify a role, pass that exact name in `role` directly. It need not appear in the suggestions; Tap
 either starts the requested role or reports why it cannot.
 
-`run` starts in the background and returns its ID. On completion, the inbox receives a tap-run result labeled with the
-ID and role. Use these arguments to inspect, message, resume, or stop it:
+`run` starts in the background and returns its ID. When it finishes, its result arrives in your session as a new
+message labeled with the ID and role. Use these arguments to inspect, message, resume, or stop it:
 
 ```json
 {"action": "list"}
@@ -43,9 +43,9 @@ An agent that declares the `orchestration` capability can start copies of itself
 `list` lists runs in the current session, not the installed role catalog. Omitting `session` on a follow-up starts a
 fresh agent. Resuming a still-running tap returns a busy error.
 
-Matching requires initialized embeddings. A vague prompt may match no agent. The separate `tap` capability action
-attempts capability auto-activation and can return an empty activation list; it does not share matching's explicit
-embedding error contract:
+Matching needs the local embedding model to be ready, and `run` returns an error if it fails. A vague prompt may match
+no agent. The `capability` action is different: it turns on the tools your prompt needs and never starts an agent.
+If nothing matches, it returns an empty list instead of an error:
 
 ```json
 {"action": "capability", "prompt": "I need to search the project's source code."}

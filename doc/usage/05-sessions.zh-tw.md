@@ -25,11 +25,9 @@ octomind run -m anthropic:claude-sonnet-4-6
 
 ## 唯讀工作階段
 
-`octomind run <name> --readonly`（以及 `octomind acp <name> --readonly`）啟動的工作階段，只提供、也只能執行 MCP `readOnlyHint` 註記為 true 的工具。沒有這項註記的工具一律視為可能變更資料；shell 執行器宣告 `readOnlyHint: false`，所以這種工作階段沒有 shell。它也不能委派工作，`/run` 和 `/workflow` 會被拒絕。你自己設定的指令碼仍然會執行，包括防護規則掛鉤、驗證器與管線，以及外掛。這個模式限制的是模型可以呼叫的工具，而不是這些指令碼。在程式碼模式下，目錄中只會包含唯讀工具。
+`octomind run <name> --readonly`（以及 `octomind acp <name> --readonly`）啟動的工作階段，只提供、也只能執行 MCP `readOnlyHint` 註記為 true 的工具。沒有這項註記的工具一律視為可能變更資料；shell 執行器宣告 `readOnlyHint: false`，所以這種工作階段沒有 shell。它也不能委派工作，`/run` 和 `/workflow` 會被拒絕。你自己設定的指令碼仍然會執行，包括防護規則掛鉤、驗證器與管線、技能的 `validate` 指令碼，以及外掛。這個模式限制的是模型可以呼叫的工具，而不是這些指令碼。在程式碼模式下，目錄中只會包含唯讀工具。
 
 工作階段的唯讀模式在整個生命週期中固定不變，接續時不論有沒有加旗標都會還原。如果在接續一個可寫入的工作階段時加上 `--readonly`，它之後就會一直保持唯讀。
-
-這個模式限制的是模型可以呼叫的工具；你自己設定的指令碼（技能的 `validate` 指令碼、防護規則指令碼、掛鉤）仍然會執行。
 
 ## 接續工作階段
 
@@ -110,7 +108,7 @@ webhook 的整合方式請見[常駐程式與掛鉤](../integration/03-daemon-an
 
 ## 工作階段指令
 
-能辨識的斜線指令會交給工作階段的指令處理程式。其中有些指令，例如 `/done`、`/run` 和 `/prompt`，可能會呼叫模型。無法辨識的指令會視為一般的使用者輸入。各指令的引數詳見[工作階段指令參考](../reference/02-session-commands.zh-tw.md)。
+Octomind 會執行它認得的斜線指令。其中有些指令，例如 `/done`、`/run` 和 `/prompt`，可能會呼叫模型。在 CLI 中，不認得的指令會當成一般輸入送給模型。各指令的引數詳見[工作階段指令參考](../reference/02-session-commands.zh-tw.md)。
 
 | 介面 | 指令和具體範例 |
 |---------|--------------------------------|
@@ -137,7 +135,7 @@ webhook 的整合方式請見[常駐程式與掛鉤](../integration/03-daemon-an
 /status jobs
 ```
 
-`/run`、`/prompt`、`/skill` 和 `/schedule` 不帶引數時，會列出可用的項目。`/plan` 用來檢視計畫，計畫的更新則由外掛負責。`/share` 會上傳紀錄供檢視；`/analyze` 則啟動本機的橋接服務供瀏覽器檢視器使用，不會透過分享端點上傳紀錄。
+`/run`、`/prompt`、`/skill` 和 `/schedule` 不帶引數時，會列出可用的項目。`/plan` 顯示計畫；只有外掛能變更它。`/share` 會上傳紀錄，讓你透過連結查看。`/analyze` 從本機回送位址把紀錄提供給瀏覽器檢視器，所以不會上傳任何東西。
 
 `/workflow` 會列出 tap 工作流程；`/workflow <name> <input>` 會執行其中一個：它呼叫 `octomind workflow <name> --format jsonl`，把輸入從 stdin 傳入，並回傳最後一個步驟的輸出。檔案格式和 CLI 範例請見[工作流程](09-workflows.zh-tw.md)。
 
@@ -283,7 +281,7 @@ rubber-stamp 並不是行為檢查：它表示一次大幅變更在連摘要都�
 有幾個指令可以只改變執行期設定，而不更動全域設定：
 
 - `/model <provider:model>` 切換目前使用的模型，並**存入工作階段檔案**，接續時會還原。全域設定不受影響。
-- `/effort <level>` 設定這個工作階段的推理力度（`low`、`medium`、`high`、`xhigh`、`max`），同樣會存入工作階段檔案。它對應 `reasoning_effort` 設定欄位，不具思考能力的模型會忽略它。詳見[設定](03-configuration.zh-tw.md)。
+- `/effort <level>` 設定這個工作階段的推理力度（`none`、`low`、`medium`、`high`、`xhigh`、`max`），同樣會存入工作階段檔案。它對應 `reasoning_effort` 設定欄位，不具思考能力的模型會忽略它。詳見[設定](03-configuration.zh-tw.md)。
 - `/loglevel <none|info|debug>` 只改變目前執行中工作階段的紀錄詳細程度，**絕不**存入工作階段檔案或全域設定。
 
 ```text

@@ -1,6 +1,6 @@
 # Octomindをインストール：オープンソースのAIコーディングエージェントCLI
 
-ターミナル向けのオープンソースAIコーディングエージェントであるOctomindをインストールし、既定のOctoHubゲートウェイにサインインして、シェル補完を設定します。
+ターミナル向けのオープンソースAIコーディングエージェントであるOctomindをインストールし、Octomind hub(既定のモデルサービス)にサインインして、シェル補完を設定します。
 
 ## はじめに
 
@@ -28,7 +28,7 @@ Windows版にはMicrosoft Visual C++ Redistributableが必要ですが、ほと�
 octomind login
 ```
 
-このコマンドは承認コードを表示し、ブラウザで承認ページを開いて、確認を待ちます。ブラウザを開けない場合はURLを表示します。ログインが完了すると`<data-dir>/config/.env`に`OCTOHUB_API_KEY`が保存されるため、このゲートウェイ経由のモデルに別の認証情報は不要です。
+このコマンドは承認コードを表示し、ブラウザで承認ページを開いて、確認を待ちます。ブラウザを開けない場合はURLを表示します。ログインが完了すると`<data-dir>/config/.env`に`OCTOHUB_API_KEY`が保存されるため、hub経由で使うモデルに別の認証情報は不要です。
 
 ### 3. Octomindを起動する
 
@@ -36,7 +36,7 @@ octomind login
 octomind
 ```
 
-サブコマンドなしで`octomind`を実行すると、`octomind run`と同じ対話セッションが始まります。既定の設定では、メインと圧縮のモデル用途に`octohub:auto`を使います。
+サブコマンドなしで`octomind`を実行すると、`octomind run`と同じ対話セッションが始まります。既定では、セッションと圧縮(長い会話を短くする処理)の両方で`octohub:auto`を使います。
 設定がなく、stdinとstdoutがターミナルの場合、起動時に設定を作る前にモデルの設定が開きます。hubを選ぶか、自分のプロバイダーを使うか、スキップして既定のままにします。後で設定をやり直すには`octomind configure`を実行します。[CLIリファレンス](../reference/01-cli-reference.ja.md#octomind-configure)を参照してください。非対話の実行は、尋ねずに既定の設定を作ります。
 新しい設定にはBesydrプラグインも含まれます。octomindは初回使用時にダウンロードし、自動では更新しません。[Besydrプラグイン](14-supervisor.ja.md)を参照してください。
 

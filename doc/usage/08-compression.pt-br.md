@@ -1,7 +1,8 @@
 # Compressão de contexto e gerenciamento da janela de contexto
 
 Configure e inspecione a compressão de contexto, que gerencia a janela de sessões longas do Octomind com compactações
-automáticas e limites de tarefa. Este guia também explica o contexto retido e a recuperação do histórico arquivado.
+automáticas e limites de tarefa. Uma compactação é uma passada de compressão. Este guia também explica o contexto retido
+e a recuperação do histórico arquivado.
 
 ## Primeiros passos
 
@@ -27,7 +28,7 @@ Conforme as sessões crescem, o custo de tokens aumenta e as janelas de contexto
 3. Esvazia trocas antigas num resumo gerado por IA e reinjeta a intenção mais recente
 4. Retém conhecimento crítico entre compressões
 
-Duas redes de segurança relacionadas ficam sobre o motor adaptativo:
+Dois recursos relacionados trabalham junto com a compressão automática:
 
 - **O teto de contexto** — o menor entre `max_session_tokens_threshold` (configuração raiz, padrão `300000`) e a janela
   utilizável do modelo da sessão; atingir a margem de segurança pede uma compactação forçada (veja [O teto rígido](#o-teto-rígido)).
@@ -64,6 +65,7 @@ O exemplo usa uma sobrescrita explícita de modelo de compressão; o nome distri
 | Campo | Padrão distribuído | Finalidade |
 |-------|-----------------|---------|
 | `compression.threshold` | `120000` | Gatilho automático suave; `0` desativa a compactação automática |
+| `compression.idle` | `true` | Comprimir antes de uma mensagem nova quando o cache de prompt expirou e isso economiza dinheiro |
 | `compression.plan` | `true` | Considerar uma compactação antecipada uma vez quando um plugin avança um plano existente para a próxima tarefa |
 | `compression.knowledge_retention` | `25` | Máximo de entradas de conhecimento crítico rotativo |
 | `compression.analysis_findings_max_tokens` | `6000` | Orçamento de achados retidos; `0` desativa este canal |
@@ -75,7 +77,7 @@ O exemplo usa uma sobrescrita explícita de modelo de compressão; o nome distri
 
 A conclusão de um plano é uma dica de momento, não uma ordem de compactar: as verificações normais de custo, cooldown e segurança continuam valendo.
 Um terminal interativo mostra um aviso quando essa verificação antecipada roda; o aviso não significa que houve compactação.
-Iniciar, revisar ou terminar um plano não pede compactação. Defina `plan = false` para manter a
+Iniciar, revisar ou terminar um plano não pede compressão. Defina `plan = false` para manter a
 política automática usual sem essa dica; isso não muda como o plugin gerencia planos.
 
 Para ativar resumos PACT com atribuição, defina estas tabelas depois dos campos escalares de `[compression]`; substitua tabelas
@@ -112,7 +114,8 @@ cache_keepalive_enabled = true  # opt in; shipped default is false
 
 - Só recebem ping os modelos cujo provedor retorna uma política de keepalive; o runtime ignora os outros.
 - Via `octohub:`, o hub decide por faixa: o ping vai só ao provedor que atendeu a conversa, e uma
-  faixa cujo provedor não pode ser pré-aquecido responde com uma resposta de leitura zero e custo zero, o que encerra o keepalive. Precisa de
+  faixa (uma rota até um provedor de modelos) que não pode ser pré-aquecida responde com uma resposta de leitura zero e custo
+  zero, o que encerra o keepalive. Precisa de
   octohub >= 0.16.3.
 - O **intervalo de ping é 0,9 × o TTL do marcador de cache mais novo** (270s no cache de conversa de 5m), não um valor de
   configuração.
@@ -210,6 +213,10 @@ A compressão se torna elegível quando o contexto completo (mensagens + prompt 
 da **linha de disparo**: `compression.threshold`, puxada para baixo automaticamente quando a janela do modelo é pequena, para que ao menos 5
 chamadas de API de crescimento medido ainda caibam abaixo do teto.
 
+A compressão em ociosidade não espera a linha de disparo. Quando você envia uma mensagem depois que o cache de prompt do
+modelo da sessão expirou, o Octomind comprime antes se isso economizar dinheiro. `compression.idle = false` ou
+`threshold = 0` desativa isso.
+
 **Profundidade calculada.** A profundidade de cada compressão não é configurada. O controlador escolhe o alvo de tokens pós-compressão
 direto da dinâmica medida da sessão:
 
@@ -255,7 +262,7 @@ ignora esse cooldown.
 
 ### Filtro de amortização
 
-Passada a linha de disparo, uma compactação precisa justificar seu lugar. Dois regimes:
+Passada a linha de disparo, uma compactação precisa economizar mais do que custa. Há dois casos:
 
 - **Fronteira de turno genuína** (entre uma mensagem do usuário e a primeira chamada de API dela): depois das verificações de elegibilidade e viabilidade,
   o filtro econômico aceita a compactação sem exigir amortização.
@@ -292,7 +299,8 @@ posterior, e só ao intervalo exato de que foi calculado (uma impressão digital
 mudado descarta o resumo). Só uma compactação fica em andamento por vez.
 
 - **Fim do turno**: uma compactação concluída é aplicada antes de a sessão ser salva — só substitui, nunca continua sozinha. Uma compactação ainda
-  rodando fica estacionada e é coletada na próxima rodada; o fim do turno nunca espera por ela.
+  rodando fica estacionada e é coletada na próxima rodada; o fim do turno nunca espera por ela. Quando uma execução de um
+  disparo só sai antes, o Octomind entrega a compactação a um processo filho para que uma retomada posterior possa coletá-la.
 - **Margem do teto**: uma compactação pendente é aguardada, e o resultado aplicado sem o veto; sem compactação pendente, o
   gatilho roda inline e forçado (veja [O teto rígido](#o-teto-rígido)).
 - **Cooldown de falha**: uma compactação que falha, é cancelada ou descartada retém tentativas não forçadas por uma pista de chamadas
@@ -352,13 +360,13 @@ forçadas (inclusive `/done` e de teto) exigem três.
 
 ### Arquivamento sem perdas e recall
 
-A compressão não é de mão única. As mensagens esvaziadas são gravadas em arquivos JSONL por sessão, e (quando a máquina de
+Você pode recuperar o texto comprimido. As mensagens esvaziadas são gravadas em arquivos JSONL por sessão, e (quando a máquina de
 atenção/governança PACT está ligada — a governança vem ligada) cada esvaziamento grava também um índice auxiliar de
 **IDs de bloco** endereçados por conteúdo (`b:<hex>`). O resumo vivo cita handles de sessão estáveis como `block17`. Compactações
 repetidas reusam o mesmo handle para o mesmo bloco; o recall ainda verifica o bloco subjacente e aceita IDs canônicos
 de resumos antigos. O histórico arquivado e o mapa de nomes local da sessão ficam no disco.
 
-A ferramenta **`recall`** fecha o ciclo: o modelo passa até 2 IDs de bloco citados por chamada e recebe o texto original
+Com a ferramenta **`recall`**, o modelo passa até 2 IDs de bloco citados por chamada e recebe o texto original
 com rótulos de papel (espaços das bordas são removidos). O conteúdo recuperado chega como um resultado normal de ferramenta — acrescentado na
 cauda, sem nunca reescrever o histórico — e está sujeito ao `mcp_response_tokens_threshold` global. Se a sessão ainda não tem registro de
 blocos, ou um ID é desconhecido, a ferramenta retorna um erro em vez de adivinhar ou varrer um histórico arquivado não citado.
@@ -382,7 +390,7 @@ quando o limite é excedido. À parte, `analysis_findings_max_tokens` (padrão `
 relevância, recência e diversidade; `0` desativa esse canal de achados.
 
 **Aprendizado intermediário.** O Octomind avisa cada plugin antes de uma compactação descartar mensagens e depois que ela é aplicada. Com o plugin
-Besydr, toda compactação automática bem-sucedida pode iniciar uma passada de extração de lições a partir das mensagens de antes da compactação, para que os turnos que ela descarta ainda sejam
+Besydr, toda compressão automática bem-sucedida pode iniciar uma passada de extração de lições a partir das mensagens de antes da compactação, para que os turnos que ela descarta ainda sejam
 aprendidos, inclusive numa execução autônoma de um disparo só, que tem uma única mensagem de usuário por mais que trabalhe. Isso é
 assíncrono e nunca bloqueia a compressão. Veja [Aprendizado](13-learning.pt-br.md).
 

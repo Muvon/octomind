@@ -1,10 +1,10 @@
 # Octomind 文件：開源 AI 寫程式代理 CLI
 
-Octomind 是終端機中的開源 AI 寫程式代理和代理執行環境：單一 Rust 執行檔、任何模型、原生 MCP 工具支援。用這些指南安裝、設定和操作 Octomind 的 CLI 代理執行環境，或為它的 Rust 程式碼做貢獻。先從終端機工作階段開始，再看自動化、整合和開發的指南。
+Octomind 是終端機裡的開源 AI 寫程式代理和代理執行環境。它是單一 Rust 執行檔，可搭配你選的模型，工具則來自 MCP 伺服器。這些指南說明如何安裝、設定和執行它，以及如何參與它的 Rust 程式碼開發。先從終端機工作階段開始，再看自動化、整合和開發的指南。
 
 ## 從這裡開始
 
-安裝執行檔並登入 Octomind 帳號，以使用內建的 OctoHub 模型預設值：
+安裝執行檔並登入你的 Octomind 帳號。預設設定會從 Octomind hub 取得模型：
 
 ```bash
 curl -fsSL https://octomind.run/install.sh | bash
@@ -12,18 +12,18 @@ octomind login
 octomind
 ```
 
-`octomind login` 會請你在瀏覽器和 CLI 中確認代碼，然後把 hub 金鑰存在使用者範圍的 `config/.env`，帳號憑證存在 `config/auth.json`。它不會改變你的模型選擇。新設定以 `assistant` 為預設代理、`octohub:auto` 為模型名稱。完整設定見[安裝](usage/01-installation.zh-tw.md)和[快速入門](usage/02-quickstart.zh-tw.md)。
+`octomind login` 會請你在瀏覽器和 CLI 中確認代碼，然後把 hub 金鑰存在 Octomind 自己的 `config/.env`，你的帳號憑證存在 `config/auth.json`。它不會改變你的模型選擇。新設定以 `assistant` 為預設代理、`octohub:auto` 為模型名稱。完整設定見[安裝](usage/01-installation.zh-tw.md)和[快速入門](usage/02-quickstart.zh-tw.md)。
 
 ## 設定
 
-新增角色或工具前先檢視並驗證設定：
+新增角色或工具之前，先看一下你的設定並檢查有沒有錯誤：
 
 ```bash
 octomind config --show
 octomind config --validate
 ```
 
-預設設定在 Linux/macOS 上位於 `~/.local/share/octomind/config/`，Windows 上位於 `%LOCALAPPDATA%/octomind/config/`。`OCTOMIND_DATA_DIR` 可以搬移 Octomind 的狀態，例如：
+預設設定在 Linux/macOS 上位於 `~/.local/share/octomind/config/`，Windows 上位於 `%LOCALAPPDATA%/octomind/config/`。設定 `OCTOMIND_DATA_DIR` 可以把 Octomind 的所有資料放到另一個資料夾：
 
 ```bash
 OCTOMIND_DATA_DIR="$PWD/.octomind-data" octomind config --show
@@ -41,7 +41,7 @@ octomind run --name project-review
 octomind run --resume project-review
 ```
 
-在工作階段內探索指令並檢視啟用中的工具：
+在工作階段內列出指令，看看哪些工具正在啟用：
 
 ```text
 /help
@@ -55,7 +55,7 @@ octomind run --resume project-review
 printf '%s\n' 'Summarize the responsibilities of an MCP server in three sentences.' | octomind run --format plain
 ```
 
-`run` 接收的是角色/標籤位置參數，不是訊息參數。常駐工作者見 [常駐程式與掛鉤](integration/03-daemon-and-hooks.zh-tw.md)，多步驟執行見[工作流程](usage/09-workflows.zh-tw.md)。
+`octomind run` 的參數是要啟動的代理，所以訊息要透過 stdin 傳入。常駐工作者見 [常駐程式與掛鉤](integration/03-daemon-and-hooks.zh-tw.md)，多步驟執行見[工作流程](usage/09-workflows.zh-tw.md)。
 
 ## 使用指南
 
@@ -64,7 +64,7 @@ printf '%s\n' 'Summarize the responsibilities of an MCP server in three sentence
 | [安裝](usage/01-installation.zh-tw.md) | 建議設定、其他安裝方式和 shell 自動完成 |
 | [快速入門](usage/02-quickstart.zh-tw.md) | 首次工作階段、常用指令和非互動使用 |
 | [設定](usage/03-configuration.zh-tw.md) | 設定位置、合併、模型、角色和 MCP 伺服器 |
-| [供應商](usage/04-providers.zh-tw.md) | OctoHub、供應商憑證、模型選擇和本機 CLI 後端 |
+| [供應商](usage/04-providers.zh-tw.md) | Octomind hub、供應商憑證、模型選擇和本機 CLI 後端 |
 | [工作階段](usage/05-sessions.zh-tw.md) | 互動工作階段、持久化和多模態輸入 |
 | [角色](usage/06-roles.zh-tw.md) | 角色、提示詞、權限和工具存取 |
 | [MCP 工具](usage/07-mcp-tools.zh-tw.md) | 內建工具和執行期工具管理 |
@@ -74,11 +74,11 @@ printf '%s\n' 'Summarize the responsibilities of an MCP server in three sentence
 | [結構化輸出](usage/11-structured-output.zh-tw.md) | 自動化用的 JSON Schema 輸出 |
 | [編輯器整合](usage/12-editor-integration.zh-tw.md) | Neovim、Zed 和 JetBrains 設定 |
 | [學習](usage/13-learning.zh-tw.md) | 由 Besydr 外掛提供的過往工作階段經驗 |
-| [Besydr 外掛](usage/14-supervisor.zh-tw.md) | 由 Besydr 外掛提供的完成檢查、規劃和濃縮 |
+| [Besydr 外掛](usage/14-supervisor.zh-tw.md) | 由 Besydr 外掛提供的完成檢查、計畫和縮短後的工具結果 |
 | [技能](usage/15-skills.zh-tw.md) | 自動啟用的技能和驗證器 |
-| [Token 效率](usage/16-token-efficiency.zh-tw.md) | 脈絡與能力效率 |
+| [Token 效率](usage/16-token-efficiency.zh-tw.md) | Octomind 如何讓脈絡保持精簡，以及你能調整什麼 |
 | [本機工具](usage/17-local-tools.zh-tw.md) | 以 MCP 工具公開的專案本機腳本 |
-| [防護規則](usage/18-guardrails.zh-tw.md) | 確定性的專案政策和掛鉤 |
+| [防護規則](usage/18-guardrails.zh-tw.md) | 阻擋工具呼叫的專案規則，以及檢查結果的腳本 |
 
 ## 整合指南
 
@@ -89,6 +89,7 @@ printf '%s\n' 'Summarize the responsibilities of an MCP server in three sentence
 | [常駐程式與掛鉤](integration/03-daemon-and-hooks.zh-tw.md) | 長時間工作階段和 webhook 監聽器 |
 | [Tap 系統](integration/04-tap-system.zh-tw.md) | 代理、技能、能力和工作流程登錄庫 |
 | [外掛](integration/05-plugins.zh-tw.md) | 撰寫外掛的參考：事件、效果和設定 |
+| [外部引擎](integration/06-outside-engines.zh-tw.md) | 一個用戶端同時支援 Claude Code、Codex、Antigravity、OpenCode 和 Pi |
 
 ## 使用案例
 
@@ -124,7 +125,8 @@ printf '%s\n' 'Summarize the responsibilities of an MCP server in three sentence
 | [從原始碼建置](dev/01-building-from-source.zh-tw.md) | Rust 設定和開發建置 |
 | [架構](dev/02-architecture.zh-tw.md) | 原始碼模組和內部流程 |
 | [MCP 伺服器開發](dev/03-mcp-server-development.zh-tw.md) | 為 Octomind 打造 MCP 伺服器 |
-| [學習基準測試](dev/05-learning-benchmark.zh-tw.md) | 檢索與整併契約基準測試 |
+| [學習基準測試](dev/05-learning-benchmark.zh-tw.md) | 由 Besydr 負責學習之後，學習基準測試去了哪裡 |
+| [新增引擎](dev/06-adding-an-engine.zh-tw.md) | 接上另一個可以執行工作階段的程式開發工具 |
 
 ## 常見問題
 

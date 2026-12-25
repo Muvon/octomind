@@ -4,8 +4,8 @@ Um plugin é um programa separado que recebe um evento em cada ponto fixo do loo
 que o Octomind aplica. Os pontos são onde uma sessão começa, o usuário envia um prompt, ferramentas estão para rodar, um turno
 termina, e assim por diante. Os efeitos são: texto a acrescentar ao contexto do modelo, uma nota para o modelo, uma chamada de ferramenta a
 recusar, um resultado a substituir, um turno a continuar e mais alguns. Um plugin nunca chama o Octomind; ele só responde. Esta
-página é para quem escreve um plugin. O Besydr, o supervisor descrito em [Supervisor](../usage/14-supervisor.pt-br.md), é um
-plugin e é o único que uma configuração nova lista.
+página é para quem escreve um plugin. O Besydr, que faz checagens de conclusão, planos e lições (veja
+[Plugin Besydr](../usage/14-supervisor.pt-br.md)), é um plugin e é o único que uma configuração nova lista.
 
 Os tipos da transmissão estão em `src/plugins/protocol.rs`. Todo nome de campo nesta página vem desse arquivo.
 
@@ -237,7 +237,7 @@ O `params` de todo evento contém estes campos, depois o payload do evento.
 | `git_remote` | string, opcional | URL do remoto `origin`, quando o workdir tem um. Um login guardado no endereço é removido: usuário e senha em `http(s)`, a senha nos outros esquemas. |
 | `model` | string, opcional | O modelo para o qual vão as requisições do agente, como `provider:model`. Ausente em eventos enviados de lugares sem sessão de chat à mão, como `judge`, `subagent.start` e `subagent.end`. |
 | `messages` | lista | Mensagens adicionadas à sessão desde o evento anterior que este plugin respondeu. Com `messages_reset`, é a lista completa. Vazia em `subagent.start`, `subagent.end` e `judge`, enviados de lugares sem lista de mensagens; esses eventos não movem o cursor. |
-| `messages_reset` | bool | O host reescreveu o histórico (compactação, retomada, rollback). `messages` então substitui tudo o que o plugin guarda desta sessão. |
+| `messages_reset` | bool | O host reescreveu o histórico (compressão, retomada, rollback). `messages` então substitui tudo o que o plugin guarda desta sessão. |
 | `status` | objeto, opcional | A linha de status interpretada da última mensagem do assistente: `state` (`exploring`, `progressing`, `blocked`, `need_input` ou `done`), `focus`, `next`, `carry` (lista de strings) e `fields` (valores dos campos registrados pelo plugin, por nome). |
 | `rule_matches` | lista | Regras registradas por este plugin que encontraram correspondência desde o evento anterior: `id` e `outcome` (`applied`, ou `observed` para uma regra em modo `observe`). |
 | `plan` | objeto, opcional | O plano do host, quando há um aberto: `title`, `tasks`, `current`, `touched_at` e `task_start_index`. Cada tarefa tem `title`, `done_when`, `done` e opcionalmente `valid_if` (`file_exists:<path>` ou `file_absent:<path>`) e `valid` (`false` quando `valid_if` não vale mais). |
@@ -299,7 +299,7 @@ plugin que responder de certo jeito; isso é dito em cada evento.
 
 ### session.start
 
-Uma sessão começa ou é retomada, ou `/done` condensou o histórico e recomeçou a sessão. É enviado quando o prompt de sistema está final. Um subagente no mesmo processo recebe o próprio `session.start`.
+Uma sessão começa ou é retomada, ou `/done` comprimiu o histórico e recomeçou a sessão. É enviado quando o prompt de sistema está final. Um subagente no mesmo processo recebe o próprio `session.start`.
 
 | Campo | Tipo | Significado |
 |-------|------|---------|
@@ -321,7 +321,7 @@ O usuário enviou um prompt, antes de o modelo vê-lo.
 |-------|------|---------|
 | `prompt` | string | O prompt. Cada plugin o vê como o anterior o deixou. |
 | `original` | string, opcional | O texto como foi digitado, quando uma regra embutida o reescreveu. |
-| `carried_summary` | string, opcional | O resumo do host do trabalho anterior, quando uma compactação deixou um. |
+| `carried_summary` | string, opcional | O resumo do host do trabalho anterior, quando uma compressão deixou um. |
 | `goal` | string, opcional | O objetivo que esse resumo registra. |
 
 Efeitos extras: `replace_prompt`, `block`. O primeiro plugin que bloquear tem precedência, e os seguintes não são consultados.
@@ -418,7 +418,7 @@ um turno de usuário e ignora as seguintes. Uma `note` enviada com `turn.end` é
 
 ### compact.before
 
-Antes de uma compactação condensar mensagens.
+Antes de a compressão remover mensagens antigas do histórico.
 
 | Campo | Tipo | Significado |
 |-------|------|---------|
@@ -428,11 +428,11 @@ Efeitos extras: nenhum.
 
 ### compact.after
 
-Uma notificação depois de uma compactação. O próximo evento leva o histórico novo com `messages_reset`.
+Uma notificação depois de uma compressão. O próximo evento leva o histórico novo com `messages_reset`.
 
 | Campo | Tipo | Significado |
 |-------|------|---------|
-| `carried_summary` | string, opcional | O resumo do host do trabalho compactado. |
+| `carried_summary` | string, opcional | O resumo do host do trabalho comprimido. |
 | `goal` | string, opcional | O objetivo que esse resumo registra. |
 
 Sem resposta, sem efeitos.
@@ -535,7 +535,7 @@ tem precedência, e os seguintes não são consultados.
 |-----------|-----------|-------------------------|
 | `skills` | Uma mensagem do usuário não correspondeu a nenhuma skill por regra. Uma escolha entre as skills não ativas e `none`. | A skill escolhida é ativada quando a probabilidade é de ao menos 0.6. |
 | `capabilities` | Uma mensagem do usuário, depois de as capacidades serem ordenadas por similaridade de texto. Uma escolha entre as 5 melhores e `none`. | Uma capacidade escolhida por similaridade é descartada quando a escolha lhe dá menos de 0.05. Sem nenhuma escolhida, a eleita é ativada com 0.6 ou mais. |
-| `compression` | Uma compactação do histórico, uma vez por compactação. `items` contém os resultados de ferramenta que a compactação resumiria. | Um resultado cuja probabilidade de ainda ser necessário é menor que 0.5 é retirado da entrada da compactação e continua legível no histórico arquivado. |
+| `compression` | O Octomind está prestes a comprimir o histórico. Perguntado uma vez por compressão. `items` contém os resultados de ferramenta que seriam resumidos. | Um resultado cuja probabilidade de ainda ser necessário é menor que 0.5 fica de fora do que é resumido e continua legível no histórico arquivado. |
 
 O roteamento automático de taps usa o próprio pontuador e não emite um evento `judge`.
 
@@ -577,8 +577,8 @@ então estende a anterior, para que provedores que fazem cache por prefixo de pr
 
 | Efeito | Valor | O que o Octomind faz |
 |--------|-------|--------------------|
-| `context` | lista de `{name, text}` | Guarda o bloco por `name` e grava o texto no histórico, logo antes da próxima requisição ao modelo, como uma mensagem gerenciada pelo sistema e chamada `plugin_context:<plugin>:<name>`. O texto só é gravado de novo quando muda, ou quando uma compactação condensou a cópia anterior. Um bloco com o mesmo `name` é substituído. Sem `text`, o bloco é removido e nada entra no histórico; cópias já gravadas continuam lá. |
-| `pin` | lista de `{name, text, items, standing}` | Mantém o texto através de toda compactação e o recita perto do fim do contexto. Um bloco com `standing: true` não é recitado: o octomind o envia como mensagem própria quando muda e depois que uma compactação o remove, e nunca o repete por volume. `items` são linhas que o host mantém como itens separados ao compactar o histórico. Um item é uma string, ou `{text, label, from_request}`: a compactação o lista como `label: text` (`constraint: text` sem rótulo), e com `from_request` nomeia a mensagem do usuário como fonte quando ela contém o texto. Sem `text`, o bloco é removido. Os blocos fixados de um plugin são unidos na ordem em que foram definidos pela primeira vez. Os fixados são guardados com a sessão. |
+| `context` | lista de `{name, text}` | Guarda o bloco por `name` e grava o texto no histórico, logo antes da próxima requisição ao modelo, como uma mensagem gerenciada pelo sistema e chamada `plugin_context:<plugin>:<name>`. O texto só é gravado de novo quando muda, ou quando a compressão removeu a cópia anterior. Um bloco com o mesmo `name` é substituído. Sem `text`, o bloco é removido e nada entra no histórico; cópias já gravadas continuam lá. |
+| `pin` | lista de `{name, text, items, standing}` | Mantém o texto através de toda compressão e o recita perto do fim do contexto. Um bloco com `standing: true` não é recitado: o octomind o envia como mensagem própria quando muda e depois que uma compressão o remove, e nunca o repete por volume. `items` são linhas que o host mantém como itens separados ao comprimir o histórico. Um item é uma string, ou `{text, label, from_request}`: o resumo comprimido o lista como `label: text` (`constraint: text` sem rótulo), e com `from_request` nomeia a mensagem do usuário como fonte quando ela contém o texto. Sem `text`, o bloco é removido. Os blocos fixados de um plugin são unidos na ordem em que foram definidos pela primeira vez. Os fixados são guardados com a sessão. |
 | `usage` | lista de `{label, calls, input_tokens, output_tokens, reasoning_tokens, cost, wall_ms, blocking}` | Lança o gasto no custo da sessão sob o plugin. `label` aparece em `/info`, `cost` é em dólares americanos, `wall_ms` é em milissegundos, `blocking` diz que o agente esperou as chamadas. |
 | `report` | `{mechanics, totals}` | Guarda como dado a contabilidade do plugin para a sessão, para a saída de custo legível por máquina. Um relatório novo substitui o anterior. `mechanics` mapeia um nome para qualquer JSON; `totals` contém `chat_calls`, `decision_calls`, `wall_blocking_ms`, `wall_background_ms` (deixe de fora quando o plugin não souber), `api_ms`, `input_tokens`, `output_tokens`, `reasoning_tokens` e `cost`. |
 | `notice` | lista de strings | Mostra cada entrada ao usuário como um aviso apagado. Uma entrada pode ter várias linhas. |
@@ -587,7 +587,7 @@ então estende a anterior, para que provedores que fazem cache por prefixo de pr
 | `read` | lista de caminhos ou globs | Lê os arquivos para o próximo evento. Veja [Leitura de arquivos](#leitura-de-arquivos). |
 | `plan` | `{action, ...}` | Muda o plano do host. `start` recebe `title` e `tasks`; `advance` recebe `summary`; `revise` recebe `reason` e `tasks`; `finish` recebe `summary`. Uma tarefa é `{title, done_when}`. Se vários plugins enviarem mudança de plano num evento, o primeiro tem precedência e o resto é ignorado. Se o host não puder aplicar a mudança, o plugin recebe o motivo em `plan_error` no próximo evento. |
 | `note` | lista de strings | Enfileira cada entrada para o modelo como feedback gerenciado pelo sistema e a grava no histórico logo antes da próxima requisição. Numa nota enviada junto com `plan`, `{plan_checklist}` vira o checklist do host depois da mudança. |
-| `result_note` | lista de strings | Como `note`, mas gravada logo depois dos resultados da rodada, antes de o host compactar o histórico ou acrescentar os próprios lembretes. Pensado para feedback que pertence a esses resultados. |
+| `result_note` | lista de strings | Como `note`, mas gravada logo depois dos resultados da rodada, antes de o host comprimir o histórico ou acrescentar os próprios lembretes. Pensado para feedback que pertence a esses resultados. |
 | `replace_prompt` | string | Substitui o texto do prompt do usuário. |
 | `block` | string | Para o prompt e mostra esta mensagem ao usuário. A sessão segue. |
 | `deny` | lista de `{call_id, reason}` | Não roda a chamada. O modelo recebe `reason` como resultado da chamada. |

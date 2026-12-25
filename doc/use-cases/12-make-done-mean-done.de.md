@@ -10,7 +10,7 @@ an deine Anfrage gebundene Abschlussprüfung und einen Test-Runner, der die echt
 
 ## Was du einrichtest
 
-- Die Abschlussprüfung, den Plan-Manager und das Verdichten zu großer Klartext-Ergebnisse, die das Plugin Besydr liefert. Eine neue Konfiguration führt das Plugin standardmäßig auf; siehe [Supervisor](../usage/14-supervisor.de.md) und [Mechanik von Besydr](https://besydr.com/docs/mechanics).
+- Die Abschlussprüfung, den Plan-Manager und das Verdichten zu großer Klartext-Ergebnisse, die das Plugin Besydr liefert. Eine neue Konfiguration führt das Plugin standardmäßig auf; siehe [Besydr-Plugin](../usage/14-supervisor.de.md) und [Mechanik von Besydr](https://besydr.com/docs/mechanics).
 - Einen [Guardrail-Validator nach dem Zug](../usage/18-guardrails.de.md), der die Testsuite ausführt.
 - Eine [lokale Rolle](../usage/06-roles.de.md) mit ausdrücklich konfiguriertem [MCP-Server](../usage/07-mcp-tools.de.md).
 
@@ -78,7 +78,7 @@ grep besydr .octomind-config/config.toml
 ```
 
 Der `besydr`-Eintrag darf kein `enabled = false` haben. Ist das Programm `besydr` nicht installiert, lädt Octomind es beim ersten Gebrauch. Besydr
-liest den OctoHub-Schlüssel, den `octomind login` speichert, du setzt also keinen Schlüssel.
+liest den Octomind-Hub-Schlüssel, den `octomind login` speichert, du setzt also keinen Schlüssel.
 
 In Besydrs eigener Konfigurationsdatei sind Abschlussprüfung (`[gate]`), Plan-Manager (`[plan]`) und Verdichten (`[condense]`) standardmäßig an; siehe
 [Konfiguration von Besydr](https://besydr.com/docs/configuration). Besydr behält außerdem standardmäßig Lehren aus Sitzungen; setze dort
@@ -256,7 +256,7 @@ Parse-Fehler der Guardrails verwerfen die eigenen Regeln; eine gelungene Prüfun
 
 ## Siehe auch
 
-- [Supervisor](../usage/14-supervisor.de.md)
+- [Besydr-Plugin](../usage/14-supervisor.de.md)
 - [Mechanik von Besydr](https://besydr.com/docs/mechanics)
 - [Guardrails](../usage/18-guardrails.de.md)
 - [Rollen](../usage/06-roles.de.md)

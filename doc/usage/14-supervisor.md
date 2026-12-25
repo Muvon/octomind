@@ -39,7 +39,7 @@ plugins = [
 - When the `besydr` program is not installed, Octomind downloads it on first use from the signed release that
   `install_manifest` names. The release must be signed with `install_key`, or nothing is installed. Octomind never
   updates the program by itself.
-- Provider keys: Besydr reads the OctoHub key that `octomind login` stores, so a logged-in user sets nothing.
+- Provider keys: Besydr reads the Octomind hub key that `octomind login` stores, so a logged-in user sets nothing.
 
 Configurations written before version 32 get this entry when Octomind upgrades them, unless they already list a plugin
 named `besydr`.
@@ -57,7 +57,7 @@ Octomind's.
 With or without a plugin, Octomind still runs:
 
 - the agent loop, tools and MCP servers, sessions and cost accounting;
-- compaction of long conversations, including `/done`;
+- compression of long conversations, including `/done`;
 - the rules in `.agents/guardrails.toml` (see [Guardrails](18-guardrails.md));
 - storage and display of the plan (`/plan`). The agent has no tool to change the plan; a plugin creates and advances it;
 - the status line: the agent ends each response with a hidden line that reports its state, which Octomind reads and
@@ -66,9 +66,9 @@ With or without a plugin, Octomind still runs:
   results already seen since the last new result, the turn ends with a notice naming the repeated call. `0` turns the
   stop off. It is a root key of `config.toml`, and `-c max_identical_rounds=0` sets it for one run;
 - its own rules for which skill and which capability a request activates, which agent gets a delegated task, and
-  which tool results a compaction summarizes.
+  which tool results a compression summarizes.
 
-Octomind can ask plugins for judgements on skill activation, capability activation, and compaction. With no answer
+Octomind can ask plugins for judgements on skill activation, capability activation, and compression. With no answer
 the rule's own outcome stands. Automatic agent matching does not ask for a plugin judgement. See
 [Plugins: judge](../integration/05-plugins.md#judge).
 

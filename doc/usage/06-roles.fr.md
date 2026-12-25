@@ -37,7 +37,7 @@ octomind run developer             # Tap agent developer
 octomind run task_refiner          # Plain config role
 ```
 
-Les agents de tap ne sont pas des sélecteurs à joker : passez un nom d’agent exact. Après le démarrage, examinez les outils réellement exposés :
+Passez le nom exact de l’agent ; les jokers ne fonctionnent pas. Après le démarrage, vérifiez quels outils la session possède :
 
 ```text
 /role
@@ -83,8 +83,7 @@ octomind run helper
 
 `[roles.model]` accepte tous les champs de la table principale `[model]`.
 
-**Priorité de résolution du modèle.** Quand plusieurs sources définissent un modèle, le modèle effectif est choisi dans cet ordre
-(le plus fort en premier) :
+**Priorité de résolution du modèle.** Quand plusieurs sources définissent un modèle, Octomind utilise la première dans cet ordre :
 
 ```text
 runtime override  >  role model profile  >  tap name mapping  >  [model]
@@ -155,7 +154,7 @@ sans motif correspondant écarte un serveur explicitement référencé. Un filtr
 
 ### Permissions effectives
 
-La fusion des rôles n’a aucun repli sur une liste d’autorisation globale. Quand vous incluez `[roles.mcp]`, précisez les deux champs :
+Un rôle ne se rabat pas sur une liste d’autorisation globale. Quand vous incluez `[roles.mcp]`, précisez les deux champs :
 
 ```toml
 [roles.mcp]
@@ -317,8 +316,9 @@ Examinez ensuite l’état de la connexion et les schémas :
 **Pourquoi des outils sont-ils présents avec des `server_refs` vides ?** Vérifiez la liaison automatique, l’ajout interactif de `schedule`/`monitor`,
 les capacités automatiques et les outils locaux au projet. Des attributions explicites vides ne décrivent pas tout l’environnement d’exécution.
 
-**Pourquoi la modification d’un rôle efface-t-elle d’anciens réglages ?** La fusion de configuration à plusieurs fichiers garde la dernière entrée de rôle complète de même nom.
-Répétez ses champs obligatoires ; la fusion des taps, elle, préserve les entrées de base. Validez après modification :
+**Pourquoi la modification d’un rôle efface-t-elle d’anciens réglages ?** Quand plusieurs fichiers de configuration définissent un rôle de même nom, la dernière
+entrée remplace entièrement les précédentes. Répétez ses champs obligatoires. Les manifestes de tap fonctionnent à l’inverse : un rôle ou un
+serveur MCP que votre configuration a déjà sous le même nom est conservé. Validez après modification :
 
 ```bash
 octomind config --validate

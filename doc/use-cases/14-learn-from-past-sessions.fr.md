@@ -56,11 +56,11 @@ rien à activer ici. Vérifiez que la configuration générée liste le plugin e
 grep besydr .octomind-config/config.toml
 ```
 
-Quand le programme `besydr` n’est pas installé, Octomind le télécharge à la première utilisation. Besydr lit la clé OctoHub
+Quand le programme `besydr` n’est pas installé, Octomind le télécharge à la première utilisation. Besydr lit la clé du hub Octomind
 enregistrée par `octomind login`. L’apprentissage est activé par défaut dans la configuration propre à Besydr
-(`[learning] enabled = true`), et ses règles générées (`[learning.evolution]`) sont désactivées par défaut ; voir
-[la configuration de Besydr](https://besydr.com/docs/configuration). Dans cet exercice, les leçons ne sont pas compilées en
-compétences générées ni en garde-fous.
+(`[learning] enabled = true`), tout comme ses règles générées (`[learning.evolution]`), qui transforment les leçons en compétences
+et en garde-fous ; voir [la configuration de Besydr](https://besydr.com/docs/configuration). Définissez-y
+`[learning.evolution] enabled = false` pour limiter cet exercice aux leçons.
 
 Enregistrez `.octomind-config/90-learning.toml`. Ces tables de surcharge complètes fusionnent avec la configuration générée.
 
@@ -99,8 +99,8 @@ Apply that rule to a proposed cleanup of customer_label. Explain the constraint 
 
 ### 4. Terminer la tâche et inspecter l’extraction
 
-Tapez `/done` après la réponse. Octomind compacte la conversation et prévient le plugin Besydr avant de replier quoi que ce
-soit ; Besydr commence alors à extraire les leçons en arrière-plan.
+Tapez `/done` après la réponse. Octomind compresse la conversation et prévient le plugin Besydr avant de retirer quoi que ce
+soit ; Besydr commence alors à extraire les leçons en arrière-plan.
 
 Relancez `/learning list` une fois le travail en arrière-plan terminé. Il se peut qu’il n’y ait aucun nouvel
 enregistrement : l’extraction rejette les éléments non étayés ou non réutilisables. Le fait que la commande rende la main ne
@@ -176,8 +176,9 @@ I want to tidy customer_label and its callers. What constraint from our previous
 ### 7. Distinguer un enregistrement stocké d’un enregistrement rappelé
 
 `/learning list` montre le stockage. Le rappel est distinct : avant chacune de vos demandes, Besydr choisit des leçons et les
-ajoute au contexte de l’agent. La première demande d’une session classe les leçons par mots-clés et par sens ; les demandes
-suivantes utilisent le sens seul. Chaque nouvel ensemble remplace le précédent.
+ajoute au contexte de l’agent. Les leçons sont classées selon la proximité de sens avec votre demande. La première demande d’une session peut
+aussi utiliser des mots-clés de recherche, quand le modèle d’embedding n’est pas encore chargé ou que le contrôle de pertinence est désactivé.
+Chaque nouvel ensemble remplace le précédent.
 
 L’ensemble compte au maximum 2 000 tokens estimés, dont les leçons globales peuvent en utiliser au plus 512. Les leçons sont
 admises entières, jamais coupées : une leçon enregistrée pertinente peut donc être écartée à cause du classement ou de la
@@ -212,8 +213,8 @@ rappel, même si le stockage a réussi.
   la portée avec prudence ; inspectez `scope` au lieu de supposer que la règle est devenue globale.
 - Utilisez un rôle de développement existant pour un travail réel. L’agent `developer` utilise `developer` comme dossier de
   leçons ; passer de `memory_demo` à ce rôle n’y transporte pas les leçons de cet exercice.
-- Laissez une compaction choisie par l’agent déclencher l’extraction pendant les sessions longues. Besydr extrait après un
-  repli réussi ; aucun réglage ne force chaque conversation à produire une leçon.
+- Dans les sessions longues, l’extraction peut aussi démarrer quand Octomind compresse de lui-même. Besydr extrait après la
+  réussite de la compression ; aucun réglage ne force chaque conversation à produire une leçon.
 
 ## Dépannage
 
@@ -239,6 +240,6 @@ laisse les enregistrements globaux.
 ## Voir aussi
 
 - [Apprentissage entre sessions](../usage/13-learning.fr.md)
-- [Superviseur](../usage/14-supervisor.fr.md)
+- [Plugin Besydr](../usage/14-supervisor.fr.md)
 - [Commandes de session](../reference/02-session-commands.fr.md)
 - [Configuration](../usage/03-configuration.fr.md)

@@ -43,7 +43,7 @@ octomind run -c max_identical_rounds=0 -c log_level=debug
 
 全局配置文件在 macOS 和 Linux 上位于 `~/.local/share/octomind/config/config.toml`（Windows 上为
 `%LOCALAPPDATA%\octomind\config\config.toml`）。用 `OCTOMIND_CONFIG_PATH` 覆盖加载路径，或用
-`OCTOMIND_DATA_DIR` 迁移数据树。加载/保存路径的差异见[环境变量](04-environment-variables.zh-cn.md)。
+`OCTOMIND_DATA_DIR` 迁移数据树。加载和保存如何使用这些路径，见[环境变量](04-environment-variables.zh-cn.md)。
 
 ### 配置重载（Unix）
 
@@ -72,7 +72,7 @@ octomind run -c max_identical_rounds=0 -c log_level=debug
 ## `octomind configure`
 
 该命令打开一个界面，先列出 Octomind hub（推荐），再列出所有受支持的提供商，最后是 "Skip for now"。输入文字可以过滤列表，按 Enter 选择，按 Esc 等同于 Skip。
-hub 设置复用 `octomind login`，把三个模型都设为 `octohub:auto`。已有密钥的提供商列在最前。直连提供商时，设置会以隐藏输入提示其密钥及其他缺失的必需变量
+hub 设置复用 `octomind login`，把主模型和压缩模型都设为 `octohub:auto`。已有密钥的提供商列在最前。直连提供商时，设置会以隐藏输入提示其密钥及其他缺失的必需变量
 （空输入会再问），然后提供可过滤模型列表，带 "other" 行用于输入模型 ID。OpenRouter 和 Ollama Cloud 的列表从其公开模型目录获取；
 如果获取失败，就需要你自己输入 ID。主模型之后，设置会问 `Use <model> for compression too? It shortens long conversations; a cheaper model often fits. [Y/n]`；
 按 Enter 会让两者使用同一个模型，输入 `n` 则打开压缩模型选择器。
@@ -92,7 +92,7 @@ octomind configure
 
 ## `octomind login`
 
-通过浏览器确认的设备流程登录，并把签发的 OctoHub 密钥保存到 Octomind 的环境文件。
+登录 Octomind hub：你在浏览器中确认验证码，Octomind 把你的 hub 密钥保存到它的 `.env` 文件。
 
 | 标志 | 说明 |
 |------|-------------|
@@ -116,9 +116,9 @@ octomind run -m 'chatgpt:<model>'
 
 ## `octomind config [OPTIONS]`
 
-创建、校验、显示或升级配置。不带任何标志时的行为见下面示例中的说明。
+创建、校验、显示或升级配置。不带任何标志时，如果还没有配置就创建一份默认配置；否则该命令本身什么都不改。
 
-加载发生在命令分派之前，即使带 `--show` 或 `--validate` 也可能创建或迁移配置。
+Octomind 在运行子命令之前先加载配置，所以即使是 `--show` 或 `--validate` 也可能创建或迁移配置。
 
 **修改类标志**（应用改动后保存到加载的配置路径）：
 
@@ -142,7 +142,7 @@ octomind run -m 'chatgpt:<model>'
 | `--upgrade` | 需要迁移时升级并重写标准配置文件。 |
 
 **关于 `--api-key`**：解析器接受 `--api-key provider:key` 参数，但在运行时，执行修改的代码路径会拒绝它——出于安全原因，API 密钥永远不能存入配置文件。
-请改为设置提供商的环境变量，参照[环境变量](04-environment-variables.zh-cn.md)中的凭据示例。凭据变量见[环境变量](04-environment-variables.zh-cn.md)。
+请改为设置提供商的环境变量；[环境变量](04-environment-variables.zh-cn.md)列出了凭据变量并给出示例。
 
 `--list-themes`、`--show`、`--validate` 和 `--upgrade` 必须单独使用：如果把它们互相组合，或与修改类标志（含 `--api-key`）组合，会被当作用法错误拒绝。
 带值选项接受一个值。`--markdown-enable` 需要 `true` 或 `false`；`--system default` 清除旧提示词。
@@ -151,7 +151,7 @@ octomind run -m 'chatgpt:<model>'
 octomind config --model octohub:auto --log-level debug
 octomind config --markdown-enable true --markdown-theme dark
 octomind config --system default
-octomind config --mcp-providers core,runtime,orchestration,agent
+octomind config --mcp-providers core,runtime,orchestration
 octomind config --upgrade
 ```
 
@@ -371,7 +371,7 @@ octomind untap myorg/my-tap
 | `--preview` | `-p` | 显示每个占位值的简短预览（最多 3 行） |
 | `--expand` | `-e` | 显示占位值的完整展开 |
 
-不带标志时 `vars` 以**列表**模式运行（名称加说明）。两个标志都给时，`--expand` 优先于 `--preview`。
+不带标志时 `vars` 以**列表**模式运行（名称加说明）。`--preview` 和 `--expand` 不能同时使用。
 
 ```bash
 octomind vars
@@ -465,16 +465,19 @@ octomind completion zsh > ~/.zfunc/_octomind
 
 请在 shell 配置中、`compinit` 之前把 `~/.zfunc` 加入 Zsh 的 `fpath`。
 
-`octomind run <TAB>` 的动态智能体标签补全和 `octomind workflow <TAB>` 的 tap 工作流补全，只通过隐藏的 `complete`
-辅助程序注入 **bash**、**zsh** 和 **fish** 脚本。PowerShell 和 Elvish 保持静态。
+只有 **bash**、**zsh** 和 **fish** 脚本会为 `octomind run <TAB>` 补全智能体标签、为 `octomind workflow <TAB>` 补全 tap 工作流、为 `octomind untap <TAB>` 补全已安装的 tap。这些名称来自隐藏的 `complete` 命令。PowerShell 和 Elvish 脚本不补全这些名称。
 
 ## 隐藏的内部命令
 
-这些命令不出现在常规帮助中，但仍可调用。`complete` 读缓存的 tap 数据；未知子命令不打印任何内容。
+常规帮助不列出这些命令，但你仍可以调用。它们由 Octomind 和你的 shell 替你运行。`complete` 读缓存的 tap 数据；未知子命令不打印任何内容。
 
 | 命令 / 参数 | 必填 / 默认 | 含义 |
 |---|---|---|
-| `complete SUBCOMMAND` | 必填 | `run` 列出智能体标签和已配置角色；`workflow` 列出公开工作流。 |
+| `complete SUBCOMMAND` | 必填 | `run` 列出智能体标签和已配置角色；`workflow` 列出公开工作流；`untap` 列出已安装的 tap。 |
+| `compact --fold PATH --session-file PATH` | 两者都必填 | 一次性 `run` 在退出时启动它，在后台完成尚未做完的压缩。 |
+| `engine-tools` | 无参数；仅带 `server` 的构建 | 外部引擎启动它，以使用自己会话的工具。 |
+| `acp --copy` | 默认关闭 | 由启动自身副本的会话设置；副本不能再启动副本。 |
+| `acp --bound-tap` | 默认关闭；需要 `TAG` 和 `--name` | 由 tap 运行设置，用于加载固定给该次运行的确切清单。 |
 
 ```bash
 octomind complete run
@@ -499,7 +502,7 @@ octomind run developer --sandbox
 | `1` | 命令失败；错误打印到 stderr。提供商调用失败时非守护 `run` 也以 `1` 退出。 |
 | `2` | 命令行参数无效（解析器在运行任何东西之前报告）。 |
 | `75` | 非交互 `run` 在花费阈值处停止（`max_request_spending_threshold` 或 `max_session_spending_threshold`）。stderr 以 `Stopped: request spending threshold reached` 或 `Stopped: session spending threshold reached` 结尾。会话已保存，可恢复（`EX_TEMPFAIL`）。 |
-| `130` | `run` 会话被强制停止：第二次 Ctrl+C，或 Unix 上的 SIGTERM。第一次 Ctrl+C 只取消当前操作。 |
+| `130` | `run` 会话被强制停止：第二次 Ctrl+C，或 Unix 上的 SIGTERM。第一次 Ctrl+C 只取消当前操作。如果第二个停止请求打断了 `server` 的关闭过程，它也以 `130` 退出。 |
 
 交互 TTY 中，会话花费阈值询问 `Do you want to continue? (y/N)`，而不是以 `75` 停止进程。
 

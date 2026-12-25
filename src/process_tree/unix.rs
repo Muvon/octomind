@@ -45,8 +45,13 @@ impl ProcessTree {
 			.map(Self)
 	}
 
-	pub(crate) fn terminate_gracefully(self) {
+	/// Ask every process of the group to exit.
+	pub(crate) fn request_exit(&self) {
 		unsafe { libc::killpg(self.0.id() as i32, libc::SIGTERM) };
+	}
+
+	pub(crate) fn terminate_gracefully(self) {
+		self.request_exit();
 		std::thread::sleep(std::time::Duration::from_millis(200));
 		// Drop then kills and reaps the group leader.
 	}

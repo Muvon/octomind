@@ -1,12 +1,12 @@
 # Provedores de IA: roteamento multi-LLM e modelos locais
 
-Escolha e autentique modelos usando `provider:model`. Este guia é para quem configura o OctoHub, provedores diretos,
+Escolha e autentique modelos usando `provider:model`. Este guia é para quem configura o hub do Octomind, provedores diretos,
 endpoints locais ou um modelo via CLI.
 
 ## Comece com o OctoHub
 
-O OctoHub é o provedor padrão da configuração distribuída. A configuração mais curta é rodar `octomind` num terminal
-e escolher o hub na tela de primeira execução, ou fazer login direto:
+A configuração distribuída usa o hub do Octomind (modelos `octohub:`) por padrão. O jeito mais curto de configurar é rodar
+`octomind` num terminal e escolher o hub na tela de primeira execução, ou fazer login direto:
 
 ```bash
 octomind login
@@ -15,19 +15,19 @@ octomind
 
 O `octomind login` inicia um fluxo de autorização de dispositivo, mostra um código curto e abre uma página de aprovação no navegador. Depois
 da aprovação, o Octomind guarda `OCTOHUB_API_KEY` em `<data-dir>/config/.env` e a sessão da conta em
-`<data-dir>/config/auth.json`. Você não precisa de credenciais separadas para os modelos acessados por esse gateway.
+`<data-dir>/config/auth.json`. Você não precisa de credenciais separadas para os modelos que usa pelo hub.
 
-O modelo padrão é `octohub:auto`. Para escolher outro modelo oferecido pelo gateway numa sessão, passe uma sobrescrita
+O modelo padrão é `octohub:auto`. Para usar outro modelo que o hub oferece numa sessão, passe uma sobrescrita
 explícita:
 
 ```bash
 octomind run -m 'octohub:<model>'
 ```
 
-Troque `<model>` pelo identificador do modelo no gateway. O cliente OctoHub aceita qualquer nome de modelo não vazio; o gateway
-decide se o modelo está disponível para a credencial.
+Troque `<model>` por um nome de modelo que o hub oferece. O Octomind envia qualquer nome não vazio, e o hub decide se a sua
+chave pode usar esse modelo.
 
-Numa implantação alternativa existente do OctoHub, defina `OCTOHUB_API_URL` com a URL base e `OCTOHUB_API_KEY` com a
+Para usar outra implantação do gateway OctoHub, defina `OCTOHUB_API_URL` com a URL base e `OCTOHUB_API_KEY` com a
 credencial emitida por ela. Por exemplo, se o seu gateway escuta localmente na porta 8080:
 
 ```bash
@@ -38,8 +38,8 @@ octomind run -m octohub:auto
 
 ### Roteamento por finalidade com `octohub:auto`
 
-O Octomind anexa `X-Model-Purpose` às requisições ao provedor, para que um gateway roteie `octohub:auto` por finalidade. Ele envia
-um destes dois valores:
+O Octomind diz para que serve cada requisição no cabeçalho `X-Model-Purpose`, para que um gateway possa escolher um modelo
+para `octohub:auto` por finalidade. Ele envia um destes dois valores:
 
 | Finalidade | Perfil do Octomind |
 |---------|------------------|
@@ -57,9 +57,9 @@ name = "octohub:auto"
 name = "octohub:auto"
 ```
 
-O contrato do cabeçalho também reserva o valor `supervisor`, que o octomind não envia mais: o trabalho do supervisor agora
-roda no plugin Besydr, que faz as próprias requisições com as próprias configurações. O gateway controla o roteamento e a
-disponibilidade de modelos; o Octomind não implementa a política de roteamento dele.
+O cabeçalho também reserva o valor `supervisor`, que o Octomind não envia mais: agora o plugin Besydr faz esse trabalho,
+com as próprias requisições e configurações. O gateway controla o roteamento e a disponibilidade de modelos; o Octomind não
+implementa a política de roteamento dele.
 
 ## Use suas próprias chaves
 
@@ -81,7 +81,7 @@ export OPENAI_API_KEY="your_key"
 ```
 
 Troque `your_key` pela sua credencial. Na configuração gerada, mude `name` nos dois perfis existentes mantendo
-as outras configurações. Sobrescrever só o modelo principal deixa o perfil de compressão distribuído no OctoHub:
+as outras configurações. Sobrescrever só o modelo principal deixa o perfil de compressão distribuído no hub do Octomind:
 
 ```toml
 [model]
@@ -170,8 +170,8 @@ export CODEX_SKIP_GIT_CHECK="false"
 octomind run -m cli:codex/gpt-5.6-sol
 ```
 
-`CLI_CODEX_COMMAND` e `CLI_CODEX_REASONING_EFFORT` têm precedência sobre os aliases `CODEX_`. Os perfis internos
-ainda precisam de provedores próprios funcionando.
+`CLI_CODEX_COMMAND` e `CLI_CODEX_REASONING_EFFORT` têm precedência sobre os aliases `CODEX_`. A compressão ainda precisa
+de um provedor próprio funcionando.
 
 ## Trocar de modelo
 
@@ -209,8 +209,8 @@ Falhas comuns:
 
 - `Invalid model format`: inclua as duas partes de `provider:model`.
 - `Unsupported provider`: use um prefixo da referência de provedores abaixo.
-- Credenciais ausentes: defina as variáveis do prefixo escolhido ou rode `octomind login` no caminho padrão do OctoHub.
-- Autenticação no OctoHub rejeitada: force um login novo para substituir a credencial de gateway guardada na máquina:
+- Credenciais ausentes: defina as variáveis do prefixo escolhido, ou rode `octomind login` para o hub padrão do Octomind.
+- O hub do Octomind rejeita sua chave: force um login novo para substituir a credencial guardada na máquina:
 
 ```bash
 octomind login --force
@@ -218,7 +218,7 @@ octomind login --force
 
 ## Referência de provedores
 
-A tabela reflete o `octolib` 0.43.1, travado no `Cargo.lock`. As variáveis de endpoint são sobrescritas opcionais.
+A tabela reflete o `octolib` 0.62.3, travado no `Cargo.lock`. As variáveis de endpoint são sobrescritas opcionais.
 
 | Provedor | Prefixo | Variáveis de credencial e roteamento | Sobrescrita de endpoint |
 |----------|--------|----------------------------------|-------------------|
@@ -230,17 +230,17 @@ A tabela reflete o `octolib` 0.43.1, travado no `Cargo.lock`. As variáveis de e
 | Google AI Studio | `google-studio` | `GOOGLE_STUDIO_API_KEY` | `GOOGLE_STUDIO_API_URL` |
 | Amazon Bedrock | `amazon` | `AWS_BEARER_TOKEN_BEDROCK`; opcional `AWS_BEDROCK_REGION` | `AWS_BEDROCK_API_URL` |
 | Cloudflare Workers AI | `cloudflare` | `CLOUDFLARE_API_KEY` e `CLOUDFLARE_ACCOUNT_ID` | `CLOUDFLARE_API_URL` |
-| DeepSeek | `deepseek` | `DEEPSEEK_API_KEY` | — |
+| DeepSeek | `deepseek` | `DEEPSEEK_API_KEY` | `DEEPSEEK_API_URL` |
 | Cerebras | `cerebras` | `CEREBRAS_API_KEY` | `CEREBRAS_API_URL` |
 | Groq | `groq` | `GROQ_API_KEY` | `GROQ_API_URL` |
-| Together | `together` | `TOGETHER_API_KEY` | — |
+| Together | `together` | `TOGETHER_API_KEY` | `TOGETHER_API_URL` |
 | Fireworks | `fireworks` | `FIREWORKS_API_KEY` | `FIREWORKS_API_URL` |
 | NVIDIA | `nvidia` | `NVIDIA_API_KEY` | `NVIDIA_API_URL` |
 | MiniMax | `minimax` | `MINIMAX_API_KEY` | `MINIMAX_API_URL` |
-| Moonshot / Kimi | `moonshot` ou `kimi` | `MOONSHOT_API_KEY` | — |
+| Moonshot / Kimi | `moonshot` ou `kimi` | `MOONSHOT_API_KEY` | `MOONSHOT_API_URL` |
 | Z.AI | `zai` | `ZAI_API_KEY` | `ZAI_API_URL` |
 | BytePlus | `byteplus` | `BYTEPLUS_API_KEY` | `BYTEPLUS_API_URL` |
-| Alibaba Model Studio | `alibaba` | `ALIBABA_API_KEY` | `ALIBABA_API_URL` |
+| Alibaba Model Studio | `alibaba` | `ALIBABA_API_KEY`; opcional `ALIBABA_WORKSPACE_ID` | `ALIBABA_API_URL` |
 | Featherless | `featherless` | `FEATHERLESS_API_KEY` | `FEATHERLESS_API_URL` |
 | Hetzner | `hetzner` | `HETZNER_API_KEY` | `HETZNER_API_URL` |
 | Meta | `meta` | `META_API_KEY`, caindo para `MODEL_API_KEY` quando ausente | `META_API_URL` |
@@ -249,6 +249,9 @@ A tabela reflete o `octolib` 0.43.1, travado no `Cargo.lock`. As variáveis de e
 | xAI | `xai` | `XAI_API_KEY` | `XAI_API_URL` |
 | Inception Labs | `inception` | `INCEPTION_API_KEY` | `INCEPTION_API_URL` |
 | Tinker | `tinker` | `TINKER_API_KEY` | `TINKER_API_URL` |
+| Isoquant | `isoquant` | `ISOQUANT_API_KEY` | `ISOQUANT_API_URL` |
+| Reflection | `reflection` | `REFLECTION_API_KEY` | `REFLECTION_API_URL` |
+| Xiaomi MiMo | `xiaomi` | `XIAOMI_API_KEY` | `XIAOMI_API_URL` |
 | OctoHub | `octohub` | `OCTOHUB_API_KEY` quando exigida | `OCTOHUB_API_URL` |
 | WebWright | `webwright` | `WEBWRIGHT_API_KEY` | `WEBWRIGHT_API_URL` |
 | Ollama | `ollama` | `OLLAMA_API_KEY` é opcional | `OLLAMA_API_URL` |

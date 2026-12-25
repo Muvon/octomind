@@ -28,7 +28,7 @@ Três servidores embutidos vêm como entradas `[[mcp.servers]]` em `config-templ
 
 | Servidor | Local | Ferramentas |
 |--------|----------|-------|
-| `core` | `src/mcp/core/` | `recall` quando a atenção ou a governança de atenção está ativada |
+| `core` | `src/mcp/core/` | `recall` quando a atenção ou a governança de atenção está ativada; `context` em uma sessão delegada |
 | `orchestration` | `src/mcp/orchestration/` | `tap`, `schedule`, `monitor` |
 | `runtime` | `src/mcp/runtime/` | `mcp`, `skill`, `capability` |
 
@@ -95,12 +95,12 @@ Adicione uma declaração de módulo e **três** braços de match: listagem e ex
 pub mod text_metrics;
 ```
 
-**(b)** Adicione um braço de listagem em `server_functions_for` para a ferramenta aparecer no prompt de sistema. Para um servidor sem estado,
+**(b)** Adicione um braço de listagem em `server_functions_for` para que a ferramenta seja oferecida ao modelo. Para um servidor sem estado,
 use o auxiliar de cache `get_filtered_server_functions`:
 
 ```rust
 "text_metrics" => {
-    get_filtered_server_functions("text_metrics", server.tools(), text_metrics::get_all_functions)
+    get_filtered_server_functions("text_metrics", &allowed, text_metrics::get_all_functions)
 }
 ```
 
@@ -208,8 +208,8 @@ auto_bind = ["developer"]
 ```
 
 `tools = []` significa que **todas** as ferramentas deste servidor são expostas. Um array não vazio filtra por nome exato ou por padrão
-de prefixo com `*` no final (`is_tool_allowed_by_patterns`), por exemplo `tools = ["text_*"]`. Para servidores externos, o overlay em execução
-(a ferramenta `capability` com `action = "enable"`) pode ainda liberar ferramentas que o filtro estático ocultaria.
+de prefixo com `*` no final (`is_tool_allowed_by_patterns`), por exemplo `tools = ["text_*"]`. Ativar uma capacidade em tempo de
+execução (a ferramenta `capability` com `action = "enable"`) pode liberar ferramentas que esse filtro oculta.
 
 Como alternativa, vincule o servidor por `server_refs` e `allowed_tools` de um papel. Adicione este papel novo a um
 `roles.toml` ao lado, no seu diretório de configuração:
@@ -470,6 +470,7 @@ As listas de ferramentas ficam em cache por servidor (`FUNCTION_CACHE` em `src/m
 | `git` | Se o próprio `workdir` é a raiz de um repositório git (não de um repositório pai) |
 | `shell` | Se a sessão pode chamar a ferramenta `shell` deste servidor agora (booleano). `false` quando o filtro de ferramentas do papel para este servidor deixa `shell` de fora. Ofereça recursos que rodam comandos (o parâmetro `check` do octofs nas ferramentas de edição) só quando for `true`. Uma conexão legada envia o valor que tinha ao conectar |
 | `context_epoch` | Geração do contexto de modelo da sessão (inteiro sem sinal, só conexões modernas). Muda sempre que o modelo perde resultados de ferramentas que recebeu: compactação, cortes no lugar, reescritas do histórico por `/run`, resultados descartados por cancelamento, (re)inicialização da sessão. Os valores nunca se repetem |
+| `script` | `true` em uma chamada de ferramenta feita por um script do code mode (só conexões modernas). O modelo vê apenas o que o script imprime, então não conte esse resultado como visto pelo modelo |
 
 Regras para quem escreve servidores:
 
@@ -513,7 +514,7 @@ registro de rodadas `tools/call` em andamento indexado por servidor e id de requ
 - **Servidores antigos por stdio** não carregam associação (o SEP-2260 não define campo na transmissão): a pergunta só é roteada quando
   todas as chamadas em andamento naquele servidor são da mesma sessão; senão, é recusada.
 
-Numa chamada feita dentro de `with_non_interactive` (subagentes, tasks MCP desanexadas) nunca se pergunta. Enquanto uma pergunta está aberta,
+Uma chamada feita dentro de `with_non_interactive` (uma task MCP desanexada) nunca pergunta a ninguém. Enquanto uma pergunta está aberta,
 o contador `awaiting_user` da chamada suspende o prazo de ociosidade e o teto absoluto; quando a rodada termina, o token
 `ended` retira a pergunta mesmo que o servidor nunca a cancele. As capacidades seguem a mesma regra:
 capacidades por requisição oferecem `elicitation` só quando a sessão chamadora tem um respondente; um handshake legado, que

@@ -43,7 +43,7 @@ stderr (each step's response + per-step stats + totals)
 
 Salve isto como `dev.toml` no checkout. O bloco de contexto lê `AGENTS.md`; mude esse caminho para o arquivo de instruções do
 seu projeto se precisar. As tags de papel resolvem pelos taps configurados, com `muvon/tap` como fallback embutido
-(clonado no primeiro uso, com atualizações tentadas nas resoluções seguintes). Você pode trocar por tags instaladas ou papéis locais `[[roles]]`
+(clonado no primeiro uso e depois atualizado em segundo plano). Você pode trocar por tags instaladas ou papéis locais `[[roles]]`
 definidos explicitamente. A etapa de execução demonstra uma sobrescrita de modelo da Anthropic e exige `ANTHROPIC_API_KEY`
 e acesso a esse modelo; omita a linha `model` para usar o modelo do papel resolvido.
 
@@ -230,19 +230,19 @@ quando a implementação precisar depender de um veredito.
 
 ## Finalidade do modelo e sobrescritas
 
-O Octomind tem duas finalidades de modelo: **principal** e **compressão**. Etapas de workflow são subprocessos
-`octomind run` comuns, então o `model` opcional de uma etapa muda só o modelo principal daquele subprocesso; não
-cria uma terceira finalidade. O padrão distribuído usa o OctoHub via `octomind login`, com `octohub:auto` nas duas
-finalidades; o workflow acima demonstra de propósito uma sobrescrita concreta do principal.
+O Octomind usa dois modelos: o **principal**, que faz o trabalho, e o de **compressão**, que encolhe a conversa. Etapas de
+workflow são subprocessos `octomind run` comuns, então o `model` opcional de uma etapa muda só o modelo principal daquele
+subprocesso, não o de compressão. Por padrão os dois são `octohub:auto`, servido pelo hub do Octomind depois do
+`octomind login`. O workflow acima sobrescreve o modelo principal em uma etapa para mostrar como.
 
-O nome do modelo principal de uma etapa é escolhido nesta ordem de prioridade (o mais alto tem precedência):
+O Octomind escolhe o modelo principal de uma etapa de workflow nesta ordem (o mais alto tem precedência):
 
-1. **`model = "provider:model"` por etapa** — a alavanca mais simples e direta, mostrada acima. Sobrescreve só o nome
-   e preserva todos os parâmetros resolvidos.
+1. **`model = "provider:model"` por etapa** — mostrado acima. Sobrescreve só o nome do modelo e mantém todos os
+   outros parâmetros resolvidos.
 2. O modelo declarado pela definição de papel/agente de tap da etapa (uma entrada `[[roles]]` simples ou o papel do manifesto de um agente
    de tap).
-3. Um mapeamento escalar de nome de modelo em `[taps]` pela tag do agente.
-4. A base obrigatória `[model]`.
+3. Uma entrada em `[taps]` que mapeia a tag do agente para um nome de modelo.
+4. A seção `[model]`, que a sua configuração precisa ter.
 
 ## Veja também
 

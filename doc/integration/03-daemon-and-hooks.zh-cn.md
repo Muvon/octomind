@@ -18,8 +18,7 @@ octomind run --name ci-watcher --daemon --format jsonl
 | `--format <plain\|jsonl>` | stdin 是终端时选择非交互输出。程序消费方推荐 `jsonl`；`plain` 也可以。 |
 | `--hook <NAME>` | 启用一个已配置的 webhook 监听器。可重复。 |
 
-`--daemon` 在非交互循环中生效。当你传了任意 `--format` 值，或 stdin 不是 TTY 时，会话即为非交互
-（`is_interactive_session = format.is_none() && stdin.is_terminal()`）。因此在终端中要传
+`--daemon` 在非交互循环中生效。当你传了任意 `--format` 值，或 stdin 不是 TTY 时，会话即为非交互。因此在终端中要传
 `--format plain` 或 `--format jsonl`；stdin 走管道时 `--format` 可省略。
 
 对管道、服务或后台 shell 任务，请提供非空的初始提示词。进程在启动监听器前会把 stdin 读到 EOF；即使有
@@ -40,8 +39,7 @@ kill -TERM "$ci_watcher_pid"
 在 Unix 上，SIGTERM 会清理 MCP 服务器并以状态 130 退出。这是终止进程，而不是请求完成当前 AI 回合；
 可能留下一个 IPC 文件，下次绑定时清理。
 
-不带 `--daemon` 时，非交互运行仍会等待待定的定时任务、monitor、智能体、分离的 shell 任务和 tap 运行，
-这些工作做完后退出。普通的模型调用失败会被报告，守护进程继续监听，但启动错误或其他向上传播的错误仍可能终止进程。
+不带 `--daemon` 时，非交互运行仍会等待待定的定时任务、带超时的 monitor、分离的 shell 任务和 tap 运行，这些做完后退出。它不会等待常驻的 monitor。带 `--daemon` 时，失败的模型调用会被报告，守护进程继续监听，但启动错误和另一些错误仍会结束进程。
 
 ### 其他长期存活的后台会话
 
@@ -54,7 +52,7 @@ kill -TERM "$ci_watcher_pid"
 - **`octomind acp`** — Agent Client Protocol 桥接。ACP 客户端通过 stdio 驱动会话；`octomind acp`
   没有 `--hook` 参数，也不暴露 `octomind send` 套接字。
 
-所有入口点共享同一套内部收件箱抽象，但只有 `octomind run` 绑定下面介绍的外部 `octomind send` 和
+所有入口点使用同一套内部消息队列，但只有 `octomind run` 绑定下面介绍的外部 `octomind send` 和
 `--hook` webhook 监听器。
 
 在 Unix 上，确认运行中的进程是 Octomind 0.80.2 或更高版本；更旧的版本可能在收到 SIGHUP 时终止。
@@ -74,9 +72,8 @@ octomind send --name ci-watcher "Check the build status"
 echo "Check the build status" | octomind send --name ci-watcher
 ```
 
-发送成功只确认已入队，不表示 AI 已完成；回复请看守护进程输出。监听器会在连接上回复结果：成功时回复 `ok\n`，失败时回复
-`error: ...\n`；`send` 命令收到错误时会以非零状态退出。如果没有该名称的会话在运行，`send` 立即失败。
-错误中的端点取决于你的运行时目录和用户 ID：
+发送成功表示消息已入队，不表示 AI 已经回答；回复请看守护进程输出。监听器的回复是：成功时 `ok\n`，失败时
+`error: ...\n`；出错时 `send` 以非零状态退出。如果没有该名称的会话在运行，`send` 立即失败。错误中的端点取决于你的运行时目录和用户 ID：
 
 ```text
 no running session named 'ci-watcher' (socket not found at "/tmp/octomind-1000/ci-watcher.sock")
@@ -100,7 +97,7 @@ no running session named 'ci-watcher' (socket not found at "/tmp/octomind-1000/c
 
 ## Webhook 钩子
 
-HTTP webhook 监听器会把请求载荷交给脚本处理，再把脚本的输出注入会话。
+钩子是一个 HTTP 监听器。它把每个请求体传给你的脚本，再把脚本的输出作为一条消息添加到会话中。
 
 ### 配置
 
@@ -188,6 +185,7 @@ octomind run --name ci-watcher --daemon --format jsonl --hook github-push --hook
 | `200 ok` | 脚本成功；修剪后的 stdout 已注入会话 |
 | `204` | 脚本成功但输出为空；未注入任何内容 |
 | `400` | 读取请求体失败 |
+| `413` | 请求体超过 10 MiB（脚本未运行） |
 | `405` | 非 POST 请求被拒绝（脚本未运行） |
 | `500` | 脚本启动失败、遇到 I/O 错误或非零退出 |
 | `504` | 脚本超过 `timeout` 秒并被终止 |
@@ -222,11 +220,11 @@ curl -i 'http://127.0.0.1:9876/push?source=local' \
 预期得到 HTTP `200` 和 `ok`，随后守护进程输出中出现一个注入回合。脚本可以用 `HOOK_HEADER_X_GITHUB_EVENT`
 读取自定义头，用 `HOOK_PATH=/push` 读取路径，用 `HOOK_QUERY=source=local` 读取查询串。所有路径都接受 POST；
 没有可配置的路由过滤。监听器不校验 webhook 签名，也不提供 TLS/认证。这个本地示例不做任何签名校验；接收远程事件之前，
-在脚本或代理服务器中加上。钩子的 `200` 只确认已入队，不表示 AI 的工作已完成。
+在脚本或代理服务器中加上。钩子返回 `200` 表示消息已入队，不表示 AI 已经完成。
 
 ## 统一收件箱
 
-所有注入的消息都经过统一的收件箱系统。每个会话有自己隔离的队列，支持异步通知。
+每条注入的消息都进入收件箱，即每个会话各自独有的一个队列。新消息会唤醒空闲的会话。
 
 **消息来源：**
 
@@ -242,9 +240,9 @@ curl -i 'http://127.0.0.1:9876/push?source=local' \
 
 - **GuardValidator** — 护栏回合结束 `[[validator]]` 的输出（见[护栏](../usage/18-guardrails.zh-cn.md)）
 
-在回合边界，队列从队首开始取出。连续的系统托管结果可以合并到一个 AI 回合；带有人工输入性质的注入（`send` 和 webhook）则各占一个回合。
-在活动回合中，运行时可以先消费队列靠后的系统结果，而让新的用户任务保持待处理。同一 monitor 的重复待处理输出会合并并限量，
-所以这不是严格的“一个事件一个回合”FIFO 约定。
+在回合之间，Octomind 从队首取消息。相邻的后台工作结果可以共用一个 AI 回合；每条 `send` 或 webhook 消息各占一个回合。在回合进行中，
+Octomind 可以先取走队列靠后的后台结果，而让你的新消息继续等待。同一 monitor 的待处理输出会合并并限制大小。
+所以不要指望一个事件对应一个回合，也不要指望严格按到达顺序处理。
 
 ## 常见问题
 

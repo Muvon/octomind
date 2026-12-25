@@ -1,8 +1,8 @@
 # Environment Variables Reference
 
 Use this reference when configuring credentials, relocating state, or diagnosing startup and script behavior with
-environment variables. It inventories direct environment reads in `src/`, delegated provider settings, and
-build/test-only variables.
+environment variables. It lists the variables Octomind reads itself (in `src/`), the ones its model library reads, and
+the ones only builds and tests use.
 
 ## Get started
 
@@ -36,7 +36,7 @@ Key behaviors:
 - **`.env` overrides the system environment.** When a variable is defined in both, the `.env` value wins.
 - **Project-local `.env` overrides user-scope `.env`.** A key set in the working directory wins over the same key in the shared config directory.
 - **Empty values are treated as "not set."** A variable whose value is empty (or only whitespace) is reported as `NotFound` for API-key source detection — but they still overwrite a previous value. Individual providers need not treat empty strings as absent.
-- **Source tracking.** The `EnvTracker` records whether each variable came from the system environment (`System`) or the `.env` file (`DotEnv`); the credential status rows in `octomind config` show this source. Tracking compares before/after values, so
+- **Source tracking.** The credential status rows in `octomind config` show whether each variable came from the system environment (`System`) or a `.env` file (`DotEnv`). Octomind compares values before and after loading `.env`, so
   an identical `.env` value is still reported as the original environment source.
 
 `YOUR_PROVIDER_KEY` is the credential you obtain from that provider. `.env` parsing happens before CLI/config loading;
@@ -49,10 +49,10 @@ All API keys are read from environment variables for security. **Never put API k
 config --api-key provider:key` command is intentionally rejected at runtime ("API keys can no longer be set in config
 file for security reasons") and tells you to export the matching environment variable instead.
 
-Provider authentication is delegated through [providers.rs](../../src/providers.rs) to the locked octolib 0.43.1
-implementation. These names are explicit provider contracts, not a universal uppercase-prefix rule. Keys are read during
-provider credential checks and requests; URL overrides are read when requests are built, except CLI backend settings,
-which are captured when that backend is constructed.
+Provider variables are read by octolib, the model library Octomind uses (version 0.62.3, through
+[providers.rs](../../src/providers.rs)). The names below are explicit per provider, not a universal uppercase-prefix
+rule. Keys are read during provider credential checks and requests. URL overrides are read when requests are built,
+except CLI backend settings, which are captured when that backend is constructed.
 
 ### Provider credentials
 
@@ -89,6 +89,9 @@ Required unless the row says otherwise; unset credentials do not inherit from an
 | `META_API_KEY` | `meta` | Meta Model API credential; falls back to `MODEL_API_KEY` when absent. |
 | `TINKER_API_KEY` | `tinker` | Tinker credential. |
 | `WEBWRIGHT_API_KEY` | `webwright` | WebWright credential. |
+| `ISOQUANT_API_KEY` | `isoquant` | Isoquant credential. |
+| `REFLECTION_API_KEY` | `reflection` | Reflection credential. |
+| `XIAOMI_API_KEY` | `xiaomi` | Xiaomi MiMo credential. |
 | `OCTOHUB_API_KEY` | `octohub` | Gateway credential; `octomind login` writes it to the shared `.env` and current process. Account lookup also reads it for legacy migration. |
 | `OLLAMA_API_KEY` | `ollama` | Optional; omitted becomes an empty credential. |
 | `LOCAL_API_KEY` | `local` | Optional; omitted becomes an empty credential. |
@@ -106,9 +109,9 @@ echo "Explain this project" | octomind run --model openrouter:anthropic/claude-s
 | `OPENAI_OAUTH_ACCOUNT_ID` | Required alongside the OpenAI OAuth token by its request path. |
 | `ANTHROPIC_OAUTH_ACCESS_TOKEN` | octolib’s Anthropic OAuth request path takes priority over API-key auth. |
 
-The current CLI session preflight calls `get_api_key()`, which returns an error when either OAuth access-token variable
-is present. Thus provider-level OAuth support does not make an OAuth-only `octomind run` startup work. For the API-key
-path, remove the conflicting token from both `.env` and the launching environment:
+Before a CLI session starts, Octomind checks for an API key, and that check fails when either OAuth access token
+variable is set. So an OAuth-only setup cannot start `octomind run`, even though the provider supports OAuth. To use an
+API key, remove the conflicting token from both `.env` and the launching environment:
 
 ```bash
 unset OPENAI_OAUTH_ACCESS_TOKEN ANTHROPIC_OAUTH_ACCESS_TOKEN
@@ -152,9 +155,17 @@ built-in endpoint. There is no generic `GOOGLE_API_URL` or universal `<PREFIX>_A
 | `META_API_URL` | Meta Model API request endpoint. |
 | `TINKER_API_URL` | Tinker request endpoint. |
 | `WEBWRIGHT_API_URL` | WebWright request endpoint. |
+| `DEEPSEEK_API_URL` | DeepSeek endpoint. |
+| `MOONSHOT_API_URL` | Moonshot endpoint. |
+| `TOGETHER_API_URL` | Together endpoint. |
+| `ISOQUANT_API_URL` | Isoquant endpoint. |
+| `REFLECTION_API_URL` | Reflection endpoint. |
+| `XIAOMI_API_URL` | Xiaomi MiMo endpoint. |
+| `ALIBABA_WORKSPACE_ID` | Alibaba workspace; with no `ALIBABA_API_URL`, and unless `ALIBABA_API_MODE=openai`, selects the workspace’s Anthropic Messages endpoint. |
+| `<PREFIX>_API_MODE` | `anthropic` or `openai`, the protocol to use; other values are refused. Read for `alibaba`, `deepseek`, `isoquant`, `local`, `minimax`, `moonshot`, `tinker`, `xiaomi` and `zai`. |
+| `LOCAL_ANTHROPIC_MODELS` | Comma-separated `local:` model IDs that always use the Anthropic Messages protocol. |
 
-The locked DeepSeek, Moonshot, and Together adapters use fixed endpoints; their API URL variables are not read. For your
-running local service (replace the model with one it serves):
+For your running local service (replace the model with one it serves):
 
 ```bash
 export LOCAL_API_URL="http://127.0.0.1:8080/v1/chat/completions"
@@ -163,7 +174,7 @@ octomind run --model local:my-model
 
 ### CLI meta-provider backend variables
 
-`cli:BACKEND/MODEL` runs an installed executable. Octomind’s provider credential preflight skips `cli`; the external
+`cli:BACKEND/MODEL` runs an installed executable. Octomind does not check credentials for `cli`; the external
 program manages its own authentication. The normalized backend name is uppercased in variable names.
 
 | Variable | Default / override behavior at backend construction |
@@ -217,8 +228,8 @@ OCTOMIND_SKILLS=code-review OCTOMIND_CAPABILITIES=filesystem octomind run develo
 
 ## Telemetry
 
-Octomind reports anonymous usage so the CLI can be shaped by evidence rather than guesses. It is **on by default** —
-turn it off with `DO_NOT_TRACK=1`, `OCTOMIND_TELEMETRY=0`, or `telemetry = false` in the config.
+Octomind reports anonymous usage so we can decide what to improve in the CLI. It is **on by default**. Turn it off with
+`DO_NOT_TRACK=1`, `OCTOMIND_TELEMETRY=0`, or `telemetry = false` in the config.
 Opting out is local and instant: no request is made to announce it, and nothing is buffered.
 
 The first run whose stderr is a terminal prints a three-line notice once: what is sent, how to turn it off, and how to
@@ -404,7 +415,7 @@ Tools](../usage/07-mcp-tools.md).
 | Tap `{{ENV:KEY}}` placeholders | During agent resolution, read the named variable; unset values may be requested interactively, appended to launch-directory `./.env`, and stored in the process; an explicitly empty value is accepted. |
 | MCP stdio `command`, `args`, `env`, or HTTP `headers` containing `{{ENV:KEY}}` | Resolve from parent environment before spawn/connect. Missing/empty dependencies gate capability activation. Explicit child entries override inherited values. |
 | Skill `env(KEY)` / `env(KEY=value)` rule predicates | During rule matching, compare the named variable to its specified exact value, or require nonempty presence when no value is specified. |
-| Credential source inspection | `EnvTracker` snapshots all Unicode environment entries before dotenv and reads requested keys for status; it does not define another fixed list of settings. |
+| Credential source inspection | `octomind config` records all Unicode environment variables before loading `.env` and reads the keys it needs for status; it defines no other settings. |
 
 ```toml
 [[mcp.servers]]
@@ -432,6 +443,8 @@ Set `PRIVATE_API_TOKEN` to your server’s credential before connecting; the key
 | `HOME`, `LOCALAPPDATA` | Directory-library platform inputs for default data/home paths; `HOME` is also directly saved/restored in skill tests. |
 | `TMPDIR` | Platform temporary-directory input on macOS/Unix; affects runtime files and extraction snapshots through `std::env::temp_dir()`. |
 | `PATH` | Executable lookup by subprocesses/dependencies; directly saved/restored by source tests and read by the CLI provider. |
+| `CODEX_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY` | API keys for the `codex` and `antigravity` engines; without one, the engine uses its own sign-in. See [Outside Engines](../integration/06-outside-engines.md). |
+| `WSL_DISTRO_NAME` | Its presence marks a telemetry row as coming from WSL. |
 
 These inputs are read when resolving a directory, executable, prompt, or image protocol, not as TOML overrides.
 `KITTY_WINDOW_ID` presence wins over `TERM`, which wins over `TERM_PROGRAM`. There is no Octomind `HF_HUB_CACHE` or
@@ -468,7 +481,7 @@ above. Those fixture names and values do not add production configuration option
   config directory under the data root. `OCTOMIND_CONFIG_PATH` only selects TOML load/save behavior.
 - **Why does Bedrock say a key is missing despite config showing AWS set?** The status row checks
   `AWS_ACCESS_KEY_ID`; the provider requires `AWS_BEARER_TOKEN_BEDROCK`.
-- **Why does OAuth fail before the first request?** CLI preflight requires `get_api_key()`; see the OAuth caveat.
+- **Why does OAuth fail before the first request?** Octomind needs an API key before a session starts; see the OAuth caveat.
 - **Why does disabling telemetry still leave local files?** Telemetry opt-out does not disable session logs,
   local accounting, or compression archives.
 
@@ -480,9 +493,8 @@ Direct reads: [env_source.rs](../../src/config/env_source.rs), [loading.rs](../.
 [skill.rs](../../src/mcp/runtime/skill.rs) (skill `env(KEY)` predicates),
 [capability.rs](../../src/mcp/runtime/capability.rs). Provider delegation/preflight:
 [providers.rs](../../src/providers.rs), [setup.rs](../../src/session/chat/session/setup.rs). Provider names and
-variables were checked in the locked `octolib 0.43.1` source, `src/llm/factory.rs` and `src/llm/providers/*.rs`
-(including `cli/mod.rs`); evaluation variables in its `src/evaluation/providers/typesafe.rs` and
-`src/evaluation/providers/cloudflare.rs`. Model-cache behavior is
+variables were checked in the locked `octolib 0.62.3` source, `src/llm/factory.rs` and `src/llm/providers/*.rs`
+(including `cli/mod.rs`). Model-cache behavior is
 in its `src/embedding/provider/huggingface/mod.rs` and `src/storage.rs`.
 
 ## See also

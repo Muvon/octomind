@@ -5,7 +5,7 @@ Die Anleitung behandelt sequenzielle, parallele, Schleifen-, bedingte und Graph-
 
 ## Loslegen
 
-Speichere dies als `myflow.toml`. Die Rolle `assistant` ist in der Standardkonfiguration enthalten:
+Speichere dies als `myflow.toml`. `assistant` ist der Standard-Agent und kommt mit dem eingebauten Tap:
 
 ```toml
 name = "summarize"
@@ -40,7 +40,7 @@ stdin ─► octomind workflow NAME|file.toml
         stdout: empty by default · --format jsonl → per-step + cost events · --dry-run → plan
 ```
 
-Eine Workflow-Datei ist ein portables TOML-Dokument — der Hauptkonfiguration werden keine Workflow-Definitionen hinzugefügt. Ihre Rollen und
+Eine Workflow-Datei ist ein portables TOML-Dokument. In der Hauptkonfiguration trägst du dafür nichts ein. Ihre Rollen und
 nötigen Tools müssen bereits auflösbar sein. Jeder Schritt ruft `octomind run --format jsonl` auf, streamt das JSONL-Ereignislog, sammelt
 Assistant-Text und Kosten- bzw. Token-Summen und gibt die erfasste Ausgabe an den nächsten Schritt.
 
@@ -212,8 +212,8 @@ from = "fix"
 to   = "review"
 ```
 
-Kanten eines Knotens werden in Deklarationsreihenfolge geprüft. Eine bedingte Kante nutzt die kanonische Ausgabe des fertigen Knotens, sofern
-`when.output` keine andere verfügbare Ausgabe nennt. Die Kanten jedes Knotens müssen mit genau einer unbedingten Kante abschließen; `$end` ist das reservierte
+Kanten eines Knotens werden in Deklarationsreihenfolge geprüft. Eine bedingte Kante prüft die Ausgabe des gerade fertigen Knotens, sofern
+`when.output` keine andere verfügbare Ausgabe nennt. Jeder Knoten braucht genau eine unbedingte Kante, die zuletzt deklariert wird; `$end` ist das reservierte
 Endziel. Zyklen sind erlaubt, `max_transitions` begrenzt die Knotenausführungen strikt.
 
 Alle vorhandenen Schrittarten sind Graph-Knoten, Komposition braucht also keine rekursive Syntax: ein paralleler Block kann in eine Schleife, einen
@@ -223,7 +223,7 @@ Deklarationsreihenfolge unverändert. Ein lauffertiger Zyklus aus parallelem Rev
 
 ## Variablenersetzung
 
-Jeder Schritt-Prompt wird in **drei Durchläufen** aufgelöst; die letzten zwei nutzen die Chat-Helfer.
+Jeder Schritt-Prompt wird in **drei Durchläufen** aufgelöst:
 
 **Durchlauf 1 — Workflow-Variablen.** Überall in einem Prompt wird `{{name}}` ersetzt durch:
 
@@ -235,7 +235,7 @@ Jeder Schritt-Prompt wird in **drei Durchläufen** aufgelöst; die letzten zwei 
 
 Ein unbekanntes `{{var}}` bleibt in diesem Durchlauf **unberührt**, damit der nächste es als eingebaut beanspruchen kann.
 
-**Durchlauf 2 — eingebaute Platzhalter.** Derselbe kanonische Chat-Helfer erweitert dann diese eingebauten Platzhalter (ohne Anführungszeichen, direkt so im Prompt):
+**Durchlauf 2 — eingebaute Platzhalter.** Dann werden diese eingebauten Platzhalter erweitert, wie im Chat (ohne Anführungszeichen, direkt so im Prompt):
 
 | Platzhalter      | Wird zu                                                 |
 |------------------|---------------------------------------------------------|
@@ -251,10 +251,11 @@ Ein unbekanntes `{{var}}` bleibt in diesem Durchlauf **unberührt**, damit der n
 | `{{GIT_TREE}}`   | Dateibaum der von Git verfolgten Dateien                |
 | `{{README}}`     | Inhalt der Projekt-README                               |
 
-> Eingebaute Platzhalter erkennt die Vorprüfung (`src/workflow/validate.rs`) und lässt sie zu diesem Erweiterungsdurchlauf durch. Nur wirklich unbekannte `{{var}}`-Verweise — weder `{{input}}` noch ein deklarierter Schrittname noch ein eingebauter oben — werden vor dem Schritt als *unbekannte Variable* abgelehnt.
+> Die Prüfungen vor dem ersten Schritt akzeptieren die eingebauten Platzhalter oben. Ein `{{var}}`, das weder `{{input}}` noch ein
+> deklarierter Schrittname noch einer dieser eingebauten ist, wird vor jedem Schritt als *unbekannte Variable* abgelehnt.
 
 **Durchlauf 3 — Kontextdateien einbetten.** Jeder Block `<context>path</context>` oder `<context>path:start:end</context>` wird durch den Inhalt der
-Datei als XML ersetzt (derselbe Datei-Kontext-Weg wie im Chat). Mit `path:start:end` bettest du nur einen Zeilenbereich ein. Weil das bei jedem
+Datei als XML ersetzt (wie im Chat). Mit `path:start:end` bettest du nur einen Zeilenbereich ein. Weil das bei jedem
 Schritt-Prompt läuft, kann ein Schritt auch in *seiner eigenen* Antwort einen Block `<context>src/main.rs</context>` ausgeben, und der nächste
 Schritt, der `{{that_step}}` interpoliert, bekommt die Datei eingebettet.
 
@@ -396,7 +397,7 @@ prompt = "Synthesize all findings:\n\n{{researcher}}"         # {{researcher}} =
 
 `(?s)` lässt einen Aufgabentext über Zeilen gehen; `(.*?)` ist nicht gierig, jedes `<task>…</task>` also ein eigenes Element. Die beiden Namen
 spielen beim Fan-out verschiedene Rollen: `{{research}}` (der Block) ist die Schleifenvariable — eine Aufgabe je Zweig —, während `{{researcher}}`
-(der Unterschritt) die Ausgaben aller Zweige sammelt. Nach dem Block enthalten sowohl `{{researcher}}` als auch die kanonische Blockausgabe
+(der Unterschritt) die Ausgaben aller Zweige sammelt. Nach dem Block enthalten sowohl `{{researcher}}` als auch die eigene Ausgabe des Blocks
 `{{research}}` das zusammengefügte Ergebnis. Eine lauffertige Kopie liegt unter
 [`config-templates/workflow-research.toml`](../../config-templates/workflow-research.toml).
 
@@ -424,11 +425,11 @@ Schritt), scheitert der Workflow mit `conditional step '<name>': no prior step o
 | Modus                         | Verhalten                                                              |
 |-------------------------------|------------------------------------------------------------------------|
 | `session = "fresh"` (Standard) | Neue Sitzung je Aufruf; frühere Historie wird nicht wiederverwendet. Sitzungsdateien und Tool-Nebenwirkungen können bleiben. |
-| `session = "continue"`        | Erster Lauf: neue Sitzung, die ID wird gemerkt. Spätere Läufe (Schleife ab 2 oder Wiederholung): derselbe Sitzungsname; nach einem erfolgreichen Lauf wird vor dem Fortsetzen ein `/done` gesendet (nach Möglichkeit, ohne Garantie). Automatische Wiederverwendung nur innerhalb dieses Workflow-Aufrufs. |
+| `session = "continue"`        | Erster Lauf: neue Sitzung, die ID wird gemerkt. Spätere Läufe (Schleifeniteration 2+ oder eine Wiederholung) nach einem erfolgreichen Lauf nutzen dieselbe Sitzung, nachdem versucht wurde, ihr `/done` zu senden. Eine Wiederholung vor jedem erfolgreichen Lauf startet eine neue Sitzung. Die automatische Wiederverwendung ist auf diesen Workflow-Aufruf begrenzt. |
 
 **Prompt-Regel bei continue:** beim *ersten* Lauf wird der Template-Prompt gesendet. Nach einem erfolgreichen Aufruf wird er bei späteren Läufen
 **durch** die neueste rohe Ausgabe des vorigen Schritts **ersetzt** — die Sitzung hält schon den vollen Kontext und braucht nur das neueste Signal.
-So funktioniert das Generator↔Tester-GAN-Muster, ohne die ganze Spezifikation jede Iteration neu zu geben.
+So läuft eine Generator/Tester-Schleife, ohne in jeder Iteration die ganze Spezifikation neu zu senden.
 
 Jeder Schritt hat seine eigene Sitzungs-ID. In einer Schleife sammeln `developer` und `tester` getrennte Verläufe. Der erzeugte Sitzungsname hat
 die Form `wf-<sanitized-workflow-name>-<step-name>-runN` (Workflow- und Schrittnamen auf ASCII-Alphanumerik und `-` bereinigt; N wird im
@@ -586,9 +587,9 @@ Aller Fortschritt geht auf **stderr**. Die Darstellung hängt davon ab, ob stder
 - **Interaktiv (stderr ist ein TTY):** jeder Schritt öffnet einen Kasten `╭ <name>`, und während er läuft, zeigt ein Spinner das neueste
   Stream-Ereignis plus eine gedimmte laufende Summe (verstrichen · Kosten · ⚒Tools). Am Ende verschwindet der Spinner, und der Kasten schließt mit
   `╰ ✓ <name>  …stats`.
-- **Gepipt / umgeleitet:** kein Spinner — jedes JSONL-Ereignis wird als eine Zeile unter einer Schiene `│ ` gestreamt. Gezeigt werden `ToolUse`
-  (`▸ tool · server` plus Parameter), `Skill`, `Status`, `McpNotification` und `Error`. Assistant-Text, Denken und Kostenereignisse erscheinen nicht
-  als Schienenzeilen; gescheiterte Tool-Aufrufe zeigt getrennt die Zahl `⚒N ✗F` in Schritt- und Gesamtstatistik.
+- **Gepipt / umgeleitet:** kein Spinner — Ereignisse werden beim Eintreffen hinter einer Schiene `│ ` ausgegeben. Du siehst
+  `ToolUse` (`▸ tool · server` plus Parameter), `Skill`, `Status`, `McpNotification`, `Retry` und `Error`. Assistant-Text, Denken
+  und Kostenereignisse erscheinen dort nicht; gescheiterte Tool-Aufrufe zeigt die Zahl `⚒N ✗F` in Schritt- und Gesamtstatistik.
 
 Ein gekürzter Lauf sieht mit Farbe und ohne Abrechnungsspalte so aus:
 
@@ -612,6 +613,7 @@ workflow · my-workflow
 total · 15.5s  · 6788 tok  · ⚒17
 ```
 
+- Parallele Unterschritte zeigen keine Live-Ereignisse; jeder gibt eine Ergebniszeile aus, wenn der Block fertig ist.
 - Der Kopf ist `workflow · <name>`; die tatsächliche Fußzeile enthält Dauer, Gesamtabrechnung, Token und Toolzahlen.
 - In einer Schleife trägt der Kastentitel das Suffix `[i/max] <loop-name>`.
 - Ein gescheiterter Versuch schließt mit `╰ ✗ <name>  <reason>` statt `╰ ✓ …`.
@@ -623,7 +625,7 @@ ist `session_tokens`** (die sitzungsweite Summe des Laufs), *nicht* `input + out
 `ToolUse`, `✗F` bei jedem gescheiterten `ToolResult`. Die Dauer ist die Wanduhrzeit des Unterprozesses. Die Fußzeile summiert Dauer, Kosten,
 Token und Toolzahlen über alle Schritte.
 
-> **Continue-Schritte melden Differenzen je Aufruf.** Der Unterprozess eines Schritts mit `session = "continue"` meldet bei jedem Fortsetzen *kumulierte* Sitzungskosten und -Token (jede Schleifeniteration oder Wiederholung). Der Orchestrator zieht die laufende Basis je Schritt ab, sodass Schrittzeile, Fußzeilensumme und `max_cost` schon gemeldete Ausgaben nicht erneut zählen — ohne dies würde eine Verfeinerungsschleife mit N Iterationen die Kosten etwa N-fach (sich aufschaukelnd) überzählen. Frische und parallele Schritte sind je Aufruf eine neue Sitzung und werden wie sie sind gemeldet.
+> **Continue-Schritte melden Differenzen je Aufruf.** Der Unterprozess eines Schritts mit `session = "continue"` meldet bei jedem Fortsetzen *kumulierte* Sitzungskosten und -Token (jede Schleifeniteration oder Wiederholung). Octomind zieht ab, was die Sitzung des Schritts schon gemeldet hatte, sodass Schrittzeile, Fußzeilensumme und `max_cost` schon gemeldete Ausgaben nicht erneut zählen — ohne dies würde eine Verfeinerungsschleife mit N Iterationen die Kosten etwa N-fach (sich aufschaukelnd) überzählen. Frische und parallele Schritte sind je Aufruf eine neue Sitzung und werden wie sie sind gemeldet.
 
 ## Maschinenlesbare Ausgabe: das JSONL-Format
 
@@ -645,15 +647,15 @@ stdout trägt dann zeilengetrenntes JSON:
   Input-, Output-, Cache- und Reasoning-Token). Seine `session_id` ist leer — ein Workflow hat keine einzelne fortsetzbare Sitzung.
 
 Der Fortschritt je Schritt geht in beiden Modi weiter auf stderr. Bei einer echten Ausführung erzeugt nur `jsonl` Ergebnisereignisse auf stdout.
-Andere `--format`-Strings werden angenommen, nutzen aber den schlichten Workflow-Weg.
+`--format` akzeptiert nur `plain` (Standard) und `jsonl`.
 
 ## Aus einer Sitzung heraus ausführen
 
-Zwei Einstiege in der Sitzung teilen den CLI-Runner (`src/workflow/spawn.rs`): jeder startet `octomind workflow <name> --format jsonl` mit der
-Eingabe auf stdin, erbt die Umgebung und liefert den `assistant`-Text des letzten Schritts.
+Du kannst einen Tap-Workflow auf zwei Wegen aus einer Sitzung starten. Beide führen `octomind workflow <name> --format jsonl` mit
+deiner Eingabe auf stdin und der Umgebung der Sitzung aus und liefern den `assistant`-Text des letzten Schritts.
 
-- `/workflow` listet installierte Tap-Workflows; `/workflow <name> <input…>` führt einen aus und blockiert den Slash-Befehlspfad, bis er fertig ist.
-  Alles nach dem Namen ist wörtlich die Eingabe.
+- `/workflow` listet installierte Tap-Workflows, `/workflow <name>` zeigt die Definition eines Workflows. `/workflow <name> <input…>`
+  führt ihn aus, und der Befehl kehrt erst zurück, wenn er fertig ist. Alles nach dem Namen ist wörtlich die Eingabe.
 - Das Tool `tap`: `tap(action="workflow", name="<name>", input="…")` führt ihn als Hintergrund-Tap-Lauf aus und fügt das Ergebnis wie eine
   Agentenantwort in die Sitzungs-Inbox ein; `tap(action="workflow")` ohne Name listet sie; `tap(action="stop", session=<id>)` beendet einen
   laufenden. Siehe [MCP-Tools](07-mcp-tools.de.md#tool-tap-agenten-aus-taps-ausführen).
@@ -674,13 +676,14 @@ octomind workflow myflow.toml --dry-run
 ## Empfohlenes Vorgehen
 
 1. **Halte Prompts fokussiert.** Jeder Schritt ist seine eigene Sitzung — stopfe keine mehrstufige Aufgabe in einen Schritt.
-2. **Nutze `session = "continue"` für Verfeinerungsschleifen.** Das automatische Ersetzen des Prompts durch die Ausgabe des vorigen Schritts ist der
-   Sinn des GAN-Musters.
+2. **Nutze `session = "continue"` für Verfeinerungsschleifen.** Dass der Prompt durch die Ausgabe des vorigen Schritts ersetzt
+   wird, macht eine Generator/Tester-Schleife erst möglich.
 3. **Setze `max_iterations`**, um Iterationen zu begrenzen; nutze `max_cost` und Timeouts je Schritt als weitere Kontrollen.
 4. **Setze `timeout`**, wenn ein Schritt an einer externen Abhängigkeit hängen kann.
 5. **`--dry-run` vor jeder Änderung**, um unaufgelöste Variablen und Tippfehler zu fangen.
 6. **Wähle Schrittmodelle bewusst** und setze `model` nur, wo ein Schritt seine aufgelöste Rolle überschreiben soll.
-7. **Beobachte die Summen.** Die Statistik steht auf stderr — läuft ein Workflow heiß, zeigt die Aufschlüsselung je Schritt genau wo.
+7. **Beobachte die Summen.** Kostet ein Workflow mehr als erwartet, zeigt die Statistik je Schritt auf stderr,
+   an welchem Schritt es liegt.
 8. **Halte Graph-Knoten auf oberster Ebene.** Verbinde vorhandene parallele, Schleifen- und bedingte Blöcke mit Kanten, statt Syntax tief zu
    verschachteln.
 

@@ -38,7 +38,7 @@ octomind run developer             # Tap agent developer
 octomind run task_refiner          # Plain config role
 ```
 
-Agentes de tap não são seletores curinga: informe um nome exato de agente. Depois de iniciar, inspecione as ferramentas de fato expostas:
+Informe o nome exato do agente; curingas não funcionam. Depois de iniciar, confira quais ferramentas a sessão tem:
 
 ```text
 /role
@@ -84,8 +84,7 @@ octomind run helper
 
 `[roles.model]` aceita todo campo da tabela `[model]` principal.
 
-**Prioridade de resolução do modelo.** Quando mais de uma fonte define um modelo, o modelo efetivo é escolhido nesta ordem
-(da maior para a menor):
+**Prioridade de resolução do modelo.** Quando mais de uma fonte define um modelo, o Octomind usa a primeira nesta ordem:
 
 ```text
 runtime override  >  role model profile  >  tap name mapping  >  [model]
@@ -156,7 +155,7 @@ nenhum padrão correspondente descarta um servidor referenciado explicitamente. 
 
 ### Permissões efetivas
 
-Não há fallback global de lista de permissões no merge de papel. Ao incluir `[roles.mcp]`, informe os dois campos:
+Um papel não recorre a uma lista de permissões global. Ao incluir `[roles.mcp]`, informe os dois campos:
 
 ```toml
 [roles.mcp]
@@ -319,8 +318,9 @@ Depois inspecione o status de conexão e os schemas:
 **Por que há ferramentas com `server_refs` vazio?** Verifique o auto-bind, a adição interativa de `schedule`/`monitor`,
 as capacidades automáticas e as ferramentas locais do projeto. Concessões explícitas vazias não descrevem todo o runtime.
 
-**Por que editar um papel remove configurações antigas?** O merge de vários arquivos mantém a última entrada de papel inteira de mesmo nome.
-Repita os campos obrigatórios; o merge de tap, ao contrário, preserva as entradas base. Valide depois de editar:
+**Por que editar um papel remove configurações antigas?** Quando vários arquivos de configuração definem um papel com o mesmo nome,
+a última entrada substitui as anteriores por inteiro. Repita os campos obrigatórios. Com manifestos de tap é o contrário: um papel ou
+servidor MCP que a sua configuração já tem com o mesmo nome é mantido. Valide depois de editar:
 
 ```bash
 octomind config --validate

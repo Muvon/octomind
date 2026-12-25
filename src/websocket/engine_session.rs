@@ -78,38 +78,30 @@ const HUB_MODEL_PREFIX: &str = "octohub:";
 
 /// The engine sessions this server has loaded, and the programs that run for them.
 #[derive(Clone, Default)]
-pub(super) struct Engines {
+pub(super) struct EngineSessions {
 	/// Whoever drives a session takes it out for that time and holds the session's lock.
-	conversations: Arc<Mutex<HashMap<String, Conversation>>>,
-	programs: Programs,
+	sessions: Arc<Mutex<HashMap<String, EngineSession>>>,
+	pub(super) programs: Programs,
 }
 
-impl Engines {
+impl EngineSessions {
 	pub async fn is_loaded(&self, session_id: &str) -> bool {
-		self.conversations.lock().await.contains_key(session_id)
+		self.sessions.lock().await.contains_key(session_id)
 	}
 
-	async fn take(&self, session_id: &str) -> Option<Conversation> {
-		self.conversations.lock().await.remove(session_id)
+	async fn take(&self, session_id: &str) -> Option<EngineSession> {
+		self.sessions.lock().await.remove(session_id)
 	}
 
-	async fn put_back(&self, session_id: &str, conversation: Conversation) {
-		self.conversations
-			.lock()
-			.await
-			.insert(session_id.to_string(), conversation);
-	}
-
-	/// End every program, for the moment the server stops.
-	pub async fn shut_down(&self) {
-		self.programs.shut_down().await;
+	async fn put_back(&self, session_id: &str, session: EngineSession) {
+		self.sessions.lock().await.insert(session_id.to_string(), session);
 	}
 
 	/// Unload a session and end its program. False when it was not loaded.
 	pub async fn close(&self, session_id: &str) -> bool {
 		match self.take(session_id).await {
-			Some(mut conversation) => {
-				conversation.end_program().await;
+			Some(mut session) => {
+				session.end_program().await;
 				true
 			}
 			None => false,
@@ -119,29 +111,29 @@ impl Engines {
 	/// Whoever held the session's lock may have kept its watcher from reading.
 	pub async fn wake(&self, session_id: &str) {
 		if let Some(live) = self
-			.conversations
+			.sessions
 			.lock()
 			.await
 			.get(session_id)
-			.and_then(|conversation| conversation.live.as_ref())
+			.and_then(|session| session.live.as_ref())
 		{
 			live.program.wake_watcher();
 		}
 	}
 
 	/// End programs that idle, the longest idle first, until one more fits. A program in
-	/// a turn or with work in the background stays, also beyond the limit: a person
-	/// waits for it.
+	/// a turn, with work in the background or with a question to the person stays, also
+	/// beyond the limit.
 	async fn make_room(&self, limit: usize) {
 		while self.programs.count() >= limit {
 			let idlest = self
-				.conversations
+				.sessions
 				.lock()
 				.await
 				.values_mut()
-				.filter(|conversation| conversation.is_idle())
-				.min_by_key(|conversation| conversation.idle_since)
-				.and_then(|conversation| conversation.live.take());
+				.filter_map(|session| session.is_idle().then_some(session))
+				.min_by_key(|session| session.idle_since)
+				.and_then(|session| session.live.take());
 			let Some(live) = idlest else { return };
 			log_info!("Ending the longest idle engine to make room for another");
 			live.program.close().await;
@@ -167,7 +159,7 @@ struct Record {
 	cwd: PathBuf,
 	/// The engine's own id of the conversation, once it has one.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
-	conversation: Option<String>,
+	conversation_id: Option<String>,
 	/// What the person chose; the engine decides where they did not.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	model: Option<String>,
@@ -205,19 +197,15 @@ pub(super) fn is_engine_session(session_id: &str) -> bool {
 }
 
 /// The engine a bind asks for, `None` for octomind itself. An error creates nothing.
-pub(super) fn requested(
+pub(super) fn engine_for_bind(
 	msg: &SessionMessage,
 	session_id: &str,
 ) -> std::result::Result<Option<&'static Engine>, Failure> {
-	let failed = |words: String| Failure {
-		kind: FailureKind::Failed,
-		words,
-	};
 	let asked = msg.engine.as_deref().unwrap_or(OCTOMIND);
-	let record = Record::read(session_id).map_err(|error| failed(format!("{error:#}")))?;
+	let record = Record::read(session_id).map_err(|error| Failure::failed(format!("{error:#}")))?;
 	if let Some(record) = &record {
 		if record.engine != asked {
-			return Err(failed(format!(
+			return Err(Failure::failed(format!(
 				"Session '{session_id}' belongs to the engine '{}' and cannot continue on '{asked}'",
 				record.engine
 			)));
@@ -226,16 +214,16 @@ pub(super) fn requested(
 	if asked == OCTOMIND {
 		return Ok(None);
 	}
-	let engine = known(asked)?;
+	let engine = find_engine(asked)?;
 	if !engine.is_installed() {
 		return Err(engine.unavailable());
 	}
 	if record.is_none() {
 		let log = crate::session::get_sessions_dir()
-			.map_err(|error| failed(format!("{error:#}")))?
+			.map_err(|error| Failure::failed(format!("{error:#}")))?
 			.join(format!("{session_id}.jsonl.zst"));
 		if log.exists() {
-			return Err(failed(format!(
+			return Err(Failure::failed(format!(
 				"Session '{session_id}' belongs to the engine '{OCTOMIND}' and cannot continue on '{asked}'"
 			)));
 		}
@@ -243,7 +231,7 @@ pub(super) fn requested(
 	Ok(Some(engine))
 }
 
-fn known(id: &str) -> std::result::Result<&'static Engine, Failure> {
+fn find_engine(id: &str) -> std::result::Result<&'static Engine, Failure> {
 	Engine::by_id(id).ok_or_else(|| Failure {
 		kind: FailureKind::Unavailable,
 		words: format!("This version of octomind has no engine '{id}'"),
@@ -270,7 +258,7 @@ pub(super) fn commands() -> Vec<CommandInfo> {
 }
 
 /// A loaded engine session.
-struct Conversation {
+struct EngineSession {
 	session_id: String,
 	engine: &'static Engine,
 	record: Record,
@@ -298,10 +286,15 @@ struct Live {
 }
 
 impl Live {
+	fn has_open_question(&mut self) -> bool {
+		// The answered ones stay in the set until they are taken out.
+		while self.questions.try_join_next().is_some() {}
+		!self.questions.is_empty()
+	}
+
 	/// Ask the person without holding up the engine, which may go on or take the
 	/// question back.
 	fn ask(&mut self, engine: &'static str, session_id: &str, question: Question) {
-		while self.questions.try_join_next().is_some() {}
 		let session_id = session_id.to_string();
 		self.questions.spawn(async move {
 			let Question {
@@ -344,8 +337,8 @@ pub(super) async fn bind(
 ) -> Result<()> {
 	let server = &ctx.server;
 	let mut is_new = false;
-	let conversation = match server.engines.take(session_id).await {
-		Some(conversation) => Ok(conversation),
+	let session = match server.engine_sessions.take(session_id).await {
+		Some(session) => Ok(session),
 		None => match Record::read(session_id)? {
 			Some(record) => {
 				if cwd.is_some_and(|cwd| cwd != record.cwd) {
@@ -359,20 +352,20 @@ pub(super) async fn bind(
 					engine: engine.id.to_string(),
 					role: msg.role.clone().unwrap_or_else(|| server.role.clone()),
 					cwd: cwd.unwrap_or_else(crate::mcp::get_thread_original_working_directory),
-					conversation: None,
+					conversation_id: None,
 					model: None,
 					effort: None,
 					tokens: Tokens::default(),
 				};
 				match load(server, engine, session_id, record).await {
-					Ok(conversation) => conversation.record.write(session_id).map(|()| conversation),
+					Ok(session) => session.record.write(session_id).map(|()| session),
 					Err(error) => Err(error),
 				}
 			}
 		},
 	};
-	let conversation = match conversation {
-		Ok(conversation) => conversation,
+	let session = match session {
+		Ok(session) => session,
 		Err(error) => {
 			let code = FailureKind::Failed.code();
 			let error = ServerMessage::coded_error(format!("{error:#}"), msg.request_id.clone(), code);
@@ -386,8 +379,8 @@ pub(super) async fn bind(
 	};
 	log_info!("{} ({})", greeting, engine.name);
 	let greeting = ServerMessage::status(greeting, Some(session_id.to_string()));
-	let bound = bind_stream(msg, session_id, ack, &greeting, &conversation.config, ws_sender, ctx);
-	server.engines.put_back(session_id, conversation).await;
+	let bound = bind_stream(msg, session_id, ack, &greeting, &session.config, ws_sender, ctx);
+	server.engine_sessions.put_back(session_id, session).await;
 	bound
 }
 
@@ -397,7 +390,7 @@ async fn load(
 	engine: &'static Engine,
 	session_id: &str,
 	mut record: Record,
-) -> Result<Conversation> {
+) -> Result<EngineSession> {
 	let (_, role) = pin_role_config(session_id, &record.role, server, false)
 		.await
 		.with_context(|| format!("Failed to resolve role '{}'", record.role))?;
@@ -421,7 +414,7 @@ async fn load(
 		crate::config::set_thread_config(&config);
 	})
 	.await;
-	Ok(Conversation {
+	Ok(EngineSession {
 		session_id: session_id.to_string(),
 		engine,
 		record,
@@ -434,13 +427,13 @@ async fn load(
 }
 
 /// The session out of memory, or from its record after a restart. Never creates one.
-async fn take_or_load(server: &ServerState, session_id: &str) -> std::result::Result<Conversation, Failure> {
-	if let Some(conversation) = server.engines.take(session_id).await {
-		return Ok(conversation);
+async fn take_or_load(server: &ServerState, session_id: &str) -> std::result::Result<EngineSession, Failure> {
+	if let Some(session) = server.engine_sessions.take(session_id).await {
+		return Ok(session);
 	}
 	let loaded = async {
 		let record = Record::read(session_id)?.context("the session has no engine record")?;
-		let engine = match known(&record.engine) {
+		let engine = match find_engine(&record.engine) {
 			Ok(engine) => engine,
 			Err(failure) => return Ok(Err(failure)),
 		};
@@ -453,10 +446,10 @@ async fn take_or_load(server: &ServerState, session_id: &str) -> std::result::Re
 			},
 		);
 		match load(server, engine, session_id, record).await {
-			Ok(conversation) => {
+			Ok(session) => {
 				reservation.committed = true;
 				log_info!("Engine session loaded from disk: {}", session_id);
-				Ok(Ok(conversation))
+				Ok(Ok(session))
 			}
 			Err(error) => {
 				server.role_configs.lock().await.remove(session_id);
@@ -467,37 +460,33 @@ async fn take_or_load(server: &ServerState, session_id: &str) -> std::result::Re
 		}
 	}
 	.await;
-	loaded.unwrap_or_else(|error: anyhow::Error| {
-		Err(Failure {
-			kind: FailureKind::Failed,
-			words: format!("{error:#}"),
-		})
-	})
+	loaded.unwrap_or_else(|error: anyhow::Error| Err(Failure::failed(format!("{error:#}"))))
 }
 
 /// Handle a "message": one turn of the engine. Runs in the session's scope with the
 /// session's lock held.
 pub(super) async fn handle_message(msg: UserMessage, ws_sender: &WsSender, server: &ServerState) -> Result<()> {
 	let session_id = msg.session_id;
-	let mut conversation = match take_or_load(server, &session_id).await {
-		Ok(conversation) => conversation,
+	let mut session = match take_or_load(server, &session_id).await {
+		Ok(session) => session,
 		Err(failure) => {
 			let error = ServerMessage::coded_error(failure.words, msg.request_id, failure.kind.code());
 			return send_message(ws_sender, &error).await;
 		}
 	};
-	let images = match load_images(&msg.attachments, conversation.engine.name) {
+	let images = match load_images(&msg.attachments, session.engine.name) {
 		Ok(images) => images,
 		Err(error) => {
-			server.engines.put_back(&session_id, conversation).await;
+			server.engine_sessions.put_back(&session_id, session).await;
 			let error = ServerMessage::error_for_request(format!("Error: {error}"), msg.request_id);
 			return send_message(ws_sender, &error).await;
 		}
 	};
 	let stream = turn_stream(server, &session_id, ws_sender);
-	// Turns the engine started before this message come first.
-	let caught_up = conversation.catch_up(server, &stream).await;
+	// One for the whole message: a stop during the turns before it stops it too.
 	let cancellation = SessionCancellation::new();
+	// Turns the engine started before this message come first.
+	let caught_up = session.catch_up(server, &stream, &cancellation).await;
 	let _turn = TurnGuard::register(server, &session_id, &cancellation);
 	let turn = Turn {
 		stream,
@@ -510,13 +499,13 @@ pub(super) async fn handle_message(msg: UserMessage, ws_sender: &WsSender, serve
 	};
 	let answered = match caught_up {
 		Ok(()) => {
-			conversation
+			session
 				.answer(prompt, &turn, server, cancellation.operation_receiver())
 				.await
 		}
 		Err(error) => Err(error),
 	};
-	server.engines.put_back(&session_id, conversation).await;
+	server.engine_sessions.put_back(&session_id, session).await;
 	answered
 }
 
@@ -540,30 +529,31 @@ fn load_images(attachments: &[Attachment], engine: &str) -> Result<Vec<Image>> {
 /// commands do belongs to its own model loop.
 pub(super) async fn handle_command(msg: CommandMessage, ws_sender: &WsSender, server: &ServerState) -> Result<()> {
 	let session_id = msg.session_id;
-	let mut conversation = match take_or_load(server, &session_id).await {
-		Ok(conversation) => conversation,
+	let mut session = match take_or_load(server, &session_id).await {
+		Ok(session) => session,
 		Err(failure) => {
 			let error = ServerMessage::coded_error(failure.words, msg.request_id, failure.kind.code());
 			return send_message(ws_sender, &error).await;
 		}
 	};
 	let stream = turn_stream(server, &session_id, ws_sender);
-	let caught_up = conversation.catch_up(server, &stream).await;
 	let cancellation = SessionCancellation::new();
+	let caught_up = session.catch_up(server, &stream, &cancellation).await;
 	let _turn = TurnGuard::register(server, &session_id, &cancellation);
 
 	let command = msg.command.trim();
 	let argument = msg.args.join(" ");
 	let argument = argument.trim();
+	let was_running = session.live.is_some();
 	let answer = match command {
 		"model" => {
 			let model = argument.strip_prefix(HUB_MODEL_PREFIX).unwrap_or(argument);
-			conversation
+			session
 				.model_command(model, server, &mut cancellation.operation_receiver())
 				.await
 		}
 		"effort" => {
-			conversation
+			session
 				.effort_command(argument, server, &mut cancellation.operation_receiver())
 				.await
 		}
@@ -571,11 +561,15 @@ pub(super) async fn handle_command(msg: CommandMessage, ws_sender: &WsSender, se
 			kind: FailureKind::Failed,
 			words: format!(
 				"/{command} does not work with {}. Use {MODEL_COMMAND} or {EFFORT_COMMAND}, or send it as a message.",
-				conversation.engine.name
+				session.engine.name
 			),
 		}),
 	};
-	server.engines.put_back(&session_id, conversation).await;
+	if answer.is_err() && !was_running {
+		// It was started without the person's earlier choice, to set the refused one.
+		session.end_program().await;
+	}
+	server.engine_sessions.put_back(&session_id, session).await;
 	caught_up?;
 	stream.emit(&match answer {
 		Ok(output) => ServerMessage::command_status(
@@ -590,11 +584,11 @@ pub(super) async fn handle_command(msg: CommandMessage, ws_sender: &WsSender, se
 	})
 }
 
-impl Conversation {
-	fn is_idle(&self) -> bool {
+impl EngineSession {
+	fn is_idle(&mut self) -> bool {
 		self.live
-			.as_ref()
-			.is_some_and(|live| !live.background.running && !live.program.has_events())
+			.as_mut()
+			.is_some_and(|live| !live.background.running && !live.program.has_events() && !live.has_open_question())
 	}
 
 	async fn end_program(&mut self) {
@@ -607,7 +601,7 @@ impl Conversation {
 	/// are the ones to start with.
 	async fn start(&mut self, server: &ServerState, model: Option<String>, effort: Option<String>) -> Result<()> {
 		let limit = running_limit(crate::session::chat::session::total_memory_kib().await);
-		server.engines.make_room(limit).await;
+		server.engine_sessions.make_room(limit).await;
 		crate::mcp::initialize_mcp_for_role(&self.record.role, &self.config).await?;
 		let (_, _, _, instructions) = self.config.get_role_config(&self.record.role);
 		let instructions = crate::session::helper_functions::process_placeholders_async_with_role(
@@ -623,12 +617,12 @@ impl Conversation {
 			Launch {
 				cwd: self.record.cwd.clone(),
 				instructions,
-				tools: tools.endpoint.clone(),
-				conversation: self.record.conversation.clone(),
+				tools: tools.pipe.clone(),
+				conversation_id: self.record.conversation_id.clone(),
 				model,
 				effort,
 			},
-			&server.engines.programs,
+			&server.engine_sessions.programs,
 		);
 		tokio::spawn(watch_program(
 			server.clone(),
@@ -637,7 +631,7 @@ impl Conversation {
 		));
 		self.live = Some(Live {
 			program,
-			translator: Translator::new(self.session_id.clone(), self.engine.id, tools.sources.clone()),
+			translator: Translator::new(self.session_id.clone(), self.engine.id, tools.server_by_tool.clone()),
 			background: Background::default(),
 			questions: JoinSet::new(),
 			stuck: false,
@@ -647,10 +641,7 @@ impl Conversation {
 	}
 
 	fn could_not_start(&self, error: &anyhow::Error) -> Failure {
-		Failure {
-			kind: FailureKind::Failed,
-			words: format!("{} could not be started: {error:#}", self.engine.name),
-		}
+		Failure::failed(format!("{} could not be started: {error:#}", self.engine.name))
 	}
 
 	async fn model_command(
@@ -749,10 +740,7 @@ impl Conversation {
 			}
 		};
 		match answer {
-			Ok(answer) => answer.map_err(|words| Failure {
-				kind: FailureKind::Failed,
-				words,
-			}),
+			Ok(answer) => answer.map_err(Failure::failed),
 			// The program ended before it could answer; its last event says why.
 			Err(_) => {
 				let mut why = None;
@@ -781,6 +769,9 @@ impl Conversation {
 		server: &ServerState,
 		mut stop: watch::Receiver<bool>,
 	) -> Result<()> {
+		if *stop.borrow() {
+			return self.end_turn(turn, Outcome::Stopped, Tokens::default()).await;
+		}
 		let mut alive = tokio::time::interval_at(Instant::now() + SIGN_OF_LIFE_INTERVAL, SIGN_OF_LIFE_INTERVAL);
 		if self.live.is_none() {
 			let session_id = self.session_id.clone();
@@ -895,8 +886,8 @@ impl Conversation {
 	fn note(&mut self, event: Event) {
 		match event {
 			Event::Conversation(id) => {
-				if self.record.conversation.as_ref() != Some(&id) {
-					self.record.conversation = Some(id);
+				if self.record.conversation_id.as_ref() != Some(&id) {
+					self.record.conversation_id = Some(id);
 					self.save();
 				}
 			}
@@ -930,14 +921,16 @@ impl Conversation {
 				failure.kind.code(),
 			))?;
 		}
+		// A new sign-in is read at the start, so the next message needs a new program. Taken
+		// out first: the cost must not promise a turn of a program that ends.
+		let to_end = self.live.take_if(|live| signed_out || live.stuck);
 		turn.stream.emit(&ServerMessage::Cost(
 			self.cost(turn.request_id.clone(), outcome == Outcome::Stopped),
 		))?;
 		// Only now, because a status that carries data also closes a turn.
 		self.tell_model(turn)?;
-		// A new sign-in is read at the start, so the next message needs a new program.
-		if signed_out || self.live.as_ref().is_some_and(|live| live.stuck) {
-			self.end_program().await;
+		if let Some(live) = to_end {
+			live.program.close().await;
 		}
 		Ok(())
 	}
@@ -958,7 +951,7 @@ impl Conversation {
 			aux_cost: 0.0,
 			supervisor_accounting: Default::default(),
 			session_id: self.session_id.clone(),
-			pending_work: self.live.as_ref().is_some_and(|live| live.background.reports),
+			pending_work: self.live.as_ref().is_some_and(|live| live.background.will_start_turn),
 			cancelled: stopped,
 			request_id,
 		}
@@ -985,12 +978,25 @@ impl Conversation {
 	}
 
 	/// Read what the engine did while nobody listened, and run the turns it started.
-	async fn catch_up(&mut self, server: &ServerState, stream: &Arc<SessionStream>) -> Result<()> {
+	async fn catch_up(
+		&mut self,
+		server: &ServerState,
+		stream: &Arc<SessionStream>,
+		cancellation: &SessionCancellation,
+	) -> Result<()> {
 		while let Some(event) = self.live.as_mut().and_then(|live| live.program.try_next()) {
 			match event {
-				Event::TurnStarted { reason } => self.own_turn(server, stream, reason, None).await?,
+				Event::TurnStarted { reason } => {
+					self.own_turn(server, stream, cancellation, reason, None).await?;
+				}
 				Event::Text { .. } | Event::Thought(_) | Event::Step(_) | Event::Question(_) => {
-					self.own_turn(server, stream, String::new(), Some(event)).await?;
+					self.own_turn(server, stream, cancellation, String::new(), Some(event))
+						.await?;
+				}
+				// Clients were told to wait for the turn that would follow.
+				Event::Closed(_) if self.live.as_ref().is_some_and(|live| live.background.will_start_turn) => {
+					let reason = format!("{} ended before its background work did.", self.engine.name);
+					self.own_turn(server, stream, cancellation, reason, Some(event)).await?;
 				}
 				Event::Closed(failure) => {
 					if let Some(failure) = failure {
@@ -1012,11 +1018,11 @@ impl Conversation {
 		&mut self,
 		server: &ServerState,
 		stream: &Arc<SessionStream>,
+		cancellation: &SessionCancellation,
 		reason: String,
 		first: Option<Event>,
 	) -> Result<()> {
-		let cancellation = SessionCancellation::new();
-		let _turn = TurnGuard::register(server, &self.session_id, &cancellation);
+		let _turn = TurnGuard::register(server, &self.session_id, cancellation);
 		let turn = Turn {
 			stream: Arc::clone(stream),
 			request_id: None,
@@ -1040,10 +1046,7 @@ impl Conversation {
 }
 
 fn stopped_command() -> Failure {
-	Failure {
-		kind: FailureKind::Failed,
-		words: "The command was stopped".to_string(),
-	}
+	Failure::failed("The command was stopped".to_string())
 }
 
 fn sign_of_life(session_id: &str) -> ServerMessage {
@@ -1074,16 +1077,20 @@ async fn watch_program(server: ServerState, session_id: String, watcher: Watcher
 		let Some(_guard) = BackgroundTurnGuard::try_lock(&server, &session_id, &lock) else {
 			continue;
 		};
-		let Some(mut conversation) = server.engines.take(&session_id).await else {
+		let Some(mut session) = server.engine_sessions.take(&session_id).await else {
 			return;
 		};
 		let stream = server.streams.open(&session_id);
-		let caught_up =
-			crate::session::context::with_session_id(session_id.clone(), conversation.catch_up(&server, &stream)).await;
+		let cancellation = SessionCancellation::new();
+		let caught_up = crate::session::context::with_session_id(
+			session_id.clone(),
+			session.catch_up(&server, &stream, &cancellation),
+		)
+		.await;
 		if let Err(error) = caught_up {
 			log_error!("Engine session {}: {:#}", session_id, error);
 		}
-		server.engines.put_back(&session_id, conversation).await;
+		server.engine_sessions.put_back(&session_id, session).await;
 	}
 }
 

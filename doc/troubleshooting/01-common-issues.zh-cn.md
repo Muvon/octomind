@@ -42,13 +42,13 @@ uname -m
 
 ### 默认的 OctoHub 登录
 
-出厂配置中的主模型和压缩模型配置档默认都是 `octohub:auto`。请通过设备授权流程为它们完成认证：
+出厂配置中的主模型和压缩模型配置档默认都是 `octohub:auto`，即 Octomind hub 的模型。登录它：
 
 ```bash
 octomind login
 ```
 
-登录成功后，签发的模型网关凭据会以 `OCTOHUB_API_KEY` 的名称保存在 Octomind 的用户级 `.env` 中。
+登录成功后，你的 Octomind hub 密钥会以 `OCTOHUB_API_KEY` 的名称保存在 Octomind 的用户级 `.env` 中。
 如需替换现有的登录，请使用 `octomind login --force`。在没有浏览器的机器上，可以让命令打印确认 URL：
 
 ```bash
@@ -152,7 +152,7 @@ OCTOMIND_CONFIG_PATH="$HOME/.local/share/octomind/config/config.toml" octomind c
 
 静态服务器通过 `server_refs` 或精确的 `auto_bind` 匹配来选择。
 交互式 CLI 会话还会额外得到 `schedule` 和 `monitor`，但这项隐式授权不会添加 `tap`。
-运行时的 MCP 工具和能力可以在会话过程中添加工具。出厂配置声明了四个内置服务器：`core`、`orchestration`、`runtime` 和 `agent`。
+运行时的 MCP 工具和能力可以在会话过程中添加工具。出厂配置声明了三个内置服务器：`core`、`orchestration` 和 `runtime`。
 `filesystem` 是外部的配套服务器，并非内置；只在角色中引用它并不会完成它的配置。可以这样查看解析后实际可用的工具：
 
 ```text
@@ -336,7 +336,7 @@ printf '%s\n' 'Explain the project structure.' | octomind run --format plain
 threshold = 120000
 ```
 
-设为 `0` 会关闭自动压缩，但 `/done` 仍然可以绕过阈值和冷却时间的限制进行压缩。自动检查发生在 API 调用和工具结果的边界处；即使满足条件，也不保证立即压缩历史。
+设为 `0` 会关闭自动压缩，但 `/done` 仍然可以绕过阈值和冷却时间的限制进行压缩。自动检查发生在 API 调用和工具结果的边界处；达到触发值并不保证压缩立即运行。
 完整的行为说明请参阅[压缩](../usage/08-compression.zh-cn.md)。
 
 ### 无法向运行中的会话发送
@@ -414,7 +414,7 @@ Landlock 需要内核 5.13+：
 uname -r  # Check kernel version
 ```
 
-在更旧的内核上，沙箱以尽力而为的模式运行，只记录一条警告，而不会报错退出。
+在更旧的内核上，Octomind 不会失败。它以部分限制运行；如果内核不强制执行 Landlock，则完全没有限制。info 日志会说明是哪一种。
 
 ### macOS：沙箱权限
 

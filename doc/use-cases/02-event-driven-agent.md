@@ -41,7 +41,7 @@ Create `hooks/github-push.sh` in the checkout with the contents below:
 mkdir -p hooks
 ```
 
-The contract is simple and decided by the script's **exit code**:
+The script's **exit code** decides what happens:
 
 - **Exit 0 with non-empty stdout** — the trimmed stdout is injected as the next user message (listener responds `200
   ok`).
@@ -206,7 +206,7 @@ and `send` carry separate user turns. JSONL emits an `injected` event with `sour
 
 ## Hook Script Environment
 
-Your script receives rich context via environment variables:
+Your script gets the request details in environment variables:
 
 | Variable | Example |
 |----------|---------|

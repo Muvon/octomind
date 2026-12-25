@@ -28,7 +28,7 @@ Octomind 자체를 확장할 때 Rust로 내장 MCP 서버를 추가합니다. �
 
 | 서버 | 위치 | 도구 |
 |--------|----------|-------|
-| `core` | `src/mcp/core/` | 어텐션이나 어텐션 거버넌스를 켜면 `recall` |
+| `core` | `src/mcp/core/` | 어텐션이나 어텐션 거버넌스를 켜면 `recall`; 위임된 세션에서는 `context` |
 | `orchestration` | `src/mcp/orchestration/` | `tap`, `schedule`, `monitor` |
 | `runtime` | `src/mcp/runtime/` | `mcp`, `skill`, `capability` |
 
@@ -94,12 +94,12 @@ pub fn get_all_functions() -> Vec<McpFunction> {
 pub mod text_metrics;
 ```
 
-**(b)** 도구가 시스템 프롬프트에 나타나도록 `server_functions_for`에 목록 분기를 추가합니다. 상태 없는 서버에는
+**(b)** 모델에 도구가 제공되도록 `server_functions_for`에 목록 분기를 추가합니다. 상태 없는 서버에는
 캐시 도우미 `get_filtered_server_functions`를 사용합니다.
 
 ```rust
 "text_metrics" => {
-    get_filtered_server_functions("text_metrics", server.tools(), text_metrics::get_all_functions)
+    get_filtered_server_functions("text_metrics", &allowed, text_metrics::get_all_functions)
 }
 ```
 
@@ -206,8 +206,8 @@ auto_bind = ["developer"]
 ```
 
 `tools = []`는 이 서버의 **모든** 도구를 노출한다는 뜻입니다. 비어 있지 않은 배열은 정확한 이름이나 끝의 `*`
-접두 패턴(`is_tool_allowed_by_patterns`)으로 필터링합니다. 예: `tools = ["text_*"]`. 외부 서버에서는 런타임
-오버레이(`action = "enable"`인 `capability` 도구)가 정적 필터가 숨길 도구를 추가로 열 수 있습니다.
+접두 패턴(`is_tool_allowed_by_patterns`)으로 필터링합니다. 예: `tools = ["text_*"]`. 런타임에 capability를
+켜면(`action = "enable"`인 `capability` 도구) 이 필터가 숨긴 도구가 열릴 수 있습니다.
 
 또는 역할의 `server_refs`와 `allowed_tools`로 서버를 연결합니다. 설정 디렉터리에 둔 다른 파일 `roles.toml`에 이 새 역할을
 추가합니다.
@@ -468,6 +468,7 @@ crate::mcp::initialize_servers_for_role_with_callback(config, Some(&callback)).a
 | `git` | `workdir` 자체가 git 저장소 루트인지(상위 저장소가 아님) |
 | `shell` | 세션이 지금 이 서버의 `shell` 도구를 호출할 수 있는지(불리언). 이 서버에 대한 역할의 도구 필터가 `shell`을 제외하면 `false`. `true`일 때만 명령을 실행하는 기능(편집 도구의 octofs `check` 매개변수 등)을 제공하십시오. 레거시 연결은 연결 시점의 값을 보냅니다 |
 | `context_epoch` | 세션 모델 컨텍스트의 세대(부호 없는 정수, 최신 연결만). 모델이 제공받은 도구 결과를 잃을 때마다 바뀝니다: 압축, 제자리 정리, `/run` 기록 재작성, 취소로 버려진 결과, 세션 (재)초기화. 값은 반복되지 않습니다 |
+| `script` | 코드 모드 스크립트가 보낸 도구 호출이면 `true`(최신 연결만). 모델은 스크립트가 출력한 것만 보므로, 그 결과를 모델이 본 것으로 간주하지 마십시오 |
 
 서버 작성자를 위한 규칙:
 
@@ -509,7 +510,7 @@ ACP 에이전트는 클라이언트의 `initialize`가 `clientCapabilities.elici
 - **stdio의 이전 서버**는 연관 정보가 없습니다(SEP-2260은 전송 필드를 정의하지 않음). 그 서버의 모든 진행 중 호출이
   한 세션의 것일 때만 라우팅하고, 아니면 거절합니다.
 
-`with_non_interactive` 안의 호출(서브에이전트, 분리된 MCP 태스크)에는 절대 묻지 않습니다. 질문이 열려 있는 동안
+`with_non_interactive` 안의 호출(분리된 MCP 태스크)은 누구에게도 묻지 않습니다. 질문이 열려 있는 동안
 호출의 `awaiting_user` 카운터가 유휴 기한과 절대 상한을 모두 멈춥니다. 라운드가 끝나면 `ended` 토큰이 서버가
 취소하지 않아도 질문을 철회합니다. capability도 같은 규칙을 따릅니다. 요청별 capability는 호출 세션에 answerer가
 있을 때만 `elicitation`을 제공합니다. 공유 연결 전체를 대변하는 레거시 핸드셰이크는 프로세스가

@@ -64,7 +64,7 @@ octomind config --validate
 
 | 필드 | 타입 | 기본값 | 설명 |
 |-------|------|---------|-------------|
-| `version` | u32 | `37` | 설정 버전. 수정하지 마십시오. 자동 업그레이드에 사용합니다. |
+| `version` | u32 | `41` | 설정 버전. 수정하지 마십시오. 자동 업그레이드에 사용합니다. |
 | `log_level` | string | `"info"` | 로깅 상세도: `"none"`, `"info"`, `"debug"` |
 | `default` | string | `"assistant"` | 인수 없는 `run`, `acp`, `server`의 기본 에이전트. 아래 참고. |
 | `sandbox` | bool | `false` | `run`, `acp`, `server`의 쓰기 제한. 이 명령은 `--sandbox`도 받습니다. |
@@ -74,7 +74,7 @@ octomind config --validate
 > **`default` 값에 대해:** `"assistant"`는 내장 기본 tap `muvon/tap`(GitHub 저장소 `github.com/muvon/octomind-tap`으로 해석)이 제공하는 **tap 에이전트**이며 이 설정 파일의 역할이 *아닙니다*. 전역 어시스턴트입니다. 이름은 먼저 로컬 `[[roles]]`에서 해석하므로 tap 에이전트와 같은 이름의 로컬 역할이 우선하며, 아니면 그 이름의 tap 에이전트를 시작합니다. 값은 태그입니다. 네임스페이스의 기본 에이전트는 `<namespace>`, 비공개 tap의 변형은 `<namespace>:<variant>`이고, `<namespace>:default`는 기본 에이전트입니다.
 
 ```toml
-version = 37
+version = 41
 log_level = "info"
 default = "assistant"
 sandbox = false
@@ -160,7 +160,8 @@ plugins = [
 | `install_key` | string | 없음 | 매니페스트 서명에 써야 하는 Ed25519 공개 키(32바이트의 base64). `install_manifest` 필요. 둘 중 하나만 있으면 무효. |
 
 항목의 알 수 없는 키는 거부합니다. 플러그인을 시작할 수 없거나 답하지 않으면 octomind는 없이 계속하고 알림을 표시합니다.
-연속 3번 답 없는 이벤트 뒤에는 플러그인을 30초 일시중지한 뒤 다시 시도합니다
+연속 3번 실패하거나 답이 없으면 플러그인을 30초 일시중지한 뒤 다시 시도합니다. 다시 실패할 때마다 일시중지 시간은
+두 배가 되며 최대 10분입니다
 ([실패](../integration/05-plugins.ko.md#실패) 참고). Besydr 자체 설정은 여기가 아니라 Besydr의 설정 파일에
 있습니다. [Besydr 설정](https://besydr.com/docs/configuration)을 참고하십시오.
 
@@ -243,12 +244,11 @@ tap이 제공하는 에이전트를 재정의하거나 확장하는 커스텀 �
 | `system` | string | 예 | 시스템 프롬프트. 템플릿 변수 지원. |
 | `welcome` | string | 예 | 세션 시작 시 환영 메시지. 템플릿 변수 지원. 배너가 없으면 `""`. |
 
-기본 제공 역할 항목은 아래와 같고, 전체 기본 `system` 문자열은 연결한 템플릿에 있습니다. 이 네 항목은 모델 재정의를
+기본 제공 역할 항목은 아래와 같고, 전체 기본 `system` 문자열은 연결한 템플릿에 있습니다. 이 세 항목은 모델 재정의를
 선언하지 않습니다. `system`과 `welcome`은 필수 문자열이며 새 역할에 일반 기본값은 없습니다.
 
 | 이름 | 기본 system 목적 / welcome | 기본 `server_refs` | 기본 `allowed_tools` |
 |---|---|---|---|
-| `assistant` | 작업 디렉터리를 아는 도우미. `Hello! Ready to code. Working in {{CWD}} (Role: {{ROLE}})` | `["core", "orchestration", "runtime", "filesystem"]` | `["core:*", "orchestration:*", "runtime:*", "filesystem:*"]` |
 | `task_refiner` | 실제 사용자 요청을 다듬음. welcome은 `""`. | `[]` | `[]` |
 | `task_researcher` | 집중된 컨텍스트 수집. welcome은 `""`. | `["filesystem"]` | `["view"]` |
 | `reduce` | 아키텍처 이력 유지. welcome은 `""`. | `[]` | `[]` |
@@ -291,7 +291,7 @@ allowed_tools = ["core:*", "orchestration:*", "runtime:*", "filesystem:*"]
 
 | 필드 | 타입 | 기본값 | 설명 |
 |-------|------|---------|-------------|
-| `allowed_tools` | string[] | `[]` | 전역 도구 필터. 역할 병합이 그 역할의 `allowed_tools`(빈 목록 포함)로 대체합니다. |
+| `allowed_tools` | string[] | `[]` | 모든 역할과 세션 중 활성화하는 모든 서버에 적용되는 도구의 바깥 한계. 허용된 도구가 없는 서버는 시작하지 않습니다. 비어 있으면 제한이 없습니다. |
 | `code_mode` | bool | `true` | 켜면 외부 MCP 도구(stdio/http)를 도구 정의로 모델에 보내지 않고, 내장 `code` 도구가 시그니처로 나열하며 모델이 스크립트에서 호출합니다(역할 허용과 관계없이 모든 세션). 끄면 모든 도구를 도구 정의로 보내고 `code` 도구가 없습니다. |
 | `async_yield_seconds` | integer | `0` | MCP 서버, 프로젝트 도구, `code` 호출이 이 시간(초)을 넘겨 실행되면, 해당 라운드는 그 호출 없이 응답합니다. 호출은 세션의 작업으로 계속되며 끝나면 결과가 모델에 도달합니다. `0` = 끔: 호출은 반환할 때까지 턴을 잡고, 세션의 호출이 반환한 서버 태스크는 어느 쪽이든 백그라운드 작업으로 실행됩니다. [장시간 도구 호출](../usage/07-mcp-tools.ko.md#장시간-도구-호출) 참고. |
 | `async_max_wait_seconds` | integer | `600` | `wait` 호출 하나가 실행 중 호출의 결과를 기다리는 최장 초(1~86400). `async_yield_seconds`가 `0`이 아닐 때만 읽습니다. |
@@ -306,7 +306,7 @@ MCP 서버 정의. 지원 유형은 `builtin`, `http`, `stdio` 세 가지입니�
 |--------|-------|-------------|
 | `core` | `recall`(어텐션이나 거버넌스를 켠 경우) | 세션 메모리 검색. 거버넌스는 기본 켜짐 |
 | `orchestration` | `tap`, `schedule`, `monitor` | 위임, 예약 메시지, 이벤트 스트림 모니터링 |
-| `runtime` | `mcp`, `skill`, `capability` | 하네스와 도구 구성 변경 |
+| `runtime` | `mcp`, `skill`, `capability` | 세션 중 서버, 스킬, capability 변경 |
 
 > **`filesystem`은 여기 선언되어 있지 않습니다.** octofs가 뒷받침하는 외부 `stdio` 서버이며 tap 기능으로 제공됩니다. 도구 가용성은 설치한 외부 서버에서 옵니다. 설치한 서버의 기준 스키마는 `/mcp full`로 확인합니다.
 
@@ -341,7 +341,7 @@ MCP 서버 정의. 지원 유형은 `builtin`, `http`, `stdio` 세 가지입니�
 템플릿은 `core`, `runtime`, `orchestration`을 각각 `type = "builtin"`, `timeout_seconds =
 30`, `tools = []`로 선언합니다. HTTP/stdio 항목은 활성 기본값이 아니라 주석 처리한 예제입니다. 제한 시간은
 1~3600초여야 합니다. 자동 바인드한 서버는 병합한 역할에 `server_refs`와, 제한된 경우 `server:*` 허용도 얻습니다.
-`.agents/tools/`의 실행 파일은 동적으로 등록되는 별도의 로컬 도구 모음이며 템플릿 서버 항목이 아닙니다.
+`.agents/tools/`의 실행 파일도 도구가 되며, 이를 위한 서버는 선언하지 않습니다.
 
 ```toml
 [mcp]
@@ -481,6 +481,7 @@ prompt = """Please review the code above focusing on:
 | 필드 | 타입 | 기본값 | 설명 |
 |-------|------|---------|-------------|
 | `auto_activation` | bool | `true` | 선언적 규칙 기반 활성화(모든 사용자 메시지에서 확인) |
+| `activation_advice` | bool | `true` | 활성화된 스킬이 없고 모델이 `skill` 도구를 쓸 수 있을 때 관련 스킬 제안 |
 | `auto_validation` | bool | `false` | assistant 턴 끝에서 validate 스크립트 실행 |
 | `activation_timeout` | u64 | `3` | 예약됨. 규칙은 프로세스 안에서 평가(제한 시간 불필요) |
 | `validation_timeout` | u64 | `60` | validate 스크립트당 초. `0` = 무제한 |
@@ -489,6 +490,7 @@ prompt = """Please review the code above focusing on:
 ```toml
 [skills]
 auto_activation = true
+activation_advice = true
 auto_validation = false
 activation_timeout = 3
 validation_timeout = 60
@@ -533,16 +535,17 @@ switch_cost_dhe = 0.05
 | `knowledge_retention` | usize | `25` | 압축을 거쳐 유지하는 최대 중요 지식 항목 수 |
 | `analysis_findings_max_tokens` | usize | `6000` | 유지하는 분석 결과의 강한 토큰 예산. `0`은 유지 비활성 |
 | `threshold` | usize | `120000` | 자동 압축 발동의 기준 토큰. `0`은 자동 검사를 끄지만 `/done`은 여전히 강제 압축 가능 |
+| `idle` | bool | `true` | 제공업체의 프롬프트 캐시가 만료된 뒤 메시지를 보내면, 비용 계산상 이득일 때 먼저 압축 |
 | `plan` | bool | `true` | 플러그인이 작업 완료를 확인하고 다른 계획 작업이 남으면, 일반 비용·안전 검사 아래 조기 압축 한 번을 고려 |
 
-자동 발동선은 긴 턴 안에서 적응합니다. 연속한 압축은 사용 가능한 상한 아래에서 기준을 기하급수적으로 올리고, 실제
-사용자 턴이 초기화합니다. 따라서 압축은 `threshold`를 넘어서까지 기다릴 수 있습니다.
+발동선은 긴 턴 안에서 적응합니다. 압축할 때마다 사용 가능한 상한 아래에서 기준을 기하급수적으로 올리고, 다음 메시지를
+보내면 초기화됩니다. 따라서 압축은 `threshold`를 넘어서까지 기다릴 수 있습니다.
 
 > **깊이는 설정이 아니라 계산입니다.** 압축이 가능해지면 각 압축의 깊이는 측정한 세션 증가율과 컨텍스트 상한(`max_session_tokens_threshold`(성능과 한도 참고)와 세션 모델의 사용 가능 윈도우 중 작은 값)에서 주기마다 도출합니다. 도출 비율은 항상 [2.0, 16.0]에 들어갑니다.
 
 ### `[compression.attention]`
 
-압축을 둘러싼 선택적 PACT 방식 출처·아카이브 거버넌스입니다.
+압축을 둘러싼 선택적 PACT 방식 기록 관리입니다. 각 증거가 어디서 왔는지 기록하고 현재 작업의 상태를 보호합니다.
 
 | 필드 | 타입 | 기본값 | 설명 |
 |-------|------|---------|-------------|
@@ -591,6 +594,7 @@ verify_hash = true
 knowledge_retention = 25
 analysis_findings_max_tokens = 6000
 threshold = 120000
+idle = true
 plan = true
 
 [compression.model]
@@ -604,8 +608,8 @@ request_timeout_seconds = 300
 
 ## 활성 템플릿 설정에 없는 파싱 필드
 
-다음은 설정에서 받아들이는 항목이며, 추가 기본값이 제공되는 것은 아닙니다. 런타임 전용 `role_map`, `runtime_output_mode`,
-`working_directory`, `config_path`는 serde가 건너뛰며 TOML에서 설정할 수 없습니다.
+다음 필드는 템플릿에는 설정되어 있지 않지만 Octomind가 읽습니다. `role_map`, `runtime_output_mode`,
+`working_directory`, `config_path`는 실행 중에 Octomind가 직접 채우며 TOML에서 설정할 수 없습니다.
 
 | 경로 | 타입 | 생략 시 동작 | 의미 |
 |---|---|---|---|
@@ -639,8 +643,8 @@ tap에서 가져온 에이전트 매니페스트의 캐싱을 제어합니다. �
 | `ref` | string | 없음. 필수이며 설정 템플릿이 설정 | 서비스할 내장 tap의 브랜치, 태그, 커밋. 직접 추가한 tap은 기본 브랜치를 따름. 두 키에는 내장 대체값이 없으며 설정 업그레이드가 씀. |
 
 가져온 매니페스트는 `<data>/agents/<tag>.<source>.toml`에 캐시하며 변형 태그의 `:`는 `_`로 쓰고, `<source>`는
-tap이며 내장 tap은 `ref`도 포함합니다. TTL 안에서는 캐시한 매니페스트를 즉시 제공하고, 오래되면 백그라운드 갱신이
-최신 버전을 가져오는 동안 캐시 사본을 계속 제공합니다(stale-serve). 레지스트리 동작은
+tap이며 내장 tap은 `ref`도 포함합니다. TTL 안에서는 캐시한 매니페스트를 즉시 제공합니다. TTL보다 오래되면 캐시 사본을 그대로 쓰면서
+백그라운드에서 최신 버전을 가져옵니다. 레지스트리 동작은
 [Tap 시스템](../integration/04-tap-system.ko.md)을 참고하십시오.
 
 ```toml

@@ -32,14 +32,11 @@ gleichnamigen Tap-Agenten: `developer` startet den Agenten `developer`. Eine gle
 `octomind run <name> --readonly` (und `octomind acp <name> --readonly`) startet eine Sitzung, in der nur Tools angeboten werden und laufen können,
 deren MCP-Annotation `readOnlyHint` wahr ist. Ein Tool ohne Hinweis gilt als verändernd, und Shell-Runner deklarieren `readOnlyHint: false`, die
 Sitzung hat also keine Shell. Sie kann nicht delegieren, und `/run` und `/workflow` werden verweigert. Von dir konfigurierte Skripte laufen weiter:
-Guardrail-Hooks, -Validatoren und -Pipes sowie Plugins. Der Modus begrenzt die Tools, die das Modell aufrufen kann, nicht diese Skripte. Im
+Guardrail-Hooks, -Validatoren und -Pipes, `validate`-Skripte von Skills sowie Plugins. Der Modus begrenzt die Tools, die das Modell aufrufen kann, nicht diese Skripte. Im
 Code-Modus stehen nur Nur-Lese-Tools im Katalog.
 
 Der Modus ist für die Lebensdauer der Sitzung fest und wird beim Fortsetzen wiederhergestellt, mit oder ohne Flag. `--readonly` beim Fortsetzen
 einer schreibbaren Sitzung macht sie ab dann nur lesend.
-
-Das beschränkt die Tools, die das Modell aufrufen kann; von dir selbst konfigurierte Skripte (`validate`-Skripte von Skills, Guardrail-Skripte,
-Hooks) laufen weiter.
 
 ## Sitzungen fortsetzen
 
@@ -127,8 +124,9 @@ Zur Webhook-Anbindung siehe [Daemon und Hooks](../integration/03-daemon-and-hook
 
 ## Sitzungsbefehle
 
-Erkannte Slash-Befehle gehen an Sitzungs-Handler. Manche, etwa `/done`, `/run` und `/prompt`, können Modelle aufrufen. Unbekannte Befehle gelten als
-gewöhnliche Eingabe. Ausführliche Argumente stehen in der [Referenz der Sitzungsbefehle](../reference/02-session-commands.de.md).
+Octomind führt die Slash-Befehle aus, die es kennt. Manche, etwa `/done`, `/run` und `/prompt`, können ein Modell aufrufen. In der
+CLI geht ein unbekannter Befehl als gewöhnliche Eingabe an das Modell. Die Argumente jedes Befehls stehen in der
+[Referenz der Sitzungsbefehle](../reference/02-session-commands.de.md).
 
 | Bereich | Befehle und konkrete Beispiele |
 |---------|--------------------------------|
@@ -156,8 +154,9 @@ Sieh dir zum Beispiel verfügbare Tools, den aktuellen Plan und die Hintergrunda
 /status jobs
 ```
 
-`/run`, `/prompt`, `/skill` und `/schedule` ohne Argumente listen ihre Einträge. `/plan` zeigt den Plan; Änderungen gehören dem Plugin. `/share` lädt
-das Log zum Ansehen hoch. `/analyze` startet eine localhost-Bridge für den Browser-Viewer, ohne das Log über den Freigabe-Endpunkt hochzuladen.
+`/run`, `/prompt`, `/skill` und `/schedule` ohne Argumente listen ihre Einträge. `/plan` zeigt den Plan; nur ein Plugin kann ihn ändern. `/share` lädt
+das Log hoch, sodass du es unter einem Link ansehen kannst. `/analyze` liefert das Log von localhost an den Browser-Viewer aus,
+es wird also nichts hochgeladen.
 
 `/workflow` listet Tap-Workflows; `/workflow <name> <input>` führt einen aus — es ruft `octomind workflow <name> --format jsonl` mit der Eingabe auf
 stdin auf und gibt die Ausgabe des letzten Schritts zurück. Dateiformat und CLI-Beispiele stehen unter [Workflows](09-workflows.de.md).
@@ -335,7 +334,7 @@ Lese-, Prüf- und Tippgeschwindigkeit sowie Flag-Schwellen sind feste Forschungs
 Einige Befehle ändern Laufzeiteinstellungen, ohne deine globale Konfiguration anzufassen:
 
 - `/model <provider:model>` wechselt das aktive Modell und **speichert es in die Sitzungsdatei**, beim Fortsetzen wird es also wiederhergestellt. Deine globale Konfiguration ändert sich nicht.
-- `/effort <level>` setzt den Reasoning-Effort der Sitzung (`low`, `medium`, `high`, `xhigh`, `max`) und speichert ihn ebenfalls in die Sitzungsdatei. Er entspricht dem Feld `reasoning_effort` und wird von Modellen ohne Denken ignoriert. Siehe [Konfiguration](03-configuration.de.md).
+- `/effort <level>` setzt den Reasoning-Effort der Sitzung (`none`, `low`, `medium`, `high`, `xhigh`, `max`) und speichert ihn ebenfalls in die Sitzungsdatei. Er entspricht dem Feld `reasoning_effort` und wird von Modellen ohne Denken ignoriert. Siehe [Konfiguration](03-configuration.de.md).
 - `/loglevel <none|info|debug>` ändert die Ausführlichkeit nur für die laufende Sitzung. Es wird **nie** in Sitzungsdatei oder globale Konfiguration gespeichert.
 
 ```text

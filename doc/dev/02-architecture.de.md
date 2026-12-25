@@ -1,6 +1,6 @@
 # Architektur der Octomind-Laufzeit für KI-Agenten
 
-Verfolge als Mitwirkender eine Anfrage von der CLI-Konfiguration über Sitzungen, MCP-Tools und Überwachung in der Octomind-Laufzeit.
+Verfolge als Mitwirkender eine Anfrage von der CLI-Konfiguration über Sitzungen, MCP-Tools und Plugins in der Octomind-Laufzeit.
 Diese Anleitung zeigt die Grenzen der Laufzeit, die du beim Ändern von Code bewahren musst.
 
 ## Einstiegspunkte und Sitzungsaufbau
@@ -127,7 +127,7 @@ Die Laufzeit bedient diese eingebauten Server:
 
 | Server | Tool-Umfang |
 |--------|--------------|
-| `core` | Code-Modus (`code` und Katalogsuche); `recall`, wenn attention oder attention governance aktiviert ist |
+| `core` | Code-Modus (`code` und Katalogsuche); `recall`, wenn attention oder attention governance aktiviert ist; `context` in einer delegierten Sitzung |
 | `orchestration` | `tap`, `schedule`, `monitor` |
 | `runtime` | Verwaltung von `mcp`, `skill`, `capability` |
 | `local` | Ausführbare Projekt-Tools unter `<workdir>/.agents/tools/` |
@@ -140,9 +140,10 @@ Die Laufzeit bedient diese eingebauten Server:
 Es gibt zwei Inventare. `get_available_functions` liefert jedes aufrufbare Tool und dient Routing und Anzeige.
 `get_model_functions` liefert, was an das Modell geht. Mit `[mcp] code_mode` an (Standard) sind das die eingebauten Tools und,
 wenn die Sitzung externe Tools hat, `code`. Die Namen externer Tools bilden einen Katalog in der Beschreibung von `code`.
-Überschreitet der Index die positive Token-Schwelle für MCP-Antworten, sendet `src/mcp/code/mod.rs` stattdessen einen
-Server-Index und stellt `search_tools` bereit; Skripte können einen Server auch mit `help("server")` nachschlagen. Die
-Tool-Aufrufe eines Skripts gehen zurück durch `execute_tool_call`, Guardrails und die Prüfung `tool.before` gelten also für jeden.
+Ist dieser Katalog länger als `mcp_response_tokens_threshold` Tokens (standardmäßig 20000, `0` hebt die Grenze auf), sendet
+`src/mcp/code/mod.rs` stattdessen eine Liste der Server und ergänzt das Tool `search_tools`; Skripte können einen Server auch
+mit `help("server")` nachschlagen. Die Tool-Aufrufe eines Skripts gehen zurück durch `execute_tool_call`, Guardrails und die
+Prüfung `tool.before` gelten also für jeden.
 
 Dynamische MCP-Server aktualisieren die Tool-Map zur Laufzeit. Ihre Register sind bei aktivem Sitzungskontext nach Sitzung
 geschlüsselt, und Ausführungsprüfungen lehnen ein dynamisches Tool ab, das einer anderen Sitzung gehört. Projektlokale
@@ -183,7 +184,7 @@ WebSocket `handle_user_message` und bei Inbox-Nutzerzügen in `add_inbox_batch` 
 Für Modellanfragen beginne bei `src/session/chat/session/api_executor.rs`, für Antwortverarbeitung, Tool-Schleife und
 `run_validators` bei `src/session/chat/response.rs`.
 
-Geeignete Tool-Aufrufe, die `mcp.async_yield_seconds` überdauern, können als Hintergrundjobs weiterlaufen.
+Geeignete Tool-Aufrufe, die `mcp.async_yield_seconds` überdauern, können als Hintergrundjobs weiterlaufen (`0`, der Standard, schaltet das ab).
 `src/session/chat/response/async_calls.rs` besitzt die Logik für Yield, Übergabe, Laufbeleg und `wait`. Ergebnisse liegen in
 `src/session/background_jobs.rs` und kehren über `add_late_tool_results` in `src/session/chat/response/tool_execution.rs`
 ins Transkript zurück. `project_async_results` in `src/providers.rs` formt sie für Anbieter mit und ohne native
@@ -208,14 +209,16 @@ Jede Sitzung nutzt ein append-only, zstd-komprimiertes JSONL-Log, aufgelöst von
 und behaltenes Wissen erneut ab. Die Module für Plan und Zeitplan stellen ihre Snapshots separat aus demselben Log wieder her.
 
 Der Komprimierungs-Orchestrator ist `check_and_compress_conversation` in `src/session/chat/conversation_compression/`.
-Automatische Aufrufe beachten die adaptive Auslöselinie und Abkühlzeiten; `/done` nutzt dieselbe Engine mit
-`CompressionTrigger::Done`. Eine erfolgreiche Komprimierung schreibt einen `COMPRESSION_POINT`, speichert den Zustand nach der
-Komprimierung, behält begrenztes kritisches Wissen und führt normalerweise ein verlustfreies Archiv für Details, die in der
-aktiven Zusammenfassung fehlen. In `conversation_compression/apply.rs` bricht die optionale PACT-Komprimierung ab, wenn die
-Archivprüfung scheitert; erzwungene Komprimierung kann nach einem Speicherfehler ohne exakten Recall für diesen Zyklus
-weiterlaufen.
+Automatische Läufe warten normalerweise, bis der Kontext eine Token-Marke überschreitet, die Octomind anpasst (die
+Auslöselinie). Eine abgeschlossene Planaufgabe oder ein abgelaufener Prompt-Cache beim Senden einer neuen Nachricht kann einen
+Lauf früher starten. Eine Abkühlzeit kann einen Lauf verzögern, aber nicht über das Kontextlimit hinaus. `/done` nutzt dieselbe Engine mit
+`CompressionTrigger::Done`. Eine erfolgreiche Komprimierung schreibt einen `COMPRESSION_POINT`, speichert den neuen Zustand,
+behält eine begrenzte Menge an kritischem Wissen und führt normalerweise ein verlustfreies Archiv dessen, was die
+Zusammenfassung auslässt. PACT ist der Komprimierungsmodus, den `compression.attention.enabled` oder
+`compression.attention.governance.enabled` einschaltet (der zweite ist standardmäßig an). In `conversation_compression/apply.rs` bricht eine optionale PACT-Komprimierung ab, wenn die Archivprüfung
+scheitert; eine erzwungene kann nach einem Speicherfehler weiterlaufen, ohne exakten Recall für diesen Zyklus.
 
-Schließe in der interaktiven Sitzung `architecture-notes` oben die Aufgabe ab, fordere eine Komprimierung an und beende dann:
+Schließe in der interaktiven Sitzung `architecture-notes` oben die Aufgabe ab, komprimiere das Gespräch und beende dann:
 
 ```text
 /done
@@ -343,6 +346,7 @@ angehängt.
 
 - [Aus dem Quellcode bauen](01-building-from-source.de.md)
 - [MCP-Server-Entwicklung](03-mcp-server-development.de.md)
+- [Eine Engine hinzufügen](06-adding-an-engine.de.md)
 - [Konfigurationsreferenz](../reference/03-config-reference.de.md)
 - [ACP-Integration](../integration/02-acp-protocol.de.md)
 - [WebSocket-Server](../integration/01-websocket-server.de.md)

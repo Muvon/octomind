@@ -53,7 +53,7 @@ printf '%s' '{"message":"hello","uppercase":true}' | \
 | Aspekt | Regel |
 |---|---|
 | **Pfad** | `<workdir>/.agents/tools/<tool-name>` (ohne Endung) |
-| **Tool-Name** | Der Dateiname. Muss `[A-Za-z0-9_-]+` entsprechen. Namen mit `-` oder `.` am Anfang werden ebenso übersprungen wie andere ungültige Zeichen (z. B. eine Endung mit `.`). |
+| **Tool-Name** | Der Dateiname. Muss `[A-Za-z0-9_-]+` entsprechen. Octomind überspringt Dateien, deren Name mit `-` beginnt oder andere Zeichen enthält, etwa den `.` einer Endung. |
 | **Ausführbar** | Unter Unix nötig (`chmod +x`); nicht ausführbare Dateien werden übersprungen (Debug-Log). Auf Nicht-Unix-Plattformen (z. B. Windows) entfällt die Prüfung des Bits — jede vorhandene Datei gilt als ausführbar, das OS entscheidet. |
 | **Shebang** | Zeile 1 darf ein `#!...` sein. Beim Header-Parsen übersprungen. Nutze für Unix-Textskripte ein Interpreter-Shebang; der direkte Start unter Windows liefert keinen Bash-/Shebang-Adapter. |
 | **Header** | Führender Kommentarblock. Erkannte Präfixe: `#`, `//`, `--`. Das Parsen endet bei Code, bei der ersten Leerzeile nach Kommentarbeginn oder nach 80 Zeilen. |
@@ -139,7 +139,7 @@ Ruft das Modell das Tool auf, startet octomind das Skript mit:
 | **env `OCTOMIND_WORKDIR`** | Das Arbeitsverzeichnis der Sitzung (auch `cwd`). |
 | **stdout** | Ergebnisinhalt, den das Modell sieht. |
 | **stderr** | Nicht-leeres stderr wird unter der Markierung `[stderr]` ans Ergebnis gehängt — auch bei Erfolg (Exit 0). Nutze stderr nur für Inhalt, den das Modell sehen soll; Fortschrittsmeldungen gehören nicht dorthin. |
-| **Exit-Code** | Ungleich null → Tool-Fehler. Die Meldung ist `local tool '<name>' exited with status <code>`, gefolgt (wenn nicht leer) von einem `[stderr]`-Block und dann einem getrennten `[stdout]`-Block. |
+| **Exit-Code** | Ungleich null → Tool-Fehler. Die Meldung ist `local tool '<name>' exited with status <status>`, gefolgt (wenn nicht leer) von einem `[stderr]`-Block und dann einem getrennten `[stdout]`-Block. |
 
 Wähle den Eingabestil, der zur Sprache passt. Bash-Skripte lesen meist Umgebungsvariablen, Python-Skripte parsen oft stdin-JSON. Die JSON-Nutzlast und
 die gelieferten Parametervariablen kommen bei jedem Aufruf. Das Kind erbt auch die Elternumgebung, exportiere `OCTOMIND_PARAM_*` also nicht global.
@@ -218,8 +218,8 @@ printf '%s' '{"text":"hello"}' | .agents/tools/capitalize
 ## Entdeckung und Lebenszyklus
 
 - **Wann**: immer, wenn Octomind die Funktionsliste neu baut, und erneut beim Routen bzw. Ausführen eines lokalen Tools. Die Entdeckung ist ein `read_dir` plus Header-Parsen; es gibt keinen Cache.
-- **Wo**: im **aktuellen Arbeitsverzeichnis der Sitzung**. Ändert das workdir-Tool das Verzeichnis mitten in der Sitzung, spiegelt die Tool-Liste des nächsten Zuges den neuen Ort.
-- **Immer an**: automatisch an die Tool-Liste jeder Rolle angehängt. Kein `[[mcp.servers]]`-Eintrag und kein `allowed_tools`-Filter — lokale Tools sind bewusst rollenunabhängig (wie `OCTOMIND_SKILLS`, aber durch das Vorhandensein von Dateien gesteuert).
+- **Wo**: im **aktuellen Arbeitsverzeichnis der Sitzung**: dort, wo du Octomind gestartet hast, oder im Verzeichnis, das dein ACP- oder WebSocket-Client gesetzt hat.
+- **Immer an**: automatisch an die Tool-Liste jeder Rolle angehängt. Du brauchst keinen `[[mcp.servers]]`-Eintrag, und es gibt keinen `allowed_tools`-Filter. Ausnahmen: Nur-Lese-Sitzungen, mit `tap create` angelegte Rollen und Rollen ohne MCP-Server bekommen keine lokalen Tools.
 - **Namenskonflikte**: heißt ein lokales Tool wie ein Tool eines Servers der Rolle, scheitert der Sitzungsstart mit `Duplicate tool names` und nennt beide Quellen; benenne das Skript um. Passt der Name zu einem während der Sitzung hinzugefügten Tool, hat dieses Vorrang. Du kannst `shell` nicht versehentlich kapern, indem du ein Skript `shell` nennst.
 - **Neuladen im Betrieb**: ändern und speichern — die Ausführung liest das Skript neu; der nächste Aufbau der Funktionsliste kündigt das neue Schema an. Kein Neustart nötig.
 
@@ -231,12 +231,12 @@ printf '%s' '{"text":"hello"}' | .agents/tools/capitalize
 | Tool erscheint in `/mcp` nicht unter Server `local` | Header ohne `@description` | Zeile ergänzen; das Debug-Log zeigt `parse … failed: missing @description` |
 | Tool erscheint in `/mcp` nicht unter Server `local` | Dateiname mit `.` (z. B. `mytool.sh`) oder mit `-`/`.` am Anfang | Endung und führende Satzzeichen entfernen — `mytool` |
 | Ausgabe hat Ersatzzeichen | Binäres bzw. Nicht-UTF-8-stdout wird verlustbehaftet dekodiert | UTF-8-Text liefern; JSON ist optional |
-| Tool läuft in den Timeout | Timeout von 300 Sekunden beim Warten auf Ausgabe nach dem Schreiben auf stdin; für lokale Tools nicht konfigurierbar | Skript schneller machen oder in mehrere Aufrufe teilen |
+| Tool läuft in den Timeout | Grenze von 300 Sekunden für das Senden der Eingabe und das Warten auf die Ausgabe; für lokale Tools nicht konfigurierbar | Skript schneller machen oder in mehrere Aufrufe teilen |
 | Parameterwerte wirken falsch | Skript setzte Vorhandensein bzw. Typ voraus, ohne zu prüfen | Pflichtfelder im Schema markieren und Eingaben im Skript prüfen |
 
-Der 300-Sekunden-Timer umfasst das Warten auf Ausgabe, nicht Startwiederholungen oder stdin-Schreiben. Bei Timeout bzw. Abbruch wird das direkte Kind
-beim Verwerfen beendet; das Aufräumen des ganzen Prozessbaums ist nicht garantiert. Halte Skripte begrenzt und lies stdin, wenn du große
-JSON-Nutzlasten annimmst.
+Der 300-Sekunden-Timer umfasst das Schreiben auf stdin und das Warten auf Ausgabe, nicht Startwiederholungen. Wenn ein Aufruf endet,
+in den Timeout läuft oder abgebrochen wird, beendet Octomind das Skript und die Prozesse, die es gestartet hat. Halte
+Skripte begrenzt und lies stdin, wenn du große JSON-Nutzlasten annimmst.
 
 Warum Dateien bei der Entdeckung übersprungen wurden, siehst du mit höherer Protokollstufe: Konfiguration `log_level = "debug"`, Sitzungsbefehl
 `/loglevel debug` oder Tracing. `--log-level` gehört zu `octomind config` und speichert die Einstellung.
@@ -255,8 +255,8 @@ octomind config --log-level debug
 
 ## Sicherheitshinweise
 
-Lokale Tools sind **beliebiger Code auf der Disk** — sie laufen per Definition mit denselben Rechten wie octomind. Gedacht ist: „der Projektautor hat
-diese Skripte geschrieben und ins Repo committet.“ Behandle `.agents/tools/` wie `scripts:` in `package.json` oder ein `Makefile`: vertraue der
+Lokale Tools sind **beliebiger Code auf der Disk**, und sie laufen mit denselben Rechten wie octomind. Gedacht sind sie für
+Skripte, die die Projektautoren geschrieben und ins Repo committet haben. Behandle `.agents/tools/` wie `scripts:` in `package.json` oder ein `Makefile`: vertraue der
 Quelle.
 
 Checkst du ein fremdes Projekt mit lokalen Tools aus, prüfe sie, bevor das Modell sie aufrufen darf. Die Entdeckung kündigt nur Schemata an; ein

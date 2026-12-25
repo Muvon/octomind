@@ -17,12 +17,12 @@ vient de stdin.
 
 ## Choisir le format de sortie
 
-Deux faits déterminent tout ce qui suit, posez-les dès le départ :
+Sachez ces deux choses avant d’écrire le script :
 
-1. **`--format plain` est une sortie destinée à l’humain, pas des données.** La réponse de l’assistant est encadrée de règles horizontales `─────`
+1. **`--format plain` est fait pour être lu par des personnes, pas par des scripts.** La réponse de l’assistant est encadrée de règles horizontales `─────`
    et rendue en markdown par défaut ; le style terminal s’applique quand l’environnement de sortie le prend en charge. Ce n’est pas une
    entrée pour `jq`.
-2. **`--format jsonl` est la surface lisible par machine.** Elle émet un *flux* d’objets JSON étiquetés par type, un par ligne :
+2. **`--format jsonl` est la sortie que votre script peut analyser.** Elle émet un *flux* d’objets JSON étiquetés par type, un par ligne :
    `assistant`, `cost` et (quand ils surviennent) `thinking`, `tool_use`, `tool_result`, `status`. Ce n’est PAS un objet JSON
    unique. Pour obtenir la réponse du modèle, filtrez la ou les lignes `assistant` du flux.
 
@@ -31,7 +31,7 @@ Deux faits déterminent tout ce qui suit, posez-les dès le départ :
 > du flux JSONL. L’application stricte du schéma est demandée au fournisseur.
 
 > **À propos des agents :** les commandes ci-dessous utilisent l’agent de tap `developer`. Il est livré par le tap intégré par défaut
-> `muvon/tap`, cloné automatiquement à la première utilisation et mis à jour aux résolutions suivantes. Voir [Système de
+> `muvon/tap`, cloné à la première utilisation puis rafraîchi en arrière-plan. Voir [Système de
 > taps](../integration/04-tap-system.fr.md).
 
 ### De base : relire depuis stdin

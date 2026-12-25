@@ -16,8 +16,9 @@ octomind run --name project-monitor
 /schedule
 ```
 
-Los roles interactivos de CLI reciben siempre las herramientas `schedule` y `monitor` del servidor `orchestration`. Las sesiones no interactivas, ACP
-y WebSocket usan las concesiones normales de su rol; el rol `assistant` de la plantilla incluye `orchestration:*`.
+En una sesión interactiva de CLI, tu rol recibe las herramientas `schedule` y `monitor` del servidor `orchestration`, salvo que
+el rol se haya creado con `tap create` o tu `mcp.allowed_tools` global las excluya. Las sesiones no interactivas, ACP y WebSocket dan solo lo que concede el rol; el agente de
+tap predeterminado `assistant` incluye orquestación.
 `/schedule` despacha directamente al planificador, sin requerir que la IA llame una herramienta.
 
 Para la herramienta de la IA, `command="add"` requiere `message`. Omitir `when` y `every` equivale a una ejecución puntual en la siguiente
@@ -26,13 +27,13 @@ inactividad. Un `every` por tiempo, como `"10m"`, requiere además `when` para i
 ## Programar trabajo de seguimiento
 
 Las siguientes transcripciones ilustran prompts y argumentos de herramientas de la IA, no comandos de shell literales. Un mensaje programado
-entra en la bandeja de la sesión y se procesa cuando el bucle de respuesta puede; no interrumpe una respuesta del modelo en curso.
+entra en la bandeja de la sesión (la cola de mensajes pendientes) y se procesa cuando el bucle de respuesta puede; no interrumpe una respuesta del modelo en curso.
 Conserva los metadatos de origen de la programación y no sustituye la tarea humana activa.
 
 ### Básico: dispararse en la siguiente inactividad (por defecto)
 
-La programación más simple no tiene hora: se dispara en cuanto la sesión queda inactiva (sin taps en marcha, trabajos de
-shell desacoplados ni trabajos de agentes en segundo plano):
+La programación más simple no tiene hora: se dispara en cuanto la sesión queda inactiva (sin taps en marcha ni trabajos de
+shell desacoplados):
 
 ```text
 > When you're done with the current work, summarize everything we did today
@@ -195,8 +196,8 @@ proceso está parado. Reanuda por nombre:
 octomind run --resume project-monitor
 ```
 
-**¿Por qué no sale una ejecución por tubería?** Sin `--daemon`, una ejecución no interactiva espera mientras queden programaciones, monitores, ejecuciones de tap,
-agentes en segundo plano o trabajos de shell desacoplados. Una programación recurrente puede por tanto mantenerla viva indefinidamente.
+**¿Por qué no sale una ejecución por tubería?** Sin `--daemon`, una ejecución no interactiva espera mientras queden programaciones, monitores, ejecuciones de tap
+o trabajos de shell desacoplados. Una programación recurrente puede por tanto mantenerla viva indefinidamente.
 Las sesiones interactivas y los daemons siguen vivos con independencia de la cola de programaciones. Quita las repeticiones no deseadas con el
 ID de `/schedule` o `schedule(command="list")`.
 
@@ -206,12 +207,12 @@ ID de `/schedule` o `schedule(command="list")`.
 **¿Por qué una repetición idle no deja de lanzar prompts?** Puede dispararse otra vez tras asentarse su propia respuesta; es un bucle autónomo,
 no un temporizador. Quítala o usa `edit ... every="none"` para dejar solo su siguiente disparo en inactividad.
 
-**¿Puedo cambiar una entrada por tiempo a idle?** El manejador `edit` actual acepta horas e intervalos numéricos,
-pero no cambia el modo de disparo ni acepta `when="idle"`/`every="idle"`. Quita la entrada y vuelve a añadirla:
+**¿Puedo cambiar una entrada por tiempo a idle?** Sí, `edit` acepta `when="idle"`. Si la entrada se repite con temporizador,
+pasa además `every="idle"` o `every="none"`:
 
 ```text
-/schedule remove abc12345
-/schedule add when="idle" message="Summarize the completed work"
+/schedule edit abc12345 when="idle"
+/schedule edit def67890 when="idle" every="idle"
 ```
 
 **¿Qué zona horaria se usa?** La local del proceso en marcha. Una hora del día ya pasada se mueve a mañana; una
@@ -224,7 +225,7 @@ programar no es un servicio cron externo.
 
 | Formato | Ejemplo | Descripción |
 |--------|---------|-------------|
-| Inactividad | `idle` | Se dispara la próxima vez que la sesión esté inactiva (sin taps, trabajos de shell ni agentes) |
+| Inactividad | `idle` | Se dispara la próxima vez que la sesión esté inactiva (sin taps ni trabajos de shell en marcha) |
 | Inmediato | `now` | Se dispara en el siguiente tic del planificador |
 | Relativo | `in 5m` | Minutos desde ahora |
 | Relativo | `in 2h` | Horas desde ahora |

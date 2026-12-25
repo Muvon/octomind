@@ -1,12 +1,12 @@
 # Octomind Documentation: Open-Source AI Coding Agent CLI
 
-Octomind is an open-source AI coding agent and agent runtime for the terminal: one Rust binary, any model, MCP-native
-tool support. Use these guides to install, configure, and operate Octomind's CLI agent runtime, or to contribute to its
-Rust code. Start with a terminal session, then follow the guides for automation, integrations, and development.
+Octomind is an open-source AI coding agent and agent runtime for the terminal. It is one Rust binary, works with the
+model you choose and gets its tools from MCP servers. These guides show how to install, configure and run it, and how to
+work on its Rust code. Start with a terminal session, then move on to automation, integrations and development.
 
 ## Start Here
 
-Install the binary and sign in to an Octomind account to use the shipped OctoHub model default:
+Install the binary and sign in to your Octomind account. The default config takes its models from the Octomind hub:
 
 ```bash
 curl -fsSL https://octomind.run/install.sh | bash
@@ -14,14 +14,14 @@ octomind login
 octomind
 ```
 
-`octomind login` asks you to confirm a code in the browser and CLI, then stores the hub key in the user-scope
-`config/.env` and account credentials in `config/auth.json`. It does not change your model selection. New configs use
+`octomind login` asks you to confirm a code in the browser and CLI, then saves the hub key in Octomind's own
+`config/.env` and your account credentials in `config/auth.json`. It does not change your model selection. New configs use
 `assistant` as the default agent and `octohub:auto` as the model name. See
 [Installation](usage/01-installation.md) and [Quickstart](usage/02-quickstart.md) for the complete setup.
 
 ## Configure
 
-Inspect and validate your configuration before adding roles or tools:
+Before you add roles or tools, look at your configuration and check it for errors:
 
 ```bash
 octomind config --show
@@ -29,7 +29,7 @@ octomind config --validate
 ```
 
 The default config is under `~/.local/share/octomind/config/` on Linux/macOS and `%LOCALAPPDATA%/octomind/config/` on
-Windows. `OCTOMIND_DATA_DIR` relocates Octomind state; for example:
+Windows. Set `OCTOMIND_DATA_DIR` to keep all of Octomind's data in another folder:
 
 ```bash
 OCTOMIND_DATA_DIR="$PWD/.octomind-data" octomind config --show
@@ -48,7 +48,7 @@ octomind run --name project-review
 octomind run --resume project-review
 ```
 
-Inside a session, discover commands and inspect active tools:
+Inside a session, list the commands and see which tools are active:
 
 ```text
 /help
@@ -62,7 +62,7 @@ For automation, pipe the prompt through stdin and choose `plain` or `jsonl` outp
 printf '%s\n' 'Summarize the responsibilities of an MCP server in three sentences.' | octomind run --format plain
 ```
 
-`run` takes a role/tag positional argument, not a message argument. See [Daemon &
+The argument of `octomind run` is the agent to start, so the message goes through stdin. See [Daemon &
 Hooks](integration/03-daemon-and-hooks.md) for persistent workers and [Workflows](usage/09-workflows.md) for multi-step
 runs.
 
@@ -73,7 +73,7 @@ runs.
 | [Installation](usage/01-installation.md) | Recommended setup, alternative installs, and shell completions |
 | [Quickstart](usage/02-quickstart.md) | First session, common commands, and non-interactive use |
 | [Configuration](usage/03-configuration.md) | Config locations, merging, models, roles, and MCP servers |
-| [Providers](usage/04-providers.md) | OctoHub, provider credentials, model selection, and local CLI backends |
+| [Providers](usage/04-providers.md) | Octomind hub, provider credentials, model selection, and local CLI backends |
 | [Sessions](usage/05-sessions.md) | Interactive sessions, persistence, and multimodal input |
 | [Roles](usage/06-roles.md) | Roles, prompts, permissions, and tool access |
 | [MCP Tools](usage/07-mcp-tools.md) | Built-in tools and runtime tool management |
@@ -83,11 +83,11 @@ runs.
 | [Structured Output](usage/11-structured-output.md) | JSON Schema output for automation |
 | [Editor Integration](usage/12-editor-integration.md) | Neovim, Zed, and JetBrains setup |
 | [Learning](usage/13-learning.md) | Lessons from past sessions, provided by the Besydr plugin |
-| [Besydr plugin](usage/14-supervisor.md) | Completion checks, planning, and condensation, provided by the Besydr plugin |
+| [Besydr plugin](usage/14-supervisor.md) | Completion checks, plans, and shorter tool results, provided by the Besydr plugin |
 | [Skills](usage/15-skills.md) | Auto-activating skills and validators |
-| [Token Efficiency](usage/16-token-efficiency.md) | Context and capability efficiency |
+| [Token Efficiency](usage/16-token-efficiency.md) | How Octomind keeps the context small, and what you can tune |
 | [Local Tools](usage/17-local-tools.md) | Project-local scripts exposed as MCP tools |
-| [Guardrails](usage/18-guardrails.md) | Deterministic project policies and hooks |
+| [Guardrails](usage/18-guardrails.md) | Project rules that block tool calls, and scripts that check results |
 
 ## Integration Guide
 
@@ -134,7 +134,7 @@ runs.
 | [Building from Source](dev/01-building-from-source.md) | Rust setup and development builds |
 | [Architecture](dev/02-architecture.md) | Source modules and internal flows |
 | [MCP Server Development](dev/03-mcp-server-development.md) | Building MCP servers for Octomind |
-| [Learning Benchmark](dev/05-learning-benchmark.md) | Retrieval and consolidation contract benchmark |
+| [Learning Benchmark](dev/05-learning-benchmark.md) | What happened to the learning benchmark now that Besydr does the learning |
 | [Adding an Engine](dev/06-adding-an-engine.md) | Connecting another coding program that can run a session |
 
 ## Common Questions

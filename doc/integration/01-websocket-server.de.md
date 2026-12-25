@@ -26,8 +26,8 @@ Nach `Session created: my-session` oder `Session resumed: my-session`:
 {"type":"message","request_id":"message-1","session_id":"my-session","content":"Explain src/main.rs"}
 ```
 
-Ein `session`-Frame initialisiert Sitzungsdienste und den Inbox-Monitor im Hintergrund. Vorhandene Sitzungen lassen sich auch
-direkt per `message` oder `command` laden; diese Frames legen nie eine fehlende Sitzung an.
+Ein `session`-Frame macht die Sitzung bereit und startet die Hintergrundaufgabe, die geplante und delegierte Ergebnisse
+zustellt. `message` und `command` können eine vorhandene Sitzung auch direkt laden, legen aber nie eine fehlende an.
 
 ## Den Server starten
 
@@ -40,7 +40,7 @@ octomind server --host 127.0.0.1 --port 8080 --sandbox
 | `TAG` | `default` (`assistant`) | Agentenname (z. B. `developer`) oder Name einer lokalen Rolle |
 | `--host` | `127.0.0.1` | Bind-Adresse |
 | `--port`, `-p` | `8080` | Port. `0` wählt einen freien Port; die Startzeile `WebSocket server started on ws://<addr>` gibt die gebundene Adresse aus |
-| `--sandbox` | Konfiguration `sandbox` (`false`) | Alle Schreibzugriffe auf das aktuelle Arbeitsverzeichnis beschränken |
+| `--sandbox` | Konfiguration `sandbox` (`false`) | Schreibzugriffe auf das aktuelle Arbeitsverzeichnis und wenige andere Pfade wie `~/.local/share`, `~/.npm` und Temp-Ordner beschränken |
 | `--allow-origin` | keiner | Browser-Origin, der sich verbinden darf. Wiederholbar |
 
 | Umgebung | Beschreibung |
@@ -73,8 +73,8 @@ erlaubter Origin braucht trotzdem das Token, sonst bekommt er `401`.
 
 ## Browser-Origins
 
-Der Handshake prüft Browser-Origins ausdrücklich, weil das Binden an Loopback allein Browser-Clients nicht authentifiziert. Eine
-angenommene Verbindung kann das konfigurierte Toolset nutzen und Sitzungsantworten lesen.
+Der Server prüft Browser-Origins beim Handshake, weil das Lauschen nur auf Loopback eine Webseite in deinem Browser nicht
+daran hindert, sich zu verbinden. Eine angenommene Verbindung kann die konfigurierten Tools nutzen und Sitzungsantworten lesen.
 
 Der Server lehnt daher jeden Handshake mit einem `Origin`-Header, der nicht in `--allow-origin` steht, vor dem Begrüßungs-Frame
 mit `HTTP 403` ab:
@@ -91,7 +91,7 @@ verbinden sich ohne Konfiguration.
 
 Der Server kennt keine Nutzer. Ein Prozess bedient eine Identität: Konfiguration, MCP-Serverprozesse und OAuth-Token sind
 prozessweit und von allen Sitzungen geteilt, alle Tool-Aufrufe jeder Sitzung gehen also mit denselben Zugangsdaten raus.
-`session_id` ist ein Name, keine Berechtigung — jede Verbindung kann jede Sitzung fortsetzen.
+`session_id` ist nur ein Name, kein Passwort: jede Verbindung kann jede Sitzung fortsetzen.
 
 Um mehrere Nutzer zu bedienen, betreibe einen Prozess je Nutzer und gib jedem ein eigenes `OCTOMIND_DATA_DIR`. Das trennt auf
 jeder unterstützten Plattform Konfiguration, OAuth-Zustand, Sitzungen, Logs und Caches. Medien nutzen ein eigenes Wurzelverzeichnis,
@@ -660,7 +660,7 @@ Befehlsabschluss behandeln.
 }
 ```
 
-`source_kind` ist eines von: `schedule`, `monitor`, `background_agent`, `background_job`, `tap_run`, `skill`, `skill_validator`,
+`source_kind` ist eines von: `schedule`, `monitor`, `background_job`, `tap_run`, `skill`, `skill_validator`,
 `inject`, `webhook`, `guardrail_hook`, `guardrail_validator`.
 
 Nach dem Laden einer Sitzung — durch Bind oder durch `message` bzw. `command` für eine Sitzung auf der Disk — betreibt der Server
@@ -757,7 +757,8 @@ die Sitzung ist nicht geladen, oder diese Verbindung hat sie nicht mit `oauth_v1
 #### Fremde Engines
 
 Statt octomind selbst kann ein anderes Programmierprogramm eine Sitzung ausführen. Es arbeitet mit seiner eigenen Anmeldung,
-seinen eigenen Modellen und seinen eigenen Tools. Nenne es in `engine`, wenn du die Sitzung anlegst:
+seinen eigenen Modellen und seinen eigenen Tools. [Fremde Engines](06-outside-engines.de.md) enthält einen vollständigen Client, die Anmeldung jedes Programms
+und die Unterschiede zwischen ihnen. Nenne das Programm in `engine`, wenn du die Sitzung anlegst:
 
 ```json
 {"type":"session","session_id":"my-session","engine":"claude","cwd":"/home/me/projects/app","role":"developer"}

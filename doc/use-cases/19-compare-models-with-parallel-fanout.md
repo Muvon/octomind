@@ -32,8 +32,8 @@ Check your existing login. An authenticated account prints `already signed in`; 
 octomind login
 ```
 
-The example uses `octohub:auto` for both branches so your login is enough to start. It compares independent review
-perspectives, not two guaranteed distinct underlying models. You can assign different provider models afterward.
+The example uses `octohub:auto` for both branches so your login is enough to start. The two branches may run on the same
+underlying model, so you are comparing two review angles. You can assign different provider models afterward.
 
 ## Steps
 
@@ -157,7 +157,7 @@ octomind workflow compare.toml --dry-run
 
 ### 5. Run and save all three answers
 
-Use `--format jsonl`: an ordinary workflow run has no result events on stdout. Progress goes to stderr; the file below
+Use `--format jsonl`: without it, a workflow writes nothing to stdout. Progress goes to stderr; the file below
 receives completed branch answers, the judge's answer, and a trailing cost event on success.
 
 ```bash

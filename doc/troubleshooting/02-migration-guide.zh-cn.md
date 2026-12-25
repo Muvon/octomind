@@ -1,6 +1,6 @@
 # 迁移指南：升级 Octomind 及其配置
 
-当你升级现有的 Octomind 安装，或把手写配置移植到当前配置 schema（版本 32）时，请使用本指南。
+当你升级现有的 Octomind 安装，或把手写配置移植到当前配置 schema（版本 41）时，请使用本指南。
 它涵盖模型和工具配置的变化，以及升级后无法加载时的恢复。
 
 ## 备份与升级
@@ -15,7 +15,7 @@ octomind config --upgrade
 octomind config --validate
 ```
 
-如果 `.before-upgrade` 已存在，换一个未使用的备份目标。已注册的迁移链把旧文件升级到 schema `35`；
+如果 `.before-upgrade` 已存在，换一个未使用的备份目标。已注册的迁移链把旧文件升级到 schema `41`；
 缺少版本号按 `0` 处理。它在原子替换所选文件之前创建备份并打印备份路径。它只转换其迁移步骤负责的字段：
 版本号已升级并不证明历史配置具备当前要求的每个字段。
 
@@ -56,7 +56,7 @@ timeout_seconds = 30
 tools = []
 ```
 
-这会替换之前的 `runtime` 条目。版本升级链只在所选配置文件上运行，而不是每个同级文件；
+这会替换之前的 `runtime` 条目。升级会改写所选的配置文件。在同级文件中，它只改写已停用的智能体标签，并删除 `[[agents]]` 和内置 `agent` 服务器，所以其他旧键、重复角色和服务器类型需要你自己检查。
 覆盖文件中的旧键、重复角色和服务器类型也要检查。
 
 ## 模型配置档与提供商格式
@@ -326,7 +326,7 @@ CLI 在分派命令之前加载并校验配置。无效 TOML 或不兼容的同�
 octomind config --validate
 ```
 
-已标为 `35` 的文件不会再迁移。不要为修复缺失字段而调低版本号；应按模板把缺失字段补到正确的表里。
+已标为 `41` 的文件不会再迁移。不要为修复缺失字段而调低版本号；应按模板把缺失字段补到正确的表里。
 特别注意，压缩的标量键要放在嵌套的 `[compression.attention]` 或 `[compression.model]` 表头之前。
 
 ### 为什么某个角色或服务器丢了设置？
@@ -365,27 +365,25 @@ cp -R "${migration_config_dir}.before-upgrade" "$migration_config_dir"
 |---|---|
 | `3` | 缺失时添加 `compression.analysis_findings_max_tokens` 和 attention 配置 |
 | `4` | 用 `threshold` 替换 `compression.pressure_levels` |
-| `5` | 添加缺失的监督器 gate 和 plan 设置 |
 | `6` | 删除过时的压缩提示词设置 |
-| `7` | 删除过时的监督器裁判、委派门、检测器旋钮以及 gate/plan 预算设置 |
 | `8` | 删除 `compression.decision.ignore_cost` |
-| `9` | 添加 `supervisor.condense.adaptive`（模板默认 `false`） |
-| `10` | 删除学习的 `backend`、`store` 和 `retrieve`；监督器学习使用文件 |
-| `11` | 添加 `supervisor.learning.evolution.enabled`（模板默认 `false`） |
-| `12` | 把模型配置档嵌套起来，并删除单独的监督器子系统模型设置 |
-| `18` | 添加 `supervisor.learning.evolution` 影子控制阈值（`min_samples`、`noise_margin`、`cost_allowance`、`cost_per_gain`、`max_trial_uses`） |
-| `14`–`17`、`19` | 已废弃的评估表插入步骤；现有旧值由版本 22 转换 |
+| `12` | 把模型配置档嵌套起来 |
 | `20` | 添加计时校准节 |
-| `21` | 添加可选的 hindsight 节 |
-| `22` | 把评估路由移到 `[decision]`；把六个旧监督器开关做“或”运算得到 `decision.supervisor` |
-| `27` | 添加可选的 advise 节 |
+| `23` | 添加 `commit_attribution` |
+| `26` | 添加 `model.stream_timeout_seconds` 和 `model.request_transport` |
+| `28` | 添加 `compression.idle` |
+| `30` | 把 `default` 和 `[taps]` 中旧的主智能体标签改名为 `chief` |
 | `32` | 删除 `[supervisor]` 和 `[decision]`，把 `max_identical_rounds` 移到根级，添加 Besydr 插件条目；见下文 |
+| `33` | 添加 `mcp.code_mode` |
+| `34` | 删除 `temperature`、`top_p` 和 `top_k` |
 | `35` | 在 `default`、`[taps]` 键、插件 `roles` 和 MCP `auto_bind` 中，把已停用的社区 tap 标签改写为当前智能体（例如 `content:editor` 改为 `writer`），涉及 `config.toml` 及其旁边的其他 `.toml` 文件；其他标签（包括 `acme:reviewer` 之类私有 tap 的变体）保持原样。每改写一个标签打印一行。它还删除与旧模板出厂内容一致的本地 `assistant` 角色（改过的会保留，并提示它遮蔽了 tap 智能体），并从模板添加 `registry.tap` 和 `registry.ref` |
+| `36` | 删除自带的 `[[agents]]` 条目和内置 `agent` 服务器；自定义的 `[[agents]]` 条目会使升级停止 |
+| `37` | 添加 `compression.plan` |
+| `38` | 添加 `mcp.async_yield_seconds` 和 `mcp.async_max_wait_seconds` |
+| `40` | 添加 `skills.activation_advice` |
+| `41` | 删除 `[jobs]` |
 
-版本 `22` 保留旧的模型、召回、技能、能力和压缩值及注释。旧的 authorizer、condense、distill、plan、gate 和 evolution
-开关合并为一个 `supervisor` 标志：任一为 true 即启用符合条件的监督器决策和演化评分。缺失的必需标志来自模板；
-格式错误的值以及新旧表冲突会在任何写入之前中止升级。单文件、目录覆盖或智能体清单边界上未迁移的旧表会被拒绝。
-`decision.model` 为空或缺失会关闭路由；五个布尔值仍全部必填，未知的 decision 键会被拒绝。
+其他版本目前不做任何改动。它们大多曾用来编辑 `[supervisor]` 或 `[decision]`，而版本 32 删除了这两个表。
 
 版本 `4` 保留现有阈值；否则取旧压力级别阈值中最低者，没有旧阈值时取模板值。
 

@@ -8,11 +8,11 @@ Um eine installierte Rolle zu starten, rufe `tap` auf:
 {"action": "run", "prompt": "Audit src/auth/ for security bugs. Do not edit files. Return file:line evidence and concrete failure scenarios."}
 ```
 
-Die Laufzeit gleicht den Prompt mit dem besten installierten Agenten ab und startet ihn; die Antwort nennt die passende `role` und den `title`. Passt
+Octomind gleicht den Prompt mit dem besten installierten Agenten ab und startet ihn; die Antwort nennt die passende `role` und den `title`. Passt
 kein Agent, startet `run` nichts und liefert einen Fehler mit den nächstliegenden. Gibt der Nutzer oder deine Anweisung eine Rolle vor, übergib
 genau diesen Namen direkt in `role`. Er muss nicht in den Vorschlägen stehen; Tap startet die gewünschte Rolle oder sagt, warum nicht.
 
-`run` startet im Hintergrund und liefert seine ID. Beim Abschluss bekommt die Inbox ein Tap-Lauf-Ergebnis mit ID und Rolle. Mit diesen Argumenten
+`run` startet im Hintergrund und liefert seine ID. Ist er fertig, kommt sein Ergebnis als neue Nachricht mit ID und Rolle in deiner Sitzung an. Mit diesen Argumenten
 siehst du ihn an, schreibst ihm, setzt ihn fort oder stoppst ihn:
 
 ```json
@@ -43,9 +43,9 @@ anderen Agenten erreicht. Füge `"readonly": true` hinzu, um eine schreibgeschü
 `list` listet Läufe der aktuellen Sitzung, nicht den Katalog installierter Rollen. Ohne `session` bei einer Folgenachricht startet ein neuer Agent. Das
 Fortsetzen eines noch laufenden Taps liefert einen Fehler „busy“.
 
-Der Abgleich braucht initialisierte Embeddings. Ein vager Prompt passt vielleicht zu keinem Agenten. Die getrennte Aktion `capability` von `tap`
-versucht die automatische Aktivierung von Fähigkeiten und kann eine leere Aktivierungsliste liefern; sie teilt nicht den ausdrücklichen
-Embedding-Fehlervertrag des Abgleichs:
+Für den Abgleich muss das lokale Embedding-Modell bereit sein, und `run` liefert einen Fehler, wenn es scheitert. Ein vager Prompt
+passt vielleicht zu keinem Agenten. Die Aktion `capability` ist etwas anderes: sie aktiviert die Tools, die dein Prompt braucht, und
+startet nie einen Agenten. Passt nichts, liefert sie eine leere Liste statt eines Fehlers:
 
 ```json
 {"action": "capability", "prompt": "I need to search the project's source code."}

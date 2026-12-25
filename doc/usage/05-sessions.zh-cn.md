@@ -31,12 +31,10 @@ octomind run -m anthropic:claude-sonnet-4-6
 
 `octomind run <name> --readonly`（以及 `octomind acp <name> --readonly`）启动的会话中，只提供并可运行 MCP
 `readOnlyHint` 注解为 true 的工具。没有提示的工具视为可修改，shell 执行器声明 `readOnlyHint: false`，所以会话没有 shell。
-它不能委派，`/run` 和 `/workflow` 会被拒绝。你配置的脚本仍然运行：护栏钩子、验证器、管道和插件。
+它不能委派，`/run` 和 `/workflow` 会被拒绝。你配置的脚本仍然运行：护栏钩子、验证器、管道、技能的 `validate` 脚本和插件。
 该模式限制的是模型能调用的工具，不限制这些脚本。代码模式下，目录中只有只读工具。
 
 该模式在会话整个生命周期内固定，恢复时无论带不带参数都会还原。恢复一个可写会话时传 `--readonly`，它此后即为只读。
-
-这限制了模型能调用的工具；你自己配置的脚本（技能的 `validate` 脚本、护栏脚本、钩子）仍会运行。
 
 ## 恢复会话
 
@@ -122,8 +120,8 @@ webhook 集成见[守护进程与钩子](../integration/03-daemon-and-hooks.zh-c
 
 ## 会话命令
 
-可识别的斜杠命令分派给会话处理器。其中如 `/done`、`/run` 和 `/prompt` 可能调用模型。
-未知命令按普通用户输入处理。详细参数见[会话命令参考](../reference/02-session-commands.zh-cn.md)。
+Octomind 运行它认识的斜杠命令。其中如 `/done`、`/run` 和 `/prompt` 可能调用模型。
+在 CLI 中，未知命令会作为普通输入发给模型。各命令的参数见[会话命令参考](../reference/02-session-commands.zh-cn.md)。
 
 | 类别 | 命令与具体示例 |
 |---------|--------------------------------|
@@ -151,8 +149,8 @@ webhook 集成见[守护进程与钩子](../integration/03-daemon-and-hooks.zh-c
 /status jobs
 ```
 
-`/run`、`/prompt`、`/skill` 和 `/schedule` 不带参数时列出各自可用条目。`/plan` 查看计划；
-计划更新由插件负责。`/share` 上传日志供查看。`/analyze` 启动一个本机桥接供浏览器查看器使用，不经分享端点上传日志。
+`/run`、`/prompt`、`/skill` 和 `/schedule` 不带参数时列出各自可用条目。`/plan` 显示计划；
+只有插件能修改它。`/share` 上传日志，让你通过链接查看。`/analyze` 从本机 localhost 把日志提供给浏览器查看器，所以什么都不会上传。
 
 `/workflow` 列出 tap 工作流；`/workflow <name> <input>` 运行一个——它调用外部命令
 `octomind workflow <name> --format jsonl`，把输入放到 stdin，返回最后一步的输出。文件格式和 CLI 示例见[工作流](09-workflows.zh-cn.md)。
@@ -337,7 +335,7 @@ rubber-stamp 不是行为检查：它表示大改动在连总结都来不及读�
 有几个命令可以更改运行时设置而不动全局配置：
 
 - `/model <provider:model>` 切换当前模型并**保存到会话文件**，恢复时会还原。它不改全局配置。
-- `/effort <level>` 设置会话的推理强度（`low`、`medium`、`high`、`xhigh`、`max`），也保存到会话文件。
+- `/effort <level>` 设置会话的推理强度（`none`、`low`、`medium`、`high`、`xhigh`、`max`），也保存到会话文件。
   它对应 `reasoning_effort` 配置字段，非思考模型会忽略它。见[配置](03-configuration.zh-cn.md)。
 - `/loglevel <none|info|debug>` 只为运行中的会话更改日志详细度。它**从不**保存到会话文件或全局配置。
 

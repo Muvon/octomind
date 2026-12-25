@@ -4,8 +4,8 @@ Use `.agents/guardrails.toml` para criar guardrails de agentes de IA: transforma
 ferramenta e rodar scripts de feedback. Este guia é para autores de projetos que configuram essas regras, incluindo
 quais chamadas correspondentes negar, e conferem os limites de execução delas.
 
-Para verificações semânticas contra o pedido do usuário, o plugin Besydr oferece uma checagem opcional de admissão de ferramentas (desativada por
-padrão). Ela roda antes de as ferramentas executarem; veja [Supervisor](14-supervisor.pt-br.md) e
+Para verificações semânticas contra o pedido do usuário, o plugin Besydr tem uma checagem de admissão de ferramentas (ativada
+por padrão). Ela roda antes de as ferramentas executarem; veja [Plugin Besydr](14-supervisor.pt-br.md) e
 [as mecânicas do Besydr](https://besydr.com/docs/mechanics).
 
 ## Primeiros passos
@@ -102,7 +102,7 @@ capability(arg_name=regex)       # regex matched against a specific arg
 > - Em alvos de `match` / `when` e no payload de hook (campo `capability` / env `OCTOMIND_CAPABILITY`), significa um
 > **nome de capacidade** — a capacidade de tap resolvida que é dona da ferramenta (por exemplo, `shell`, `filesystem-read`).
 > - Em `[[guard]] has`, significa um **nome de servidor MCP** — o nome de uma entrada `[[mcp.servers]]` configurada e ativa no
-> papel (por exemplo, `core`, `runtime`, `agent`, `filesystem`). Esses *não* são nomes de capacidade, então `has = "filesystem-read"`
+> papel (por exemplo, `core`, `runtime`, `orchestration`, `filesystem`). Esses *não* são nomes de capacidade, então `has = "filesystem-read"`
 > só funciona se isso também for um nome de servidor configurado.
 
 ### Como uma chamada de ferramenta resolve para uma capacidade
@@ -291,7 +291,7 @@ message = "rm -rf blocked."              # required: shown to the model
   - toda entrada de `has` é o nome de um **servidor** MCP na configuração mesclada do papel, E
   - todo item de `when` é satisfeito contra o log de chamadas da sessão.
 - **`has` usa nomes de servidores MCP, não de capacidades.** É comparado com o conjunto de entradas `[[mcp.servers]]`
-  configuradas e ativas no papel atual (por exemplo, `core`, `runtime`, `agent`, `filesystem`) — *não* contra o vocabulário de capacidades
+  configuradas e ativas no papel atual (por exemplo, `core`, `runtime`, `orchestration`, `filesystem`) — *não* contra o vocabulário de capacidades
   usado por `match`/`when`. A verificação lê os nomes de servidor da configuração mesclada; não verifica uma conexão ativa nem
   inclui todo servidor registrado dinamicamente.
 - Quando a regra dispara, a chamada é **bloqueada** antes de o executor rodar. O modelo recebe um erro sintético de ferramenta:
@@ -545,8 +545,9 @@ Essas condições acompanham chamadas tentadas, não desfechos. Uma condição `
 teste que falhou ou por uma chamada permitida anterior no mesmo lote. Use verificações reais em scripts ou os resultados das ferramentas para
 estabelecer sucesso.
 
-A ação `capability` do `tap` em chamada única na sessão principal tem um caminho inline especial que ignora as verificações comuns de lote,
-o registro no log de chamadas e os hooks de resultado. Guardrails não são um sandbox completo de processos ou de arquivos.
+A ação `capability` do `tap` em chamada única na sessão principal roda inline. As regras `[[guard]]` valem para ela e ela
+entra no log de chamadas, mas os scripts `[[hook]]` não rodam para ela. Guardrails não são um sandbox completo de processos
+ou de arquivos.
 
 ---
 
@@ -603,7 +604,7 @@ Tipos de origem no inbox (o campo `source_kind` na saída JSONL/WebSocket) emiti
 | `guardrail_validator` | um script `[[validator]]` saiu com código diferente de zero (com stdout aparado não vazio) |
 
 Esses dois valores permitem distinguir injeções de guardrail das outras origens do inbox que compartilham a mesma fila —
-`skill_validator`, `schedule`, `webhook`, `background_agent`, `tap_run`, `skill` e `inject`. Faça grep no stream JSONL/WebSocket
+`skill_validator`, `schedule`, `monitor`, `background_job`, `webhook`, `tap_run`, `skill` e `inject`. Faça grep no stream JSONL/WebSocket
 por `source_kind` para filtrar só a saída de guardrails. Veja [Servidor
 WebSocket](../integration/01-websocket-server.pt-br.md) para o schema completo de saída estruturada.
 
@@ -666,7 +667,7 @@ iniciar não injeta feedback de correção. Confira as permissões de execução
 timeout; a limpeza de processos descendentes não é garantida.
 
 **Regras geradas sobrescrevem este arquivo?** Não. Um plugin pode registrar regras numa sessão, e o Octomind as acrescenta
-depois das escritas. O plugin Besydr faz isso com as regras que gera, que vêm desativadas por padrão; gerencie-as
+depois das escritas. O plugin Besydr faz isso com as regras que gera, que vêm ativadas por padrão; gerencie-as
 com o comando `/learning evolution` dele. Veja [Aprendizado](13-learning.pt-br.md).
 
 ## Referência do código

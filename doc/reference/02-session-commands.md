@@ -35,7 +35,7 @@ Use a leading space to send a literal `!` as chat. Multiline text, Markdown imag
 | `/exit` (`/quit`) | Exit the session |
 | `/clear` | Clear the terminal screen |
 | `/list [PAGE]` | List saved sessions |
-| `/new [TITLE]` | Start a fresh session with unified naming (optional title) |
+| `/new [TITLE]` | Start a fresh session with a generated name (optional title) |
 | `/rename [TITLE]` | Set or clear the current session title |
 | `/info` | Show session statistics (tokens, cost, cache, compression) |
 | `/status [agents [ID]\|monitors\|jobs]` | Show current process activity for this session |
@@ -67,9 +67,9 @@ this table; see [Commands from plugins](#commands-from-plugins).
 
 ## Transport support
 
-Every command in the summary reaches the shared dispatcher through CLI input, ACP prompts or
-`_octomind/command`, and WebSocket `type: "command"` messages. The table below lists exceptions to identical behavior;
-all remaining commands execute their shared handler on the server and return its typed output. The CLI renders that
+You can send every command in the summary from the CLI, as an ACP prompt or through `_octomind/command`, and in a
+WebSocket `type: "command"` message. The table below lists the commands that behave differently between them;
+all others run the same way on the server and return the same typed output. The CLI renders that
 output as terminal text. ACP prompts send it as JSON text in an agent message; ACP extensions return `success`,
 `output`, and `error`. WebSocket returns `status.data` with `command_type`. A handled output may itself contain an error
 or `success: false`; inspect it, not just the transport envelope.
@@ -84,10 +84,9 @@ or `success: false`; inspect it, not just the transport envelope.
 | `/done [INSTRUCTIONS]` | Compress, then process instructions if supplied. | Prompt path continues instructions; extension only compresses and returns no output. | Compress status, then process joined args as a message. |
 | `/analyze` | Prints loopback bridge URL. | URL points to agent host loopback. | URL points to server host loopback. |
 
-ACP discovery advertises exactly the commands the dispatcher routes (`build_available_commands()` is
-checked against `COMMANDS` in `acp/agent_tests.rs`), so a client can trust the advertised list — including
+ACP clients are told about every command in the summary (not the `/?` and `/quit` aliases), including
 `/reply`, `/new`, `/rename`, `/status`, `/share`, `/analyze` and `/workflow`. The commands of connected plugins are
-advertised too, once the plugin has answered its handshake.
+listed too, once the plugin has answered its handshake.
 
 For an existing session whose ID is `demo`, these are complete command envelopes:
 
@@ -138,7 +137,7 @@ On success the session is saved; on failure the previous role and complete resol
 ### `/effort [LEVEL]`
 
 Show or change the reasoning effort level. Without argument, displays the current level. With argument, sets the effort
-to one of: `low`, `medium`, `high`, `xhigh`, `max`. The change is **saved to the session file** (not global config) and
+to one of: `none`, `low`, `medium`, `high`, `xhigh`, `max`. The change is **saved to the session file** (not global config) and
 is ignored by non-thinking models.
 
 ```text
@@ -220,8 +219,7 @@ Clear the terminal screen.
 
 ### `/status [agents [ID]|monitors|jobs]`
 
-The single process-activity surface for the current session. The old `/agents` and `/monitor` commands have been
-removed.
+Shows what is running for the current session. It replaces the removed `/agents` and `/monitor` commands.
 
 | Usage | Description |
 |-------|-------------|
@@ -231,12 +229,12 @@ removed.
 | `/status monitors` | Full configuration and elapsed time for active command monitors |
 | `/status jobs` | Full live status and bounded output for active MCP resource-backed jobs |
 
-Tap runs carry live or persisted usage accounting. `jobs` is generic across MCP servers: a
+Tap runs keep their usage counts, live or saved. `jobs` works with any MCP server: a
 tool must return a standard `ResourceLink` from a server that advertises the standard `resources.subscribe`
 capability, because only such a server can signal that a job ended. Links from other servers are plain references and
-are not tracked. Octomind retains the originating server and treats the URI as opaque. The full jobs view performs one
-bounded `resources/read` call per active resource. Completion remains event-driven via `resources/updated` and is
-injected automatically.
+are not tracked. Octomind remembers which server sent the link and does not interpret the URI. The full jobs view makes
+one bounded `resources/read` call per active resource. When a job ends, the server sends `resources/updated` and
+Octomind adds the result to the conversation.
 
 All status state is process-local and session-scoped. A resumed process cannot reattach to work owned by the prior
 process.
@@ -312,7 +310,7 @@ rather than failing.
 
 Start the Octomind browser-confirmed sign-in flow. In ACP-style clients it returns the verification URL and code
 immediately while polling in the background; an already signed-in process reports the account without starting another
-flow. Completion updates the stored OctoHub credential used by `octohub:auto`.
+flow. When you finish signing in, the saved Octomind hub key used by `octohub:auto` is updated.
 
 ```text
 /login
@@ -423,7 +421,7 @@ Force-compress the conversation context **bypassing all automatic threshold, coo
 connected plugins that the session starts over. Use it to manually reclaim context after finishing a unit of work.
 
 - The forced compression preserves no injected skills, including env-loaded ones.
-- Before folding anything away, octomind sends connected plugins a notice; after a successful fold it starts the plugin's session over. Octomind itself extracts no lessons any more; see [Learning](../usage/13-learning.md).
+- Before it compresses, Octomind sends connected plugins a notice; after a successful compression it starts the plugin's session over. Octomind itself extracts no lessons any more; see [Learning](../usage/13-learning.md).
 - It does **not** touch the active plan or auto-commit.
 
 ```text
@@ -531,7 +529,7 @@ no template variable substitution.
 
 ### `/plan [ACTION]`
 
-Display the runtime-owned structured task plan.
+Show the current task plan.
 
 | Usage | Description |
 |-------|-------------|
@@ -576,8 +574,8 @@ This example requires `code-review` to appear in your skill list.
 
 ### `/schedule [SUBCOMMAND] [ARGS]`
 
-Direct control over the built-in `schedule` MCP tool — schedule a message to be injected as a user message at a future
-time or on the next idle. Same operations as the MCP tool, but driven from chat input. See [Scheduled
+Use the built-in `schedule` MCP tool yourself: queue a message that arrives as a user message at a future time
+or when the session is next idle. It does the same things the tool does for the model. See [Scheduled
 Tasks](../use-cases/07-scheduled-tasks.md) for the broader use case.
 
 | Usage | Description |

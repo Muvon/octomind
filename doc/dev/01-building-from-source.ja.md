@@ -229,7 +229,7 @@ OCTOMIND_DATA_DIR="$PWD/target/octomind-dev-data" ./target/debug/octomind config
 - **macOS**：Seatbeltサンドボックス対応
 - **Windows**：既定のデータディレクトリは`%LOCALAPPDATA%/octomind`
 
-これらのサンドボックスの仕組みは、サンドボックスを有効にしたときに選ばれます。例：
+`--sandbox`はLinuxまたはmacOSのサンドボックスを有効にします。例：
 
 ```bash
 ./target/debug/octomind run --sandbox

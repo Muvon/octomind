@@ -62,7 +62,7 @@ Octomind 以 Apache 2.0 许可证开源。默认安装还会下载 [Besydr](#bes
 
 ## 工作原理
 
-一张图画出完整的一个回合：模型看到请求之前组装了什么、工具循环、回合在什么条件下可以结束，以及什么会带到下一个会话。左边的 Octomind 运行这个循环。右边的 [Besydr](https://besydr.com) 会在其中五个节点被调用。
+这张图跟踪一个回合，从你的消息到回答：模型能看到什么、它怎样运行工具、回合什么时候可以结束，以及下一个会话记住什么。左边的 Octomind 运行这个循环。右边的 [Besydr](https://besydr.com) 会在其中五个节点被调用。
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/how-it-works-dark.svg">
@@ -70,8 +70,8 @@ Octomind 以 Apache 2.0 许可证开源。默认安装还会下载 [Besydr](#bes
 </picture>
 
 - **模型看到的内容**按每条用户消息组装一次，而不是每轮工具调用都组装：`AGENTS.md`、规则匹配当前提示词的技能（标准 `SKILL.md` 文件夹），以及这些技能需要的工具包（按需启动各自的 MCP 服务器）。Besydr 再加入少量匹配的过往经验和你的常设规则。[技能](doc/usage/15-skills.zh-cn.md) · [学习](doc/usage/13-learning.zh-cn.md)
-- **压缩**把较早的回合折叠成摘要，摘要引用按内容寻址的块；原始消息保存在每个会话的归档中，`recall` 工具可以把任意一块原样取回，作为普通的工具结果，因此历史从不被改写，提示词缓存得以保留。[压缩](doc/usage/08-compression.zh-cn.md)
-- **Guard、hook、validator** 是确定性的，写在 `.agents/guardrails.toml` 和脚本里；它们在任何模型判断之前运行。[护栏](doc/usage/18-guardrails.zh-cn.md)
+- **压缩**在对话变长时用摘要替换较早的回合。原始消息保留在会话的归档中，摘要会说明每一部分来自归档里的哪个块。智能体可以用 `recall` 工具把任意一块原样取回。它作为普通的工具结果到达，所以它之前的消息不变，提示词缓存依然有效。[压缩](doc/usage/08-compression.zh-cn.md)
+- **Guard、hook、validator** 是 `.agents/guardrails.toml` 中的规则以及规则调用的脚本。它们是否生效不由任何模型决定，并且在 Besydr 的检查之前运行。[护栏](doc/usage/18-guardrails.zh-cn.md)
 - **重复的工具调用轮次**：当完全相同的轮次连续出现 `max_identical_rounds` 次（默认 10）后，回合会结束并给出提示。这是 Octomind 自己做的，有没有 Besydr 都一样。
 
 ### Besydr
@@ -92,15 +92,15 @@ Octomind 以插件方式运行 Besydr。在循环的固定节点上，Octomind �
 
 ## 为什么选择 Octomind？
 
-为你离开之后仍在继续的工作而做：
+Octomind 是为长任务和无人盯着的运行打造的：
 
-- **策略即代码，而不是批准弹窗。** 确定性的[护栏](doc/usage/18-guardrails.zh-cn.md)（调用前的 guard、拿到结果后的 hook、回合结束后的 validator）写在 TOML 和脚本里，因此在 CI、守护进程和定时任务中同样生效。
+- **用文件里的规则代替批准提示。** [护栏](doc/usage/18-guardrails.zh-cn.md)是 TOML 规则和脚本：guard 在工具调用前运行，hook 在拿到结果后运行，validator 在回合结束后运行。不需要任何人点击，因此在 CI、守护进程和定时任务中同样生效。
 - **公开的基准测试。** 任务、每轮记录和复现指南都可以从[基准测试](#基准测试)一节找到。
 - **现成的智能体。** `octomind run developer` 从 [tap](doc/integration/04-tap-system.zh-cn.md) 拉取打包好的智能体（提示词、模型、MCP 服务器、工具权限）。一个智能体就是一个文件 `agents/<name>/default.toml`，它的专长是技能，在你的请求匹配时加载；私有 tap 可以添加 `acme:reviewer` 这样的变体。用一个仓库就能发布你自己的。
-- **长会话保持清晰。** 自适应[压缩](doc/usage/08-compression.zh-cn.md)让长任务持续推进，而不会忘掉任务本身或你最近的几条消息。
+- **长会话。** [压缩](doc/usage/08-compression.zh-cn.md)缩短长对话中较早的部分，保留任务本身和你最近的几条消息。
 - **边工作边了解项目。** 通过 [Besydr](https://besydr.com)，你提出的纠正和规则会变成经验，引用你的原话，限定在对应的项目和角色内，并在以后的会话中再次出现。[学习](doc/usage/13-learning.zh-cn.md)
-- **任意模型，任意预算。** 使用 Octomind Cloud 或你自己的密钥（OpenRouter、Anthropic、OpenAI、DeepSeek、Ollama 等），按角色选择模型，并限制每个请求和每个会话的花费。超出预算时，终端会话会询问 y/N；非交互运行以退出码 75 停止。
-- **一份配置。** 模型、工具、角色、护栏、预算：全部是 TOML，无需编写框架代码。
+- **任意模型，任意预算。** 使用 Octomind hub 或你自己的密钥（OpenRouter、Anthropic、OpenAI、DeepSeek、Ollama 等），按角色选择模型，并限制每个请求和每个会话的花费。达到会话上限时，终端会话会询问 y/N；达到请求上限时，它停止该请求。非交互运行在任一上限处都以退出码 75 停止。
+- **纯 TOML 配置。** 模型、工具、角色、护栏和预算都在 TOML 文件中设置，不需要写代码。
 
 ```bash
 # 交互模式
@@ -185,7 +185,7 @@ octobench 的 GOLD 测试集包含 13 个单次任务和两段 15 轮、超出�
 
 ### 四个智能体跑 25 个任务
 
-2026 年 7 月 30 日的运行：**从已合并的 pull request 中采集的 25 个任务**，涵盖 Python、PHP、Rust、C++ 和 JavaScript，四个智能体，各自使用出厂调用方式。
+2026 年 7 月 30 日的运行：**从已合并的 pull request 中采集的 25 个任务**，涵盖 Python、PHP、Rust、C++ 和 JavaScript，四个智能体。Claude Code、Codex 和 opencode 运行时未做调优。Octomind 使用了针对 glm-5.2 调整过的设置，所用版本还多了一项检查：智能体过早停下时，会让它回去继续做。
 
 | | 解决数 | 评审总分 / 2500 | 成本 | 实际耗时 |
 |---|---|---|---|---|
@@ -194,13 +194,13 @@ octobench 的 GOLD 测试集包含 13 个单次任务和两段 15 轮、超出�
 | codex + gpt-5.6-sol | 21/25 | 2127 | $14.86 | 1.0h |
 | opencode + glm-5.2 | 19/25 | 2093 | $129.54 | 3.3h |
 
-- **框架很重要。** opencode 使用了相同的模型和端点；octomind 解决 24 个对 19 个，成本约为一半。四个智能体都以出厂方式调用、未做调优，因此测量的是整个框架，而不是单个功能。
-- **在最不利的计价下仍然领先。** glm-5.2 运行时没有提示词缓存，而 Opus 约 97% 的上下文重读按缓存价计费，octomind 在解决数、成本和实际耗时上依然领先。
+- **框架很重要。** opencode 使用了相同的模型和端点；octomind 解决 24 个对 19 个，成本约为一半。这里比较的是整个框架（包括 octomind 调整过的设置），而不是单个功能。
+- **glm-5.2 没有提示词缓存。** 它按全额输入价格付费，而 Opus 约 97% 的上下文重读按缓存价计费。octomind 在解决数、成本和实际耗时上仍然胜过 claude code。codex 更便宜也更快，但解决的任务更少。
 - **可复现。** 逐用例表格、产物和复现指南：[BENCHMARK.md](https://github.com/Muvon/octobench/blob/8aa39684ff6103782aacb1bd79ea98e96e50d6cf/BENCHMARK.md)。背景：[博客文章](https://octomind.run/blog/coding-agent-benchmark-real-prs)。
 
 ## 护栏：策略即代码
 
-在你的仓库里放一个 `.agents/guardrails.toml`。Octomind 会确定性地执行它，没有代码需要编译，也没有插件需要安装。
+在你的仓库里放一个 `.agents/guardrails.toml`，Octomind 就把它的规则应用到你在那里启动的每个会话。没有代码需要编译，也没有插件需要安装。
 
 ```toml
 # 调用前拒绝：在一类调用执行之前拦下
@@ -217,9 +217,9 @@ message = "Review changes before pushing."
 
 | 层 | 何时运行 | 做什么 |
 |---|---|---|
-| **Guards** | 工具调用之前 | 按能力、参数正则和会话历史拒绝。命中时返回拒绝结果，而不是执行调用。 |
-| **Hooks** | 工具返回结果之后 | 非零退出码会把 stdout 注入智能体的收件箱：lint 和格式化失败自动变成修正，无需重启回合。 |
-| **Validators** | 回合结束之后 | 脚本输出由智能体在下一回合读取。在自主循环中，它取代“批准这个改动吗？”的提示。 |
+| **Guards** | 工具调用之前 | 按能力（工具的种类，例如 `shell`）、参数（正则）和会话中已经运行过的内容拦截调用。智能体收到你的消息，而不是结果。 |
+| **Hooks** | 工具返回结果之后 | 运行你的脚本。如果它以非零状态退出，智能体会把它的 stdout 当作消息收到，并能在同一回合修复 lint 或格式错误。 |
+| **Validators** | 回合结束之后 | 在智能体完成时运行你的脚本。如果它以非零状态退出，智能体收到它的 stdout 并开始新的回合，因此不需要有人手动批准改动。 |
 
 如果你熟悉 Claude Code 的 hook：guard 是用 TOML 声明的 `PreToolUse` 拒绝，hook 是 `PostToolUse`，validator 是 `Stop`。常见情况不需要写脚本。
 
@@ -227,7 +227,7 @@ Hook 和 validator 的脚本示例：[护栏指南](doc/usage/18-guardrails.zh-c
 
 ## 一个框架，五种接入方式
 
-同一个框架，在工作流需要的任何地方提供。
+你的角色、工具和护栏在这五种方式中表现一致。
 
 | 接入方式 | 用途 | 文档 |
 |---|---|---|
@@ -250,9 +250,9 @@ Hook 和 validator 的脚本示例：[护栏指南](doc/usage/18-guardrails.zh-c
 | **Agent Skills** | 标准 `SKILL.md` 技能，依次来自会话的 tap 命名空间、项目的 `.agents/skills/` 和 `~/.agents/skills/`。按需激活，因此上下文保持精简 | [技能](doc/usage/15-skills.zh-cn.md) |
 | **项目本地工具** | `.agents/tools/` 中的可执行脚本自动注册为工具 | [本地工具](doc/usage/17-local-tools.zh-cn.md) |
 | **插件与 `AGENTS.md`** | 来自 tap、`.agents/plugins/` 或 `~/.config/agents/plugins/` 的 Agent Plugins（`plugin.json` + 技能 + `mcp.json`）；项目的 `AGENTS.md` 在会话开始时加载 | [配置](doc/usage/03-configuration.zh-cn.md) |
-| **Besydr** | Octomind 的核心：一个独立的闭源程序，目前随 Octomind 免费，负责规划、检查是否完成、压缩工具输出，并按项目和角色保存经验；Octomind 以插件方式运行它，`enabled = false` 可将其关闭 | [besydr.com](https://besydr.com)、[Octomind 如何运行它](doc/usage/14-supervisor.zh-cn.md)、[学习](doc/usage/13-learning.zh-cn.md) |
-| **沙箱** | `--sandbox` 通过 Landlock（Linux）或 Seatbelt（macOS）把写入限制在工作目录内，所有 shell、MCP 服务器和子智能体都继承该限制 | [配置参考](doc/reference/03-config-reference.zh-cn.md) |
-| **Token 效率** | 计入缓存的成本核算和自适应压缩 | [Token 效率](doc/usage/16-token-efficiency.zh-cn.md) |
+| **Besydr** | 规划工作、检查是否完成、缩短过长的工具输出，并按项目和角色保存经验。它是一个独立的闭源程序，目前随 Octomind 免费，Octomind 以插件方式运行它；`enabled = false` 可将其关闭 | [besydr.com](https://besydr.com)、[Octomind 如何运行它](doc/usage/14-supervisor.zh-cn.md)、[学习](doc/usage/13-learning.zh-cn.md) |
+| **沙箱** | `--sandbox` 阻止向工作目录之外写入，少数路径除外，例如 `~/.local/share` 和临时文件夹。它使用 Landlock（Linux）或 Seatbelt（macOS），所有 shell、MCP 服务器和子智能体都继承它 | [配置参考](doc/reference/03-config-reference.zh-cn.md) |
+| **Token 效率** | 按提示词缓存价格核算成本，并且只在预计省下的多于花掉的时候运行压缩 | [Token 效率](doc/usage/16-token-efficiency.zh-cn.md) |
 
 ### 智能体
 
@@ -312,7 +312,7 @@ Shell 补全：`octomind completion <bash|zsh|fish|elvish|powershell>`。
 
 随时运行 `octomind configure` 可在 hub 和你自己的提供商之间切换。它只改两个模型名称（主模型、压缩模型），保留配置的其余部分和注释。
 
-**Octomind Cloud**：在 `octomind configure` 中选择 hub，或运行 `octomind login`（设备码登录，类似 `gh auth login`）。两种方式都会在本地保存一个网关密钥。默认配置已经使用 `octohub:auto`。[了解更多](https://octomind.run/cloud)。
+**Octomind hub**：在 `octomind configure` 中选择 hub，或运行 `octomind login`（你在浏览器中确认一个验证码，类似 `gh auth login`）。两种方式都会把 hub 密钥保存在你的机器上。默认配置已经使用 `octohub:auto`。[了解更多](https://octomind.run/hub)。
 
 **自带密钥**：在 `octomind configure` 中选择你的提供商。若要手动设置，请设置该提供商的环境变量（`OPENROUTER_API_KEY`、`OPENAI_API_KEY`、`ANTHROPIC_API_KEY`、`DEEPSEEK_API_KEY` 等），并让模型配置表指向它。压缩配置默认也是 `octohub:auto`，所以两处都要改：
 
@@ -386,7 +386,7 @@ export OCTOMIND_TELEMETRY=0    # 对此 shell 中后续的命令生效
 
 ## 参与贡献
 
-最有影响力的贡献不是代码，**而是智能体和技能。** 一位心脏科医生发布 `doctor-medication-info` 技能。一位税务律师发布 `lawyer-us-law`。一位安全研究员发布 `security-code-review`。只需一个 `SKILL.md` 文件，所有遇到同类问题的人就能得到一个懂这个领域的智能体。
+最有帮助的是**智能体和技能**。一位心脏科医生可以发布 `doctor-medication-info` 技能，一位税务律师可以发布 `lawyer-us-law`，一位安全研究员可以发布 `security-code-review`。只需一个 `SKILL.md` 文件，所有遇到同类问题的人就能得到一个懂这个领域的智能体。
 
 - [如何编写 tap 智能体](https://github.com/muvon/octomind-tap)
 - [待解决的 issue](https://github.com/muvon/octomind/issues)

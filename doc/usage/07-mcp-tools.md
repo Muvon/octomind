@@ -26,13 +26,13 @@ server for project scripts:
 
 | Server | Type | Description |
 |--------|------|-------------|
-| `core` | builtin | Session-memory retrieval (`recall` when attention or governance is enabled, `context` in authorized tap children) and `code` (scripts that call external tools; see [below](#calling-external-tools-from-scripts-code-tool)) |
+| `core` | builtin | Session-memory retrieval (`recall` when attention or governance is enabled, `context` in agents started by `tap`) and `code` (scripts that call external tools; see [below](#calling-external-tools-from-scripts-code-tool)) |
 | `orchestration` | builtin | Delegation (`tap`), scheduled messages/tool calls (`schedule`), and event streams (`monitor`) |
-| `runtime` | builtin | Harness reconfiguration: register MCP servers, load skills, capability |
+| `runtime` | builtin | Change the running session: add MCP servers (`mcp`), load skills (`skill`), enable capabilities (`capability`) |
 | `local` | builtin | Project-local shebang-script tools auto-discovered from `<workdir>/.agents/tools/`. See [Local Tools](17-local-tools.md). |
 
-Filesystem tools come from external servers such as `octofs`; they are not implemented by Octomind. Use your installed
-capability manifests or an explicit server configuration to enable them.
+Filesystem tools come from external servers such as `octofs`; Octomind does not implement them. To enable them, use an
+installed capability (a named bundle of MCP servers from a tap) or configure the server yourself.
 
 Planning is done by a plugin (Besydr, when it is installed and enabled) rather than by an MCP tool. Octomind keeps the plan
 state the plugin writes and shows it with `/plan`. See [Besydr plugin](14-supervisor.md).
@@ -191,8 +191,9 @@ checklist:
 ### `recall` — Retrieve Archived Compression Blocks
 
 `recall` is advertised only when compression attention or its governance layer is enabled. It accepts `ids`, an array of
-one or two session handles such as `block17` (or legacy `b:<hex>` IDs) cited by compressed `<folded_state>` units, verifies them against the current session's
-sidecar registry, and returns their role labels and original text (with surrounding whitespace trimmed). Unknown IDs and
+one or two session handles such as `block17` (or legacy `b:<hex>` IDs) cited by compressed `<folded_state>` units,
+looks them up in the current session's archive, and returns their role labels and original text (with surrounding
+whitespace trimmed). Unknown IDs and
 sessions without an archive return errors; larger recalls require another call. Copy an actual ID from your summary into
 this payload:
 
@@ -206,14 +207,14 @@ The ID shown illustrates the format; it must be replaced with a block ID cited i
 
 ### `context` — Search the Conversation Behind a Delegation
 
-Same-workspace `tap run` agents can search earlier user decisions, assistant discussion, and selected evidence
-from their authorized ancestors. Pass `query` and optionally `scope` (`ancestors`, `parent`, or `root`) and `limit`
-(defaults to 5, with a maximum of 12). Results include a source label, ancestor depth, reference, and exact excerpt.
-Check the lexical and semantic coverage flags before treating an empty result as conclusive.
+An agent started by `tap run` in the same workspace can search what the agents above it saw: your earlier decisions,
+assistant discussion, and selected evidence. Pass `query` and optionally `scope` (`ancestors`, `parent`, or `root`)
+and `limit` (defaults to 5, with a maximum of 12). Results include a source label, ancestor depth, reference, and exact
+excerpt. Check the lexical and semantic coverage flags before treating an empty result as conclusive.
 
-Each ancestor is fixed at its dispatch boundary. Resuming an existing run keeps the same boundaries. Use `tap send` to
-send new instructions to a running agent. Use `recall` with a compression block ID to retrieve exact archived
-material from the current session.
+The search sees each ancestor's conversation only up to the moment it dispatched the run. Resuming a run keeps that
+cut-off. Use `tap send` to send new instructions to a running agent. Use `recall` with a compression block ID to
+retrieve exact archived material from the current session.
 
 If the parent cancels and removes a turn, ancestor search excludes it, including from existing grants.
 
@@ -250,8 +251,8 @@ An agent that declares the `orchestration` capability can also start copies of i
 | `run` | Match `prompt` to an agent and launch it in the background (or resume a run via `session`, which reuses the original role without matching). With `role`, start that agent without matching. Returns `{id, role, title, workdir, message}` immediately and injects the reply later. If no agent matches, it starts nothing and returns an error that lists the closest ones. See [Agent matching](#agent-matching). Resuming a run that is still executing a prior turn is rejected with a busy error; use `send` to queue a follow-up while it runs. |
 | `send` | Queue a user prompt for a running agent owned by this session. Returns immediately; the child processes prompts in order on subsequent turns, keeping its conversation and current work. Requires non-empty `session` and `prompt`. Finished runs must be resumed with `run`; workflows do not accept prompts. A full queue or a run closing its input returns an error. |
 | `list` | Show every run in this session: id, role, workdir, status (`running` / `done` / `failed` / `cancelled`), start time. |
-| `stop` | Cancel a running role by id. Sends a watch-channel signal; the run aborts at its next checkpoint. |
-| `capability` | Run the prompt through the same skill/capability auto-activation path used for user messages. |
+| `stop` | Cancel a running role by id. The run stops at its next checkpoint. |
+| `capability` | Turn on the capabilities (tool bundles) that match the prompt, as happens automatically for your own messages. |
 | `workflow` | Run an installed tap workflow (`name` + `input`) as a background run; the final step's output is injected later. Without `name`, list installed workflows. `stop` with the returned id cancels it. |
 
 ```jsonl
@@ -415,7 +416,7 @@ Manage MCP servers at runtime without editing config.
 |--------|-------------|
 | `list` | Show all servers with status and persistence info |
 | `add` | Register a new server (does not connect yet) |
-| `enable` | Connect and activate a registered server's tools. Accepts an optional `tools` array to apply a per-enable filter (overrides the registered filter; empty/omitted = all tools advertised by the server). |
+| `enable` | Connect and activate a registered server's tools. Accepts an optional `tools` array to apply a per-enable filter (overrides the registered filter; empty/omitted = all tools advertised by the server). On an already enabled server, the newly matched tools are added to the ones it exposes. |
 | `disable` | Deactivate server tools (config stays) |
 | `remove` | Unregister entirely |
 | `persist` | Save server config to config dir. If the server is enabled, auto-binds it to the current role; if disabled, clears `auto_bind` (file persists but won't auto-load). |
@@ -480,7 +481,7 @@ a session that can answer elicitation. Existing session tool permissions apply.
 **Skill resources:** Skills can include `scripts/`, `references/`, and `assets/` subdirectories. When activated, a
 resource catalog with absolute paths is provided for local and owner-namespace activation.
 
-> **Internal note:** `use_silent` handles owner-scoped preloads; `use_manual_silent` handles `/skill`. Neither is exposed in the tool schema.
+> **Note:** the `/skill` command and startup preloads load skills without a model tool call.
 
 To force-load an installed skill at session startup, use its exact name:
 

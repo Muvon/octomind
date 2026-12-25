@@ -62,7 +62,7 @@ Octomind est open source sous Apache 2.0. L’installation par défaut télécha
 
 ## Comment ça marche
 
-Un seul schéma, le tour complet : ce qui est assemblé avant que le modèle voie la demande, la boucle d’outils, les conditions pour qu’un tour se termine et ce qui passe à la session suivante. Octomind, à gauche, exécute la boucle. [Besydr](https://besydr.com), à droite, est sollicité à cinq endroits de celle-ci.
+Le schéma suit un tour, de votre message à la réponse : ce que le modèle voit, comment il exécute des outils, quand le tour peut se terminer et ce dont la session suivante se souvient. Octomind, à gauche, exécute la boucle. [Besydr](https://besydr.com), à droite, est sollicité à cinq endroits de celle-ci.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/how-it-works-dark.svg">
@@ -70,8 +70,8 @@ Un seul schéma, le tour complet : ce qui est assemblé avant que le modèle voi
 </picture>
 
 - **Ce que voit le modèle** est construit une fois par message de l’utilisateur, et non à chaque tour d’outils : `AGENTS.md`, les compétences dont les règles correspondent au prompt (dossiers `SKILL.md` standard) et les lots d’outils dont ces compétences ont besoin (ils démarrent leurs propres serveurs MCP à la demande). Besydr ajoute les quelques leçons passées qui correspondent et vos règles permanentes. [Compétences](doc/usage/15-skills.fr.md) · [Apprentissage](doc/usage/13-learning.fr.md)
-- **La compression** replie les anciens tours dans un résumé qui cite des blocs adressés par leur contenu ; les messages bruts restent dans une archive propre à la session, et l’outil `recall` restitue n’importe quel bloc mot pour mot comme un résultat d’outil normal. L’historique n’est donc jamais réécrit et le cache de prompt survit. [Compression](doc/usage/08-compression.fr.md)
-- **Les guards, hooks et validateurs** sont déterministes et résident dans `.agents/guardrails.toml` et des scripts ; ils s’exécutent avant tout avis d’un modèle. [Garde-fous](doc/usage/18-guardrails.fr.md)
+- **La compression** remplace les anciens tours par un résumé quand la conversation devient longue. Les messages d’origine restent dans l’archive de la session, et le résumé indique de quel bloc de l’archive vient chaque partie. L’agent peut récupérer n’importe quel bloc mot pour mot avec l’outil `recall`. Le bloc arrive comme un résultat d’outil normal, les messages précédents ne changent donc pas et le cache de prompt reste valide. [Compression](doc/usage/08-compression.fr.md)
+- **Les guards, hooks et validateurs** sont des règles de `.agents/guardrails.toml` et les scripts qu’elles appellent. Aucun modèle ne décide s’ils s’appliquent, et ils s’exécutent avant les contrôles de Besydr. [Garde-fous](doc/usage/18-guardrails.fr.md)
 - **Les tours d’outils répétés** mettent fin au tour avec un avis dès que `max_identical_rounds` (10 par défaut) tours identiques se sont enchaînés. Octomind le fait lui-même, avec ou sans Besydr.
 
 ### Besydr
@@ -92,15 +92,15 @@ Besydr crée et fait aussi avancer le plan qu’affiche `/plan`. Une nouvelle co
 
 ## Pourquoi Octomind ?
 
-Conçu pour le travail qui continue après votre départ :
+Octomind est conçu pour les longues tâches et les exécutions que personne ne surveille :
 
-- **Des règles en code, pas des fenêtres d’approbation.** Des [garde-fous](doc/usage/18-guardrails.fr.md) déterministes (guards avant l’appel, hooks après le résultat, validateurs après le tour) écrits en TOML et en scripts, qui fonctionnent donc en CI, dans des démons et lors d’exécutions planifiées.
+- **Des règles dans un fichier plutôt que des demandes d’approbation.** Les [garde-fous](doc/usage/18-guardrails.fr.md) sont des règles TOML et des scripts : les guards s’exécutent avant un appel d’outil, les hooks après son résultat, les validateurs après un tour. Personne n’a à cliquer sur quoi que ce soit, ils fonctionnent donc aussi en CI, dans des démons et lors d’exécutions planifiées.
 - **Des benchmarks publiés.** Les tâches, les relevés par tour et un guide de reproduction sont liés depuis les [benchmarks](#benchmarks).
 - **Des agents prêts à l’emploi.** `octomind run developer` récupère dans un [tap](doc/integration/04-tap-system.fr.md) un agent prêt à l’emploi (prompt, modèle, serveurs MCP, permissions d’outils). Un agent est un fichier, `agents/<name>/default.toml`, et ses spécialités sont des compétences chargées quand votre demande y correspond ; un tap privé peut ajouter des variantes comme `acme:reviewer`. Publiez le vôtre avec un seul dépôt.
-- **Des sessions qui gardent le fil.** La [compression](doc/usage/08-compression.fr.md) adaptative fait avancer les longues tâches sans oublier la tâche ni vos derniers messages.
+- **Des sessions longues.** La [compression](doc/usage/08-compression.fr.md) raccourcit la partie ancienne d’une longue conversation et garde la tâche et vos derniers messages.
 - **Apprend le projet pendant que vous travaillez.** Grâce à [Besydr](https://besydr.com), les corrections et les règles que vous énoncez deviennent des leçons, citées avec vos propres mots et limitées au projet et au rôle, qui reviennent dans les sessions suivantes. [Apprentissage](doc/usage/13-learning.fr.md)
-- **Tout modèle, tout budget.** Utilisez Octomind Cloud ou votre propre clé (OpenRouter, Anthropic, OpenAI, DeepSeek, Ollama, etc.), choisissez un modèle par rôle et plafonnez les dépenses par requête et par session. Une fois le budget dépassé, une session en terminal demande y/N ; une exécution non interactive s’arrête avec le code de sortie 75.
-- **Une seule configuration.** Modèles, outils, rôles, garde-fous, budgets : tout en TOML, aucun code de framework.
+- **Tout modèle, tout budget.** Utilisez le hub Octomind ou votre propre clé (OpenRouter, Anthropic, OpenAI, DeepSeek, Ollama, etc.), choisissez un modèle par rôle et plafonnez les dépenses par requête et par session. À la limite de session, une session en terminal demande y/N ; à la limite de requête, elle arrête la requête. Une exécution non interactive s’arrête avec le code de sortie 75 à l’une ou l’autre limite.
+- **Une configuration en TOML simple.** Vous définissez modèles, outils, rôles, garde-fous et budgets dans des fichiers TOML, sans écrire de code.
 
 ```bash
 # Interactif
@@ -185,7 +185,7 @@ La suite GOLD d’octobench comprend 13 tâches isolées et deux séquences de 1
 
 ### Quatre agents sur 25 tâches
 
-L’exécution du 30 juillet 2026 : **25 tâches tirées de pull requests fusionnées** en Python, PHP, Rust, C++ et JavaScript, quatre agents, chacun avec son invocation standard.
+L’exécution du 30 juillet 2026 : **25 tâches tirées de pull requests fusionnées** en Python, PHP, Rust, C++ et JavaScript, quatre agents. Claude Code, Codex et opencode ont tourné sans réglage. Octomind a tourné avec des paramètres ajustés pour glm-5.2 et dans une version dotée d’une vérification supplémentaire qui renvoie l’agent au travail quand il s’arrête trop tôt.
 
 | | résolues | juge Σ / 2500 | coût | durée |
 |---|---|---|---|---|
@@ -194,13 +194,13 @@ L’exécution du 30 juillet 2026 : **25 tâches tirées de pull requests fusion
 | codex + gpt-5.6-sol | 21/25 | 2127 | 14,86 $ | 1,0 h |
 | opencode + glm-5.2 | 19/25 | 2093 | 129,54 $ | 3,3 h |
 
-- **Le harnais compte.** opencode utilisait le même modèle et le même point de terminaison ; octomind a résolu 24 tâches contre 19 pour environ la moitié du coût. Les quatre agents ont tourné avec leurs invocations standard, sans réglage : on mesure donc le harnais entier, et non des fonctions isolées.
-- **Tarif le plus défavorable, et toujours devant.** glm-5.2 a tourné sans cache de prompt tandis qu’Opus facturait environ 97 % des relectures de contexte au tarif du cache ; octomind a tout de même mené sur les résolutions, le coût et la durée.
+- **Le harnais compte.** opencode utilisait le même modèle et le même point de terminaison ; octomind a résolu 24 tâches contre 19 pour environ la moitié du coût. La comparaison porte sur des harnais entiers, paramètres ajustés d’octomind compris, et non sur des fonctions isolées.
+- **Pas de cache de prompt pour glm-5.2.** Il a payé le plein tarif d’entrée, tandis qu’Opus facturait environ 97 % de ses relectures de contexte au tarif du cache. octomind a tout de même devancé claude code sur les résolutions, le coût et la durée. codex a été moins cher et plus rapide, et a résolu moins de tâches.
 - **Reproductible.** Tableau par cas, artefacts et guide de reproduction : [BENCHMARK.md](https://github.com/Muvon/octobench/blob/8aa39684ff6103782aacb1bd79ea98e96e50d6cf/BENCHMARK.md). Contexte : [article de blog](https://octomind.run/blog/coding-agent-benchmark-real-prs).
 
 ## Garde-fous en code
 
-Déposez un fichier `.agents/guardrails.toml` dans votre dépôt. Octomind l’applique de façon déterministe, sans code à compiler ni plugin à installer.
+Placez un fichier `.agents/guardrails.toml` dans votre dépôt, et Octomind applique ses règles à chaque session que vous y démarrez. Aucun code à compiler ni plugin à installer.
 
 ```toml
 # Refus avant l’appel : bloquer une catégorie d’appels avant leur exécution
@@ -217,9 +217,9 @@ message = "Review changes before pushing."
 
 | Couche | Quand elle s’exécute | Ce qu’elle fait |
 |---|---|---|
-| **Guards** | Avant un appel d’outil | Refuse selon la capacité, une regex sur les arguments et l’historique de la session. Une correspondance renvoie un refus au lieu d’exécuter l’appel. |
-| **Hooks** | Après un résultat d’outil | Un code de sortie non nul injecte stdout dans la boîte de réception de l’agent : les échecs de lint et de format deviennent des corrections automatiques sans redémarrer le tour. |
-| **Validateurs** | Après un tour | Des scripts que l’agent lit à son tour suivant. Cela remplace les demandes « approuver ce changement ? » dans les boucles autonomes. |
+| **Guards** | Avant un appel d’outil | Bloquent un appel selon sa capacité (le genre d’outil, comme `shell`), ses arguments (regex) et ce qui a déjà tourné dans la session. L’agent reçoit votre message au lieu d’un résultat. |
+| **Hooks** | Après un résultat d’outil | Exécutent votre script. S’il quitte avec un code non nul, l’agent reçoit son stdout comme message et peut corriger une erreur de lint ou de format dans le même tour. |
+| **Validateurs** | Après un tour | Exécutent votre script quand l’agent termine. S’il quitte avec un code non nul, l’agent reçoit son stdout et démarre un autre tour, personne n’a donc à approuver le changement à la main. |
 
 Si vous connaissez les hooks de Claude Code : les guards sont des refus `PreToolUse` déclarés en TOML, les hooks correspondent à `PostToolUse`, les validateurs à `Stop` ; aucun script n’est nécessaire pour les cas courants.
 
@@ -227,7 +227,7 @@ Exemples de scripts de hooks et de validateurs : [guide des garde-fous](doc/usag
 
 ## Un harnais, cinq surfaces
 
-Le même harnais, disponible là où votre flux de travail en a besoin.
+Vos rôles, outils et garde-fous fonctionnent de la même façon dans les cinq.
 
 | Surface | Usage | Documentation |
 |---|---|---|
@@ -250,9 +250,9 @@ Besoin de résultats lisibles par une machine ? Passez `--schema schema.json` po
 | **Agent Skills** | Compétences `SKILL.md` standard issues de l’espace de noms du tap de la session, du `.agents/skills/` du projet et de `~/.agents/skills/`, dans cet ordre. Elles s’activent à la demande, votre contexte reste donc réduit | [Compétences](doc/usage/15-skills.fr.md) |
 | **Outils locaux du projet** | Les scripts exécutables de `.agents/tools/` sont enregistrés automatiquement comme outils | [Outils locaux](doc/usage/17-local-tools.fr.md) |
 | **Plugins et `AGENTS.md`** | Agent Plugins (`plugin.json` + compétences + `mcp.json`) venant de taps, de `.agents/plugins/` ou de `~/.config/agents/plugins/` ; le `AGENTS.md` du projet est chargé au début de la session | [Configuration](doc/usage/03-configuration.fr.md) |
-| **Besydr** | Le cœur d’Octomind : un programme séparé à code source fermé, gratuit avec Octomind pour l’instant, qui planifie, vérifie l’achèvement, condense les sorties d’outils et conserve des leçons par projet et par rôle ; Octomind l’exécute comme un plugin, et `enabled = false` le désactive | [besydr.com](https://besydr.com), [Comment Octomind l’exécute](doc/usage/14-supervisor.fr.md), [Apprentissage](doc/usage/13-learning.fr.md) |
-| **Bac à sable** | `--sandbox` limite les écritures au répertoire de travail via Landlock (Linux) ou Seatbelt (macOS), limite héritée par chaque shell, serveur MCP et sous-agent | [Référence de configuration](doc/reference/03-config-reference.fr.md) |
-| **Économie de tokens** | Calcul des coûts tenant compte du cache et compression adaptative | [Économie de tokens](doc/usage/16-token-efficiency.fr.md) |
+| **Besydr** | Planifie le travail, vérifie qu’il est terminé, raccourcit les longues sorties d’outils et conserve des leçons par projet et par rôle. C’est un programme séparé à code source fermé, gratuit avec Octomind pour l’instant, qu’Octomind exécute comme un plugin ; `enabled = false` le désactive | [besydr.com](https://besydr.com), [Comment Octomind l’exécute](doc/usage/14-supervisor.fr.md), [Apprentissage](doc/usage/13-learning.fr.md) |
+| **Bac à sable** | `--sandbox` bloque les écritures hors du répertoire de travail, sauf vers quelques chemins comme `~/.local/share` et les dossiers temporaires. Il utilise Landlock (Linux) ou Seatbelt (macOS), et chaque shell, serveur MCP et sous-agent en hérite | [Référence de configuration](doc/reference/03-config-reference.fr.md) |
+| **Économie de tokens** | Des coûts calculés avec les tarifs du cache de prompt, et une compression qui s’exécute quand elle devrait économiser plus qu’elle ne coûte | [Économie de tokens](doc/usage/16-token-efficiency.fr.md) |
 
 ### Agents
 
@@ -312,7 +312,7 @@ Complétion pour le shell : `octomind completion <bash|zsh|fish|elvish|powershel
 
 Exécutez `octomind configure` à tout moment pour passer du hub à votre propre fournisseur et inversement. Cela ne change que les deux noms de modèles (principal, compression) et conserve le reste de votre configuration, commentaires compris.
 
-**Octomind Cloud** : choisissez le hub dans `octomind configure`, ou exécutez `octomind login` (connexion par code d’appareil, comme `gh auth login`). Les deux enregistrent une clé de passerelle en local. La configuration par défaut utilise déjà `octohub:auto`. [En savoir plus](https://octomind.run/cloud).
+**Hub Octomind** : choisissez le hub dans `octomind configure`, ou exécutez `octomind login` (vous confirmez un code dans le navigateur, comme avec `gh auth login`). Dans les deux cas, la clé du hub est enregistrée sur votre machine. La configuration par défaut utilise déjà `octohub:auto`. [En savoir plus](https://octomind.run/hub).
 
 **Votre propre clé** : choisissez votre fournisseur dans `octomind configure`. Pour le configurer à la main, définissez la variable d’environnement du fournisseur (`OPENROUTER_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `DEEPSEEK_API_KEY`, …) et faites pointer les tables de modèles vers lui. Le profil de compression utilise aussi `octohub:auto` par défaut, modifiez donc les deux :
 
@@ -386,7 +386,7 @@ Index complet : [doc/README.md](doc/README.fr.md) · En ligne : [octomind.run/do
 
 ## Contribuer
 
-La contribution la plus utile n’est pas du code : **ce sont des agents et des compétences.** Une cardiologue qui publie la compétence `doctor-medication-info`. Un avocat fiscaliste qui publie `lawyer-us-law`. Une chercheuse en sécurité qui publie `security-code-review`. Un fichier `SKILL.md`, et toute personne confrontée à ce problème dispose d’un agent qui connaît le domaine.
+Ce qui aide le plus, ce sont **les agents et les compétences**. Une cardiologue pourrait publier la compétence `doctor-medication-info`, un avocat fiscaliste `lawyer-us-law`, une chercheuse en sécurité `security-code-review`. Il suffit d’un fichier `SKILL.md`, et toute personne confrontée à ce problème dispose d’un agent qui connaît le domaine.
 
 - [Comment écrire un agent de tap](https://github.com/muvon/octomind-tap)
 - [Issues ouvertes](https://github.com/muvon/octomind/issues)

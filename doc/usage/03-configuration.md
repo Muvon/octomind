@@ -16,8 +16,8 @@ octomind config --upgrade   # run the current migration explicitly
 octomind configure          # interactive provider, credentials, and model setup
 ```
 
-On the first interactive `octomind` or `octomind run` launch with a missing config, setup offers the hub, your own
-provider, or skip before writing the template. `octomind configure` edits only the main and compression
+On the first interactive `octomind` or `octomind run` launch with a missing config, setup offers the Octomind hub, your
+own provider, or skip before writing the template. `octomind configure` edits only the main and compression
 model names while preserving comments and other settings; credentials are stored separately in the user `.env`.
 
 The default template is embedded in the binary from `config-templates/default.toml`. Older configurations are upgraded
@@ -63,7 +63,7 @@ The shipped root settings begin with the following. Edit these existing keys bef
 them beneath `[model]`. Leave `version` to the migration system.
 
 ```toml
-version = 25
+version = 41
 log_level = "info"
 default = "assistant"
 sandbox = false
@@ -78,6 +78,7 @@ enable_markdown_rendering = true
 markdown_theme = "default"
 max_session_spending_threshold = 0.0
 max_request_spending_threshold = 0.0
+max_identical_rounds = 10
 auto_capabilities = true
 ```
 
@@ -95,14 +96,14 @@ For every root field and validation rule, see the [Configuration Reference](../r
 
 ## Model Profiles and Purposes
 
-Octomind makes requests for exactly two purposes of its own:
+Octomind itself calls a model for two things:
 
 | Purpose | Configuration | Used for |
 |---------|---------------|----------|
 | `main` | `[model]` | The active session conversation and its cache keepalive |
 | `compression` | `[compression.model]` | Conversation-compression decisions and summaries |
 
-The main profile is complete and is the inheritance baseline:
+`[model]` sets every field, and the other profiles start from it:
 
 ```toml
 [model]
@@ -131,7 +132,7 @@ octomind run -m 'openai:gpt-5.6-sol'
 ```
 
 This changes the session model name. Compression keeps its own model profile; configure it too when
-moving away from OctoHub. See [AI Providers](04-providers.md#bring-your-own-keys).
+moving away from the Octomind hub. See [AI Providers](04-providers.md#bring-your-own-keys).
 
 ## Roles and Tags
 
@@ -140,7 +141,7 @@ for complete examples, profile inheritance, and tool permissions.
 
 ## MCP Servers
 
-The default registry declares four built-in MCP servers:
+The default registry declares three built-in MCP servers:
 
 | Server | Tool group |
 |--------|------------|
@@ -225,16 +226,16 @@ After saving the configuration files, send SIGHUP to the Octomind process:
 kill -HUP <pid>
 ```
 
-Interactive and daemon `octomind run`, `octomind acp`, and `octomind server`
-read the original config directory in the usual merge order, with the original
+On SIGHUP, interactive and daemon `octomind run`, `octomind acp`, and `octomind server`
+re-read the original config directory in the usual merge order, with the original
 `-c` overrides. Reload does not create or migrate files or reread `.env`.
 If the process rejects a reload, it reports the reason on stderr or in service logs
 and keeps the last accepted config active. Correct the files and signal again.
 Changed default and configured role models, new or changed `[taps]`
 model overrides, and new or changed explicit compression models (`[compression.model]`
 `name`) must pass the same local credential check as a new session. Removing a tap
-or explicit compression model override requires a restart because it can expose a
-fallback that depends on a pinned manifest.
+or explicit compression model override requires a restart, because the model it
+falls back to can depend on the agent definition loaded at startup.
 Unchanged selections are not rechecked at publication, and no provider is
 contacted. With split config files, finish writing all of them before signaling.
 
@@ -354,5 +355,5 @@ Providers](04-providers.md#environment-file-precedence) for examples.
 - [Environment Variables](../reference/04-environment-variables.md) — runtime and credential variables
 - [AI Providers](04-providers.md) — model gateways and provider setup
 - [Compression](08-compression.md) — compression behavior and configuration
-- [Plugins and the Supervisor](14-supervisor.md) — the `plugins` list and what Besydr does for octomind
+- [Besydr plugin](14-supervisor.md) — the `plugins` list and what Besydr does for octomind
 - [Workflows](09-workflows.md) — external workflow configuration

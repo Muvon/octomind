@@ -6,10 +6,10 @@ tarea. Esta guía es para quien quiere decidir qué conexiones conservar para se
 ## Primeros pasos
 
 La herramienta `mcp` está en el servidor MCP integrado `runtime`. Tu rol debe incluir ese servidor y permitir `runtime:mcp` o
-`runtime:*`; el rol `assistant` de la plantilla permite `runtime:*`.
+`runtime:*`. En el tap integrado, el agente `octomind` lo tiene; el agente predeterminado `assistant`, no.
 
 ```bash
-octomind run assistant
+octomind run octomind
 ```
 
 Pide a la IA que inspeccione sus servidores antes de añadir uno:
@@ -129,7 +129,8 @@ Pasa el filtro deseado a `enable` usando nombres reales del inventario del servi
 }
 ```
 
-Un `*` final coincide con un prefijo de nombre; `tools: []` expone todo el inventario:
+Un `*` final coincide con un prefijo de nombre; `tools: []` expone todo el inventario. Cada `enable` añade a las herramientas ya
+expuestas, así que para reducir el conjunto haz antes `disable` del servidor:
 
 ```json
 {
@@ -197,7 +198,7 @@ Si `OCTOMIND_DATA_DIR` está definido, es `$OCTOMIND_DATA_DIR/config`. `persist`
 `OCTOMIND_CONFIG_PATH` hace que el arranque cargue otro directorio. Usa el directorio de datos normal al probar la persistencia:
 
 ```bash
-OCTOMIND_DATA_DIR="$PWD/.octomind-data" octomind run assistant
+OCTOMIND_DATA_DIR="$PWD/.octomind-data" octomind run octomind
 ```
 
 Los archivos `mcp-*.toml` conservados se cargan después de los normales y sustituyen servidores del mismo nombre. Desactivar un servidor solo
@@ -245,7 +246,8 @@ archivos. `remove` da de baja una entrada dinámica y limpia su proceso, pero no
 
 **¿Por qué falló al activar o no expuso herramientas?** Comprueba el ejecutable y los argumentos en stdio, o el endpoint MCP real y la
 autenticación en HTTP. Usa `/mcp health` y `/mcp full`, y compara las cadenas del filtro con los nombres devueltos. Si
-falta `mcp`, revisa que `server_refs` y `allowed_tools` del rol den acceso a `runtime`.
+falta `mcp`, revisa que `server_refs` y `allowed_tools` del rol den acceso a `runtime`. Un agente de tap necesita la
+capacidad `runtime`.
 
 **¿Por qué volvió el servidor en la siguiente sesión?** `disable` y `remove` no cambian la configuración guardada. Quita la
 anulación conservada con `unpersist` y busca otras declaraciones o referencias explícitas en roles.
@@ -262,8 +264,8 @@ anulación conservada con `unpersist` y busca otras declaraciones o referencias 
 | `persist` | `name` | Guarda la configuración registrada, definiendo o vaciando `auto_bind` |
 | `unpersist` | `name` | Borra la anulación `mcp-<name>.toml` correspondiente |
 
-Los agentes dinámicos tienen su propia herramienta `agent`; consulta [Delegación multiagente](05-multi-agent-delegation.es.md) para
-prepararlos y ejecutarlos.
+Para crear agentes durante una sesión, usa `tap` con `action="create"`; consulta
+[Delegación multiagente](05-multi-agent-delegation.es.md) para prepararlos y ejecutarlos.
 
 Implementación: [gestión de servidores en ejecución](../../src/mcp/runtime/dynamic.rs), [inventario y filtrado
 de herramientas](../../src/mcp/server.rs) y [selección por rol y servidor](../../src/config/mcp.rs).

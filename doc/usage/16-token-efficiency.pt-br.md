@@ -1,8 +1,8 @@
 # Eficiência de tokens: reduza o uso e o custo de tokens de LLM
 
 Use este guia para reduzir o uso de tokens de LLM com schemas de ferramentas enxutos, capacidades sob demanda e
-inspeção do contexto que a sessão envia. Ele cobre a ativação em execução, o descarte de ferramentas e os limites
-desses mecanismos.
+inspeção do contexto que a sessão envia. Ele cobre a ativação em execução, o descarte de ferramentas (descarregar
+ferramentas de novo) e os limites desses mecanismos.
 
 ## Primeiros passos
 
@@ -37,7 +37,7 @@ max_session_tokens_threshold = 300000
 | `max_session_tokens_threshold` | `300000` | Teto configurado do contexto da sessão, também limitado pela capacidade do modelo |
 
 Para a compressão do histórico, veja [Compressão](08-compression.pt-br.md). A condensação de resultados de ferramenta grandes demais é feita pelo plugin
-Besydr, não pelo Octomind; veja [Supervisor](14-supervisor.pt-br.md) e [as mecânicas do Besydr](https://besydr.com/docs/mechanics).
+Besydr, não pelo Octomind; veja [Plugin Besydr](14-supervisor.pt-br.md) e [as mecânicas do Besydr](https://besydr.com/docs/mechanics).
 O descarte de capacidades não encolhe o texto anterior da conversa.
 
 ### Anatomia de uma capacidade
@@ -100,9 +100,9 @@ project-read = "default"
 
 ## A ferramenta `capability`
 
-Uma ferramenta MCP `runtime` embutida. O servidor `runtime` hospeda `mcp`, `agent`, `skill` e `capability`; `orchestration`
+Uma ferramenta MCP `runtime` embutida. O servidor `runtime` hospeda `mcp`, `skill` e `capability`; `orchestration`
 hospeda `tap`, `schedule` e `monitor`; `core` expõe `recall` sob condições. Planejamento não é ferramenta: um plugin é o dono
-(veja [Supervisor](14-supervisor.pt-br.md)).
+(veja [Plugin Besydr](14-supervisor.pt-br.md)).
 
 | Ação | Descrição |
 |--------|-------------|
@@ -131,7 +131,8 @@ Passe um objeto de argumentos por chamada à ferramenta MCP `capability`. Os exe
 ```
 
 `enable` e `disable` são idempotentes. O ativador automático e o pré-carregamento por ambiente usam esse registro de runtime. Capacidades declaradas por skills
-usam um caminho à parte de carga de servidores/contagem de referências; não são governadas pelo LRU do modo direto.
+usam um caminho à parte de carga de servidores/contagem de referências. O limite de quatro capacidades ativas no modo direto
+(`mcp.code_mode = false`, veja [Descarte LRU](#descarte-lru)) não as governa. LRU significa a menos usada recentemente.
 
 **Domínios.** A listagem, a descoberta e a nova ativação por nome são restritas ao *domínio* da sessão atual — o nome
 da tag do papel ativo sem o `:<variant>` (por exemplo, `developer` em `developer:acme`). Uma capacidade com lista `domains` não vazia só
@@ -170,7 +171,7 @@ Dentro de `prepare_for_api_call`, no preparo da requisição (a própria ativaç
 
 ```text
 user message arrives
-  → skill activation on the CLI input path
+  → skill activation
   → optional input pipe
   → prepare_for_api_call
        ├─ compression check
@@ -243,8 +244,9 @@ fornece o sinal que desambigua.
 
 Descrições são escritas para pessoas e tendem a usar linguagem abstrata de domínio ("adaptador PostgreSQL para consultas
 relacionais"). As mensagens do usuário são concretas e verbais ("quero olhar a query lenta do nosso Postgres em produção").
-A média do top-K do cosseno sobre gatilhos de exemplo escritos à mão ("query a postgres database", "EXPLAIN ANALYZE a slow postgres
-query", "look at the postgres schema") coloca o centroide da capacidade onde os usuários de fato estão.
+Gatilhos de exemplo escritos à mão ("query a postgres database", "EXPLAIN ANALYZE a slow postgres query", "look at the
+postgres schema") soam como o que os usuários digitam, então a média do top-K do cosseno sobre eles corresponde melhor a
+uma mensagem.
 
 ## Filtro por domínio
 

@@ -28,7 +28,7 @@ octomind run
 | `/exit`（`/quit`） | 離開工作階段 |
 | `/clear` | 清除終端機畫面 |
 | `/list [PAGE]` | 列出已儲存的工作階段 |
-| `/new [TITLE]` | 以統一的命名方式開啟新工作階段（標題選填） |
+| `/new [TITLE]` | 以自動產生的名稱開啟新工作階段（標題選填） |
 | `/rename [TITLE]` | 設定或清除目前工作階段的標題 |
 | `/info` | 顯示工作階段統計（token、費用、快取、壓縮） |
 | `/status [agents [ID]\|monitors\|jobs]` | 顯示本工作階段目前的行程活動 |
@@ -59,7 +59,7 @@ octomind run
 
 ## 傳輸方式支援
 
-摘要裡的每個指令，都能透過 CLI 輸入、ACP 提示詞或 `_octomind/command`，以及 WebSocket 的 `type: "command"` 訊息到達同一個分派器。下表列出行為不完全相同的例外；其餘所有指令都在伺服器上執行共用的處理程式，並回傳它的型別化輸出。CLI 把輸出呈現為終端機文字。ACP 提示詞把它以 JSON 文字放在代理訊息裡送出；ACP 擴充回傳 `success`、`output` 和 `error`。WebSocket 回傳帶 `command_type` 的 `status.data`。已處理的輸出本身可能含有錯誤或 `success: false`；請檢查它，而不是只看傳輸外層。
+摘要裡的每個指令，你都可以從 CLI 送出、當成 ACP 提示詞或透過 `_octomind/command` 送出，或放在 WebSocket 的 `type: "command"` 訊息裡送出。下表列出在這些管道之間行為不同的指令；其餘指令在伺服器上的執行方式相同，回傳的型別化輸出也相同。CLI 把輸出呈現為終端機文字。ACP 提示詞把它以 JSON 文字放在代理訊息裡送出；ACP 擴充回傳 `success`、`output` 和 `error`。WebSocket 回傳帶 `command_type` 的 `status.data`。已處理的輸出本身可能含有錯誤或 `success: false`；請檢查它，而不是只看傳輸外層。
 
 | 指令 | CLI | ACP | WebSocket 指令 |
 |---|---|---|---|
@@ -71,7 +71,7 @@ octomind run
 | `/done [INSTRUCTIONS]` | 壓縮，如果有附指示就接著處理。 | 提示詞路徑會接著處理指示；擴充方法只壓縮、不回傳輸出。 | 回報壓縮狀態，然後把串接的參數當訊息處理。 |
 | `/analyze` | 印出本機回送位址的橋接網址。 | 網址指向代理主機的回送位址。 | 網址指向伺服器主機的回送位址。 |
 
-ACP 探索所公告的指令，正是分派器實際路由的指令（`build_available_commands()` 在 `acp/agent_tests.rs` 裡對照 `COMMANDS` 檢查），所以用戶端可以信任公告清單，包括 `/reply`、`/new`、`/rename`、`/status`、`/share`、`/analyze` 和 `/workflow`。已連接外掛的指令也會在外掛回應握手之後公告。
+ACP 用戶端會得知摘要裡的每個指令（`/?` 和 `/quit` 別名除外），包括 `/reply`、`/new`、`/rename`、`/status`、`/share`、`/analyze` 和 `/workflow`。已連接外掛的指令也會在外掛回應握手之後列出。
 
 假設既有工作階段的 ID 是 `demo`，下面是完整的指令封包：
 
@@ -117,7 +117,7 @@ ACP 探索所公告的指令，正是分派器實際路由的指令（`build_ava
 
 ### `/effort [LEVEL]`
 
-顯示或變更推理強度。不帶參數時顯示目前強度。帶參數時設為 `low`、`medium`、`high`、`xhigh`、`max` 其中之一。這個變更**儲存到工作階段檔案**（不是全域設定），不支援思考的模型會忽略它。
+顯示或變更推理強度。不帶參數時顯示目前強度。帶參數時設為 `none`、`low`、`medium`、`high`、`xhigh`、`max` 其中之一。這個變更**儲存到工作階段檔案**（不是全域設定），不支援思考的模型會忽略它。
 
 ```text
 /effort high
@@ -192,7 +192,7 @@ debug 輸出偏好每個供應商回應、用量更新和工具分派各一行�
 
 ### `/status [agents [ID]|monitors|jobs]`
 
-本工作階段唯一的行程活動介面。舊的 `/agents` 和 `/monitor` 指令已經移除。
+顯示本工作階段正在執行的項目。它取代了已移除的 `/agents` 和 `/monitor` 指令。
 
 | 用法 | 說明 |
 |-------|-------------|
@@ -202,7 +202,7 @@ debug 輸出偏好每個供應商回應、用量更新和工具分派各一行�
 | `/status monitors` | 進行中指令監控器的完整設定和經過時間 |
 | `/status jobs` | 進行中、由 MCP 資源支撐的工作之完整即時狀態和有上限的輸出 |
 
-tap 執行帶有即時或持久化的用量帳務。`jobs` 適用於任何 MCP 伺服器：工具必須從公告標準 `resources.subscribe` 能力的伺服器回傳標準的 `ResourceLink`，因為只有這樣的伺服器才能通知工作結束。其他伺服器的連結只是一般參照，不會追蹤。Octomind 保留來源伺服器並把 URI 當成不透明值。完整的 jobs 檢視對每個啟用中資源執行一次有上限的 `resources/read` 呼叫。完成通知仍然是透過 `resources/updated` 事件驅動並自動注入。
+tap 執行會保留用量計數，不論是即時的還是已儲存的。`jobs` 適用於任何 MCP 伺服器：工具必須從公告標準 `resources.subscribe` 能力的伺服器回傳標準的 `ResourceLink`，因為只有這樣的伺服器才能通知工作結束。其他伺服器的連結只是一般參照，不會追蹤。Octomind 會記住連結是哪個伺服器送來的，不去解讀 URI。完整的 jobs 檢視對每個啟用中資源做一次有上限的 `resources/read` 呼叫。工作結束時，伺服器送出 `resources/updated`，Octomind 把結果加進對話。
 
 所有狀態都是行程本機、限定在工作階段內。續接的行程無法重新接上前一個行程擁有的工作。
 
@@ -258,7 +258,7 @@ tap 執行帶有即時或持久化的用量帳務。`jobs` 適用於任何 MCP �
 
 ### `/login`
 
-啟動由瀏覽器確認的 Octomind 登入流程。在 ACP 類型的用戶端裡，它立即回傳驗證網址和代碼，同時在背景輪詢；已經登入的行程只回報帳號，不會再開新流程。完成後會更新 `octohub:auto` 使用的已儲存 OctoHub 憑證。
+啟動由瀏覽器確認的 Octomind 登入流程。在 ACP 類型的用戶端裡，它立即回傳驗證網址和代碼，同時在背景輪詢；已經登入的行程只回報帳號，不會再開新流程。你完成登入後，`octohub:auto` 使用的已儲存 Octomind hub 金鑰會隨之更新。
 
 ```text
 /login
@@ -350,7 +350,7 @@ CLI 以 markdown 引言區塊（每行前加 `> `，空行只加 `>`）開始下
 **略過所有自動門檻、冷卻和費用保護**，強制壓縮對話脈絡，然後告訴已連接的外掛工作階段重新開始。用它在完成一段工作之後手動回收脈絡。
 
 - 強制壓縮不保留任何注入的技能，包括環境變數載入的技能。
-- 在摺掉任何內容之前，octomind 會通知已連接的外掛；摺疊成功後，外掛的工作階段重新開始。Octomind 本身不再萃取任何經驗，詳見[學習](../usage/13-learning.zh-tw.md)。
+- 壓縮之前，Octomind 會通知已連接的外掛；壓縮成功後，外掛的工作階段重新開始。Octomind 本身不再萃取任何經驗，詳見[學習](../usage/13-learning.zh-tw.md)。
 - 它**不會**動到進行中的計畫，也不會自動提交。
 
 ```text
@@ -447,7 +447,7 @@ CLI 以 markdown 引言區塊（每行前加 `> `，空行只加 `>`）開始下
 
 ### `/plan [ACTION]`
 
-顯示由執行環境掌管的結構化任務計畫。
+顯示目前的任務計畫。
 
 | 用法 | 說明 |
 |-------|-------------|
@@ -489,7 +489,7 @@ CLI 以 markdown 引言區塊（每行前加 `> `，空行只加 `>`）開始下
 
 ### `/schedule [SUBCOMMAND] [ARGS]`
 
-直接控制內建的 `schedule` MCP 工具：排定一則訊息，在未來某個時間或下一次閒置時作為使用者訊息注入。功能和 MCP 工具相同，只是從聊天輸入操作。更廣泛的使用情境請參閱[排程任務](../use-cases/07-scheduled-tasks.zh-tw.md)。
+自己使用內建的 `schedule` MCP 工具：排定一則訊息，在未來某個時間或工作階段下一次閒置時作為使用者訊息送達。它做的事和模型使用這個工具時一樣。更廣泛的使用情境請參閱[排程任務](../use-cases/07-scheduled-tasks.zh-tw.md)。
 
 | 用法 | 說明 |
 |-------|-------------|

@@ -9,7 +9,7 @@
 
 ## 你将搭建什么
 
-- 由规划者的带标签列表驱动的[动态工作流扇出](../usage/09-workflows.zh-cn.md)。
+- [动态工作流扇出](../usage/09-workflows.zh-cn.md)：规划者带标签列表中的每一项对应一个分支。
 - 区分所给证据与推断的[本地角色](../usage/06-roles.zh-cn.md)。
 - 带可复用研究资料包的 [stdin 驱动执行](../reference/01-cli-reference.zh-cn.md)。
 - 包含计划、发现和综合结论的 [JSONL 结果](../usage/11-structured-output.zh-cn.md)。
@@ -178,7 +178,7 @@ octomind workflow research.toml --dry-run
 
 ### 5. 通过 stdin 运行研究资料包
 
-编排器会修剪 stdin，并拒绝空资料包。进度显示在 stderr，JSONL 写入文件。预算在已完成工作之后检查；
+Octomind 会修剪 stdin，并拒绝空资料包。进度显示在 stderr，JSONL 写入文件。预算在已完成工作之后检查；
 它无法在精确金额处停下已经在运行的研究分支。
 
 ```bash

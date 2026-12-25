@@ -5,7 +5,7 @@ terminal. This guide covers sequential, parallel, loop, conditional, and graph e
 
 ## Get started
 
-Save this as `myflow.toml`. The `assistant` role is included in the default config:
+Save this as `myflow.toml`. `assistant` is the default agent, and it comes with the built-in tap:
 
 ```toml
 name = "summarize"
@@ -40,8 +40,8 @@ stdin ─► octomind workflow NAME|file.toml
         stdout: empty by default · --format jsonl → per-step + cost events · --dry-run → plan
 ```
 
-A workflow file is a portable TOML document — no workflow definitions are added to the main config. Its roles and required tools must already resolve. Each step
-invokes `octomind run --format jsonl`, streams the JSONL event log, accumulates assistant text and cost/token totals,
+A workflow file is a portable TOML document. You add nothing about it to the main config. Its roles and required tools
+must already resolve. Each step invokes `octomind run --format jsonl`, streams the JSONL event log, accumulates assistant text and cost/token totals,
 then hands the captured output to the next step.
 
 ## Choose a workflow
@@ -212,8 +212,8 @@ from = "fix"
 to   = "review"
 ```
 
-Edges from a node are tested in declaration order. A conditional edge uses the completed node's canonical output unless
-`when.output` names another available output. Every node must finish with exactly one unconditional edge; `$end` is the
+Edges from a node are tested in declaration order. A conditional edge tests the output of the node that just finished, unless
+`when.output` names another available output. Every node needs exactly one unconditional edge, declared last; `$end` is the
 reserved terminal target. Cycles are allowed, while `max_transitions` strictly bounds total node executions.
 
 All existing step kinds are graph nodes, so composition does not require recursive syntax: a parallel block can route
@@ -223,7 +223,7 @@ is present, declaration-order behavior is unchanged. A ready-to-run parallel-rev
 
 ## Variable substitution
 
-Every step prompt is resolved in **three passes**; the last two reuse the chat helpers:
+Every step prompt is expanded in **three passes**:
 
 **Pass 1 — workflow variables.** Anywhere in a prompt, `{{name}}` is substituted with:
 
@@ -235,8 +235,8 @@ Every step prompt is resolved in **three passes**; the last two reuse the chat h
 
 An unknown `{{var}}` is left **untouched** in this pass so the next pass can claim it as a built-in.
 
-**Pass 2 — built-in placeholders.** The same canonical chat helper then expands these built-ins (no quotes, used bare in
-the prompt):
+**Pass 2 — built-in placeholders.** Then these built-ins are expanded, as in chat (no quotes, used bare in the
+prompt):
 
 | Placeholder      | Expands to                                              |
 |------------------|---------------------------------------------------------|
@@ -252,10 +252,10 @@ the prompt):
 | `{{GIT_TREE}}`   | Git-tracked file tree                                   |
 | `{{README}}`     | Project README contents                                 |
 
-> Built-in placeholders are recognized by pre-flight validation (`src/workflow/validate.rs`) and pass through to this expansion pass. Only genuinely unknown `{{var}}` references — not `{{input}}`, a declared step name, or a built-in above — are rejected as *unknown variable* before the step runs.
+> The checks that run before the first step accept the built-ins above. A `{{var}}` that is not `{{input}}`, a declared step name, or one of these built-ins is rejected as *unknown variable* before any step runs.
 
 **Pass 3 — context file inlining.** Any `<context>path</context>` or `<context>path:start:end</context>` block is
-replaced with the named file's contents rendered as XML (the same file-context path chat uses). Use `path:start:end` to
+replaced with the named file's contents rendered as XML (as chat does). Use `path:start:end` to
 inline only a line range. Because this runs on every step prompt, a step can also emit a `<context>src/main.rs</context>` block
 in *its own* response and the next step that interpolates `{{that_step}}` will receive the file inlined.
 
@@ -400,7 +400,7 @@ prompt = "Synthesize all findings:\n\n{{researcher}}"         # {{researcher}} =
 `(?s)` lets a task body span lines; `(.*?)` is non-greedy so each `<task>…</task>` is its own item. The two names play
 distinct roles during fan-out: `{{research}}` (the block) is the loop variable — one matched task per branch — while
 `{{researcher}}` (the sub-step) accumulates every branch's output. After the block completes, both `{{researcher}}` and
-the canonical block output `{{research}}` contain the joined result. A ready-to-run copy is at
+the block's own output `{{research}}` contain the joined result. A ready-to-run copy is at
 [`config-templates/workflow-research.toml`](../../config-templates/workflow-research.toml).
 
 ### Loop (`loop = true`)
@@ -428,12 +428,12 @@ conditional is the first step), the workflow fails with `conditional step '<name
 | Mode                          | Behaviour                                                              |
 |-------------------------------|------------------------------------------------------------------------|
 | `session = "fresh"` (default) | New session every invocation; earlier session history is not reused. Session files and tool side effects can persist.                 |
-| `session = "continue"`        | First run: new session, ID is remembered. Subsequent runs (loop iter 2+, or retry): the same session name is reused; after a successful prior run, a best-effort `/done` is sent before resuming. Automatic reuse is limited to this workflow invocation. |
+| `session = "continue"`        | First run: new session, ID is remembered. Later runs (loop iteration 2+, or a retry) after a successful run reuse the same session, after trying to send it `/done`. A retry before any successful run starts a new session. Automatic reuse is limited to this workflow invocation. |
 
 **Continue-session prompt rule:** on the *first* run of a continue-session, the templated prompt is sent. After a
 successful prior invocation, on subsequent runs, the templated prompt is **replaced** with the most recent prior step's
-raw output — the session already holds the full context, so it just needs the latest signal to react to. This is what
-makes the generator↔tester GAN pattern work without re-feeding the whole spec each iteration.
+raw output — the session already holds the full context, so it just needs the latest signal to react to. This lets a
+generator/tester loop run without sending the whole spec again each iteration.
 
 Each step owns its own session ID. In a loop, `developer` and `tester` accumulate independent histories. The generated
 session name has the form `wf-<sanitized-workflow-name>-<step-name>-runN` (workflow and step names sanitized to ASCII
@@ -594,10 +594,10 @@ All progress goes to **stderr**. The exact rendering depends on whether stderr i
 - **Interactive (stderr is a TTY):** each step opens a `╭ <name>` box and, while it runs, a live spinner shows the
   latest stream event plus a dimmed running aggregate (elapsed · cost · ⚒tools). When the step finishes the spinner
   clears and the box closes with `╰ ✓ <name>  …stats`.
-- **Piped / redirected:** no spinner — each JSONL event is streamed as one line under a `│ ` rail. The events surfaced
-  are `ToolUse` (`▸ tool · server` plus params), `Skill`, `Status`, `McpNotification`, and `Error`. Assistant text,
-  thinking, and cost events are not rendered as rail lines; failed tool calls are surfaced separately via the `⚒N ✗F`
-  count in the per-step and total stats.
+- **Piped / redirected:** no spinner — events are printed as they arrive, behind a `│ ` rail. You see
+  `ToolUse` (`▸ tool · server` plus params), `Skill`, `Status`, `McpNotification`, `Retry`, and `Error`. Assistant text,
+  thinking, and cost events are not printed there; failed tool calls show up in the `⚒N ✗F` count in the per-step and
+  total stats.
 
 An abridged run looks like this with color and the accounting column omitted:
 
@@ -621,6 +621,7 @@ workflow · my-workflow
 total · 15.5s  · 6788 tok  · ⚒17
 ```
 
+- Parallel sub-steps show no live events; each prints one result line when the block finishes.
 - The header is `workflow · <name>`; the actual footer includes duration, aggregate accounting, tokens, and tool counts.
 - Inside a loop, the box title carries a `[i/max] <loop-name>` suffix.
 - A failed attempt closes with `╰ ✗ <name>  <reason>` instead of `╰ ✓ …`.
@@ -633,7 +634,7 @@ event's payload, and the **token total shown is `session_tokens`** (the session-
 failed `ToolResult`. Duration is wall-clock time of the subprocess. The footer sums duration, cost, tokens, and tool
 counts across every step.
 
-> **Continue-session steps report per-invocation deltas.** A `session = "continue"` step's subprocess reports *cumulative* session cost/tokens every time it resumes (each loop iteration or retry). The orchestrator subtracts the per-step running baseline so the per-step line, the footer total, and `max_cost` avoid re-counting previously reported session spend — without this, an N-iteration refine loop would over-count cost ~N× (compounding). Fresh and parallel steps are a new session each invocation and are reported as-is.
+> **Continue-session steps report per-invocation deltas.** A `session = "continue"` step's subprocess reports *cumulative* session cost/tokens every time it resumes (each loop iteration or retry). Octomind subtracts what the step's session had already reported, so the per-step line, the footer total, and `max_cost` avoid re-counting previously reported session spend — without this, an N-iteration refine loop would over-count cost ~N× (compounding). Fresh and parallel steps are a new session each invocation and are reported as-is.
 
 ## Machine-readable output: JSONL format
 
@@ -657,16 +658,15 @@ stdout then carries newline-delimited JSON:
   single resumable session.
 
 Per-step progress still goes to stderr in both modes. For a real execution, only `jsonl` produces result events on
-stdout. Other `--format` strings are accepted but use the plain workflow path.
+stdout. `--format` accepts only `plain` (the default) and `jsonl`.
 
 ## Run from inside a session
 
-Two session-side entry points share the CLI runner (`src/workflow/spawn.rs`): each spawns
-`octomind workflow <name> --format jsonl` with the input on stdin, inherits the environment, and returns the final step's
-`assistant` text.
+You can start a tap workflow from a session in two ways. Both run `octomind workflow <name> --format jsonl` with your
+input on stdin and the session's environment, and return the final step's `assistant` text.
 
-- `/workflow` lists installed tap workflows; `/workflow <name> <input…>` runs one and blocks the slash-command path until
-  it finishes. Everything after the name is the input, verbatim.
+- `/workflow` lists installed tap workflows, and `/workflow <name>` shows one's definition. `/workflow <name> <input…>`
+  runs it, and the command does not return until it finishes. Everything after the name is the input, verbatim.
 - The `tap` tool: `tap(action="workflow", name="<name>", input="…")` runs it as a background tap-run and injects the
   result into the session inbox like an agent reply; `tap(action="workflow")` with no name lists them;
   `tap(action="stop", session=<id>)` kills a running one. See [MCP Tools](07-mcp-tools.md#tap-tool-run-agents-from-taps).
@@ -688,14 +688,14 @@ octomind workflow myflow.toml --dry-run
 ## Best practices
 
 1. **Keep prompts focused.** Each step is its own session — don't try to cram a multi-stage task into one step.
-2. **Use `session = "continue"` for refine loops.** The auto-replacement of the prompt with the prior step's output is
-   the whole point of the GAN pattern.
+2. **Use `session = "continue"` for refine loops.** Replacing the prompt with the prior step's output is what makes a
+   generator/tester loop work.
 3. **Set `max_iterations`** to bound loop iterations; use `max_cost` and per-step timeouts as additional controls.
 4. **Set `timeout`** when a step might hang on an external dependency.
 5. **`--dry-run` before every change** to catch unresolved variables and typos.
 6. **Choose step models deliberately** by setting `model` only where a workflow step should override its resolved role.
-7. **Watch the totals.** Stats are right there on stderr — if a workflow runs hot, the per-step breakdown shows exactly
-   where.
+7. **Watch the totals.** If a workflow costs more than you expect, the per-step stats on
+   stderr show which step.
 8. **Keep graph nodes top-level.** Compose existing parallel, loop, and conditional blocks with edges instead of deeply
    nesting syntax.
 

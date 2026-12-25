@@ -15,7 +15,7 @@ octomind config --upgrade   # run the current migration explicitly
 octomind configure          # interactive provider, credentials, and model setup
 ```
 
-설정이 없는 상태에서 처음 대화형 `octomind`나 `octomind run`을 실행하면, 템플릿을 쓰기 전에 초기 설정 과정에서 허브, 자신의 제공업체, 건너뛰기 중 하나를 고를 수 있습니다. `octomind configure`는 주석과 다른 설정을 보존하면서 메인과 압축 모델 이름만
+설정이 없는 상태에서 처음 대화형 `octomind`나 `octomind run`을 실행하면, 템플릿을 쓰기 전에 초기 설정 과정에서 Octomind 허브, 자신의 제공업체, 건너뛰기 중 하나를 고를 수 있습니다. `octomind configure`는 주석과 다른 설정을 보존하면서 메인과 압축 모델 이름만
 편집하며, 자격 증명은 사용자 `.env`에 따로 저장합니다.
 
 기본 템플릿은 `config-templates/default.toml`에서 바이너리에 내장됩니다. 이전 설정은 로드 중 자동으로 업그레이드하며,
@@ -60,7 +60,7 @@ OCTOMIND_CONFIG_PATH="$HOME/.config/octomind/config.toml" octomind config --vali
 마십시오. `version`은 마이그레이션 시스템에 맡기십시오.
 
 ```toml
-version = 25
+version = 41
 log_level = "info"
 default = "assistant"
 sandbox = false
@@ -75,6 +75,7 @@ enable_markdown_rendering = true
 markdown_theme = "default"
 max_session_spending_threshold = 0.0
 max_request_spending_threshold = 0.0
+max_identical_rounds = 10
 auto_capabilities = true
 ```
 
@@ -92,14 +93,14 @@ octomind config --markdown-theme dark
 
 ## 모델 프로필과 용도
 
-Octomind가 스스로 요청을 보내는 용도는 정확히 두 가지입니다.
+Octomind 자체가 모델을 호출하는 용도는 두 가지입니다.
 
 | 용도 | 설정 | 사용처 |
 |---------|---------------|----------|
 | `main` | `[model]` | 활성 세션 대화와 캐시 keepalive |
 | `compression` | `[compression.model]` | 대화 압축 결정과 요약 |
 
-메인 프로필은 완전하며 상속 기준입니다.
+`[model]`은 모든 필드를 설정하며, 다른 프로필은 여기에서 출발합니다.
 
 ```toml
 [model]
@@ -127,7 +128,7 @@ runtime override > active role profile > tap model mapping > main [model]
 octomind run -m 'openai:gpt-5.6-sol'
 ```
 
-이는 세션 모델 이름을 바꿉니다. 압축은 자체 모델 프로필을 유지하므로 OctoHub에서 벗어날 때는 그것도 설정하십시오.
+이는 세션 모델 이름을 바꿉니다. 압축은 자체 모델 프로필을 유지하므로 Octomind 허브에서 벗어날 때는 그것도 설정하십시오.
 [AI 제공업체](04-providers.ko.md#자신의-키-사용)를 참고하십시오.
 
 ## 역할과 태그
@@ -138,7 +139,7 @@ octomind run -m 'openai:gpt-5.6-sol'
 
 ## MCP 서버
 
-기본 레지스트리는 내장 MCP 서버 네 개를 선언합니다.
+기본 레지스트리는 내장 MCP 서버 세 개를 선언합니다.
 
 | 서버 | 도구 그룹 |
 |--------|------------|
@@ -222,13 +223,13 @@ SIGHUP을 보내기 전에 실행 중인 프로세스가 Octomind 0.80.2 이상�
 kill -HUP <pid>
 ```
 
-대화형·데몬 `octomind run`, `octomind acp`, `octomind server`는 원래 설정 디렉터리를 일반 병합 순서로, 원래
+SIGHUP을 받으면 대화형·데몬 `octomind run`, `octomind acp`, `octomind server`는 원래 설정 디렉터리를 일반 병합 순서로, 원래
 `-c` 재정의와 함께 읽습니다. 다시 로드는 파일을 만들거나 마이그레이션하지 않으며 `.env`를 다시 읽지 않습니다.
 프로세스가 다시 로드를 거부하면 stderr나 서비스 로그에 이유를 보고하고 마지막으로 받아들인 설정을 유지합니다. 파일을
 고치고 다시 신호를 보내십시오.
 바뀐 기본 모델과 설정한 역할 모델, 새로 추가하거나 바꾼 `[taps]` 모델 재정의, 새로 추가하거나 바꾼 명시적 압축 모델
 (`[compression.model]` `name`)은 새 세션과 같은 로컬 자격 증명 확인을 통과해야 합니다. tap이나 명시적 압축 모델
-재정의를 제거하면 고정 매니페스트에 의존하는 대체가 드러날 수 있으므로 재시작이 필요합니다.
+재정의를 제거하면 대체되는 모델이 시작 시 로드한 에이전트 정의에 달려 있을 수 있으므로 재시작이 필요합니다.
 바뀌지 않은 선택은 설정을 반영할 때 다시 확인하지 않으며 제공업체에 연락하지 않습니다. 설정 파일을 나눴다면 모두 쓴 뒤 신호를
 보내십시오.
 
@@ -337,5 +338,5 @@ octomind config --show
 - [환경 변수](../reference/04-environment-variables.ko.md) — 런타임과 자격 증명 변수
 - [AI 제공업체](04-providers.ko.md) — 모델 게이트웨이와 제공업체 설정
 - [압축](08-compression.ko.md) — 압축 동작과 설정
-- [플러그인과 Supervisor](14-supervisor.ko.md) — `plugins` 목록과 Besydr가 octomind에 하는 일
+- [Besydr 플러그인](14-supervisor.ko.md) — `plugins` 목록과 Besydr가 octomind에 하는 일
 - [워크플로](09-workflows.ko.md) — 외부 워크플로 설정

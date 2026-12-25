@@ -240,7 +240,8 @@ cat hook-events.jsonl
 python3 scripts/check.py
 ```
 
-Die OS-Grenze hat Ausnahmen. Beide Backends erlauben Schreiben unter `~/.local/share` sowie in Geräte- und Temp-Pfade. Linux lässt Lesen
+Die OS-Grenze hat Ausnahmen. Außer dem Projekt erlauben beide Backends Schreiben unter `~/.local/share` und `~/.npm`, in das Run-Verzeichnis von Octomind
+und die Anmeldedateien der Anbieter (den Ordner `octolib` in deinem Konfigurationsverzeichnis) sowie in Geräte- und Temp-Pfade. Linux lässt Lesen
 uneingeschränkt; macOS beschränkt zusätzlich mehrere Zugangsdatenverzeichnisse. Netzwerkzugriff bleibt möglich. Hooks und Validatoren reihen
 Feedback nach der Arbeit ein; sie machen weder Schreibzugriffe rückgängig noch garantieren sie eine Wiederholung vor dem Ende. Behalte einen
 unabhängigen Testbefehl als letzte Abnahmeprüfung.

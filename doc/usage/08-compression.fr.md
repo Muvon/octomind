@@ -1,7 +1,8 @@
 # Compression du contexte et gestion de la fenêtre de contexte
 
 Configurez et examinez la compression du contexte, qui gère la fenêtre des longues sessions Octomind par des replis
-automatiques et limites de tâches. Ce guide explique aussi le contexte conservé et la récupération des archives.
+automatiques et limites de tâches. Un repli est une passe de compression. Ce guide explique aussi le contexte conservé et la
+récupération des archives.
 
 ## Pour commencer
 
@@ -27,7 +28,7 @@ Quand les sessions grossissent, les coûts en tokens montent et les fenêtres de
 3. déverse les échanges anciens dans un résumé généré par IA tout en réinjectant l’intention la plus récente
 4. conserve les connaissances critiques d’une compression à l’autre
 
-Deux filets de sécurité s’ajoutent au moteur adaptatif :
+Deux fonctions complètent la compression automatique :
 
 - **Le plafond de contexte** : le plus bas de `max_session_tokens_threshold` (configuration racine, défaut `300000`) et de la fenêtre utilisable
   du modèle de session ; atteindre sa marge de sécurité demande un repli forcé (voir [Le plafond strict](#le-plafond-strict)).
@@ -64,6 +65,7 @@ L’exemple utilise une surcharge explicite du modèle de compression ; le nom l
 | Champ | Défaut livré | Rôle |
 |-------|-----------------|---------|
 | `compression.threshold` | `120000` | Déclencheur automatique souple ; `0` désactive le repli automatique |
+| `compression.idle` | `true` | Compresser avant un nouveau message quand le cache de prompts a expiré et que cela économise de l’argent |
 | `compression.plan` | `true` | Envisager une fois un repli anticipé quand un plugin fait passer un plan existant à sa tâche suivante |
 | `compression.knowledge_retention` | `25` | Nombre maximal d’entrées de connaissances critiques conservées |
 | `compression.analysis_findings_max_tokens` | `6000` | Budget des résultats conservés ; `0` désactive ce canal |
@@ -75,7 +77,7 @@ L’exemple utilise une surcharge explicite du modèle de compression ; le nom l
 
 L’achèvement d’un plan est un indice de moment, pas un ordre de repli : les contrôles normaux de coût, de délai et de sécurité s’appliquent toujours.
 Un terminal interactif affiche un avis quand ce contrôle anticipé tourne ; l’avis ne signifie pas qu’un repli a eu lieu.
-Démarrer, réviser ou terminer un plan ne demande pas de compaction. Mettez `plan = false` pour garder la
+Démarrer, réviser ou terminer un plan ne demande pas de compression. Mettez `plan = false` pour garder la
 politique automatique habituelle sans cet indice ; cela ne change pas la façon dont le plugin gère les plans.
 
 Pour activer les résumés PACT attribués, placez ces tables après les champs scalaires de `[compression]` ; remplacez les tables existantes
@@ -112,7 +114,7 @@ cache_keepalive_enabled = true  # opt in; shipped default is false
 
 - Seuls les modèles dont le fournisseur renvoie une politique de maintien reçoivent des pings ; les autres sont sautés.
 - Via `octohub:`, le hub décide voie par voie : un ping ne va qu’au fournisseur qui a servi la conversation, et une
-  voie dont le fournisseur ne peut pas être préchauffé répond par une réponse à zéro lecture et zéro coût, ce qui met fin au maintien. Exige
+  voie (un chemin vers un fournisseur de modèles) qui ne peut pas être préchauffée répond par une réponse à zéro lecture et zéro coût, ce qui met fin au maintien. Exige
   octohub >= 0.16.3.
 - L’**intervalle des pings vaut 0,9 × le TTL du marqueur de cache le plus récent** (270 s pour le cache de conversation de 5 min), ce n’est pas une
   valeur de configuration.
@@ -210,6 +212,9 @@ La compression devient éligible quand le contexte complet (messages + prompt sy
 la **ligne de déclenchement** : `compression.threshold`, abaissée automatiquement quand la fenêtre du modèle est petite, pour qu’au moins 5
 appels d’API de croissance mesurée tiennent encore sous le plafond.
 
+La compression après inactivité n’attend pas la ligne de déclenchement. Quand vous envoyez un message après l’expiration du cache de prompts du
+modèle de la session, Octomind compresse d’abord si cela économise de l’argent. `compression.idle = false` ou `threshold = 0` désactive ce comportement.
+
 **Profondeur calculée.** La profondeur de chaque compression n’est pas configurée. Le contrôleur choisit la cible de tokens après compression
 directement d’après la dynamique mesurée de la session :
 
@@ -255,7 +260,7 @@ contourne ce délai.
 
 ### Filtre d’amortissement
 
-Derrière la ligne de déclenchement, un repli doit mériter sa place. Deux régimes :
+Derrière la ligne de déclenchement, un repli doit économiser plus qu’il ne coûte. Il y a deux cas :
 
 - **Vraie limite de tour** (entre un message utilisateur et son premier appel d’API) : après les contrôles d’éligibilité et de faisabilité,
   le filtre économique accepte le repli sans exiger d’amortissement.
@@ -291,7 +296,8 @@ de tour ultérieure, et seulement à la plage exacte dont il vient (une empreint
 changée écarte le résumé). Un seul repli est en cours à la fois.
 
 - **Fin de tour** : un repli terminé est appliqué avant l’enregistrement de la session, en remplacement seulement, jamais en poursuite automatique. Un repli encore
-  en cours reste en attente et est recueilli au tour suivant ; la fin de tour ne l’attend jamais.
+  en cours reste en attente et est recueilli au tour suivant ; la fin de tour ne l’attend jamais. Quand une exécution unique se termine avant,
+  Octomind confie le repli à un processus enfant pour qu’une reprise ultérieure puisse le recueillir.
 - **Marge du plafond** : un repli en attente est attendu et son résultat appliqué sans veto ; s’il n’y en a pas, le
   déclenchement tourne en ligne et forcé (voir [Le plafond strict](#le-plafond-strict)).
 - **Délai après échec** : un repli qui échoue, est annulé ou écarté suspend les tentatives non forcées pendant une marge d’autonomie, comptée en appels,
@@ -351,13 +357,13 @@ plan actif. La compression automatique normale exige au moins cinq messages de c
 
 ### Archive sans perte et rappel
 
-La compression n’est pas à sens unique. Les messages vidés sont écrits dans des archives JSONL par session et (quand la mécanique
+Vous pouvez récupérer le texte compressé. Les messages vidés sont écrits dans des archives JSONL par session et (quand la mécanique
 d’attention et de gouvernance PACT est active ; la gouvernance l’est par défaut) chaque vidange écrit aussi un index annexe d’**identifiants de blocs**
 adressés par contenu (`b:<hex>`). Le résumé en cours cite plutôt des identifiants de session stables comme `block17`. Des replis
 répétés réutilisent le même identifiant pour le même bloc ; le rappel vérifie tout de même le bloc sous-jacent et accepte les ID canoniques
 des anciens résumés. L’archive et sa table de noms locale à la session restent sur le disque.
 
-L’**outil `recall`** boucle la boucle : le modèle passe jusqu’à 2 ID de blocs cités par appel et obtient leur texte d’origine
+Avec l’**outil `recall`**, le modèle passe jusqu’à 2 ID de blocs cités par appel et obtient leur texte d’origine
 avec les libellés de rôle (espaces de bord retirés). Le contenu rappelé arrive comme un résultat d’outil normal, ajouté à la
 fin sans jamais réécrire l’historique, et est soumis au `mcp_response_tokens_threshold` global. Si la session n’a pas encore de registre
 de blocs, ou qu’un ID est inconnu, l’outil renvoie une erreur au lieu de deviner ou de parcourir une archive non citée.
@@ -381,7 +387,7 @@ quand la limite est dépassée. Séparément, `analysis_findings_max_tokens` (d�
 pertinence, récence et diversité ; `0` désactive ce canal.
 
 **Apprentissage intermédiaire.** Octomind prévient chaque plugin avant qu’un repli abandonne des messages et après son application. Avec le plugin
-Besydr, chaque compaction automatique réussie peut lancer une extraction de leçons sur les messages d’avant le repli, les tours abandonnés servent donc encore à
+Besydr, chaque compression automatique réussie peut lancer une extraction de leçons sur les messages d’avant le repli, les tours abandonnés servent donc encore à
 apprendre, y compris dans une exécution autonome unique, qui n’a qu’un message utilisateur quelle que soit sa durée. C’est
 asynchrone et ne bloque jamais la compression. Voir [Apprentissage](13-learning.fr.md).
 

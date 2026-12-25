@@ -1,6 +1,7 @@
 # Installer Octomind : agent de code IA open source en CLI
 
-Installez Octomind, agent de code IA open source pour le terminal, connectez-vous à OctoHub, la passerelle par défaut, et activez les complétions shell.
+Installez Octomind, agent de code IA open source pour le terminal, connectez-vous au hub Octomind (le service de modèles par
+défaut) et activez les complétions shell.
 
 ## Pour commencer
 
@@ -35,7 +36,7 @@ octomind login
 
 La commande affiche un code d’approbation, ouvre la page d’approbation dans votre navigateur et attend la confirmation. Si le
 navigateur ne peut pas s’ouvrir, elle affiche l’URL. La connexion terminée enregistre `OCTOHUB_API_KEY` dans
-`<data-dir>/config/.env`, vous n’avez donc pas besoin d’identifiants séparés pour les modèles accessibles par cette passerelle.
+`<data-dir>/config/.env`, vous n’avez donc pas besoin d’identifiants séparés pour les modèles utilisés via le hub.
 
 ### 3. Démarrer Octomind
 
@@ -43,8 +44,8 @@ navigateur ne peut pas s’ouvrir, elle affiche l’URL. La connexion terminée 
 octomind
 ```
 
-Lancer `octomind` sans sous-commande démarre la même session interactive que `octomind run`. La configuration par défaut
-utilise `octohub:auto` pour ses usages de modèle principal et de compression.
+Lancer `octomind` sans sous-commande démarre la même session interactive que `octomind run`. Par défaut, la session comme la
+compression (le raccourcissement d’une longue conversation) utilisent `octohub:auto`.
 Quand aucune configuration n’existe et que stdin et stdout sont des terminaux, le démarrage ouvre la configuration des modèles avant de la créer. Choisissez le hub,
 utilisez votre fournisseur, ou passez pour garder les valeurs par défaut. Lancez `octomind configure` pour refaire la configuration plus tard ; voir la
 [référence de la CLI](../reference/01-cli-reference.fr.md#octomind-configure). Les exécutions non interactives créent les valeurs par défaut sans rien demander.

@@ -1,6 +1,6 @@
 # トークン効率：LLMのトークン使用量と費用を減らす
 
-このガイドでは、必要時に読み込む機能でツールのスキーマを絞り、セッションが送るコンテキストを確認して、LLMのトークン使用量を減らします。実行時の有効化、ツールの追い出し、これらの仕組みの限界を扱います。
+このガイドでは、必要時に読み込む機能でツールのスキーマを絞り、セッションが送るコンテキストを確認して、LLMのトークン使用量を減らします。実行時の有効化、ツールの追い出し(読み込んだツールを再び外すこと)、これらの仕組みの限界を扱います。
 
 ## はじめに
 
@@ -33,7 +33,7 @@ max_session_tokens_threshold = 300000
 | `mcp_response_tokens_threshold` | `20000` | 個々のツール結果のコンテキストを制限 |
 | `max_session_tokens_threshold` | `300000` | 設定上のセッションのコンテキスト上限。モデルの容量でも制限 |
 
-履歴の圧縮は[圧縮](08-compression.ja.md)を参照してください。大きすぎるツール結果の要約はoctomindではなくBesydrプラグインが行います。[スーパーバイザー](14-supervisor.ja.md)と[Besydrの仕組み](https://besydr.com/docs/mechanics)を参照してください。機能の追い出しは、以前の会話の文章を減らしません。
+履歴の圧縮は[圧縮](08-compression.ja.md)を参照してください。大きすぎるツール結果の要約はoctomindではなくBesydrプラグインが行います。[Besydrプラグイン](14-supervisor.ja.md)と[Besydrの仕組み](https://besydr.com/docs/mechanics)を参照してください。機能の追い出しは、以前の会話の文章を減らしません。
 
 ### 機能の構成
 
@@ -85,7 +85,7 @@ project-read = "default"
 
 ## `capability`ツール
 
-組み込みの`runtime` MCPツールです。`runtime`サーバーは`mcp`、`agent`、`skill`、`capability`を、`orchestration`は`tap`、`schedule`、`monitor`を持ちます。`core`は条件付きで`recall`を公開します。計画はツールではなくプラグインが持ちます([スーパーバイザー](14-supervisor.ja.md)を参照)。
+組み込みの`runtime` MCPツールです。`runtime`サーバーは`mcp`、`skill`、`capability`を、`orchestration`は`tap`、`schedule`、`monitor`を持ちます。`core`は条件付きで`recall`を公開します。計画はツールではなくプラグインが持ちます([Besydrプラグイン](14-supervisor.ja.md)を参照)。
 
 | アクション | 説明 |
 |--------|-------------|
@@ -112,7 +112,7 @@ project-read = "default"
 {"action":"disable","name":"project-read"}
 ```
 
-`enable`と`disable`は冪等です。自動有効化と環境変数の事前読み込みはこの実行時レジストリを使います。スキルが宣言した機能は別のサーバー読み込みと参照カウントの経路を使い、directモードのLRUの対象外です。
+`enable`と`disable`は冪等です。自動有効化と環境変数の事前読み込みはこの実行時レジストリを使います。スキルが宣言した機能は別のサーバー読み込みと参照カウントの経路を使い、directモード(`mcp.code_mode = false`、[LRUの追い出し](#lruの追い出し)を参照)の「有効な機能は4つまで」という上限は適用されません。LRUは、最も長く使っていないものから外す方式です。
 
 **ドメイン。** 一覧、検出、新しい名前指定の有効化は、現在のセッションの*ドメイン*、つまり有効なロールのタグから`:<variant>`を除いた名前(例：`developer:acme`なら`developer`)に限定されます。`domains`が空でない機能は、そのドメインのロールにだけ見えます。空の一覧は汎用です。`list`と`discover`はドメイン外の機能を黙って除き、`enable`はそうした機能の有効化に**失敗します**(実行すべきロールを示すエラーを返します)。下の[ドメインの制限](#ドメインの制限)を参照してください。
 
@@ -138,7 +138,7 @@ project-read = "default"
 
 ```text
 user message arrives
-  → skill activation on the CLI input path
+  → skill activation
   → optional input pipe
   → prepare_for_api_call
        ├─ compression check
@@ -201,7 +201,7 @@ user message arrives
 
 ### 説明ではなくトリガーを使う理由
 
-説明は人向けに書かれ、抽象的な分野の言葉になりがちです(「関係クエリ用のPostgreSQLアダプター」)。ユーザーのメッセージは具体的で動作的です(「本番のPostgresの遅いクエリを見たい」)。手書きの例のトリガー(「postgresデータベースを照会する」「遅いpostgresクエリをEXPLAIN ANALYZEする」「postgresのスキーマを見る」)に対する上位K件平均のcosineは、機能の中心をユーザーが実際にいる場所に置きます。
+説明は人向けに書かれ、抽象的な分野の言葉になりがちです(「関係クエリ用のPostgreSQLアダプター」)。ユーザーのメッセージは具体的で動作的です(「本番のPostgresの遅いクエリを見たい」)。手書きの例のトリガー(「postgresデータベースを照会する」「遅いpostgresクエリをEXPLAIN ANALYZEする」「postgresのスキーマを見る」)はユーザーが入力する文に近いため、それらに対する上位K件平均のcosineのほうが、メッセージによく一致します。
 
 ## ドメインの制限
 

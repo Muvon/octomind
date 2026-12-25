@@ -1,7 +1,7 @@
 # Token-Effizienz: LLM-Token-Verbrauch und Kosten senken
 
 Senke den LLM-Token-Verbrauch, indem du Tool-Schemata mit Fähigkeiten auf Abruf schlank hältst und den Kontext prüfst, den deine Sitzung
-sendet. Diese Anleitung behandelt die Aktivierung zur Laufzeit, die Verdrängung von Tools und die Grenzen dieser Mechanismen.
+sendet. Diese Anleitung behandelt die Aktivierung zur Laufzeit, die Verdrängung von Tools (deren erneutes Entladen) und die Grenzen dieser Mechanismen.
 
 ## Loslegen
 
@@ -36,7 +36,7 @@ max_session_tokens_threshold = 300000
 | `max_session_tokens_threshold` | `300000` | Konfigurierte Kontextdecke der Sitzung, zusätzlich durch die Modellkapazität begrenzt |
 
 Zur Komprimierung des Verlaufs siehe [Komprimierung](08-compression.de.md). Das Verdichten zu großer Tool-Ergebnisse macht das Plugin Besydr, nicht
-Octomind; siehe [Supervisor](14-supervisor.de.md) und [Mechanik von Besydr](https://besydr.com/docs/mechanics). Die Verdrängung von Fähigkeiten
+Octomind; siehe [Besydr-Plugin](14-supervisor.de.md) und [Mechanik von Besydr](https://besydr.com/docs/mechanics). Die Verdrängung von Fähigkeiten
 verkleinert keinen früheren Gesprächstext.
 
 ### Aufbau einer Fähigkeit
@@ -98,8 +98,8 @@ project-read = "default"
 
 ## Das Tool `capability`
 
-Ein eingebautes MCP-Tool des Servers `runtime`. Der Server `runtime` hat `mcp`, `agent`, `skill` und `capability`; `orchestration` hat `tap`,
-`schedule` und `monitor`; `core` bietet bedingt `recall`. Planung ist kein Tool: ein Plugin besitzt sie (siehe [Supervisor](14-supervisor.de.md)).
+Ein eingebautes MCP-Tool des Servers `runtime`. Der Server `runtime` hat `mcp`, `skill` und `capability`; `orchestration` hat `tap`,
+`schedule` und `monitor`; `core` bietet bedingt `recall`. Planung ist kein Tool: ein Plugin besitzt sie (siehe [Besydr-Plugin](14-supervisor.de.md)).
 
 | Aktion | Beschreibung |
 |--------|-------------|
@@ -128,7 +128,9 @@ Ein eingebautes MCP-Tool des Servers `runtime`. Der Server `runtime` hat `mcp`, 
 ```
 
 `enable` und `disable` sind idempotent. Der Auto-Aktivator und das Vorladen per Umgebung nutzen diese Laufzeit-Registry. Von Skills deklarierte
-Fähigkeiten nutzen einen eigenen Weg zum Serverladen mit Referenzzählung; sie unterliegen nicht der LRU des Direktmodus.
+Fähigkeiten nutzen einen eigenen Weg zum Serverladen mit Referenzzählung; die Grenze von vier aktiven Fähigkeiten im Direktmodus
+(`mcp.code_mode = false`, siehe [LRU-Verdrängung](#lru-verdrängung)) gilt für sie nicht. LRU steht für „least recently used“, also
+die am längsten ungenutzte.
 
 **Domänen.** Auflisten, Suchen und neues Aktivieren per Name sind auf die *Domäne* der aktuellen Sitzung beschränkt — den Namen des Tags der aktiven
 Rolle ohne `:<variant>` (etwa `developer` bei `developer:acme`). Eine Fähigkeit mit nicht leerer `domains`-Liste ist nur für Rollen dieser Domänen
@@ -165,7 +167,7 @@ In `prepare_for_api_call`, während der Anfragevorbereitung (die Aktivierung sel
 
 ```text
 user message arrives
-  → skill activation on the CLI input path
+  → skill activation
   → optional input pipe
   → prepare_for_api_call
        ├─ compression check
@@ -233,9 +235,9 @@ Zwei Datenbank-Fähigkeiten können über der Schwelle liegen und trotzdem zu na
 ### Warum Auslöser statt Beschreibungen
 
 Beschreibungen sind für Menschen geschrieben und nutzen eher abstrakte Fachsprache („PostgreSQL adapter for relational queries“). Nutzernachrichten
-sind konkret und handlungsbezogen („I want to look at the slow query in our Postgres prod“). Das Kosinus-Mittel der besten K über handgeschriebene
-Beispielauslöser („query a postgres database“, „EXPLAIN ANALYZE a slow postgres query“, „look at the postgres schema“) setzt den Schwerpunkt der Fähigkeit dorthin,
-wo die Formulierungen der Nutzer tatsächlich liegen.
+sind konkret und handlungsbezogen („I want to look at the slow query in our Postgres prod“). Handgeschriebene Beispielauslöser („query a postgres database“,
+„EXPLAIN ANALYZE a slow postgres query“, „look at the postgres schema“) klingen wie das, was Nutzer tippen, deshalb passt das
+Kosinus-Mittel der besten K über sie besser zu einer Nachricht.
 
 ## Domänenschranke
 

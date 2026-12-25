@@ -3,8 +3,8 @@
 Usa esta guía para consumir la actividad de una sesión de Octomind como JSONL y pedir al modelo respuestas con forma de JSON Schema. Las
 respuestas salen en un formato legible por máquina, pensado para scripts y clientes.
 
-El flujo de actividad y la respuesta del modelo son superficies separadas: `--format jsonl` estructura los eventos de sesión; `--schema`
-adjunta un JSON Schema a las peticiones al modelo. WebSocket y ACP exponen la actividad con sus propios protocolos.
+Las dos opciones hacen cosas distintas: `--format jsonl` imprime lo que hace la sesión como eventos JSON; `--schema`
+pide al modelo que responda con la forma de tu JSON Schema. WebSocket y ACP exponen la actividad con sus propios protocolos.
 
 ## Primeros pasos con JSONL
 
@@ -41,8 +41,8 @@ Notas:
 
 ## Qué contiene el flujo JSONL
 
-Cada línea es un único objeto JSON con un campo `"type"` que dice qué clase de evento es. Son las mismas
-variantes `ServerMessage` que emite el servidor WebSocket, serializadas una por línea. Las variantes son:
+Cada línea es un único objeto JSON con un campo `"type"` que dice qué clase de evento es. El servidor
+WebSocket envía los mismos eventos. Los tipos son:
 
 | `type` | Significado | Campos clave |
 |--------|---------|-----------|
@@ -53,6 +53,7 @@ variantes `ServerMessage` que emite el servidor WebSocket, serializadas una por 
 | `cost` | Contabilidad de tokens y costo | `session_tokens`, `session_cost`, `input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_write_tokens`, `reasoning_tokens`, `session_id` |
 | `status` | Estado o información no crítica (lleva también resultados de comandos en `data`) | `message`, `session_id?`, `data?` |
 | `error` | Mensaje de error | `message`, `request_id?` |
+| `retry` | Se va a reintentar una llamada al modelo que falló; el turno no ha terminado | `purpose`, `provider`, `model`, `attempt`, `max_retries`, `delay_ms`, `reason`, `message`, `session_id?` |
 | `mcp_notification` | Notificación reenviada de un servidor MCP | `server`, `method`, `params`, `tool_id?` |
 | `skill` | Evento del ciclo de vida de una habilidad (`activate` / `use` / `forget`) | `action`, `name`, `trigger?`, `session_id` |
 | `evolution` | Evento del ciclo de vida de un comportamiento generado | `action`, `id`, `name`, `kind`, `state`, `scope`, `session_id` |
@@ -111,8 +112,8 @@ printf '%s\n' 'List three follow-up tasks for a completed deployment' | octomind
 
 - El esquema se adjunta a las peticiones al modelo durante todo el proceso, incluidos los seguimientos tras herramientas y turnos de daemon.
   Los eventos de actividad conservan su forma exterior; una cadena `assistant.content` lleva la respuesta del modelo.
-- El proveedor resuelto debe informar `supports_structured_output(model)` al arrancar o la ejecución falla. Esa capacidad la
-  aporta la biblioteca de proveedores instalada; no demuestra una imposición estricta del esquema en todas las rutas.
+- El proveedor de tu modelo debe indicar que admite salida estructurada; si no, la ejecución falla al arrancar. Esa indicación
+  viene de la biblioteca de proveedores con la que se compila Octomind; no garantiza que todas las rutas impongan el esquema.
 - Igual que `--model`, el esquema es una **anulación en ejecución**: no se guarda con la sesión, así que pásalo de nuevo al
   reanudar.
 - El archivo debe analizarse como JSON y tener un objeto en la raíz; Octomind no compila el esquema completo al cargar. Hay un
@@ -138,11 +139,11 @@ Al reanudar, vuelve a aportar el esquema:
 printf '%s\n' 'List remaining tasks' | octomind run --name deployment --format jsonl --schema todos.schema.json
 ```
 
-Valida en la aplicación que llama las respuestas que consumas. La comprobación de capacidad de la CLI y el análisis JSON no son
-una garantía independiente de que cada respuesta cumpla el esquema.
+Valida las respuestas contra tu esquema en tu propia aplicación. La comprobación al arrancar y el análisis JSON no garantizan
+que cada respuesta cumpla el esquema.
 
-La compresión usa una comprobación de capacidad aparte, `enforces_response_schema(model)`: envía un esquema JSON estricto cuando se anuncia esa
-garantía y, si no, usa un prompt XML con análisis estructural local. Consulta [Compresión
+La compresión lo comprueba aparte: si el proveedor dice que impone esquemas con ese modelo, la compresión envía un esquema
+JSON estricto; si no, pide XML y lo analiza en local. Consulta [Compresión
 del contexto](08-compression.es.md) para la configuración.
 
 ## Clientes bidireccionales

@@ -1,6 +1,6 @@
 # Token 效率：降低 LLM 的 token 用量與成本
 
-本指南說明如何降低 LLM 的 token 用量：靠隨需啟用的能力讓工具結構描述保持精簡，並檢查你的工作階段實際送出了哪些脈絡。內容涵蓋執行階段啟用、工具淘汰，以及這些機制的限制。
+本指南說明如何降低 LLM 的 token 用量：靠隨需啟用的能力讓工具結構描述保持精簡，並檢查你的工作階段實際送出了哪些脈絡。內容涵蓋執行階段啟用、工具淘汰（再次卸載工具），以及這些機制的限制。
 
 ## 開始使用
 
@@ -33,7 +33,7 @@ max_session_tokens_threshold = 300000
 | `mcp_response_tokens_threshold` | `20000` | 限制單一工具結果佔用的脈絡 |
 | `max_session_tokens_threshold` | `300000` | 設定的工作階段脈絡上限，同時也受模型容量限制 |
 
-歷史壓縮請參閱[壓縮](08-compression.zh-tw.md)。過大的工具結果是由 Besydr 外掛精簡，而不是由 Octomind 處理；詳見[監督器](14-supervisor.zh-tw.md)和 [Besydr 的運作機制](https://besydr.com/docs/mechanics)。淘汰能力並不會縮短先前的對話文字。
+歷史壓縮請參閱[壓縮](08-compression.zh-tw.md)。過大的工具結果是由 Besydr 外掛精簡，而不是由 Octomind 處理；詳見 [Besydr 外掛](14-supervisor.zh-tw.md)和 [Besydr 的運作機制](https://besydr.com/docs/mechanics)。淘汰能力並不會縮短先前的對話文字。
 
 ### 能力的組成
 
@@ -85,7 +85,7 @@ project-read = "default"
 
 ## `capability` 工具
 
-這是內建的 `runtime` MCP 工具。`runtime` 伺服器提供 `mcp`、`agent`、`skill` 和 `capability`；`orchestration` 提供 `tap`、`schedule` 和 `monitor`；`core` 則在特定條件下公開 `recall`。規劃並不是一個工具，它由外掛掌管（詳見[監督器](14-supervisor.zh-tw.md)）。
+這是內建的 `runtime` MCP 工具。`runtime` 伺服器提供 `mcp`、`skill` 和 `capability`；`orchestration` 提供 `tap`、`schedule` 和 `monitor`；`core` 則在特定條件下公開 `recall`。規劃並不是一個工具，它由外掛掌管（詳見 [Besydr 外掛](14-supervisor.zh-tw.md)）。
 
 | 動作 | 說明 |
 |--------|-------------|
@@ -112,7 +112,7 @@ project-read = "default"
 {"action":"disable","name":"project-read"}
 ```
 
-`enable` 和 `disable` 都是冪等的（重複呼叫不會改變結果）。自動啟用器和環境變數預先載入都使用這個執行階段登錄表。由技能宣告的能力走另一條伺服器載入與參照計數的路徑，不受直接模式的 LRU（最久未使用淘汰）管理。
+`enable` 和 `disable` 都是冪等的（重複呼叫不會改變結果）。自動啟用器和環境變數預先載入都使用這個執行階段登錄表。由技能宣告的能力走另一條伺服器載入與參照計數的路徑。直接模式（`mcp.code_mode = false`，見 [LRU 淘汰](#lru-淘汰)）下最多四個啟用能力的限制不適用於它們。LRU 是指最久未使用淘汰。
 
 **領域。** 列出、探索和新的具名啟用，都限定在目前工作階段的*領域*內，也就是作用中角色標籤去掉 `:<variant>` 之後的名稱（例如 `developer:acme` 的領域是 `developer`）。如果能力的 `domains` 清單非空，只有屬於那些領域的角色看得到它；空清單代表通用。`list` 和 `discover` 會默默略過不在領域內的能力，而對它們執行 `enable` 會**直接失敗**，錯誤訊息會指出你需要執行哪個角色。詳見下面的[領域限制](#領域限制)。
 
@@ -138,7 +138,7 @@ project-read = "default"
 
 ```text
 user message arrives
-  → skill activation on the CLI input path
+  → skill activation
   → optional input pipe
   → prepare_for_api_call
        ├─ compression check
@@ -201,7 +201,7 @@ user message arrives
 
 ### 為什麼用觸發語句而不是描述
 
-描述是寫給人看的，通常使用抽象的領域術語（「用於關聯式查詢的 PostgreSQL 轉接器」）。使用者的訊息則是具體、口語的（「我想看看正式環境 Postgres 裡那個很慢的查詢」）。對手寫範例觸發語句（"query a postgres database"、"EXPLAIN ANALYZE a slow postgres query"、"look at the postgres schema"）取前 K 名餘弦值平均，可以讓能力的中心點落在使用者實際的說法附近。
+描述是寫給人看的，通常使用抽象的領域術語（「用於關聯式查詢的 PostgreSQL 轉接器」）。使用者的訊息則是具體、口語的（「我想看看正式環境 Postgres 裡那個很慢的查詢」）。手寫的範例觸發語句（"query a postgres database"、"EXPLAIN ANALYZE a slow postgres query"、"look at the postgres schema"）聽起來像使用者會輸入的話，所以對它們取前 K 名餘弦值平均，和訊息比對的效果更好。
 
 ## 領域限制
 

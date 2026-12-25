@@ -1,7 +1,7 @@
 # Migration Guide: Upgrade Octomind and Its Config
 
 Use this guide when upgrading an existing Octomind installation or porting a hand-written config to the current config
-schema, version 32. It covers changes to model and tool configuration, and recovery when an upgrade cannot load.
+schema, version 41. It covers changes to model and tool configuration, and recovery when an upgrade cannot load.
 
 ## Back Up and Upgrade
 
@@ -17,7 +17,7 @@ octomind config --validate
 ```
 
 Choose an unused backup destination if `.before-upgrade` already exists. The registered migration chain upgrades
-older files to schema `35`; a missing version is treated as `0`. It creates a backup before replacing the selected
+older files to schema `41`; a missing version is treated as `0`. It creates a backup before replacing the selected
 file atomically and prints the backup path. It only transforms fields owned by its migration steps: an upgraded
 version stamp does not prove that a historical config has every currently required field.
 
@@ -62,8 +62,9 @@ timeout_seconds = 30
 tools = []
 ```
 
-This replaces any earlier `runtime` entry. The versioned upgrade chain runs on the selected config file, not every
-sibling file; review overlays for old keys, duplicate roles, and server types too.
+This replaces any earlier `runtime` entry. The upgrade rewrites the selected config file. In sibling files it only
+rewrites retired agent tags and removes `[[agents]]` and the builtin `agent` server, so check them yourself for other
+old keys, duplicate roles, and server types.
 
 ## Model Profile and Provider Format
 
@@ -343,7 +344,7 @@ stop it there. Fix the file named in the error, compare required fields with
 octomind config --validate
 ```
 
-A file already stamped `35` is not migrated again. Do not lower its version to repair missing fields; restore the
+A file already stamped `41` is not migrated again. Do not lower its version to repair missing fields; restore the
 missing fields from the template in their proper tables. In particular, put scalar compression keys before nested
 `[compression.attention]` or `[compression.model]` headers.
 
@@ -385,29 +386,26 @@ supported older primary config:
 |---|---|
 | `3` | Adds `compression.analysis_findings_max_tokens` and attention configuration when missing |
 | `4` | Replaces `compression.pressure_levels` with `threshold` |
-| `5` | Adds missing supervisor gate and plan settings |
 | `6` | Removes obsolete compression hint settings |
-| `7` | Removes obsolete supervisor judges, delegate gate, detector knobs, and gate/plan budget settings |
 | `8` | Removes `compression.decision.ignore_cost` |
-| `9` | Adds `supervisor.condense.adaptive` (template default `false`) |
-| `10` | Removes learning `backend`, `store`, and `retrieve`; supervisor learning uses files |
-| `11` | Adds `supervisor.learning.evolution.enabled` (template default `false`) |
-| `12` | Nests model profiles and removes separate supervisor-subsystem model settings |
-| `18` | Adds the `supervisor.learning.evolution` shadow-control thresholds (`min_samples`, `noise_margin`, `cost_allowance`, `cost_per_gain`, `max_trial_uses`) |
-| `14`–`17`, `19` | Retired evaluation-table insertion steps; existing legacy values are translated by version 22 |
+| `12` | Nests model profiles |
 | `20` | Adds the timing calibration section |
-| `21` | Adds the optional hindsight section |
-| `22` | Moves evaluation routing to `[decision]`; ORs the six legacy supervisor switches into `decision.supervisor` |
-| `27` | Adds the optional advise section |
+| `23` | Adds `commit_attribution` |
+| `26` | Adds `model.stream_timeout_seconds` and `model.request_transport` |
+| `28` | Adds `compression.idle` |
+| `30` | Renames the old lead-agent tags to `chief` in `default` and `[taps]` |
 | `32` | Removes `[supervisor]` and `[decision]`, moves `max_identical_rounds` to the root, adds the Besydr plugin entry; see below |
+| `33` | Adds `mcp.code_mode` |
+| `34` | Removes `temperature`, `top_p`, and `top_k` |
 | `35` | Rewrites the retired community-tap tags to the current agents (for example `content:editor` to `writer`) in `default`, `[taps]` keys, plugin `roles` and MCP `auto_bind`, in `config.toml` and in the other `.toml` files beside it; every other tag, including a variant of a private tap such as `acme:reviewer`, stays as written. It prints one line per rewritten tag. It also removes a local `assistant` role that equals the one the old template shipped (a changed one stays, with a notice that it hides the tap agent), and adds `registry.tap` and `registry.ref` from the template |
+| `36` | Removes the stock `[[agents]]` entry and the builtin `agent` server; a custom `[[agents]]` entry stops the upgrade |
+| `37` | Adds `compression.plan` |
+| `38` | Adds `mcp.async_yield_seconds` and `mcp.async_max_wait_seconds` |
+| `40` | Adds `skills.activation_advice` |
+| `41` | Removes `[jobs]` |
 
-Version `22` preserves the legacy model, recall, skills, capabilities, and compression values and comments.
-The old authorizer, condense, distill, plan, gate, and evolution switches become one `supervisor` flag: any true
-switch enables the eligible supervisor decisions and evolution grading. Missing required flags come from the template;
-malformed values and conflicting old/new tables abort the upgrade before any write. Unmigrated legacy tables at
-single-file, directory override, or agent-manifest boundaries are rejected. Empty or absent `decision.model` disables
-routing; all five booleans remain required, and unknown decision keys are rejected.
+The other versions change nothing today. Most of them used to edit `[supervisor]` or `[decision]`, and version 32
+removes both tables.
 
 Version `4` preserves an existing threshold; otherwise it takes the lowest old pressure-level threshold, or the
 template value when no old threshold exists.

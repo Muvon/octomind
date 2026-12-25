@@ -3,8 +3,8 @@
 Use this guide to consume Octomind session activity as JSONL and to request JSON Schema-shaped model answers in
 machine-readable form. It is for scripts and clients.
 
-The activity stream and the model answer are separate surfaces: `--format jsonl` structures session events; `--schema`
-attaches a JSON Schema to model requests. WebSocket and ACP expose activity through their own protocols.
+The two options do different things: `--format jsonl` prints what the session does as JSON events; `--schema`
+asks the model to answer in the shape of your JSON Schema. WebSocket and ACP expose activity through their own protocols.
 
 ## Get Started with JSONL
 
@@ -41,8 +41,8 @@ Notes:
 
 ## What the JSONL Stream Contains
 
-Each line is a single JSON object with a `"type"` field that tells you which kind of event it is. These are the same
-`ServerMessage` variants the WebSocket server emits, serialized one-per-line. The variants are:
+Each line is a single JSON object with a `"type"` field that tells you which kind of event it is. The WebSocket
+server sends the same events. The types are:
 
 | `type` | Meaning | Key fields |
 |--------|---------|-----------|
@@ -53,6 +53,7 @@ Each line is a single JSON object with a `"type"` field that tells you which kin
 | `cost` | Token/cost accounting | `session_tokens`, `session_cost`, `input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_write_tokens`, `reasoning_tokens`, `session_id` |
 | `status` | Non-critical status/info (also carries command results in `data`) | `message`, `session_id?`, `data?` |
 | `error` | Error message | `message`, `request_id?` |
+| `retry` | A failed model call is about to be retried; the turn is not over | `purpose`, `provider`, `model`, `attempt`, `max_retries`, `delay_ms`, `reason`, `message`, `session_id?` |
 | `mcp_notification` | Notification forwarded from an MCP server | `server`, `method`, `params`, `tool_id?` |
 | `skill` | Skill lifecycle event (`activate` / `use` / `forget`) | `action`, `name`, `trigger?`, `session_id` |
 | `evolution` | Generated behavior lifecycle event | `action`, `id`, `name`, `kind`, `state`, `scope`, `session_id` |
@@ -111,8 +112,8 @@ printf '%s\n' 'List three follow-up tasks for a completed deployment' | octomind
 
 - The schema is attached to model requests throughout this process, including follow-ups after tools and daemon turns.
   Activity events keep their usual outer shape; an `assistant.content` string carries the model's answer.
-- The resolved provider must report `supports_structured_output(model)` at startup, or the run fails. That capability is
-  supplied by the installed provider library; it does not establish hard schema enforcement for every route.
+- Your model's provider must report structured-output support, or the run fails at startup. That report comes from
+  the provider library Octomind is built with; it does not guarantee that every route enforces the schema.
 - Like `--model`, the schema is a **runtime override** — it is not persisted with the session, so pass it again when
   resuming.
 - The file must parse as JSON and have an object root; Octomind does not compile the full schema at load time. A
@@ -138,11 +139,11 @@ When resuming, supply the schema again:
 printf '%s\n' 'List remaining tasks' | octomind run --name deployment --format jsonl --schema todos.schema.json
 ```
 
-Validate consumed answers against your schema in the calling application. The CLI capability check and JSON parsing are
-not an independent guarantee that every returned answer satisfies the schema.
+Validate answers against your schema in your own application. The startup check and JSON parsing do not guarantee
+that every answer satisfies the schema.
 
-Compression uses a separate capability check, `enforces_response_schema(model)`: it sends a strict JSON schema when that
-guarantee is advertised, and otherwise uses an XML prompt with local structural parsing. See [Context
+Compression checks this separately: if the provider says it enforces schemas for the model, compression sends a strict
+JSON schema; otherwise it asks for XML and parses it locally. See [Context
 compression](08-compression.md) for configuration.
 
 ## Bidirectional Clients

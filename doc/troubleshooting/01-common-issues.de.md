@@ -43,13 +43,13 @@ uname -m
 
 ### Standard-Anmeldung bei OctoHub
 
-Die ausgelieferten Modellprofile für Hauptmodell und Komprimierung stehen beide auf `octohub:auto`. Melde sie per Geräteablauf an:
+Die ausgelieferten Modellprofile für Hauptmodell und Komprimierung stehen beide auf `octohub:auto`, ein Modell vom Octomind-Hub. Melde dich dort an:
 
 ```bash
 octomind login
 ```
 
-Die erfolgreiche Anmeldung speichert den ausgestellten Zugang zum Modell-Gateway als `OCTOHUB_API_KEY` im nutzerweiten `.env` von Octomind.
+Eine erfolgreiche Anmeldung speichert deinen Octomind-Hub-Schlüssel als `OCTOHUB_API_KEY` im nutzerweiten `.env` von Octomind.
 `octomind login --force` ersetzt eine bestehende Anmeldung. Auf einem Rechner ohne Browser gibst du die Bestätigungs-URL aus:
 
 ```bash
@@ -154,7 +154,7 @@ folge der [Migrationsanleitung](02-migration-guide.de.md).
 
 Wähle statische Server über `server_refs` oder einen exakten `auto_bind`-Treffer. Interaktive CLI-Sitzungen bekommen auch `schedule` und
 `monitor`; diese implizite Gewährung fügt kein `tap` hinzu. MCP-Tools und Fähigkeiten zur Laufzeit können während einer Sitzung Tools ergänzen.
-Die ausgelieferte Konfiguration deklariert vier eingebaute Server: `core`, `orchestration`, `runtime` und `agent`. `filesystem` ist ein externer
+Die ausgelieferte Konfiguration deklariert drei eingebaute Server: `core`, `orchestration` und `runtime`. `filesystem` ist ein externer
 Begleitserver, kein eingebauter; ein Rollenverweis allein konfiguriert ihn nicht. Prüfe die aufgelösten Tools:
 
 ```text
@@ -344,7 +344,7 @@ threshold = 120000
 ```
 
 `0` schaltet die automatische Komprimierung ab; `/done` umgeht weiter Schwellen- und Abkühlschranken. Automatische Prüfungen laufen an den Grenzen
-von API-Aufrufen und Tool-Ergebnissen; zulässig zu sein garantiert keine sofortige Komprimierung. Das volle Verhalten steht unter
+von API-Aufrufen und Tool-Ergebnissen; dass die Auslöseschwelle erreicht ist, garantiert nicht, dass sofort komprimiert wird. Das volle Verhalten steht unter
 [Komprimierung](../usage/08-compression.de.md).
 
 ### Senden an eine laufende Sitzung geht nicht
@@ -426,7 +426,8 @@ Landlock verlangt Kernel 5.13 oder neuer:
 uname -r  # Check kernel version
 ```
 
-Auf älteren Kerneln schützt die Sandbox nur nach Möglichkeit, ohne Garantie, und protokolliert eine Warnung, statt zu scheitern.
+Auf älteren Kerneln scheitert Octomind nicht. Es läuft mit teilweisen Beschränkungen oder ohne jede,
+wenn der Kernel Landlock nicht durchsetzt. Das Info-Log sagt, welcher Fall vorliegt.
 
 ### macOS: Sandbox-Berechtigungen
 

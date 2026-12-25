@@ -29,7 +29,7 @@ struct Client {
 
 impl Client {
 	async fn connect(server: &ToolServer, token: &str) -> Self {
-		let address = &server.endpoint.env[0].1;
+		let address = &server.pipe.env[0].1;
 		let (reader, writer) = TcpStream::connect(address).await.unwrap().into_split();
 		let mut client = Self {
 			lines: BufReader::new(reader).lines(),
@@ -88,11 +88,11 @@ async fn serve_stub(session_id: &str) -> ToolServer {
 async fn engines_get_the_tools_of_the_roles_servers_and_nothing_else() {
 	let server = serve_stub("engine-tools-1").await;
 	assert_eq!(
-		server.sources,
+		server.server_by_tool,
 		HashMap::from([("echo".to_string(), "engine-tools-1".to_string())])
 	);
-	assert_eq!(server.endpoint.args, [COMMAND]);
-	let token = server.endpoint.env[1].1.clone();
+	assert_eq!(server.pipe.args, [COMMAND]);
+	let token = server.pipe.env[1].1.clone();
 	let mut client = Client::connect(&server, &token).await;
 
 	// Codex tries this one first and goes on only after "method not found".
@@ -145,7 +145,7 @@ async fn a_connection_without_the_token_is_dropped() {
 #[serial_test::serial]
 async fn dropping_the_server_ends_its_connections() {
 	let server = serve_stub("engine-tools-3").await;
-	let token = server.endpoint.env[1].1.clone();
+	let token = server.pipe.env[1].1.clone();
 	let mut client = Client::connect(&server, &token).await;
 	client.ask(1, "ping", json!({})).await;
 	drop(server);

@@ -213,7 +213,7 @@ octomind config --show
 - 자신의 OpenAI 자격 증명이 있으면 `test -n "$OPENAI_API_KEY"`를 확인하고 `openai:gpt-5.6-sol`을 역할 모델 이름이나
   `"spend-brief"` 매핑으로 쓰십시오. [제공업체 설정](../usage/04-providers.ko.md)을 따르고 측정 보고서를 비교하십시오.
 - 완료 확인이 필요한 작업에는 `plugins` 재정의를 제거해 Besydr 플러그인을 다시 실행하고, 그 모델 호출을 지출 비교에
-  포함하십시오. [Supervisor](../usage/14-supervisor.ko.md)를 참고하십시오.
+  포함하십시오. [Besydr 플러그인](../usage/14-supervisor.ko.md)를 참고하십시오.
 - 지원 제공업체의 캐시 갱신을 원할 때만 `cache_keepalive_enabled = true`를 켜십시오. ping 예산은 모델 가격에서 도출하고
   스스로 멈춥니다. keepalive 정책이 없는 제공업체는 건너뜁니다.
 

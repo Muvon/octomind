@@ -4,8 +4,8 @@ A plugin is a separate program that receives an event at each fixed point of the
 that Octomind applies. The points are where a session starts, the user sends a prompt, tools are about to run, a turn
 ends, and so on. The effects are: text to add to the model's context, a note for the model, a tool call to
 refuse, a result to replace, a turn to continue, and a few more. A plugin never calls Octomind; it only answers. This
-page is for people who write a plugin. Besydr, the supervisor described in [Supervisor](../usage/14-supervisor.md), is a
-plugin and is the only one a new configuration lists.
+page is for people who write a plugin. Besydr, which does completion checks, plans and lessons (see
+[Besydr plugin](../usage/14-supervisor.md)), is a plugin and is the only one a new configuration lists.
 
 The wire types are in `src/plugins/protocol.rs`. Every field name on this page comes from that file.
 
@@ -237,7 +237,7 @@ Options, all optional. Without an option the host sends the plain default.
 | `git_remote` | string, optional | URL of the `origin` remote, when the workdir has one. A login stored in the address is removed: user and password for `http(s)`, the password for other schemes. |
 | `model` | string, optional | The model the agent's requests go to, as `provider:model`. Absent on events sent from places that have no chat session at hand, such as `judge`, `subagent.start` and `subagent.end`. |
 | `messages` | list | Messages added to the session since the previous event this plugin answered. With `messages_reset` it is the full list. Empty on `subagent.start`, `subagent.end` and `judge`, which are sent from places that have no message list; these events do not move the cursor. |
-| `messages_reset` | bool | The host rewrote its history (a compaction, a resume, a rollback). `messages` then replaces everything the plugin holds for this session. |
+| `messages_reset` | bool | The host rewrote its history (a compression, a resume, a rollback). `messages` then replaces everything the plugin holds for this session. |
 | `status` | object, optional | The status line parsed from the latest assistant message: `state` (`exploring`, `progressing`, `blocked`, `need_input` or `done`), `focus`, `next`, `carry` (list of strings) and `fields` (values of the plugin-registered fields, by name). |
 | `rule_matches` | list | Rules this plugin registered that matched since the previous event: `id` and `outcome` (`applied`, or `observed` for a rule in `observe` mode). |
 | `plan` | object, optional | The host's plan, when one is open: `title`, `tasks`, `current`, `touched_at` and `task_start_index`. Each task has `title`, `done_when`, `done`, and optionally `valid_if` (`file_exists:<path>` or `file_absent:<path>`) and `valid` (`false` when `valid_if` no longer holds). |
@@ -299,7 +299,7 @@ plugin that answers in a certain way; this is stated per event.
 
 ### session.start
 
-A session starts or resumes, or `/done` folded its history and started the session over. It is sent once the system prompt is final. An in-process subagent gets its own `session.start`.
+A session starts or resumes, or `/done` compressed its history and started the session over. It is sent once the system prompt is final. An in-process subagent gets its own `session.start`.
 
 | Field | Type | Meaning |
 |-------|------|---------|
@@ -321,7 +321,7 @@ The user sent a prompt, before the model sees it.
 |-------|------|---------|
 | `prompt` | string | The prompt. Each plugin sees the prompt as the one before it left it. |
 | `original` | string, optional | The text as typed, when a built-in rule rewrote it. |
-| `carried_summary` | string, optional | The host's summary of earlier work, when a compaction left one. |
+| `carried_summary` | string, optional | The host's summary of earlier work, when a compression left one. |
 | `goal` | string, optional | The goal that summary records. |
 
 Extra effects: `replace_prompt`, `block`. The first plugin that blocks wins, and later plugins are not asked.
@@ -418,7 +418,7 @@ one user turn and ignores later ones. A `note` sent with `turn.end` is written t
 
 ### compact.before
 
-Before a compaction folds messages away.
+Before compression removes older messages from the history.
 
 | Field | Type | Meaning |
 |-------|------|---------|
@@ -428,11 +428,11 @@ Extra effects: none.
 
 ### compact.after
 
-A notification after a compaction. The next event carries the new history with `messages_reset`.
+A notification after a compression. The next event carries the new history with `messages_reset`.
 
 | Field | Type | Meaning |
 |-------|------|---------|
-| `carried_summary` | string, optional | The host's summary of the folded work. |
+| `carried_summary` | string, optional | The host's summary of the compressed work. |
 | `goal` | string, optional | The goal that summary records. |
 
 No answer, no effects.
@@ -535,7 +535,7 @@ wins, and later plugins are not asked.
 |-----------|-----------|-------------------------|
 | `skills` | A user message matched no skill by rule. One choice among the skills that are not active and `none`. | The chosen skill is activated when its probability is at least 0.6. |
 | `capabilities` | A user message, after the capabilities were ranked by text similarity. One choice among the 5 best and `none`. | A capability picked by similarity is dropped when the choice gives it less than 0.05. With none picked, the chosen one is activated at 0.6 or more. |
-| `compression` | A fold of the history, once per fold. `items` holds the tool results the fold would summarize. | A result whose probability of still being needed is below 0.5 is dropped from the fold's input and stays readable in the archive. |
+| `compression` | Octomind is about to compress the history. Asked once per compression. `items` holds the tool results it would summarize. | A result whose probability of still being needed is below 0.5 is left out of what gets summarized and stays readable in the archive. |
 
 Automatic tap routing uses its own scorer and does not emit a `judge` event.
 
@@ -577,8 +577,8 @@ then extends the one before it, so providers that cache by prompt prefix reuse t
 
 | Effect | Value | What Octomind does |
 |--------|-------|--------------------|
-| `context` | list of `{name, text}` | Keeps the block by `name` and writes its text into the history, just before the next model request, as a message managed by the system and named `plugin_context:<plugin>:<name>`. The text is written again only when it changes, or when a compaction folded the earlier copy away. A block with the same `name` is replaced. No `text` removes the block and adds nothing to the history; copies already written stay there. |
-| `pin` | list of `{name, text, items, standing}` | Keeps text through every compaction and recites it near the end of the context. A block with `standing: true` is not recited: octomind sends it as its own message when it changes and after a compaction removed it, and never repeats it by volume. `items` are lines the host keeps as separate items when it folds history. An item is a string, or `{text, label, from_request}`: the fold lists it as `label: text` (`constraint: text` without a label), and with `from_request` it names the user's message as the source when that message contains the text. No `text` removes the block. A plugin's pinned blocks are joined in the order they were first set. Pins are stored with the session. |
+| `context` | list of `{name, text}` | Keeps the block by `name` and writes its text into the history, just before the next model request, as a message managed by the system and named `plugin_context:<plugin>:<name>`. The text is written again only when it changes, or when compression removed the earlier copy. A block with the same `name` is replaced. No `text` removes the block and adds nothing to the history; copies already written stay there. |
+| `pin` | list of `{name, text, items, standing}` | Keeps text through every compression and recites it near the end of the context. A block with `standing: true` is not recited: octomind sends it as its own message when it changes and after a compression removed it, and never repeats it by volume. `items` are lines the host keeps as separate items when it compresses history. An item is a string, or `{text, label, from_request}`: the compressed summary lists it as `label: text` (`constraint: text` without a label), and with `from_request` it names the user's message as the source when that message contains the text. No `text` removes the block. A plugin's pinned blocks are joined in the order they were first set. Pins are stored with the session. |
 | `usage` | list of `{label, calls, input_tokens, output_tokens, reasoning_tokens, cost, wall_ms, blocking}` | Books the spend into the session's cost under the plugin. `label` is shown in `/info`, `cost` is in US dollars, `wall_ms` is milliseconds, `blocking` says the agent waited for the calls. |
 | `report` | `{mechanics, totals}` | Stores the plugin's accounting for the session as data, for the machine-readable cost output. A new report replaces the previous one. `mechanics` maps a name to any JSON; `totals` holds `chat_calls`, `decision_calls`, `wall_blocking_ms`, `wall_background_ms` (leave it out when the plugin cannot tell), `api_ms`, `input_tokens`, `output_tokens`, `reasoning_tokens` and `cost`. |
 | `notice` | list of strings | Shows each entry to the user as a dim notice. An entry may hold several lines. |
@@ -587,7 +587,7 @@ then extends the one before it, so providers that cache by prompt prefix reuse t
 | `read` | list of paths or globs | Reads the files for the next event. See [File reads](#file-reads). |
 | `plan` | `{action, ...}` | Changes the host's plan. `start` takes `title` and `tasks`; `advance` takes `summary`; `revise` takes `reason` and `tasks`; `finish` takes `summary`. A task is `{title, done_when}`. If several plugins send a plan change in one event, the first wins and the rest are ignored. If the host cannot apply the change, the plugin hears the reason in `plan_error` with its next event. |
 | `note` | list of strings | Queues each entry for the model as feedback managed by the system, and writes it into the history just before the next model request. In a note sent together with `plan`, `{plan_checklist}` becomes the host's checklist after the change. |
-| `result_note` | list of strings | Like `note`, but written right after the results of the round, before the host folds history or adds its own reminders. Meant for feedback that belongs to those results. |
+| `result_note` | list of strings | Like `note`, but written right after the results of the round, before the host compresses history or adds its own reminders. Meant for feedback that belongs to those results. |
 | `replace_prompt` | string | Replaces the text of the user's prompt. |
 | `block` | string | Stops the prompt and shows the user this message. The session goes on. |
 | `deny` | list of `{call_id, reason}` | Does not run the call. The model gets `reason` as the result of the call. |

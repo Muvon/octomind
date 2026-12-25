@@ -28,7 +28,7 @@ plugins = [
 
 - `type = "stdio"` 表示 Octomind 会启动 `besydr connect`，并通过标准输入和标准输出与它通信。这条命令会接入你所有客户端共享的 Besydr 服务器；如果服务器没有运行，它会先把服务器启动起来。
 - 如果没有安装 `besydr` 程序，Octomind 会在第一次使用时，从 `install_manifest` 指定的已签名发布版本中下载它。该发布版本必须用 `install_key` 签名，否则不会安装任何内容。Octomind 从不自行更新这个程序。
-- 提供商密钥：Besydr 会读取 `octomind login` 保存的 OctoHub 密钥，因此已经登录的用户不需要做任何设置。
+- 提供商密钥：Besydr 会读取 `octomind login` 保存的 Octomind hub 密钥，因此已经登录的用户不需要做任何设置。
 
 版本 32 之前编写的配置，会在 Octomind 升级它时获得这个条目，除非其中已经列出了名为 `besydr` 的插件。
 

@@ -1,6 +1,6 @@
 # 环境变量参考
 
-用环境变量配置凭据、迁移状态目录，或诊断启动与脚本行为时使用本参考。它清点了 `src/` 中直接读取的环境变量、委托给提供商的设置，以及仅用于构建/测试的变量。
+用环境变量配置凭据、迁移状态目录，或诊断启动与脚本行为时使用本参考。它列出 Octomind 自己读取的变量（在 `src/` 中）、它的模型库读取的变量，以及仅用于构建和测试的变量。
 
 ## 开始使用
 
@@ -32,7 +32,7 @@ Octomind 按优先级顺序加载两个位置的 `.env` 文件（后加载的优
 - **`.env` 覆盖系统环境变量**。当某个变量在两处都有定义时，以 `.env` 中的值为准。
 - **项目本地 `.env` 覆盖用户级 `.env`**。工作目录中设置的键胜过共享配置目录中的同一键。
 - **空值视为“未设置”**。值为空（或仅空白）的变量在 API 密钥来源检测中报告为 `NotFound`——但仍会覆盖之前的值。各提供商不一定把空字符串当作缺失。
-- **来源跟踪。**`EnvTracker` 记录每个变量来自系统环境（`System`）还是 `.env` 文件（`DotEnv`）；`octomind config` 的凭据状态行显示该来源。
+- **来源跟踪。**`octomind config` 的凭据状态行显示每个变量来自系统环境（`System`）还是 `.env` 文件（`DotEnv`）。Octomind 比较加载 `.env` 前后的值，因此
   跟踪比较前后值，因此相同的 `.env` 值仍报告为原来的环境来源。
 
 `YOUR_PROVIDER_KEY` 是你从该提供商获得的凭据。`.env` 解析发生在 CLI/配置加载之前；解析错误打印警告并停止其余 dotenv 步骤。
@@ -43,7 +43,7 @@ Octomind 按优先级顺序加载两个位置的 `.env` 文件（后加载的优
 出于安全原因，所有 API 密钥从环境变量读取。**绝不要把 API 密钥放进配置文件**——`octomind
 config --api-key provider:key` 命令在运行时被有意拒绝（“出于安全原因，API 密钥不能再写入配置文件”），并提示你改为导出对应环境变量。
 
-提供商认证经 [providers.rs](../../src/providers.rs) 委托给锁定版本的 octolib 0.43.1 实现。这些名称是各提供商的显式约定，不是通用的大写前缀规则。
+提供商变量由 Octomind 使用的模型库 octolib 读取（版本 0.62.3，经 [providers.rs](../../src/providers.rs)）。下面的名称是各提供商的显式约定，不是通用的大写前缀规则。
 密钥在提供商凭据检查和请求时读取；URL 覆盖在构建请求时读取，CLI 后端设置除外，它们在构建该后端时捕获。
 
 ### 提供商凭据
@@ -81,6 +81,9 @@ config --api-key provider:key` 命令在运行时被有意拒绝（“出于安�
 | `META_API_KEY` | `meta` | Meta Model API 凭据；缺失时回退到 `MODEL_API_KEY`。 |
 | `TINKER_API_KEY` | `tinker` | Tinker 凭据。 |
 | `WEBWRIGHT_API_KEY` | `webwright` | WebWright 凭据。 |
+| `ISOQUANT_API_KEY` | `isoquant` | Isoquant 凭据。 |
+| `REFLECTION_API_KEY` | `reflection` | Reflection 凭据。 |
+| `XIAOMI_API_KEY` | `xiaomi` | Xiaomi MiMo 凭据。 |
 | `OCTOHUB_API_KEY` | `octohub` | 网关凭据；`octomind login` 把它写入共享 `.env` 和当前进程。账户查询为旧版迁移也会读取它。 |
 | `OLLAMA_API_KEY` | `ollama` | 可选；省略时为空凭据。 |
 | `LOCAL_API_KEY` | `local` | 可选；省略时为空凭据。 |
@@ -98,8 +101,8 @@ echo "Explain this project" | octomind run --model openrouter:anthropic/claude-s
 | `OPENAI_OAUTH_ACCOUNT_ID` | 其请求路径要求与 OpenAI OAuth 令牌一起提供。 |
 | `ANTHROPIC_OAUTH_ACCESS_TOKEN` | octolib 的 Anthropic OAuth 请求路径优先于 API 密钥认证。 |
 
-当前 CLI 会话预检调用 `get_api_key()`，当任一 OAuth 访问令牌变量存在时返回错误。因此提供商层面支持 OAuth 并不能让仅 OAuth 的
-`octomind run` 启动成功。走 API 密钥路径时，从 `.env` 和启动环境中都删掉冲突的令牌：
+CLI 会话开始前，Octomind 会检查是否有 API 密钥；只要设置了任一 OAuth 访问令牌变量，这项检查就会失败。所以即使提供商支持 OAuth，仅有 OAuth 的配置也无法启动
+`octomind run`。要使用 API 密钥，请从 `.env` 和启动环境中都删掉冲突的令牌：
 
 ```bash
 unset OPENAI_OAUTH_ACCESS_TOKEN ANTHROPIC_OAUTH_ACCESS_TOKEN
@@ -142,8 +145,17 @@ octomind config
 | `META_API_URL` | Meta Model API 请求端点。 |
 | `TINKER_API_URL` | Tinker 请求端点。 |
 | `WEBWRIGHT_API_URL` | WebWright 请求端点。 |
+| `DEEPSEEK_API_URL` | DeepSeek 端点。 |
+| `MOONSHOT_API_URL` | Moonshot 端点。 |
+| `TOGETHER_API_URL` | Together 端点。 |
+| `ISOQUANT_API_URL` | Isoquant 端点。 |
+| `REFLECTION_API_URL` | Reflection 端点。 |
+| `XIAOMI_API_URL` | Xiaomi MiMo 端点。 |
+| `ALIBABA_WORKSPACE_ID` | Alibaba 工作空间；没有 `ALIBABA_API_URL` 且 `ALIBABA_API_MODE` 不是 `openai` 时，选择该工作空间的 Anthropic Messages 端点。 |
+| `<PREFIX>_API_MODE` | `anthropic` 或 `openai`，即要使用的协议；其他值会被拒绝。为 `alibaba`、`deepseek`、`isoquant`、`local`、`minimax`、`moonshot`、`tinker`、`xiaomi` 和 `zai` 读取。 |
+| `LOCAL_ANTHROPIC_MODELS` | 逗号分隔的 `local:` 模型 ID，它们始终使用 Anthropic Messages 协议。 |
 
-锁定版本的 DeepSeek、Moonshot 和 Together 适配器使用固定端点；它们的 API URL 变量不会读取。如果要使用你正在运行的本地服务，可以参照下面的命令（请把模型换成该服务提供的模型）：
+如果要使用你正在运行的本地服务，可以参照下面的命令（请把模型换成该服务提供的模型）：
 
 ```bash
 export LOCAL_API_URL="http://127.0.0.1:8080/v1/chat/completions"
@@ -152,7 +164,7 @@ octomind run --model local:my-model
 
 ### CLI 元提供商后端变量
 
-`cli:BACKEND/MODEL` 运行已安装的可执行文件。Octomind 的提供商凭据预检跳过 `cli`；外部程序自行管理认证。归一化后的后端名在变量名中转为大写。
+`cli:BACKEND/MODEL` 运行已安装的可执行文件。Octomind 不检查 `cli` 的凭据；外部程序自行管理认证。归一化后的后端名在变量名中转为大写。
 
 | 变量 | 后端构建时的默认值 / 覆盖行为 |
 |---|---|
@@ -350,7 +362,7 @@ MCP stdio 子进程继承进程环境；服务器显式的 `env` 条目覆盖继
 | tap 的 `{{ENV:KEY}}` 占位符 | 智能体解析时读取指定变量；未设置的值可能交互询问、追加到启动目录 `./.env` 并存入进程；显式空值会被接受。 |
 | 含 `{{ENV:KEY}}` 的 MCP stdio `command`、`args`、`env` 或 HTTP `headers` | 启动/连接前从父环境解析。缺失/为空的依赖会阻止能力激活。显式子条目覆盖继承值。 |
 | 技能 `env(KEY)` / `env(KEY=value)` 规则谓词 | 规则匹配时，将指定变量与给定确切值比较，未给值时要求非空存在。 |
-| 凭据来源查看 | `EnvTracker` 在 dotenv 之前快照所有 Unicode 环境条目，并读取请求的键用于状态；它不定义另一份固定设置清单。 |
+| 凭据来源查看 | `octomind config` 在加载 `.env` 之前记录所有 Unicode 环境变量，并读取状态显示所需的键；它不定义其他设置。 |
 
 ```toml
 [[mcp.servers]]
@@ -378,6 +390,8 @@ auto_bind = ["developer"]
 | `HOME`、`LOCALAPPDATA` | 默认数据/主目录路径的目录库平台输入；`HOME` 在技能测试中也直接保存/恢复。 |
 | `TMPDIR` | macOS/Unix 的平台临时目录输入；经 `std::env::temp_dir()` 影响运行时文件和提取快照。 |
 | `PATH` | 子进程/依赖查找可执行文件；源码测试直接保存/恢复，CLI 提供商读取。 |
+| `CODEX_API_KEY`、`OPENAI_API_KEY`、`GEMINI_API_KEY` | `codex` 和 `antigravity` 引擎的 API 密钥；没有时引擎使用它自己的登录。见[外部引擎](../integration/06-outside-engines.md)。 |
+| `WSL_DISTRO_NAME` | 它存在时，把遥测记录标记为来自 WSL。 |
 
 这些输入在解析目录、可执行文件、提示词或图片协议时读取，不是 TOML 覆盖项。`KITTY_WINDOW_ID` 存在优先于 `TERM`，`TERM` 优先于 `TERM_PROGRAM`。
 `src/` 中没有读取 Octomind 的 `HF_HUB_CACHE` 或 `HF_HOME`；锁定版本的 octolib Hugging Face 加载器把 `HF_HOME` 设为其共享模型缓存。
@@ -408,7 +422,7 @@ XDG_RUNTIME_DIR=/tmp octomind run --name runtime-demo
 - **为什么我导出的密钥没有生效**？两个 `.env` 文件都会覆盖导出的值。最后请检查项目里的 `.env` 文件，因为即使是空赋值也会盖掉先前的值。
 - **为什么自定义配置路径不加载它的 `.env`**？用户 dotenv 加载总是使用数据根目录下的标准共享配置目录。`OCTOMIND_CONFIG_PATH` 只决定 TOML 加载/保存行为。
 - **为什么配置显示 AWS 已设置，Bedrock 却说缺密钥**？状态行检查 `AWS_ACCESS_KEY_ID`；提供商要求 `AWS_BEARER_TOKEN_BEDROCK`。
-- **为什么 OAuth 在第一个请求前就失败**？CLI 预检要求 `get_api_key()`；见 OAuth 注意事项。
+- **为什么 OAuth 在第一个请求前就失败**？Octomind 在会话开始前需要 API 密钥；见 OAuth 注意事项。
 - **为什么关闭遥测后仍留下本地文件**？退出遥测不会关闭会话日志、本地记账或压缩归档。
 
 ## 源码地图
@@ -419,8 +433,7 @@ XDG_RUNTIME_DIR=/tmp octomind run --name runtime-demo
 [skill.rs](../../src/mcp/runtime/skill.rs)（技能 `env(KEY)` 谓词）、
 [capability.rs](../../src/mcp/runtime/capability.rs)。提供商委托/预检：
 [providers.rs](../../src/providers.rs)、[setup.rs](../../src/session/chat/session/setup.rs)。提供商名称和变量已在锁定的
-`octolib 0.43.1` 源码 `src/llm/factory.rs` 和 `src/llm/providers/*.rs`（含 `cli/mod.rs`）中核对；评估变量在其
-`src/evaluation/providers/typesafe.rs` 和 `src/evaluation/providers/cloudflare.rs`。模型缓存行为在其
+`octolib 0.62.3` 源码 `src/llm/factory.rs` 和 `src/llm/providers/*.rs`（含 `cli/mod.rs`）中核对。模型缓存行为在其
 `src/embedding/provider/huggingface/mod.rs` 和 `src/storage.rs`。
 
 ## 另请参阅

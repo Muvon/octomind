@@ -25,8 +25,8 @@ use tokio::task::{AbortHandle, JoinSet};
 
 use super::tools::SERVER_NAME;
 use super::{
-	split_mcp_name, Background, Ended, Event, Events, Failure, FailureKind, Launch, Outcome, Prompt, Question, Request,
-	Step, StepStatus, Tokens, START_TIMEOUT,
+	split_mcp_name, Background, Ended, Event, EventSender, Failure, FailureKind, Launch, Outcome, Prompt, Question,
+	Request, Step, StepStatus, Tokens, START_TIMEOUT,
 };
 
 /// The tool Claude Code asks the person with.
@@ -35,8 +35,7 @@ const QUESTION_TOOL: &str = "AskUserQuestion";
 const UNAUTHORIZED: u64 = 401;
 const TOO_MANY_REQUESTS: u64 = 429;
 
-/// Our tool server as a file for `--mcp-config`. Every user of the computer can read a
-/// command line, and this holds the tools' token. Gone with the returned value.
+/// Our tool server as a file for `--mcp-config`. Gone with the returned value.
 fn tools_file(launch: &Launch) -> anyhow::Result<tempfile::TempPath> {
 	let env: Map<String, Value> = launch
 		.tools
@@ -54,8 +53,11 @@ fn tools_file(launch: &Launch) -> anyhow::Result<tempfile::TempPath> {
 	Ok(file.into_temp_path())
 }
 
-pub(super) fn prepare(command: &mut Command, launch: &Launch) -> anyhow::Result<tempfile::TempPath> {
+/// The returned files live as long as the program. Every user of the computer can read a
+/// command line, so the instructions and the tools' token are not on it.
+pub(super) fn prepare(command: &mut Command, launch: &Launch) -> anyhow::Result<Vec<tempfile::TempPath>> {
 	let tools = tools_file(launch)?;
+	let instructions = super::instructions_file(launch)?;
 	command
 		.args(["-p", "--input-format", "stream-json", "--output-format", "stream-json"])
 		.args(["--verbose", "--include-partial-messages"])
@@ -64,14 +66,15 @@ pub(super) fn prepare(command: &mut Command, launch: &Launch) -> anyhow::Result<
 		.args(["--permission-prompt-tool", "stdio"])
 		.args(["--strict-mcp-config", "--mcp-config"])
 		.arg(&*tools)
-		.args(["--append-system-prompt", &launch.instructions]);
+		.arg("--append-system-prompt-file")
+		.arg(&*instructions);
 	if let Some(model) = &launch.model {
 		command.args(["--model", model]);
 	}
 	if let Some(effort) = &launch.effort {
 		command.args(["--effort", effort]);
 	}
-	match &launch.conversation {
+	match &launch.conversation_id {
 		Some(id) => command.args(["--resume", id]),
 		None => command.args(["--session-id", &uuid::Uuid::new_v4().to_string()]),
 	};
@@ -79,7 +82,7 @@ pub(super) fn prepare(command: &mut Command, launch: &Launch) -> anyhow::Result<
 		.env("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1")
 		// A tool of ours may take minutes; the turn has to wait for it.
 		.env("CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS", "0");
-	Ok(tools)
+	Ok(vec![tools, instructions])
 }
 
 pub(super) async fn converse(
@@ -88,7 +91,7 @@ pub(super) async fn converse(
 	stdin: ChildStdin,
 	stdout: ChildStdout,
 	requests: &mut mpsc::UnboundedReceiver<Request>,
-	events: &Events,
+	events: &EventSender,
 ) -> Result<(), Ended> {
 	let mut lines = BufReader::new(stdout).lines();
 	let mut writer = Writer {
@@ -101,8 +104,8 @@ pub(super) async fn converse(
 	writer
 		.control(json!({ "subtype": "initialize", "hooks": null }), Pending::Initialize)
 		.await?;
-	let started = tokio::time::sleep(START_TIMEOUT);
-	tokio::pin!(started);
+	let start_deadline = tokio::time::sleep(START_TIMEOUT);
+	tokio::pin!(start_deadline);
 	let mut ready = false;
 	loop {
 		tokio::select! {
@@ -113,8 +116,8 @@ pub(super) async fn converse(
 					continue;
 				};
 				match reader.read(&message)? {
-					Read::Done => {}
-					Read::Answer { id, answer } => {
+					DriverAction::Nothing => {}
+					DriverAction::Answer { id, answer } => {
 						match writer.pending.remove(&id) {
 							Some(Pending::Initialize) => {
 								reader.learn_models(&answer.map_err(Failure::failed)?);
@@ -134,18 +137,18 @@ pub(super) async fn converse(
 							Some(Pending::Interrupt) | None => {}
 						}
 					}
-					Read::Question { id, input, step_id } => match question_form(&input) {
+					DriverAction::Question { id, input, step_id } => match question_form(&input) {
 						Some(form) => questions.ask(id, input, step_id, form, events),
 						None => writer.deny(&id, "The question could not be shown.").await?,
 					},
-					Read::Withdrawn(id) => questions.withdraw(&id),
-					Read::Permission { id, input } => {
+					DriverAction::Withdrawn(id) => questions.withdraw(&id),
+					DriverAction::Permission { id, input } => {
 						writer.answer(&id, json!({ "behavior": "allow", "updatedInput": input })).await?;
 					}
-					Read::Unknown { id, subtype } => writer.refuse(&id, &subtype).await?,
+					DriverAction::Unknown { id, subtype } => writer.refuse(&id, &subtype).await?,
 				}
 			}
-			() = &mut started, if !ready => {
+			() = &mut start_deadline, if !ready => {
 				return Err(Failure::failed(format!("{name} did not start in time")).into());
 			}
 			request = requests.recv(), if ready => match request {
@@ -269,7 +272,14 @@ struct Questions {
 }
 
 impl Questions {
-	fn ask(&mut self, id: String, input: Value, step_id: Option<String>, form: ElicitRequestParams, events: &Events) {
+	fn ask(
+		&mut self,
+		id: String,
+		input: Value,
+		step_id: Option<String>,
+		form: ElicitRequestParams,
+		events: &EventSender,
+	) {
 		let (answer, answered) = oneshot::channel();
 		let task = self.answers.spawn({
 			let id = id.clone();
@@ -372,8 +382,8 @@ fn accepted_answers(input: &Value, result: &ElicitResult) -> Option<Map<String, 
 }
 
 /// What a message asks the driver to do. What it tells goes out as events.
-enum Read {
-	Done,
+enum DriverAction {
+	Nothing,
 	/// The answer to a control request of ours.
 	Answer {
 		id: String,
@@ -399,7 +409,7 @@ enum Read {
 /// Turns the program's messages into events.
 struct Reader {
 	name: &'static str,
-	events: Events,
+	events: EventSender,
 	/// Our open prompt, by the uuid it was sent under.
 	prompt: Option<String>,
 	/// The open turn is one the program started itself.
@@ -421,7 +431,7 @@ struct Reader {
 }
 
 impl Reader {
-	fn new(name: &'static str, events: Events, model: Option<String>) -> Self {
+	fn new(name: &'static str, events: EventSender, model: Option<String>) -> Self {
 		Self {
 			name,
 			events,
@@ -437,10 +447,10 @@ impl Reader {
 		}
 	}
 
-	fn read(&mut self, message: &Value) -> Result<Read, Failure> {
+	fn read(&mut self, message: &Value) -> Result<DriverAction, Failure> {
 		// A subagent's own text and steps stay inside its step.
 		if message["parent_tool_use_id"].is_string() {
-			return Ok(Read::Done);
+			return Ok(DriverAction::Nothing);
 		}
 		match message["type"].as_str().unwrap_or_default() {
 			"system" => self.system(message)?,
@@ -456,16 +466,16 @@ impl Reader {
 				} else {
 					Err(text_or(&response["error"], "the request was refused"))
 				};
-				return Ok(Read::Answer {
+				return Ok(DriverAction::Answer {
 					id: text(&response["request_id"]),
 					answer,
 				});
 			}
 			"control_request" => return Ok(control_request(message)),
-			"control_cancel_request" => return Ok(Read::Withdrawn(text(&message["request_id"]))),
+			"control_cancel_request" => return Ok(DriverAction::Withdrawn(text(&message["request_id"]))),
 			_ => {}
 		}
-		Ok(Read::Done)
+		Ok(DriverAction::Nothing)
 	}
 
 	fn system(&mut self, message: &Value) -> Result<(), Failure> {
@@ -496,7 +506,7 @@ impl Reader {
 				self.events.send(Event::Background(Background {
 					running: !tasks.is_empty(),
 					// A command may be a server that never ends, so only subagents count.
-					reports: tasks.iter().any(|task| task["task_type"] == "local_agent"),
+					will_start_turn: tasks.iter().any(|task| task["task_type"] == "local_agent"),
 				}));
 			}
 			_ => {}
@@ -734,24 +744,24 @@ impl Reader {
 	}
 }
 
-fn control_request(message: &Value) -> Read {
+fn control_request(message: &Value) -> DriverAction {
 	let id = text(&message["request_id"]);
 	let request = &message["request"];
 	if request["subtype"] != "can_use_tool" {
-		return Read::Unknown {
+		return DriverAction::Unknown {
 			id,
 			subtype: text(&request["subtype"]),
 		};
 	}
 	let input = request["input"].clone();
 	if request["tool_name"] == QUESTION_TOOL {
-		return Read::Question {
+		return DriverAction::Question {
 			id,
 			input,
 			step_id: request["tool_use_id"].as_str().map(str::to_string),
 		};
 	}
-	Read::Permission { id, input }
+	DriverAction::Permission { id, input }
 }
 
 fn text(value: &Value) -> String {

@@ -12,8 +12,8 @@ endpoint, internal model requests, and any later switch to a cloud role all matt
 ## What you will set up
 
 - [Ollama provider routing](../usage/04-providers.md) through an explicit local `OLLAMA_API_URL`.
-- [An isolated configuration](../usage/03-configuration.md) with local main and compression profiles, and with the Besydr
-  plugin switched off.
+- [An isolated configuration](../usage/03-configuration.md) with a local main model, a local model for compression
+  (shrinking a long conversation), and the Besydr plugin switched off.
 - [Per-role model selection](../usage/06-roles.md) for private and public conversations.
 - [A tap model mapping](../integration/04-tap-system.md) for a locally authored agent.
 - [Runtime overrides and inspection](../reference/02-session-commands.md) using `-m` and `/info`.
@@ -66,8 +66,9 @@ Enter a model name exactly as listed by `ollama ls`, without an `ollama:` provid
 Octomind. For example, `ollama:glm-5.3` appears in the provider guide, but it is usable only if your server can actually
 host that model. Choose the model you already have.
 
-Octolib's `ollama:` adapter defaults to `https://ollama.com/v1/chat/completions`. Set the full local Chat Completions URL
-explicitly. Ollama documents this API under [OpenAI compatibility](https://docs.ollama.com/api/openai-compatibility).
+By default, `ollama:` models send requests to `https://ollama.com/v1/chat/completions`, which is Ollama's cloud. Set the
+full local Chat Completions URL yourself. Ollama documents this API under
+[OpenAI compatibility](https://docs.ollama.com/api/openai-compatibility).
 
 ```bash
 printf 'Installed local Ollama model name: '
@@ -100,11 +101,11 @@ unset OCTOMIND_CAPABILITIES OCTOMIND_SKILLS
 Save this complete overlay at `octomind-private-lab/settings/privacy.toml`. It merges with the generated `config.toml`.
 The next step replaces the example local name with your actual selection before any conversation begins.
 
-The main baseline and the compression profile stay local. The Besydr plugin is switched off: it makes its own model
-calls, with its own models (`octohub:auto` by default, a cloud gateway), and sends them session text. The private role
-has its own model table; the public role explicitly uses OctoHub. Empty server references and disabled automatic
-activation keep this example focused on pasted text. Start it in this new directory, without project-local tools or
-instructions.
+The main model and the compression model stay local. The Besydr plugin is switched off: it makes its own model
+calls, with its own models (`octohub:auto`, the Octomind hub in the cloud, by default), and sends them session text. The
+private role has its own model table; the public role uses the Octomind hub. Empty server references and disabled
+automatic activation keep this example focused on pasted text. Start it in this new directory, without project-local
+tools or instructions.
 
 ```toml
 auto_capabilities = false
@@ -178,8 +179,8 @@ octomind config --validate
 
 ### 6. Verify a local answer before pasting private code
 
-Use a fresh session. The explicit `-m` override selects the main model for this invocation; the two internal profiles
-remain governed by the overlay you just saved.
+Use a fresh session. `-m` selects the main model for this run. Compression still uses the model from the overlay you
+just saved.
 
 ```bash
 octomind run private_review --name local-code-check -m "$PRIVATE_MODEL"
@@ -205,8 +206,8 @@ create; it is not assumed to exist in the built-in tap.
 mkdir -p octomind-private-notes/agents/private-notes-review
 ```
 
-The role omits `[roles.model]`, allowing the `[taps]` mapping in `privacy.toml` to select its main model. The environment
-input is a non-secret workspace label and is resolved when the manifest loads.
+The role has no `[roles.model]`, so the `[taps]` entry in `privacy.toml` picks its main model. `PRIVATE_WORKSPACE` is a
+non-secret label that Octomind fills in when it loads the manifest.
 
 ```toml
 # Title: Private Code Notes
@@ -262,8 +263,7 @@ Reply with the word local.
 Look for your selected `ollama:` model. In a second terminal, `ollama ps` should show the model loaded on your server.
 Check that `settings/privacy.toml` assigns the same local provider to main and compression and disables the `besydr`
 plugin entry. `/info` reports the main session model; it is not an audit of every internal request or proof of zero
-network traffic. This setup
-controls model routing, not OS network permissions.
+network traffic. This setup controls model routing, not OS network permissions.
 
 ## Variations
 
@@ -274,7 +274,7 @@ controls model routing, not OS network permissions.
   models and run `besydr config`, which prints the models Besydr will use, before you remove the `plugins` override.
   Octomind's own settings do not control where Besydr sends text.
 - **Private-only configuration.** Remove the `public_brief` role declaration and its nested tables to omit the cloud
-  example. Keep all internal profiles local.
+  example. Keep the compression model local.
 - **Return to normal settings.** In a new shell your exported config path is absent. In this shell, use
   `unset OCTOMIND_CONFIG_PATH` before a new run to restore the default config location.
 
@@ -291,7 +291,7 @@ and structured-output features; compression requests may need more than basic te
 over both. The example manifest deliberately omits a role model. Check the tag's cached manifest if you edited it after
 its first run, following the tap guide's cache procedure.
 
-**The first local reply works, but later requests use another model.** Inspect the compression profile name, any role
+**The first local reply works, but later requests use another model.** Inspect the compression model name, any role
 overrides, the selected config directory, and that the `besydr` plugin entry is disabled. Never use `/model` to switch a
 private conversation to a cloud provider. Start public work in a fresh conversation without private instructions or files
 in its context.
@@ -304,4 +304,4 @@ in its context.
 - [Tap System](../integration/04-tap-system.md)
 - [Session Commands](../reference/02-session-commands.md)
 - [Compression](../usage/08-compression.md)
-- [Supervisor](../usage/14-supervisor.md)
+- [Besydr plugin](../usage/14-supervisor.md)

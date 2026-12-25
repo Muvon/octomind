@@ -32,14 +32,11 @@ octomind run -m anthropic:claude-sonnet-4-6
 `octomind run <name> --readonly`(와 `octomind acp <name> --readonly`)는 MCP `readOnlyHint` 주석이 true인 도구만
 제공하고 실행할 수 있는 세션을 시작합니다. 힌트가 없는 도구는 변경 가능으로 간주하며, 셸 실행기는
 `readOnlyHint: false`를 선언하므로 이 세션에는 셸이 없습니다. 위임할 수 없고 `/run`과 `/workflow`는 거부합니다. 직접
-설정한 스크립트(가드레일 훅, 검증기, 파이프, 플러그인)는 여전히 실행합니다. 이 모드는 모델이 호출할 수 있는 도구를
+설정한 스크립트(가드레일 훅, 검증기, 파이프, 스킬 `validate` 스크립트, 플러그인)는 여전히 실행합니다. 이 모드는 모델이 호출할 수 있는 도구를
 제한할 뿐 그 스크립트는 제한하지 않습니다. code mode에서는 카탈로그에 읽기 전용 도구만 있습니다.
 
 모드는 세션 수명 동안 고정되며, 플래그 유무와 관계없이 재개할 때 복원합니다. 쓰기 가능한 세션을 재개하면서
 `--readonly`를 넘기면 그때부터 읽기 전용이 됩니다.
-
-이는 모델이 호출할 수 있는 도구를 제한합니다. 직접 설정한 스크립트(스킬 `validate` 스크립트, 가드레일 스크립트, 훅)는
-여전히 실행합니다.
 
 ## 세션 재개
 
@@ -127,8 +124,8 @@ octomind send --name ci-watcher "Summarize your progress."
 
 ## 세션 명령
 
-인식한 슬래시 명령은 세션 핸들러로 보냅니다. `/done`, `/run`, `/prompt` 같은 일부는 모델을 호출할 수 있습니다.
-알 수 없는 명령은 일반 사용자 입력으로 취급합니다. 자세한 인수는
+Octomind는 아는 슬래시 명령을 실행합니다. `/done`, `/run`, `/prompt` 같은 일부는 모델을 호출할 수 있습니다.
+CLI에서 알 수 없는 명령은 일반 입력으로 모델에 전달됩니다. 각 명령의 인수는
 [세션 명령 레퍼런스](../reference/02-session-commands.ko.md)를 참고하십시오.
 
 | 영역 | 명령과 구체적 예 |
@@ -158,9 +155,9 @@ octomind send --name ci-watcher "Summarize your progress."
 /status jobs
 ```
 
-인수 없는 `/run`, `/prompt`, `/skill`, `/schedule`은 사용 가능한 항목을 나열합니다. `/plan`은 계획을 확인하며, 계획
-갱신은 플러그인이 소유합니다. `/share`는 보기용으로 로그를 업로드합니다. `/analyze`는 share 엔드포인트로 로그를
-업로드하지 않고 브라우저 뷰어용 localhost 브리지를 시작합니다.
+인수 없는 `/run`, `/prompt`, `/skill`, `/schedule`은 사용 가능한 항목을 나열합니다. `/plan`은 계획을 보여 주며, 계획은
+플러그인만 바꿀 수 있습니다. `/share`는 링크로 볼 수 있게 로그를 업로드합니다. `/analyze`는 localhost에서 브라우저
+뷰어로 로그를 제공하므로 아무것도 업로드하지 않습니다.
 
 `/workflow`는 tap 워크플로를 나열하고, `/workflow <name> <input>`은 하나를 실행합니다. 입력을 stdin으로 넣어
 `octomind workflow <name> --format jsonl`을 셸로 실행하고 마지막 단계의 출력을 반환합니다. 파일 형식과 CLI 예는
@@ -362,7 +359,7 @@ rubber-stamp는 동작 확인이 아닙니다. 요약조차 읽기 전에 큰 �
 
 - `/model <provider:model>`은 활성 모델을 바꾸고 **세션 파일에 저장**하므로 재개할 때 복원합니다. 전역 설정은 바꾸지
   않습니다.
-- `/effort <level>`은 세션의 추론 강도(`low`, `medium`, `high`, `xhigh`, `max`)를 설정하고 세션 파일에도 저장합니다.
+- `/effort <level>`은 세션의 추론 강도(`none`, `low`, `medium`, `high`, `xhigh`, `max`)를 설정하고 세션 파일에도 저장합니다.
   설정 필드 `reasoning_effort`에 해당하며 thinking이 없는 모델은 무시합니다. [설정](03-configuration.ko.md)을
   참고하십시오.
 - `/loglevel <none|info|debug>`는 실행 중 세션의 로그 상세도만 바꿉니다. 세션 파일이나 전역 설정에는 **저장하지

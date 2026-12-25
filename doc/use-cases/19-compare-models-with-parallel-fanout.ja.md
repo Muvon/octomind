@@ -29,7 +29,7 @@ python3 --version
 octomind login
 ```
 
-例は両方の分岐に`octohub:auto`を使うので、ログインだけで始められます。比べるのは独立したレビューの視点で、別々の2つのモデルを保証するものではありません。後で別のプロバイダーのモデルを割り当てられます。
+例は両方の分岐に`octohub:auto`を使うので、ログインだけで始められます。2つの分岐は同じモデルで動くことがあるので、比べるのは2つのレビューの観点です。後で別のプロバイダーのモデルを割り当てられます。
 
 ## 手順
 
@@ -148,7 +148,7 @@ octomind workflow compare.toml --dry-run
 
 ### 5. 実行して3つの回答すべてを保存する
 
-`--format jsonl`を使います。通常のワークフロー実行はstdoutに結果のイベントを出しません。進捗はstderrに、下のファイルは完了した分岐の回答、判定の回答、成功時は末尾の費用イベントを受け取ります。
+`--format jsonl`を使います。これがないと、ワークフローはstdoutに何も書き出しません。進捗はstderrに、下のファイルは完了した分岐の回答、判定の回答、成功時は末尾の費用イベントを受け取ります。
 
 ```bash
 octomind workflow compare.toml --format jsonl < proposal.txt > comparison.jsonl

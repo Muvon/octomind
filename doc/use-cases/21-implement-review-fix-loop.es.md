@@ -204,7 +204,7 @@ to = "reviews"
 
 ### 5. Validar las rutas e inspeccionar el acceso a herramientas
 
-Las aristas desde un nodo se prueban en el orden del archivo. Gana la primera coincidencia; la arista incondicional final es su respaldo obligatorio.
+Las aristas (las rutas entre pasos) que salen de un paso se prueban en el orden del archivo. Gana la primera coincidencia; la arista incondicional final es su respaldo obligatorio.
 Sin `when.output`, la coincidencia examina el nodo recién completado, aquí `verdict`.
 
 El `(?m)^PASS\s*$` de la plantilla coincide con una línea `PASS` sola en cualquier parte de la respuesta, incluso en un rechazo más largo.

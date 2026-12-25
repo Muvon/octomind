@@ -68,7 +68,7 @@ Use a tap ID under your own GitHub account when publishing. Remote installation 
 
 ### Built-in Tap
 
-The default tap `muvon/tap` is always present as the **last-priority fallback**. It is auto-cloned on first use, and it
+The default tap `muvon/tap` is always present and comes **after the taps you add**. It is auto-cloned on first use, and it
 cannot be added (`tap muvon/tap` is rejected) or removed (`untap muvon/tap` is rejected).
 
 The `[registry]` section of your config names it and the revision to serve:
@@ -88,6 +88,7 @@ On an uncached manifest lookup, priority is:
 
 1. User-added taps (in order added)
 2. Built-in default tap (`muvon/tap`)
+3. Your personal tap, which holds the agents saved with `tap(action="persist")`
 
 When more than one tap provides the same agent name, the **first-listed tap wins** and a debug-level log line is
 emitted (`'…' found in multiple taps — using first match`). Skills also use first-wins lookup. Bare capability
@@ -144,7 +145,7 @@ listings leave the alias out. A link that points outside its directory is not an
 name is an agent of its own and is never redirected. A file `agents/<name>.toml` directly under `agents/`
 is an error that names the path the file must have, `agents/<name>/default.toml`. A variant is a complete manifest of
 its own; it inherits nothing from the base agent. For discovery, `# Title:` and `# Description:`
-header comments are required and feed the `tap` tool's agent matching (they are the embedding corpus). They are
+header comments are required: the `tap` tool matches your task against them to pick an agent. They are
 **not** used by `octomind run` shell autocomplete, which derives the tag purely from the file name:
 
 ```toml
@@ -177,7 +178,7 @@ If the role needs tools to manage its configuration (`mcp` / `skill` / `capabili
 
 An agent covers a whole field of work and does the work itself. A specialty inside the field (a procedure, a format, a
 jurisdiction, a platform) is a skill of the agent's namespace. This is the default, and it is how the community tap
-`muvon/tap` is built: 34 base agents, hundreds of namespace-owned skills, no variants.
+`muvon/tap` is built: 36 base agents, hundreds of namespace-owned skills, no variants.
 
 A variant (`<namespace>:<variant>`) is the exception. It is for a private tap, and only when a skill cannot do the job.
 Choose by asking, in this order:
@@ -256,9 +257,9 @@ initialization. CWD resolves later when rendering prompts. Escape any literal yo
 the braces (`{{{{INPUT:KEY}}}}`).
 
 - **`{{INPUT:KEY}}`** — persistent value store. Prompted from the user **once**, then saved to `inputs.toml` under the
-  data root and reused on every later run. Use it for credentials/IDs you want to enter a single time. (The non-interactive
-  resolver scope fails on missing values. A tap run served inside the session's process is in that scope; an
-  `octomind acp` process started on its own is not. Populate inputs before running unattended.)
+  data root and reused on every later run. Use it for credentials/IDs you want to enter a single time. Tap runs,
+  `octomind acp` and `octomind server` cannot prompt, so they fail on a missing value. Fill in inputs before running
+  unattended.
 
 - **`{{ENV:KEY}}`** — environment variable. If `KEY` is set, even to an empty string, it is used directly; otherwise the
   user is prompted and the value is appended to `./.env` in the current directory (loaded automatically next run) and
@@ -267,14 +268,14 @@ the braces (`{{{{INPUT:KEY}}}}`).
 - **`{{CWD}}`** — the runtime current working directory (resolved by the prompt-placeholder layer, e.g. inside a role
   `system` prompt).
 
-When an agent calls `tap(action="run", prompt=…)`, the runtime picks the target agent from the agents that caller may reach:
+When an agent calls `tap(action="run", prompt=…)`, Octomind picks the target agent from the agents that caller may reach:
 
 - A base agent with the `orchestration` capability reaches the variants of its own namespace, with no header.
 - The `# Uses:` header of a base agent adds agents: a comma-separated list whose entries are `<namespace>`,
   `<namespace>:<variant>`, or `*` for every other agent, variants included. An agent with the header declares the
   `orchestration` capability. An empty entry, the agent's own name, or an agent that does not exist is an error when
   the agent loads.
-- A variant has no `# Uses:` header (the runtime does not read one) and reaches only copies of itself.
+- A variant has no `# Uses:` header (Octomind does not read one) and reaches only copies of itself.
 - A caller that is not a tap agent, such as a role from your local config, reaches every installed agent.
 
 ```toml
@@ -385,7 +386,7 @@ server_refs = ["runtime"]
 allowed_tools = ["runtime:*"]
 ```
 
-`[roles.mcp]` here is a provider fragment consumed by manifest expansion, not a role declaration. In an agent manifest,
+Here `[roles.mcp]` is a piece that Octomind merges into the agent manifest; it does not declare a role. In an agent manifest,
 keep `[[roles]]` with an explicit `name`. Runtime capability enabling needs concrete `[[mcp.servers]]` wiring or
 dependencies to install; a fragment containing only references is for static manifest expansion.
 
@@ -520,7 +521,7 @@ before automating ACP agents and tap runs; do not expect their stdin to be avail
 ### From within a session — the `tap` orchestration tool
 
 Inside a running session, the model can hand a task to another agent using the `tap` tool from the `orchestration` builtin server.
-The runtime matches the prompt to an agent. The model can also name one with `role`, an agent name. An agent can start copies of itself this way (`role` set to its own name, or no `role` when it reaches no other agent), and `readonly: true` starts a read-only copy.
+Octomind matches the prompt to an agent. The model can also name one with `role`, an agent name. An agent can start copies of itself this way (`role` set to its own name, or no `role` when it reaches no other agent), and `readonly: true` starts a read-only copy.
 
 The started agent knows it reports to another agent, because octomind adds a `<delegated_run>` section to its system
 prompt. Nobody can answer it mid-run, so it does not ask: it takes the most reasonable reading of the brief, finishes,
@@ -585,7 +586,7 @@ background; the reply lands as a user message in the next turn. See [MCP Tools �
 | Local edits do not appear | Symlinks are live, but a fresh manifest cache wins. Check the tag's cached file. |
 | An untapped agent still resolves | Removing a tap does not delete cached manifests. |
 | Discovery fails on metadata | Add non-empty `# Title:` and `# Description:` header comments before the first TOML table. |
-| Background run waits before initialization | Pre-populate INPUT values and ENV values interactively before using ACP. |
+| Background run fails on a missing value | Fill in the INPUT and ENV values in an interactive run first. |
 | A capability is unavailable | Check the selected provider file, exact name/prefix, and runtime domain gate. |
 | A model override seems ignored | A role's explicit model name and runtime override take priority over `[taps]`. |
 
@@ -622,12 +623,12 @@ taps/
 ```
 
 GitHub taps clone from `github.com/<user>/octomind-<repo>` (note the `octomind-` prefix on the repo name) and are synced
-during full tap loading, at most every 15 minutes and at once on the first run of a new octomind version. Hot-path
-discovery uses already-local tap data without a sync. Local taps are live symlinks, but agent resolution still uses the
+during full tap loading, at most every 15 minutes and at once on the first run of a new octomind version. Listing and completing
+agent names reads the local copy without a sync. Local taps are live symlinks, but agent resolution still uses the
 separate manifest cache below. The default `muvon/tap` is auto-cloned on first use.
 
 A GitHub tap's clone is a read-only mirror: each sync resets it to the upstream default branch (the built-in tap: to `[registry] ref`), discarding local edits,
-local commits and new files in it. If a sync of the built-in tap fails, Octomind prints one line on stderr (`Could not update tap …; the previous checkout is still in use`) and tries again at the next start. To customise agents, use a local tap or push to the tap's repository.
+local commits and new files in it. If a sync of the built-in tap fails, Octomind prints one line on stderr (`Could not update tap … The previous checkout is still in use.`) and tries again at the next start. To customise agents, use a local tap or push to the tap's repository.
 
 The sync runs in the background. An agent name that the clone does not have yet waits for the sync that run
 started, up to 30 seconds, and is then looked up once more, so an agent published since the last sync resolves on the
@@ -669,7 +670,7 @@ Persisted `{{INPUT:KEY}}` answers live alongside the cache in `inputs.toml` unde
 - [Registry and capability parsing](../../src/agent/registry.rs), [input substitution](../../src/agent/inputs.rs),
   [dependency scripts](../../src/agent/deps.rs), and [tap tool](../../src/mcp/orchestration/tap.rs).
 
-- [MCP Tools](../usage/07-mcp-tools.md) — tap, runtime, and agent tool arguments.
+- [MCP Tools](../usage/07-mcp-tools.md) — arguments of the `tap`, `mcp`, `skill` and `capability` tools.
 - [Skills](../usage/15-skills.md) — skill authoring and activation rules.
 - [Workflows](../usage/09-workflows.md) — tap workflow files and CLI execution.
 - [Configuration Reference](../reference/03-config-reference.md) — role and model settings.

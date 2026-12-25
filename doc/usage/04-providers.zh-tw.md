@@ -1,27 +1,27 @@
 # AI 供應商：多 LLM 模型路由與本機模型
 
-用 `provider:model` 這種寫法來選擇模型並完成認證。本指南適合要設定 OctoHub、直接連接供應商、本機端點，或以 CLI 為後端的模型的使用者。
+用 `provider:model` 這種寫法來選擇模型並完成認證。本指南適合要設定 Octomind hub、直接連接供應商、本機端點，或以 CLI 為後端的模型的使用者。
 
 ## 從 OctoHub 開始
 
-在隨附的設定裡，OctoHub 是預設供應商。最短的設定方式是在終端機執行 `octomind`，然後在首次啟動畫面選擇這個 hub；或者直接登入：
+隨附的設定預設使用 Octomind hub（`octohub:` 模型）。最短的設定方式是在終端機執行 `octomind`，然後在首次啟動畫面選擇這個 hub；或者直接登入：
 
 ```bash
 octomind login
 octomind
 ```
 
-`octomind login` 會啟動裝置授權流程、顯示一組短代碼，並開啟瀏覽器的核准頁面。核准之後，Octomind 會把 `OCTOHUB_API_KEY` 存到 `<data-dir>/config/.env`，並把帳號工作階段存到 `<data-dir>/config/auth.json`。透過這個閘道存取的模型，不需要另外準備各家的憑證。
+`octomind login` 會啟動裝置授權流程、顯示一組短代碼，並開啟瀏覽器的核准頁面。核准之後，Octomind 會把 `OCTOHUB_API_KEY` 存到 `<data-dir>/config/.env`，並把帳號工作階段存到 `<data-dir>/config/auth.json`。透過 hub 使用的模型，不需要另外準備各家的憑證。
 
-預設模型是 `octohub:auto`。如果只想在某一個工作階段裡改用閘道提供的其他模型，請明確傳入模型覆寫值：
+預設模型是 `octohub:auto`。如果只想在某一個工作階段裡改用 hub 提供的其他模型，請明確傳入模型覆寫值：
 
 ```bash
 octomind run -m 'octohub:<model>'
 ```
 
-把 `<model>` 換成閘道的模型識別名稱。OctoHub 用戶端接受任何非空白的模型名稱，至於你的憑證能不能使用那個模型，則由閘道決定。
+把 `<model>` 換成 hub 提供的模型名稱。Octomind 會送出任何非空白的名稱，至於你的金鑰能不能使用那個模型，則由 hub 決定。
 
-如果你有另外部署好的 OctoHub，請把 `OCTOHUB_API_URL` 設成它的基礎網址，並把 `OCTOHUB_API_KEY` 設成該部署核發的憑證。舉例來說，如果你的閘道在本機的 8080 埠監聽：
+如果要使用另一套 OctoHub 閘道部署，請把 `OCTOHUB_API_URL` 設成它的基礎網址，並把 `OCTOHUB_API_KEY` 設成該部署核發的憑證。舉例來說，如果你的閘道在本機的 8080 埠監聽：
 
 ```bash
 export OCTOHUB_API_URL="http://localhost:8080"
@@ -31,7 +31,7 @@ octomind run -m octohub:auto
 
 ### 用 `octohub:auto` 依用途路由
 
-Octomind 會在送給供應商的請求上附加 `X-Model-Purpose` 標頭，讓閘道可以依用途來路由 `octohub:auto`。它只會送出兩種值之一：
+Octomind 會用 `X-Model-Purpose` 標頭說明每個請求的用途，讓閘道可以依用途替 `octohub:auto` 挑選模型。它只會送出兩種值之一：
 
 | 用途 | Octomind 設定檔 |
 |---------|------------------|
@@ -48,7 +48,7 @@ name = "octohub:auto"
 name = "octohub:auto"
 ```
 
-這個標頭的約定裡也保留了 `supervisor` 這個值，不過 octomind 已經不再送出它：監督器的工作現在由 Besydr 外掛執行，它用自己的設定發出自己的請求。路由方式和模型是否可用都由閘道控制，Octomind 並沒有實作閘道的路由政策。
+這個標頭也保留了 `supervisor` 這個值，不過 Octomind 已經不再送出它：這項工作現在由 Besydr 外掛執行，它用自己的設定發出自己的請求。路由方式和模型是否可用都由閘道控制，Octomind 並沒有實作閘道的路由政策。
 
 ## 使用你自己的金鑰
 
@@ -66,7 +66,7 @@ octomind configure
 export OPENAI_API_KEY="your_key"
 ```
 
-把 `your_key` 換成你的憑證。接著在產生的設定檔裡，修改兩個既有段落的 `name`，其他設定保持不變。要注意，如果只覆寫主要模型，隨附的壓縮設定仍然會留在 OctoHub 上：
+把 `your_key` 換成你的憑證。接著在產生的設定檔裡，修改兩個既有段落的 `name`，其他設定保持不變。要注意，如果只覆寫主要模型，隨附的壓縮設定仍然會留在 Octomind hub 上：
 
 ```toml
 [model]
@@ -143,7 +143,7 @@ export CODEX_SKIP_GIT_CHECK="false"
 octomind run -m cli:codex/gpt-5.6-sol
 ```
 
-`CLI_CODEX_COMMAND` 和 `CLI_CODEX_REASONING_EFFORT` 的優先順序高於對應的 `CODEX_` 別名。內部使用的設定段落仍然需要各自有可用的供應商。
+`CLI_CODEX_COMMAND` 和 `CLI_CODEX_REASONING_EFFORT` 的優先順序高於對應的 `CODEX_` 別名。壓縮仍然需要自己的可用供應商。
 
 ## 切換模型
 
@@ -178,8 +178,8 @@ printf '%s\n' 'Reply with OK.' | octomind run --format plain
 
 - `Invalid model format`：`provider:model` 的兩個部分都要寫。
 - `Unsupported provider`：請使用下面供應商參考表裡的前綴。
-- 缺少憑證：設定所選前綴需要的變數，或是走預設的 OctoHub 路徑、執行 `octomind login`。
-- OctoHub 認證被拒：強制重新登入，以取代這台機器上儲存的閘道憑證：
+- 缺少憑證：設定所選前綴需要的變數，或是執行 `octomind login` 使用預設的 Octomind hub。
+- Octomind hub 拒絕你的金鑰：強制重新登入，以取代這台機器上儲存的憑證：
 
 ```bash
 octomind login --force
@@ -187,7 +187,7 @@ octomind login --force
 
 ## 供應商參考
 
-下表反映的是 `Cargo.lock` 裡鎖定的 `octolib` 0.43.1。端點變數都是選用的覆寫值。
+下表反映的是 `Cargo.lock` 裡鎖定的 `octolib` 0.62.3。端點變數都是選用的覆寫值。
 
 | 供應商 | 前綴 | 憑證與路由變數 | 端點覆寫 |
 |----------|--------|----------------------------------|-------------------|
@@ -199,17 +199,17 @@ octomind login --force
 | Google AI Studio | `google-studio` | `GOOGLE_STUDIO_API_KEY` | `GOOGLE_STUDIO_API_URL` |
 | Amazon Bedrock | `amazon` | `AWS_BEARER_TOKEN_BEDROCK`；選用 `AWS_BEDROCK_REGION` | `AWS_BEDROCK_API_URL` |
 | Cloudflare Workers AI | `cloudflare` | `CLOUDFLARE_API_KEY` 與 `CLOUDFLARE_ACCOUNT_ID` | `CLOUDFLARE_API_URL` |
-| DeepSeek | `deepseek` | `DEEPSEEK_API_KEY` | — |
+| DeepSeek | `deepseek` | `DEEPSEEK_API_KEY` | `DEEPSEEK_API_URL` |
 | Cerebras | `cerebras` | `CEREBRAS_API_KEY` | `CEREBRAS_API_URL` |
 | Groq | `groq` | `GROQ_API_KEY` | `GROQ_API_URL` |
-| Together | `together` | `TOGETHER_API_KEY` | — |
+| Together | `together` | `TOGETHER_API_KEY` | `TOGETHER_API_URL` |
 | Fireworks | `fireworks` | `FIREWORKS_API_KEY` | `FIREWORKS_API_URL` |
 | NVIDIA | `nvidia` | `NVIDIA_API_KEY` | `NVIDIA_API_URL` |
 | MiniMax | `minimax` | `MINIMAX_API_KEY` | `MINIMAX_API_URL` |
-| Moonshot / Kimi | `moonshot` 或 `kimi` | `MOONSHOT_API_KEY` | — |
+| Moonshot / Kimi | `moonshot` 或 `kimi` | `MOONSHOT_API_KEY` | `MOONSHOT_API_URL` |
 | Z.AI | `zai` | `ZAI_API_KEY` | `ZAI_API_URL` |
 | BytePlus | `byteplus` | `BYTEPLUS_API_KEY` | `BYTEPLUS_API_URL` |
-| Alibaba Model Studio | `alibaba` | `ALIBABA_API_KEY` | `ALIBABA_API_URL` |
+| Alibaba Model Studio | `alibaba` | `ALIBABA_API_KEY`；選用 `ALIBABA_WORKSPACE_ID` | `ALIBABA_API_URL` |
 | Featherless | `featherless` | `FEATHERLESS_API_KEY` | `FEATHERLESS_API_URL` |
 | Hetzner | `hetzner` | `HETZNER_API_KEY` | `HETZNER_API_URL` |
 | Meta | `meta` | `META_API_KEY`，沒有設定時改用 `MODEL_API_KEY` | `META_API_URL` |
@@ -218,6 +218,9 @@ octomind login --force
 | xAI | `xai` | `XAI_API_KEY` | `XAI_API_URL` |
 | Inception Labs | `inception` | `INCEPTION_API_KEY` | `INCEPTION_API_URL` |
 | Tinker | `tinker` | `TINKER_API_KEY` | `TINKER_API_URL` |
+| Isoquant | `isoquant` | `ISOQUANT_API_KEY` | `ISOQUANT_API_URL` |
+| Reflection | `reflection` | `REFLECTION_API_KEY` | `REFLECTION_API_URL` |
+| Xiaomi MiMo | `xiaomi` | `XIAOMI_API_KEY` | `XIAOMI_API_URL` |
 | OctoHub | `octohub` | 需要時使用 `OCTOHUB_API_KEY` | `OCTOHUB_API_URL` |
 | WebWright | `webwright` | `WEBWRIGHT_API_KEY` | `WEBWRIGHT_API_URL` |
 | Ollama | `ollama` | `OLLAMA_API_KEY` 為選用 | `OLLAMA_API_URL` |

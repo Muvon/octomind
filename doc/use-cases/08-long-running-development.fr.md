@@ -5,7 +5,7 @@ explique aussi la croissance du contexte et ce qu’une session reprise peut rec
 
 ## Démarrer et reprendre une tâche
 
-Les sessions nommées persistent sur disque un état de conversation reconstructible. Reprenez la même session pour poursuivre sa tâche ; démarrez une
+Octomind enregistre sur disque une session nommée. Reprenez la même session pour poursuivre sa tâche ; démarrez une
 autre session quand il vous faut une conversation indépendante.
 
 ### Jour 1 : démarrer la tâche
@@ -53,9 +53,9 @@ Vous ne vous souvenez pas du nom exact de la session ? Utilisez `--resume-recent
 octomind run --resume-recent
 ```
 
-Cela sélectionne la session modifiée le plus récemment dont le nom contient le nom de base du répertoire courant en tant que
-**segment délimité par des tirets**, comme `-myproject-`. Un nom personnalisé comme `auth-refactor` peut ne pas correspondre du tout ; utilisez
-`--resume auth-refactor` pour lui. Des répertoires de même nom de base peuvent correspondre aux mêmes sessions enregistrées.
+Cela choisit la session modifiée le plus récemment qu’Octomind a nommée d’après un répertoire de même nom de base, comme
+`<date>-myproject-<time>-<id>`. Un nom personnalisé comme `auth-refactor` ne correspond pas ; utilisez
+`--resume auth-refactor` pour lui. Les répertoires de même nom de base partagent ces correspondances.
 
 Pour un sélecteur interactif des sessions enregistrées, utilisez `--resume` seul (un terminal est requis) :
 
@@ -103,7 +103,7 @@ et attendue. Si le contexte restant dépasse encore le plafond utilisable, la re
 prompt trop grand.
 
 La compression automatique préserve l’échange en cours et les consignes des compétences actives. `/done` utilise le même mécanisme de compression
-comme limite de tâche explicite : il peut replier toute la tâche et ne préserve pas les compétences injectées. Aucune des deux voies ne garantit
+comme limite de tâche explicite : il peut compresser toute la tâche et ne préserve pas les compétences injectées. Aucune des deux voies ne garantit
 que chaque détail survivra au résumé. Le modèle de compression se configure séparément sous `[compression.model]` ; voir
 [Compression du contexte](../usage/08-compression.fr.md) pour toute la mécanique.
 
@@ -181,11 +181,11 @@ Chaque session a son propre état de conversation. Elle ne crée pas de branche 
 
 ### Combiner avec des agents
 
-Pour les grandes tâches, déléguez des recherches ciblées en gardant la session principale comme dossier de la tâche. Avec l’agent
-`context_gatherer` du gabarit par défaut configuré, demandez :
+Pour les grandes tâches, déléguez des recherches ciblées en gardant la session principale comme dossier de la tâche. Si votre rôle a
+l’outil `tap`, comme l’agent `assistant` par défaut, demandez :
 
 ```text
-Use context_gatherer to inspect the authentication tests. Report what their assertions cover and identify
+Delegate this to another agent: inspect the authentication tests. Report what their assertions cover and identify
 missing cases before we change the implementation.
 ```
 
@@ -198,7 +198,7 @@ fondées pour les retrouver d’une session à l’autre, avec des enregistremen
 Octomind ne le fait pas lui-même : sans le plugin, il n’y a pas d’apprentissage, et ses réglages sont dans la configuration de Besydr,
 pas dans `config.toml`.
 
-`/done` signale la conversation au plugin avant qu’elle soit repliée, l’extraction de leçons peut donc partir des messages d’origine.
+`/done` signale la conversation au plugin avant qu’elle soit compressée, l’extraction de leçons peut donc partir des messages d’origine.
 Besydr extrait aussi quand une session se termine normalement ; fermer brutalement le terminal peut arrêter le client avant qu’il
 signale la fin de sa session, et rien n’est alors extrait de cette session.
 
@@ -218,7 +218,7 @@ Utilisez un index renvoyé par `/learning`. Voir [Apprentissage entre sessions](
 
 **Pourquoi `/done` dit-il qu’il n’y a rien à compresser ?** Sa plage candidate exige au moins trois messages utilisateur ou assistant
 (la compression ordinaire en exige cinq). Ce sont des tailles minimales de plage, pas des messages conservés à la fin. Une courte
-conversation ou un second `/done` après le repli de la tâche peut n’avoir aucune plage éligible.
+conversation ou un second `/done` après la compression de la tâche peut n’avoir aucune plage éligible.
 
 **Pourquoi ma session n’a-t-elle pas été trouvée ?** `--resume NAME` exige une session existante et lisible. Utilisez l’ID exact donné par `/list`
 ou par le sélecteur, le même `OCTOMIND_DATA_DIR` et un `--resume` explicite pour les noms personnalisés. Pour des données isolées :

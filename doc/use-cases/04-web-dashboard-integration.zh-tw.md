@@ -137,13 +137,13 @@ askOctomind('ws://127.0.0.1:8080', 'Explain how authentication works')
 {"type":"command","request_id":"info-1","session_id":"dev-session","command":"info","args":[]}
 ```
 
-像 `info` 這類指令，請等到帶有 `data` 的 `status` 才算完成；指令通常不會發出 `cost`。正常成功的前景訊息以 `cost` 結束；失敗時請處理 `error`，不要等 cost。`request_id` 出現在確認回應和部分錯誤上，但但不會出現在 assistant、cost 或指令狀態事件上。每個連線請只追蹤一個尚未完成的操作，也不要假設每個錯誤都帶有關聯 ID。
+像 `info` 這類指令，請等到帶有 `data` 的 `status` 才算完成；指令通常不會發出 `cost`。訊息回合以 `cost` 結束，如果失敗會先送出 `error`；在回合開始前就被拒絕的訊息只會收到 `error`。`request_id` 出現在確認回應、部分錯誤，以及結束你這個回合的 `cost` 訊框上，但不會出現在 `assistant` 或指令 `status` 事件上。每個連線請只追蹤一個尚未完成的操作，也不要假設每個錯誤都帶有關聯 ID。
 
 ## 傳送媒體參照
 
 `session` 確認回應會宣告 `message_attachments_v1`。請先透過你自己的後端上傳媒體，再送出一則包含文字和附件參照的不可分割 `message`；本伺服器沒有上傳端點。媒體根目錄是 `OCTOMIND_MEDIA_ROOT`（預設 `/home/octo/.octomind/media`），與 `OCTOMIND_DATA_DIR` 無關。
 
-本機圖片測試請使用現有的 `screenshot.png`（最多 5 MiB）。停掉先前的伺服器，用同一個媒體根目錄重新啟動：
+要用本機圖片測試，請使用現有的 `screenshot.png`（最多 5 MiB）。停掉先前的伺服器，用同一個媒體根目錄重新啟動：
 
 ```bash
 mkdir -p "$HOME/.octomind-media"
@@ -175,7 +175,7 @@ ID 必須恰好是 24 個 ASCII 字母或數字，而且只能對應到一個名
 
 ## 操作多個工作階段
 
-並行的前景工作請使用不同的連線；連線迴圈會等每個請求完成後才讀取下一個。上面的輔助函式每次呼叫開一個連線，並省略工作階段名稱以取得不同的工作階段：
+並行的前景工作請使用不同的連線，因為一個連線一次只處理一個請求。上面的輔助函式每次呼叫開一個連線，並省略工作階段名稱以取得不同的工作階段：
 
 ```javascript
 Promise.all([
@@ -190,7 +190,7 @@ Promise.all([
 
 - **為什麼瀏覽器握手回傳 403？** 請允許頁面的完整來源，包括通訊協定和連接埠。沒有 `Origin` 標頭的原生用戶端會略過此檢查；允許清單並不會驗證它們的身分。
 - **為什麼先收到 ack，之後卻失敗了？** ack 只代表伺服器收到了一筆通過解析和驗證的輸入，並不代表工作階段存在、已取得鎖定，或執行成功。無效的 JSON 和語意驗證錯誤不會收到 ack。
-- **為什麼回覆不完整？** 請處理 `error`、socket 提早關閉和用戶端逾時。assistant 事件包含回應區塊，不保證是 token 增量。有背景產生來源的工作階段，請持續接收事件。
+- **為什麼回覆不完整？** 請處理 `error`、socket 提早關閉和用戶端逾時。一個 `assistant` 事件帶的是回覆中的一個區塊，不一定是單一 token。執行背景工作的工作階段，請持續讀取事件。
 - **為什麼大型承載資料會造成斷線？** 訊框／訊息上限和內容驗證都是 10 MiB。序列化後的封裝計入傳輸上限；過大的訊框可能直接關閉連線，而沒有應用層錯誤。
 
 ## 協定訊息
@@ -205,13 +205,13 @@ Promise.all([
 | 伺服器 -> 用戶端 | `thinking` | 延伸思考（`content`，若模型支援） |
 | 伺服器 -> 用戶端 | `tool_use` | 正在呼叫的工具（`tool`、`tool_id`、`server`、`params`） |
 | 伺服器 -> 用戶端 | `tool_result` | 工具執行結果（`tool`、`tool_id`、`server`、`content`、`success`） |
-| 伺服器 -> 用戶端 | `cost` | 工作階段累計用量／費用；代表成功的前景訊息完成，背景處理也會發出 |
-| 伺服器 -> 用戶端 | `status` | `message` 中的自由格式狀態文字（例如連線歡迎訊息、`Session created: <id>` / `Session resumed: <id>`、指令已執行的通知、`Session ended`、`Conversation compressed`）。指令完成的狀態帶有 `data`；成功的前景訊息以 `cost` 結束。可能帶有選用的 `session_id`。 |
+| 伺服器 -> 用戶端 | `cost` | 工作階段累計用量／費用；結束一個訊息回合（包括失敗或取消的回合），以及工作階段自行啟動的每個回合 |
+| 伺服器 -> 用戶端 | `status` | `message` 中的自由格式狀態文字（例如連線歡迎訊息、`Session created: <id>` / `Session resumed: <id>`、指令已執行的通知、`Session ended`、`Conversation compressed`）。指令完成的狀態帶有 `data`；訊息回合以 `cost` 結束。可能帶有選用的 `session_id`。 |
 | 伺服器 -> 用戶端 | `error` | `message` 中的錯誤文字，部分失敗路徑附 `request_id`；不保證一定有 |
 | 伺服器 -> 用戶端 | `mcp_notification` | 從 MCP 伺服器轉送的通知（`server`、`method`、`params`、選用 `tool_id`） |
 | 伺服器 -> 用戶端 | `skill` | 技能生命週期事件（`action` = activate/use/forget、`name`、選用 `trigger`） |
-| 伺服器 -> 用戶端 | `evolution` | 有依據的行為生命週期事件（`action`、`id`、`name`、`kind`、`state`、`scope`） |
-| 伺服器 -> 用戶端 | `injected` | 正要加入對話的收件匣輸入（`source_kind` = schedule/monitor/background_agent/background_job/tap_run/skill/skill_validator/inject/webhook/guardrail_hook/guardrail_validator、`source_label`、`content`）；會在 AI 回應之前送出，讓介面可以顯示是什麼觸發了這次回應 |
+| 伺服器 -> 用戶端 | `evolution` | 有依據的行為生命週期事件（`action`、`id`、`name`、`kind`、`state`、`scope`）；已定義，但目前不會送出 |
+| 伺服器 -> 用戶端 | `injected` | 正要加入對話的收件匣輸入（`source_kind` = schedule/monitor/background_job/tap_run/skill/skill_validator/inject/webhook/guardrail_hook/guardrail_validator、`source_label`、`content`）；會在 AI 回應之前送出，讓介面可以顯示是什麼觸發了這次回應 |
 
 工作階段產生的每個訊框也帶有 `stream_seq`（每個串流各自 1、2、3 ……），重新連線的儀表板可以用 `resume` 綁定，只呈現漏掉的部分。
 

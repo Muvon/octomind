@@ -26,13 +26,14 @@ bash --version
 command -v mkdir cat chmod test printf
 ```
 
-Prüfe deine bestehende Anmeldung bei Octomind. Ist sie abgelaufen, schließe die vom Befehl gestartete Anmeldung im Browser ab:
+Melde dich beim Octomind-Hub an, dem Modelldienst, den die Standardeinrichtung nutzt. Bist du nicht angemeldet, startet dieser Befehl eine Anmeldung im
+Browser; sonst meldet er, dass du schon angemeldet bist:
 
 ```bash
 octomind login
 ```
 
-Du nutzt die ausgelieferte Rolle `assistant` und ihr konfiguriertes Modell. Prüfe die Konfiguration, bevor du Dateien anlegst:
+Du nutzt den Standard-Agenten `assistant` aus dem eingebauten Tap und dein konfiguriertes Modell. Prüfe die Konfiguration, bevor du Dateien anlegst:
 
 ```bash
 octomind config --validate
@@ -187,9 +188,8 @@ belegt weder Entdeckung noch Ausführung.
 ## Fehlersuche
 
 **Das Tool fehlt in `/mcp list`.** Prüfe Arbeitsverzeichnis, Ausführbar-Bit und Dateinamen. Der Header braucht ein nicht leeres `@description`. Halte
-alle Header-Tags zusammen, vor der ersten Leerzeile nach Headerbeginn und vor ausführbaren Anweisungen. Nur die ersten 80 Zeilen werden gelesen. Die
-ausgelieferte Rolle `assistant` hat konfigurierte MCP-Server; eine eigene Rolle ohne aktive Server kann den frühen Abbruch der Tool-Liste vor der
-lokalen Entdeckung treffen.
+alle Header-Tags zusammen, vor der ersten Leerzeile nach Headerbeginn und vor ausführbaren Anweisungen. Nur die ersten 80 Zeilen werden gelesen. Der
+Standard-Agent `assistant` hat MCP-Server; eine eigene Rolle ohne MCP-Server bekommt keine lokalen Tools.
 
 **Das Skript sieht ein leeres Argument.** Nutze `OCTOMIND_PARAM_SUITE`, nicht `SUITE`. Optionale Parameter können fehlen, gib ihnen in der Hülle
 Standards. Behalte die Prüfung des Pflichtarguments, auch wenn der Header `suite` als erforderlich markiert.

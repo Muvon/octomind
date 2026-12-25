@@ -27,13 +27,15 @@ bash --version
 command -v mkdir cat chmod test printf
 ```
 
-Check your existing Octomind login. If it has expired, complete the browser sign-in that this command starts:
+Sign in to the Octomind hub, the model service the default setup uses. If you are not signed in, this command starts a
+browser sign-in; otherwise it reports that you are already signed in:
 
 ```bash
 octomind login
 ```
 
-You will use the shipped `assistant` role and its configured model. Check the configuration before creating files:
+You will use the default `assistant` agent from the built-in tap and your configured model. Check the configuration
+before creating files:
 
 ```bash
 octomind config --validate
@@ -194,8 +196,8 @@ success without a tool call does not verify discovery or execution.
 
 **The tool is missing from `/mcp list`.** Check the session working directory, the executable bit, and the filename.
 The header needs a nonempty `@description`. Keep all header tags together above the first blank line after the header
-starts or executable statement. Only the first 80 lines are scanned. The shipped `assistant` role has configured MCP
-servers; a custom role with no active servers can hit the tool-list's early return before local discovery.
+starts or executable statement. Only the first 80 lines are scanned. The default `assistant` agent has MCP servers; a
+custom role with no MCP servers gets no local tools.
 
 **The script sees an empty argument.** Use `OCTOMIND_PARAM_SUITE`, not `SUITE`. Optional parameters can be absent, so
 provide their defaults in the wrapper. Keep the required-argument check even though the header marks `suite` required.

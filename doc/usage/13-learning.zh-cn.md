@@ -6,7 +6,7 @@
 ## 来自哪里
 
 Besydr 是一个独立程序，Octomind 以插件方式运行它。新配置会在根键 `plugins` 中列出它，程序尚未安装时，
-Octomind 在首次使用时下载。Octomind 如何列出并启动插件、插件失败时会怎样，参见 [监督器](14-supervisor.zh-cn.md)。
+Octomind 在首次使用时下载。Octomind 如何列出并启动插件、插件失败时会怎样，参见 [Besydr 插件](14-supervisor.zh-cn.md)。
 
 Besydr 默认开启学习。存储什么、经验如何提取、召回和淘汰，以及如何查看它们，见 Besydr 自己的页面：
 
@@ -37,7 +37,7 @@ Octomind 以前学到的经验由 Besydr 在首次运行时导入。此后这些
 
 ## 另请参阅
 
-- [监督器](14-supervisor.zh-cn.md)
+- [Besydr 插件](14-supervisor.zh-cn.md)
 - [技能](15-skills.zh-cn.md)
 - [护栏](18-guardrails.zh-cn.md)
 - [会话命令](../reference/02-session-commands.zh-cn.md)

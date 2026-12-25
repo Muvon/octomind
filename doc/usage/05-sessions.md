@@ -30,11 +30,9 @@ same name as a tap agent takes priority. A tag is `<namespace>`, the base agent 
 
 ## Read-Only Sessions
 
-`octomind run <name> --readonly` (and `octomind acp <name> --readonly`) starts a session in which only tools whose MCP `readOnlyHint` annotation is true are offered and can run. A tool with no hint counts as mutable, and shell runners declare `readOnlyHint: false`, so the session has no shell. It cannot delegate, and `/run` and `/workflow` are refused. Scripts you configured still run: guardrail hooks, validators and pipes, and plugins. The mode limits the tools the model can call, not those scripts. In code mode only read-only tools are in the catalog.
+`octomind run <name> --readonly` (and `octomind acp <name> --readonly`) starts a session in which only tools whose MCP `readOnlyHint` annotation is true are offered and can run. A tool with no hint counts as mutable, and shell runners declare `readOnlyHint: false`, so the session has no shell. It cannot delegate, and `/run` and `/workflow` are refused. Scripts you configured still run: guardrail hooks, validators and pipes, skill `validate` scripts, and plugins. The mode limits the tools the model can call, not those scripts. In code mode only read-only tools are in the catalog.
 
 The mode is fixed for the life of the session and is restored when you resume it, with or without the flag. Passing `--readonly` when you resume a writable session makes it read-only from then on.
-
-This restricts the tools the model can call; scripts you configured yourself (skill `validate` scripts, guardrail scripts, hooks) still run.
 
 ## Resuming Sessions
 
@@ -122,9 +120,9 @@ See [Daemon and Hooks](../integration/03-daemon-and-hooks.md) for webhook integr
 
 ## Session Commands
 
-Recognized slash commands dispatch to session handlers. Some, such as `/done`, `/run`, and `/prompt`, can invoke models.
-Unknown commands are treated as ordinary user input. See the [Session Commands
-Reference](../reference/02-session-commands.md) for detailed arguments.
+Octomind runs the slash commands it knows. Some, such as `/done`, `/run`, and `/prompt`, can call a model.
+In the CLI, an unknown command goes to the model as ordinary input. See the [Session Commands
+Reference](../reference/02-session-commands.md) for each command's arguments.
 
 | Surface | Commands and concrete examples |
 |---------|--------------------------------|
@@ -153,9 +151,9 @@ For example, inspect available tools, the current plan, and background activity:
 /status jobs
 ```
 
-`/run`, `/prompt`, `/skill`, and `/schedule` with no arguments list their available entries. `/plan` inspects the plan;
-a plugin owns plan updates. `/share` uploads the log for viewing. `/analyze` starts a localhost bridge for the
-browser viewer without uploading the log through the share endpoint.
+`/run`, `/prompt`, `/skill`, and `/schedule` with no arguments list their available entries. `/plan` shows the plan;
+only a plugin can change it. `/share` uploads the log so you can view it at a link. `/analyze` serves the log from
+localhost to the browser viewer, so nothing is uploaded.
 
 `/workflow` lists tap workflows; `/workflow <name> <input>` runs one — it shells out to `octomind workflow <name> --format jsonl` with the input on stdin and returns the final step's output. See [Workflows](09-workflows.md) for the file format and CLI examples.
 
@@ -363,7 +361,7 @@ A few commands change runtime settings without touching your global config:
 
 - `/model <provider:model>` switches the active model and **saves it into the session file**, so resuming restores it.
   It does not change your global config.
-- `/effort <level>` sets the reasoning effort for the session (`low`, `medium`, `high`, `xhigh`, `max`) and also saves
+- `/effort <level>` sets the reasoning effort for the session (`none`, `low`, `medium`, `high`, `xhigh`, `max`) and also saves
   it to the session file. It mirrors the `reasoning_effort` config field and is ignored by non-thinking models. See
   [Configuration](03-configuration.md).
 - `/loglevel <none|info|debug>` changes logging verbosity for the running session only. It is **never** saved to the

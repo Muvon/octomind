@@ -1,6 +1,6 @@
 # 環境變數參考
 
-當你要設定憑證、搬移狀態資料，或診斷和環境變數有關的啟動及腳本行為時，請使用這份參考。它盤點了 `src/` 裡直接讀取的環境變數、委派給供應商的設定，以及只在建置或測試時使用的變數。
+當你要設定憑證、搬移狀態資料，或診斷和環境變數有關的啟動及腳本行為時，請使用這份參考。它列出 Octomind 自己讀取的變數（在 `src/` 裡）、它使用的模型函式庫讀取的變數，以及只有建置和測試會用到的變數。
 
 ## 開始使用
 
@@ -32,7 +32,7 @@ OPENROUTER_API_KEY="YOUR_PROVIDER_KEY"
 - **`.env` 覆蓋系統環境變數。** 兩邊都定義了某個變數時，以 `.env` 的值為準。
 - **專案本機的 `.env` 覆蓋使用者層級的 `.env`。** 工作目錄裡設定的鍵，優先於共用設定目錄裡的同名鍵。
 - **空值視為「未設定」。** 值為空（或只有空白字元）的變數，在偵測 API 金鑰來源時會回報 `NotFound`，但它仍然會覆蓋先前的值。個別供應商不一定把空字串當作不存在。
-- **來源追蹤。** `EnvTracker` 記錄每個變數來自系統環境（`System`）還是 `.env` 檔（`DotEnv`），`octomind config` 的憑證狀態列會顯示這個來源。追蹤方式是比較前後的值，所以內容相同的 `.env` 值仍然會回報為原本的環境來源。
+- **來源追蹤。** `octomind config` 的憑證狀態列會顯示每個變數來自系統環境（`System`）還是 `.env` 檔（`DotEnv`）。Octomind 會比較載入 `.env` 前後的值，所以內容相同的 `.env` 值仍然會回報為原本的環境來源。
 
 `YOUR_PROVIDER_KEY` 是你向該供應商取得的憑證。`.env` 的解析發生在 CLI 和設定載入之前；解析錯誤會印出警告，並停止後續的 dotenv 步驟。如果你想讓 `OCTOMIND_DATA_DIR` 決定使用者層級 `.env` 的位置，請在啟動環境裡設定它。
 
@@ -40,7 +40,7 @@ OPENROUTER_API_KEY="YOUR_PROVIDER_KEY"
 
 基於安全考量，所有 API 金鑰都從環境變數讀取。**絕對不要把 API 金鑰寫在設定檔裡**：`octomind config --api-key provider:key` 指令在執行時會刻意拒絕（訊息是 "API keys can no longer be set in config file for security reasons"），並要你改匯出對應的環境變數。
 
-供應商認證透過 [providers.rs](../../src/providers.rs) 委派給鎖定版本的 octolib 0.43.1 實作。這些名稱是各供應商明確的約定，而不是「大寫前綴」的通用規則。金鑰在供應商檢查憑證和發出請求時讀取；網址覆寫在組成請求時讀取，CLI 後端設定則是例外，它在建立後端時就擷取下來。
+供應商變數由 Octomind 使用的模型函式庫 octolib 讀取（版本 0.62.3，經由 [providers.rs](../../src/providers.rs)）。下列名稱是各供應商明確指定的，而不是「大寫前綴」的通用規則。金鑰在供應商檢查憑證和發出請求時讀取。網址覆寫在組成請求時讀取，CLI 後端設定則是例外，它在建立後端時就擷取下來。
 
 ### 供應商憑證
 
@@ -77,6 +77,9 @@ OPENROUTER_API_KEY="YOUR_PROVIDER_KEY"
 | `META_API_KEY` | `meta` | Meta Model API 憑證；沒有設定時改用 `MODEL_API_KEY`。 |
 | `TINKER_API_KEY` | `tinker` | Tinker 憑證。 |
 | `WEBWRIGHT_API_KEY` | `webwright` | WebWright 憑證。 |
+| `ISOQUANT_API_KEY` | `isoquant` | Isoquant 憑證。 |
+| `REFLECTION_API_KEY` | `reflection` | Reflection 憑證。 |
+| `XIAOMI_API_KEY` | `xiaomi` | Xiaomi MiMo 憑證。 |
 | `OCTOHUB_API_KEY` | `octohub` | 閘道憑證；`octomind login` 會把它寫入共用的 `.env` 和目前行程。帳號查詢在舊版遷移時也會讀取它。 |
 | `OLLAMA_API_KEY` | `ollama` | 選用；省略時就是空憑證。 |
 | `LOCAL_API_KEY` | `local` | 選用；省略時就是空憑證。 |
@@ -94,7 +97,7 @@ echo "Explain this project" | octomind run --model openrouter:anthropic/claude-s
 | `OPENAI_OAUTH_ACCOUNT_ID` | 它的請求路徑要求和 OpenAI OAuth 權杖一起提供。 |
 | `ANTHROPIC_OAUTH_ACCESS_TOKEN` | octolib 的 Anthropic OAuth 請求路徑優先於 API 金鑰認證。 |
 
-目前 CLI 工作階段的啟動前檢查會呼叫 `get_api_key()`，只要任一 OAuth 存取權杖變數存在，它就回傳錯誤。因此供應商層級的 OAuth 支援，並不能讓只有 OAuth 的 `octomind run` 啟動成功。如果要走 API 金鑰路徑，請從 `.env` 和啟動環境兩邊移除衝突的權杖：
+CLI 工作階段啟動前，Octomind 會檢查 API 金鑰；只要任一 OAuth 存取權杖變數存在，這項檢查就會失敗。因此只靠 OAuth 的設定無法啟動 `octomind run`，即使供應商支援 OAuth。如果要使用 API 金鑰，請從 `.env` 和啟動環境兩邊移除衝突的權杖：
 
 ```bash
 unset OPENAI_OAUTH_ACCESS_TOKEN ANTHROPIC_OAUTH_ACCESS_TOKEN
@@ -137,8 +140,17 @@ octomind config
 | `META_API_URL` | Meta Model API 請求端點。 |
 | `TINKER_API_URL` | Tinker 請求端點。 |
 | `WEBWRIGHT_API_URL` | WebWright 請求端點。 |
+| `DEEPSEEK_API_URL` | DeepSeek 端點。 |
+| `MOONSHOT_API_URL` | Moonshot 端點。 |
+| `TOGETHER_API_URL` | Together 端點。 |
+| `ISOQUANT_API_URL` | Isoquant 端點。 |
+| `REFLECTION_API_URL` | Reflection 端點。 |
+| `XIAOMI_API_URL` | Xiaomi MiMo 端點。 |
+| `ALIBABA_WORKSPACE_ID` | Alibaba workspace；沒有設定 `ALIBABA_API_URL` 時，除非 `ALIBABA_API_MODE=openai`，否則會選用該 workspace 的 Anthropic Messages 端點。 |
+| `<PREFIX>_API_MODE` | 要使用的通訊協定：`anthropic` 或 `openai`；其他值會被拒絕。`alibaba`、`deepseek`、`isoquant`、`local`、`minimax`、`moonshot`、`tinker`、`xiaomi` 和 `zai` 會讀取它。 |
+| `LOCAL_ANTHROPIC_MODELS` | 以逗號分隔的 `local:` 模型 ID，這些模型一律使用 Anthropic Messages 通訊協定。 |
 
-鎖定版本的 DeepSeek、Moonshot 和 Together 轉接器使用固定端點，不會讀取它們的 API 網址變數。如果你有正在執行的本機服務（把模型換成它提供的那個）：
+如果你有正在執行的本機服務（把模型換成它提供的那個）：
 
 ```bash
 export LOCAL_API_URL="http://127.0.0.1:8080/v1/chat/completions"
@@ -147,7 +159,7 @@ octomind run --model local:my-model
 
 ### CLI 元供應商的後端變數
 
-`cli:BACKEND/MODEL` 會執行一個已安裝的執行檔。Octomind 的供應商憑證預檢會略過 `cli`，由外部程式自己管理認證。變數名稱裡的後端名稱要經過正規化並轉成大寫。
+`cli:BACKEND/MODEL` 會執行一個已安裝的執行檔。Octomind 不會檢查 `cli` 的憑證，由外部程式自己管理認證。變數名稱裡的後端名稱要經過正規化並轉成大寫。
 
 | 變數 | 建立後端時的預設值與覆寫行為 |
 |---|---|
@@ -199,7 +211,7 @@ OCTOMIND_SKILLS=code-review OCTOMIND_CAPABILITIES=filesystem octomind run develo
 
 ## 遙測
 
-Octomind 回報匿名的使用情況，讓 CLI 能根據證據而不是猜測來改進。它**預設開啟**；可以用 `DO_NOT_TRACK=1`、`OCTOMIND_TELEMETRY=0` 或在設定裡寫 `telemetry = false` 關閉。關閉的動作在本機完成，並且立即生效：不會為此發出任何通知請求，也不會暫存任何東西。
+Octomind 回報匿名的使用情況，讓我們能決定 CLI 有哪些地方要改進。它**預設開啟**。可以用 `DO_NOT_TRACK=1`、`OCTOMIND_TELEMETRY=0` 或在設定裡寫 `telemetry = false` 關閉。關閉的動作在本機完成，並且立即生效：不會為此發出任何通知請求，也不會暫存任何東西。
 
 第一次在標準錯誤是終端機的情況下執行時，會印出一次三行的通知：傳送什麼、怎麼關閉，以及怎麼查看內容。設定目錄裡名為 `telemetry-notice` 的檔案記錄它已經顯示過。
 
@@ -342,7 +354,7 @@ MCP stdio 子行程繼承行程環境；伺服器明確的 `env` 項目覆蓋繼
 | Tap 的 `{{ENV:KEY}}` 佔位符 | 解析代理期間讀取該名稱變數；未設定的值可能以互動方式詢問、附加到啟動目錄的 `./.env` 並存入行程；明確的空值會被接受。 |
 | 含 `{{ENV:KEY}}` 的 MCP stdio `command`、`args`、`env` 或 HTTP `headers` | 啟動或連線前由父行程環境解析。如果所需的值缺少或為空，相關的能力就不會啟用。明確的子行程項目覆蓋繼承值。 |
 | 技能 `env(KEY)`／`env(KEY=value)` 規則述詞 | 規則比對時，把該變數和指定的精確值比較；沒有指定值時要求存在且非空。 |
-| 憑證來源檢視 | `EnvTracker` 在 dotenv 之前快照所有 Unicode 環境項目，並讀取要求的鍵來顯示狀態；它沒有另外定義固定的設定清單。 |
+| 憑證來源檢視 | `octomind config` 在載入 `.env` 之前記錄所有 Unicode 環境變數，並讀取顯示狀態所需的鍵；它沒有定義其他設定。 |
 
 ```toml
 [[mcp.servers]]
@@ -370,6 +382,8 @@ auto_bind = ["developer"]
 | `HOME`、`LOCALAPPDATA` | 目錄函式庫決定預設資料和家目錄路徑的平台輸入；技能測試中也會直接儲存和還原 `HOME`。 |
 | `TMPDIR` | macOS/Unix 上的平台暫存目錄輸入；透過 `std::env::temp_dir()` 影響執行檔案和解壓快照。 |
 | `PATH` | 子行程和相依套件尋找執行檔；原始碼測試會直接儲存和還原它，CLI 供應商也會讀取。 |
+| `CODEX_API_KEY`、`OPENAI_API_KEY`、`GEMINI_API_KEY` | `codex` 和 `antigravity` 引擎的 API 金鑰；沒有設定時，引擎使用自己的登入。見[外部引擎](../integration/06-outside-engines.md)。 |
+| `WSL_DISTRO_NAME` | 只要它存在，遙測資料列就會標記為來自 WSL。 |
 
 這些輸入是在解析目錄、執行檔、提示詞或影像通訊協定時讀取，並不是 TOML 覆寫。`KITTY_WINDOW_ID` 存在時優先於 `TERM`，`TERM` 又優先於 `TERM_PROGRAM`。`src/` 裡沒有讀取 Octomind 的 `HF_HUB_CACHE` 或 `HF_HOME`；鎖定版本的 octolib Hugging Face 載入器會把 `HF_HOME` 設到它的共用模型快取。不要依賴那些舊文件裡的名稱來搬移 Octomind 的嵌入權重。模型下載和 `OCTOMIND_DATA_DIR/cache/embeddings` 下的向量快取是分開的。
 
@@ -398,12 +412,12 @@ XDG_RUNTIME_DIR=/tmp octomind run --name runtime-demo
 - **為什麼匯出的金鑰沒有生效？** 兩個 `.env` 檔都覆蓋匯出的變數。最後檢查專案檔案；即使是空的指定也會蓋掉先前的值。
 - **為什麼自訂設定路徑沒有載入它的 `.env`？** 使用者 dotenv 一律從資料根目錄下的標準共用設定目錄載入。`OCTOMIND_CONFIG_PATH` 只決定 TOML 的載入和儲存行為。
 - **為什麼 config 顯示 AWS 已設定，Bedrock 卻說缺少金鑰？** 狀態列檢查的是 `AWS_ACCESS_KEY_ID`，而供應商需要 `AWS_BEARER_TOKEN_BEDROCK`。
-- **為什麼 OAuth 在第一次請求之前就失敗？** CLI 預檢需要 `get_api_key()`；見上面的 OAuth 注意事項。
+- **為什麼 OAuth 在第一次請求之前就失敗？** 工作階段啟動前，Octomind 需要有 API 金鑰；見上面的 OAuth 注意事項。
 - **為什麼關閉遙測後仍然有本機檔案？** 關閉遙測並不會停用工作階段記錄、本機費用記帳或壓縮封存。
 
 ## 原始碼地圖
 
-直接讀取：[env_source.rs](../../src/config/env_source.rs)、[loading.rs](../../src/config/loading.rs)、[directories.rs](../../src/directories.rs)、[account.rs](../../src/account.rs)、[telemetry.rs](../../src/telemetry.rs)、[client.rs](../../src/mcp/client.rs)、[skill_auto.rs](../../src/mcp/runtime/skill_auto.rs)（`OCTOMIND_SKILLS`）、[skill.rs](../../src/mcp/runtime/skill.rs)（技能 `env(KEY)` 述詞）、[capability.rs](../../src/mcp/runtime/capability.rs)。供應商委派與預檢：[providers.rs](../../src/providers.rs)、[setup.rs](../../src/session/chat/session/setup.rs)。供應商名稱和變數已在鎖定版本 `octolib 0.43.1` 的原始碼 `src/llm/factory.rs` 和 `src/llm/providers/*.rs`（包括 `cli/mod.rs`）中核對；評估變數在其 `src/evaluation/providers/typesafe.rs` 和 `src/evaluation/providers/cloudflare.rs`。模型快取行為在其 `src/embedding/provider/huggingface/mod.rs` 和 `src/storage.rs`。
+直接讀取：[env_source.rs](../../src/config/env_source.rs)、[loading.rs](../../src/config/loading.rs)、[directories.rs](../../src/directories.rs)、[account.rs](../../src/account.rs)、[telemetry.rs](../../src/telemetry.rs)、[client.rs](../../src/mcp/client.rs)、[skill_auto.rs](../../src/mcp/runtime/skill_auto.rs)（`OCTOMIND_SKILLS`）、[skill.rs](../../src/mcp/runtime/skill.rs)（技能 `env(KEY)` 述詞）、[capability.rs](../../src/mcp/runtime/capability.rs)。供應商委派與預檢：[providers.rs](../../src/providers.rs)、[setup.rs](../../src/session/chat/session/setup.rs)。供應商名稱和變數已在鎖定版本 `octolib 0.62.3` 的原始碼 `src/llm/factory.rs` 和 `src/llm/providers/*.rs`（包括 `cli/mod.rs`）中核對。模型快取行為在其 `src/embedding/provider/huggingface/mod.rs` 和 `src/storage.rs`。
 
 ## 另請參閱
 

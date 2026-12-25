@@ -34,7 +34,7 @@ stderr (each step's response + per-step stats + totals)
 
 ## 設定工作流程
 
-把以下內容存成簽出目錄中的 `dev.toml`。它的脈絡區塊會讀取 `AGENTS.md`；如有需要，請把路徑改成你專案的指示檔案。角色標籤會透過已設定的 tap 解析，並以內建的 `muvon/tap` 作為備援（首次使用時 clone，之後解析時嘗試更新）。你也可以換成已安裝的標籤或明確定義的本機 `[[roles]]`。執行步驟示範覆寫成 Anthropic 模型，需要 `ANTHROPIC_API_KEY` 以及該模型的存取權；省略它的 `model` 行即可使用解析出的角色模型。
+把以下內容存成簽出目錄中的 `dev.toml`。它的脈絡區塊會讀取 `AGENTS.md`；如有需要，請把路徑改成你專案的指示檔案。角色標籤會透過已設定的 tap 解析，並以內建的 `muvon/tap` 作為備援（首次使用時 clone，之後在背景重新整理）。你也可以換成已安裝的標籤或明確定義的本機 `[[roles]]`。執行步驟示範覆寫成 Anthropic 模型，需要 `ANTHROPIC_API_KEY` 以及該模型的存取權；省略它的 `model` 行即可使用解析出的角色模型。
 
 ```toml
 name   = "dev"
@@ -194,14 +194,14 @@ continue 工作階段的名稱重用**僅限於單一次 `octomind workflow` 呼
 
 ## 模型用途與覆寫
 
-Octomind 有兩種模型用途：**main**（主要）和 **compression**（壓縮）。工作流程步驟就是一般的 `octomind run` 子行程，因此步驟的選用 `model` 只改變該子行程的主要用途模型；不會產生第三種用途。出廠預設透過 `octomind login` 使用 OctoHub，兩種用途都是 `octohub:auto`；上面的工作流程是刻意示範改用具體的主要用途模型。
+Octomind 使用兩個模型：**main**（主要）負責做事，**compression**（壓縮）負責縮短對話。工作流程步驟就是一般的 `octomind run` 子行程，因此步驟的選用 `model` 只改變該子行程的主要模型，不影響壓縮模型。預設兩者都是 `octohub:auto`，在 `octomind login` 之後由 Octomind hub 提供。上面的工作流程在某一個步驟覆寫主要模型，示範做法。
 
-工作流程步驟的主要用途模型名稱依以下優先順序選定（排前面者優先）：
+Octomind 依以下順序為工作流程步驟挑選主要模型（排前面者優先）：
 
-1. **各步驟的 `model = "provider:model"`**：最簡單、最直接的方式，如上所示。它只覆寫名稱，保留所有解析出的參數。
+1. **各步驟的 `model = "provider:model"`**：如上所示。它只覆寫模型名稱，保留其他所有解析出的參數。
 2. 步驟的角色或 tap 代理定義所宣告的模型（一般的 `[[roles]]` 項目，或 tap 代理清單檔中的角色）。
-3. 以代理標籤為鍵的純量 `[taps]` 模型名稱對應。
-4. 必填的 `[model]` 基準值。
+3. 把代理標籤對應到模型名稱的 `[taps]` 項目。
+4. `[model]` 區段，你的設定必須有它。
 
 ## 另請參閱
 

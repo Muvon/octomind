@@ -12,8 +12,8 @@ endpoint, as requisições internas de modelo e qualquer troca posterior para um
 ## O que você vai configurar
 
 - [Roteamento do provedor Ollama](../usage/04-providers.pt-br.md) por uma `OLLAMA_API_URL` local explícita.
-- [Uma configuração isolada](../usage/03-configuration.pt-br.md) com perfis principal e de compressão locais e com o plugin
-  Besydr desligado.
+- [Uma configuração isolada](../usage/03-configuration.pt-br.md) com um modelo principal local, um modelo local para
+  compressão (encolher uma conversa longa) e o plugin Besydr desligado.
 - [Escolha de modelo por papel](../usage/06-roles.pt-br.md) em conversas privadas e públicas.
 - [Um mapeamento de modelo por tap](../integration/04-tap-system.pt-br.md) num agente escrito localmente.
 - [Sobrescritas e inspeção em execução](../reference/02-session-commands.pt-br.md) com `-m` e `/info`.
@@ -66,8 +66,9 @@ Informe o nome do modelo exatamente como listado por `ollama ls`, sem o prefixo 
 Octomind. Por exemplo, `ollama:glm-5.3` aparece no guia de provedores, mas só é utilizável se o seu servidor de fato puder
 hospedar esse modelo. Escolha o modelo que você já tem.
 
-O adaptador `ollama:` da Octolib usa por padrão `https://ollama.com/v1/chat/completions`. Defina explicitamente a URL local completa de Chat Completions.
-O Ollama documenta essa API em [compatibilidade com OpenAI](https://docs.ollama.com/api/openai-compatibility).
+Por padrão, os modelos `ollama:` enviam requisições para `https://ollama.com/v1/chat/completions`, que é a nuvem do
+Ollama. Defina você mesmo a URL local completa de Chat Completions. O Ollama documenta essa API em
+[compatibilidade com OpenAI](https://docs.ollama.com/api/openai-compatibility).
 
 ```bash
 printf 'Installed local Ollama model name: '
@@ -100,11 +101,11 @@ unset OCTOMIND_CAPABILITIES OCTOMIND_SKILLS
 Salve esta sobreposição completa em `octomind-private-lab/settings/privacy.toml`. Ela se mescla com o `config.toml` gerado.
 O passo seguinte troca o nome local de exemplo pela sua escolha real antes de qualquer conversa começar.
 
-A base principal e o perfil de compressão ficam locais. O plugin Besydr está desligado: ele faz as próprias chamadas
-de modelo, com os próprios modelos (`octohub:auto` por padrão, um gateway na nuvem), e envia a eles texto da sessão. O papel privado
-tem a própria tabela de modelo; o papel público usa o OctoHub explicitamente. Referências de servidor vazias e ativação
-automática desligada mantêm este exemplo focado em texto colado. Inicie-o neste diretório novo, sem ferramentas nem
-instruções locais de projeto.
+O modelo principal e o modelo de compressão ficam locais. O plugin Besydr está desligado: ele faz as próprias chamadas
+de modelo, com os próprios modelos (`octohub:auto`, o hub do Octomind na nuvem, por padrão), e envia a eles texto da
+sessão. O papel privado tem a própria tabela de modelo; o papel público usa o hub do Octomind. Referências de servidor
+vazias e ativação automática desligada mantêm este exemplo focado em texto colado. Inicie-o neste diretório novo, sem
+ferramentas nem instruções locais de projeto.
 
 ```toml
 auto_capabilities = false
@@ -178,8 +179,8 @@ octomind config --validate
 
 ### 6. Verifique uma resposta local antes de colar código privado
 
-Use uma sessão nova. A sobrescrita explícita `-m` escolhe o modelo principal desta chamada; os dois perfis internos
-continuam governados pela sobreposição que você acabou de salvar.
+Use uma sessão nova. `-m` escolhe o modelo principal desta execução. A compressão continua usando o modelo da
+sobreposição que você acabou de salvar.
 
 ```bash
 octomind run private_review --name local-code-check -m "$PRIVATE_MODEL"
@@ -205,8 +206,8 @@ cria; não se presume que exista no tap embutido.
 mkdir -p octomind-private-notes/agents/private-notes-review
 ```
 
-O papel omite `[roles.model]`, deixando o mapeamento `[taps]` em `privacy.toml` escolher o modelo principal. A entrada de
-ambiente é um rótulo não secreto do espaço de trabalho e é resolvida quando o manifesto carrega.
+O papel não tem `[roles.model]`, então a entrada `[taps]` em `privacy.toml` escolhe o modelo principal dele.
+`PRIVATE_WORKSPACE` é um rótulo não secreto que o Octomind preenche quando carrega o manifesto.
 
 ```toml
 # Title: Private Code Notes
@@ -262,8 +263,7 @@ Reply with the word local.
 Procure o modelo `ollama:` que você escolheu. Num segundo terminal, `ollama ps` deve mostrar o modelo carregado no seu servidor.
 Confira que `settings/privacy.toml` atribui o mesmo provedor local ao principal e à compressão e desativa a entrada do plugin
 `besydr`. `/info` informa o modelo principal da sessão; não é uma auditoria de toda requisição interna nem prova de tráfego de rede
-zero. Esta configuração
-controla o roteamento de modelos, não as permissões de rede do SO.
+zero. Esta configuração controla o roteamento de modelos, não as permissões de rede do SO.
 
 ## Variações
 
@@ -274,7 +274,7 @@ controla o roteamento de modelos, não as permissões de rede do SO.
   e rode `besydr config`, que imprime os modelos que o Besydr vai usar, antes de remover a sobrescrita `plugins`.
   As configurações do Octomind não controlam para onde o Besydr envia texto.
 - **Configuração só privada.** Remova a declaração do papel `public_brief` e as tabelas aninhadas para omitir o exemplo de
-  nuvem. Mantenha locais todos os perfis internos.
+  nuvem. Mantenha local o modelo de compressão.
 - **Voltar às configurações normais.** Num shell novo, o caminho de configuração exportado não existe. Neste shell, use
   `unset OCTOMIND_CONFIG_PATH` antes de uma nova execução para restaurar o local de configuração padrão.
 
@@ -291,7 +291,7 @@ e saída estruturada suportados pelo modelo; requisições de compressão podem 
 sobre ambos. O manifesto de exemplo omite o modelo de papel de propósito. Confira o manifesto em cache da tag se o editou depois
 da primeira execução, seguindo o procedimento de cache do guia de taps.
 
-**A primeira resposta local funciona, mas requisições posteriores usam outro modelo.** Inspecione o nome do perfil de compressão, eventuais sobrescritas
+**A primeira resposta local funciona, mas requisições posteriores usam outro modelo.** Inspecione o nome do modelo de compressão, eventuais sobrescritas
 de papel, o diretório de configuração escolhido e se a entrada do plugin `besydr` está desativada. Nunca use `/model` para trocar uma
 conversa privada para um provedor na nuvem. Comece o trabalho público numa conversa nova, sem instruções ou arquivos privados
 no contexto.
@@ -304,4 +304,4 @@ no contexto.
 - [Sistema de taps](../integration/04-tap-system.pt-br.md)
 - [Comandos de sessão](../reference/02-session-commands.pt-br.md)
 - [Compressão](../usage/08-compression.pt-br.md)
-- [Supervisor](../usage/14-supervisor.pt-br.md)
+- [Plugin Besydr](../usage/14-supervisor.pt-br.md)

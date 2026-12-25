@@ -60,7 +60,7 @@ octomind tap init myorg/review-tools --dir ./review-tools --agent review-tools
 
 ### 內建 Tap
 
-預設 tap `muvon/tap` 永遠存在，作為**優先順序最低的備援**。第一次使用時會自動 clone；它不能被新增（`tap muvon/tap` 會被拒絕），也不能移除（`untap muvon/tap` 會被拒絕）。
+預設 tap `muvon/tap` 永遠存在，並且**排在你新增的 tap 之後**。第一次使用時會自動 clone；它不能被新增（`tap muvon/tap` 會被拒絕），也不能移除（`untap muvon/tap` 會被拒絕）。
 
 你的設定中的 `[registry]` 區段會指定內建 tap，以及要使用的版本：
 
@@ -79,6 +79,7 @@ ref = "<branch|tag|commit>"   # revision of the built-in tap to serve
 
 1. 使用者新增的 tap（依新增順序）
 2. 內建的預設 tap（`muvon/tap`）
+3. 你的個人 tap，存放以 `tap(action="persist")` 儲存的代理
 
 當多個 tap 提供同名代理時，**以列在最前面的 tap 為準**，並輸出一行 debug 層級的記錄（`'…' found in multiple taps — using first match`）。技能查找也是以先找到者優先。清單裡單純的能力參照會先嘗試代理自己的 tap；固定指向的參照和供應商覆寫會進一步限制能力查找，詳見下文。
 
@@ -143,7 +144,7 @@ allowed_tools = ["core:*", "runtime:*", "orchestration:*"]
 
 ## 技能還是變體
 
-一個代理涵蓋一整個工作領域，並且自己完成工作。領域內的專長（一套程序、一種格式、一個司法管轄區、一個平台）就是該代理命名空間的技能。這是預設做法，社群 tap `muvon/tap` 就是這樣建構的：34 個基本代理、數百個命名空間擁有的技能，沒有任何變體。
+一個代理涵蓋一整個工作領域，並且自己完成工作。領域內的專長（一套程序、一種格式、一個司法管轄區、一個平台）就是該代理命名空間的技能。這是預設做法，社群 tap `muvon/tap` 就是這樣建構的：36 個基本代理、數百個命名空間擁有的技能，沒有任何變體。
 
 變體（`<namespace>:<variant>`）是例外。它只用在私有 tap，而且只有在技能做不到的時候。依序問下面三個問題來決定：
 
@@ -203,17 +204,17 @@ MCP `skill` 呼叫使用下面的 JSON 參數。先列出技能，再使用精�
 
 INPUT 和 ENV 佔位符在[解析流程](#從-cli)中解析，早於相依腳本和 MCP 初始化。CWD 則在之後算繪提示詞時才解析。任何不希望被替換的字面值，請用雙重大括號跳脫（`{{{{INPUT:KEY}}}}`）。
 
-- **`{{INPUT:KEY}}`**：持久化的值儲存。只向使用者詢問**一次**，然後存到資料根目錄下的 `inputs.toml`，之後每次執行都沿用。用於你只想輸入一次的憑證或 ID。（非互動式解析範圍遇到缺少的值會失敗。在工作階段行程內服務的 tap 執行屬於這個範圍，單獨啟動的 `octomind acp` 行程則不是。無人看管執行前請先填好輸入值。）
+- **`{{INPUT:KEY}}`**：持久化的值儲存。只向使用者詢問**一次**，然後存到資料根目錄下的 `inputs.toml`，之後每次執行都沿用。用於你只想輸入一次的憑證或 ID。tap 執行、`octomind acp` 和 `octomind server` 無法詢問使用者，所以遇到缺少的值會失敗。無人看管執行前請先填好輸入值。
 
 - **`{{ENV:KEY}}`**：環境變數。只要 `KEY` 有設定（即使是空字串），就直接使用；否則詢問使用者，把值附加到目前目錄的 `./.env`（下次執行自動載入），並設定到目前行程。
 
 - **`{{CWD}}`**：執行階段的目前工作目錄（由提示詞佔位符層解析，例如角色的 `system` 提示詞裡）。
 
-當代理呼叫 `tap(action="run", prompt=…)` 時，執行環境會從呼叫者能接觸到的代理中挑選目標：
+當代理呼叫 `tap(action="run", prompt=…)` 時，Octomind 會從呼叫者能接觸到的代理中挑選目標：
 
 - 具有 `orchestration` 能力的基本代理，可以接觸同一命名空間的變體，不需要任何標頭。
 - 基本代理的 `# Uses:` 標頭用來增加可接觸的代理：以逗號分隔的清單，項目可以是 `<namespace>`、`<namespace>:<variant>`，或代表所有其他代理（含變體）的 `*`。帶這個標頭的代理要宣告 `orchestration` 能力。空項目、代理自己的名稱或不存在的代理，會在代理載入時報錯。
-- 變體沒有 `# Uses:` 標頭（執行環境不會讀取它），只能接觸自己的副本。
+- 變體沒有 `# Uses:` 標頭（Octomind 不會讀取它），只能接觸自己的副本。
 - 不是 tap 代理的呼叫者（例如你本機設定裡的角色）可以接觸所有已安裝代理。
 
 ```toml
@@ -313,7 +314,7 @@ server_refs = ["runtime"]
 allowed_tools = ["runtime:*"]
 ```
 
-這裡的 `[roles.mcp]` 是清單展開時使用的供應商片段，不是角色宣告。在代理清單裡，請保留帶有明確 `name` 的 `[[roles]]`。要在執行階段啟用能力，片段中必須有具體的 `[[mcp.servers]]` 連接設定或需要安裝的相依套件；只含參照的片段僅供靜態清單展開使用。
+這裡的 `[roles.mcp]` 是 Octomind 會合併進代理清單的一段內容，並不是宣告角色。在代理清單裡，請保留帶有明確 `name` 的 `[[roles]]`。要在執行階段啟用能力，片段中必須有具體的 `[[mcp.servers]]` 連接設定或需要安裝的相依套件；只含參照的片段僅供靜態清單展開使用。
 
 ### 參照能力
 
@@ -428,7 +429,7 @@ octomind complete run
 
 ### 在工作階段內：`tap` 編排工具
 
-在執行中的工作階段裡，模型可以用 `orchestration` 內建伺服器的 `tap` 工具把任務交給另一個代理。執行環境會把提示詞比對到某個代理。模型也可以用 `role`（代理名稱）指定。代理可以用這種方式啟動自己的副本（`role` 設成自己的名稱，或在它接觸不到其他代理時省略 `role`），`readonly: true` 會啟動唯讀副本。
+在執行中的工作階段裡，模型可以用 `orchestration` 內建伺服器的 `tap` 工具把任務交給另一個代理。Octomind 會把提示詞比對到某個代理。模型也可以用 `role`（代理名稱）指定。代理可以用這種方式啟動自己的副本（`role` 設成自己的名稱，或在它接觸不到其他代理時省略 `role`），`readonly: true` 會啟動唯讀副本。
 
 被啟動的代理知道自己是向另一個代理回報，因為 octomind 在它的系統提示詞加上 `<delegated_run>` 區段。執行中沒有人能回答它，所以它不提問：對任務說明採取最合理的解讀、完成工作，並陳述它做的假設。保留給使用者明確同意的步驟（刪除、部署、傳送、發布、付款）除非任務說明指名那個確切步驟，否則不會執行，最後訊息會回報。最後訊息以結果開頭。因此任務說明只需帶上任務、證據和驗收檢查，不需要寫「不要提問」或「請回傳完整結果」這類字句。管線輸入和 JSONL 執行（包括工作流程步驟）在 `<autonomy>` 區段中得到相同規則。
 
@@ -478,7 +479,7 @@ octomind complete run
 | 本機修改沒有出現 | 符號連結是即時的，但新鮮的清單快取優先。檢查該標籤的快取檔案。 |
 | 已移除 tap 的代理仍能解析 | 移除 tap 不會刪除快取的清單。 |
 | 探索時中繼資料出錯 | 在第一個 TOML 表格之前加上非空的 `# Title:` 和 `# Description:` 標頭註解。 |
-| 背景執行在初始化前卡住等待 | 在使用 ACP 前以互動方式預先填好 INPUT 值和 ENV 值。 |
+| 背景執行因缺少某個值而失敗 | 先以互動方式執行一次，填好 INPUT 值和 ENV 值。 |
 | 某項能力無法使用 | 檢查所選供應商檔案、確切名稱或前綴，以及執行階段的領域限制。 |
 | 模型覆寫似乎被忽略 | 角色明確的模型名稱和執行階段覆寫優先於 `[taps]`。 |
 
@@ -509,9 +510,9 @@ taps/
     octomind-tap/         # built-in default (muvon/tap)
 ```
 
-GitHub tap 從 `github.com/<user>/octomind-<repo>` clone（注意儲存庫名稱的 `octomind-` 前綴），在完整載入 tap 時同步，最多每 15 分鐘一次，新版 octomind 第一次執行時則立即同步。熱路徑的探索使用本機已有的 tap 資料、不做同步。本機 tap 是即時的符號連結，但代理解析仍使用下面說明的另一套清單快取。預設的 `muvon/tap` 在第一次使用時自動 clone。
+GitHub tap 從 `github.com/<user>/octomind-<repo>` clone（注意儲存庫名稱的 `octomind-` 前綴），在完整載入 tap 時同步，最多每 15 分鐘一次，新版 octomind 第一次執行時則立即同步。列出和自動補全代理名稱時讀取本機副本、不做同步。本機 tap 是即時的符號連結，但代理解析仍使用下面說明的另一套清單快取。預設的 `muvon/tap` 在第一次使用時自動 clone。
 
-GitHub tap 的 clone 是唯讀鏡像：每次同步會重設到上游預設分支（內建 tap 則重設到 `[registry] ref`），丟棄其中的本機修改、本機提交和新檔案。如果內建 tap 同步失敗，Octomind 在標準錯誤印一行（`Could not update tap …; the previous checkout is still in use`），下次啟動再試。要自訂代理，請使用本機 tap，或推送到 tap 的儲存庫。
+GitHub tap 的 clone 是唯讀鏡像：每次同步會重設到上游預設分支（內建 tap 則重設到 `[registry] ref`），丟棄其中的本機修改、本機提交和新檔案。如果內建 tap 同步失敗，Octomind 在標準錯誤印一行（`Could not update tap … The previous checkout is still in use.`），下次啟動再試。要自訂代理，請使用本機 tap，或推送到 tap 的儲存庫。
 
 同步在背景執行。如果 clone 裡還沒有某個代理名稱，會等待本次執行啟動的同步最多 30 秒，然後再查一次，所以上次同步之後發布的代理第一次就能解析到。
 
@@ -545,7 +546,7 @@ cache_ttl_hours = 24
 
 - [登錄表與能力解析](../../src/agent/registry.rs)、[輸入值替換](../../src/agent/inputs.rs)、[相依腳本](../../src/agent/deps.rs)與 [tap 工具](../../src/mcp/orchestration/tap.rs)。
 
-- [MCP 工具](../usage/07-mcp-tools.zh-tw.md)：tap、runtime 和代理工具的參數。
+- [MCP 工具](../usage/07-mcp-tools.zh-tw.md)：`tap`、`mcp`、`skill` 和 `capability` 工具的參數。
 - [技能](../usage/15-skills.zh-tw.md)：技能的撰寫和啟用規則。
 - [工作流程](../usage/09-workflows.zh-tw.md)：tap 工作流程檔案與 CLI 執行。
 - [設定參考](../reference/03-config-reference.zh-tw.md)：角色和模型設定。

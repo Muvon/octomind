@@ -15,17 +15,17 @@ octomind run --name project-monitor
 /schedule
 ```
 
-互動式 CLI 角色一律會取得 `orchestration` 伺服器的 `schedule` 和 `monitor` 工具。非互動、ACP 和 WebSocket 工作階段使用各自一般的角色授權；範本中的 `assistant` 角色包含 `orchestration:*`。`/schedule` 會直接派送給排程器，不需要 AI 呼叫工具。
+在互動式 CLI 工作階段中，你的角色會取得 `orchestration` 伺服器的 `schedule` 和 `monitor` 工具，除非該角色是用 `tap create` 建立的，或你的全域 `mcp.allowed_tools` 排除了它們。非互動、ACP 和 WebSocket 工作階段只給角色授權的工具；預設的 `assistant` tap 代理包含 orchestration。`/schedule` 會直接派送給排程器，不需要 AI 呼叫工具。
 
 對 AI 工具而言，`command="add"` 需要 `message`。同時省略 `when` 和 `every` 時，預設為下次閒置時執行一次。定時的 `every`（例如 `"10m"`）還需要用 `when` 指定第一次觸發的時間。
 
 ## 排程後續工作
 
-以下的對話示範提示詞和 AI 呼叫工具時使用的引數，並不是可以直接執行的 shell 指令。排程訊息會進入工作階段的收件匣，等回應迴圈有空時才處理，不會打斷正在生成中的模型回應。它會保留「來自排程」的中繼資料，也不會取代使用者目前交付的任務。
+以下的對話示範提示詞和 AI 呼叫工具時使用的引數，並不是可以直接執行的 shell 指令。排程訊息會進入工作階段的收件匣（待處理訊息的佇列），等回應迴圈有空時才處理，不會打斷正在生成中的模型回應。它會保留「來自排程」的中繼資料，也不會取代使用者目前交付的任務。
 
 ### 基本：下次閒置時觸發（預設）
 
-最簡單的排程完全沒有時間：工作階段一進入閒置就觸發（沒有執行中的 tap、分離的 shell 工作或背景代理工作）：
+最簡單的排程完全沒有時間：工作階段一進入閒置就觸發（沒有執行中的 tap 或分離的 shell 工作）：
 
 ```text
 > When you're done with the current work, summarize everything we did today
@@ -176,17 +176,17 @@ AI 可以新增一個 `when="in 30m"` 且 `every="30m"` 的項目。`--daemon` �
 octomind run --resume project-monitor
 ```
 
-**為什麼管線執行不結束？** 沒有 `--daemon` 時，只要還有排程、監看、tap 執行、背景代理或分離的 shell 工作，非互動執行就會等待。因此定期排程可能讓它永遠存活。互動式工作階段和常駐執行的存活與排程佇列無關。用 `/schedule` 或 `schedule(command="list")` 取得的 ID 移除不要的重複排程。
+**為什麼管線執行不結束？** 沒有 `--daemon` 時，只要還有排程、監看、tap 執行或分離的 shell 工作，非互動執行就會等待。因此定期排程可能讓它永遠存活。互動式工作階段和常駐執行的存活與排程佇列無關。用 `/schedule` 或 `schedule(command="list")` 取得的 ID 移除不要的重複排程。
 
 **為什麼 `every="10m"` 被拒絕？** 加上 `when="in 10m"` 指定第一次觸發。不要把時鐘時間和 `every="idle"` 併用，也不要把 `when="idle"` 和定時間隔併用。一天用 `24h`；`1d`、`1w` 和 `10min` 都是無效的。
 
 **為什麼閒置重複一直送出提示詞？** 它可以在自己的回應結束後再次觸發；它是自主迴圈，不是計時器。移除它，或用 `edit ... every="none"` 只保留下一次閒置觸發。
 
-**可以把定時項目改成閒置項目嗎？** 目前的 `edit` 處理程式接受時鐘時間和數字間隔，但不會變更觸發模式，也不接受 `when="idle"` 或 `every="idle"`。請移除後重新新增：
+**可以把定時項目改成閒置項目嗎？** 可以，`edit` 接受 `when="idle"`。如果該項目依計時器重複，還要傳入 `every="idle"` 或 `every="none"`：
 
 ```text
-/schedule remove abc12345
-/schedule add when="idle" message="Summarize the completed work"
+/schedule edit abc12345 when="idle"
+/schedule edit def67890 when="idle" every="idle"
 ```
 
 **使用哪個時區？** 執行中行程的本地時區。已過去的當日時刻會移到明天；過去的指定日期時間視為已到期。無法唯一解析的本地時間會被拒絕。
@@ -197,7 +197,7 @@ ACP 和 WebSocket 也有排程／收件匣監看，用來傳送定時和閒置�
 
 | 格式 | 範例 | 說明 |
 |--------|---------|-------------|
-| 閒置 | `idle` | 工作階段下次閒置時觸發（沒有執行中的 tap、shell 工作或代理） |
+| 閒置 | `idle` | 工作階段下次閒置時觸發（沒有執行中的 tap 或 shell 工作） |
 | 立即 | `now` | 在排程器下一次週期觸發 |
 | 相對 | `in 5m` | 從現在起幾分鐘 |
 | 相對 | `in 2h` | 從現在起幾小時 |

@@ -39,7 +39,7 @@ octomind -c max_identical_rounds=0 run
 octomind run -c max_identical_rounds=0 -c log_level=debug
 ```
 
-在 macOS 和 Linux 上，全域設定檔位於 `~/.local/share/octomind/config/config.toml`（Windows 上是 `%LOCALAPPDATA%\octomind\config\config.toml`）。你可以用 `OCTOMIND_CONFIG_PATH` 覆寫載入路徑，或用 `OCTOMIND_DATA_DIR` 搬移整個資料目錄。載入路徑和儲存路徑的差異請見[環境變數](04-environment-variables.zh-tw.md)。
+在 macOS 和 Linux 上，全域設定檔位於 `~/.local/share/octomind/config/config.toml`（Windows 上是 `%LOCALAPPDATA%\octomind\config\config.toml`）。你可以用 `OCTOMIND_CONFIG_PATH` 覆寫載入路徑，或用 `OCTOMIND_DATA_DIR` 搬移整個資料目錄。載入和儲存如何使用這些路徑，請見[環境變數](04-environment-variables.zh-tw.md)。
 
 ### 設定重新載入（Unix）
 
@@ -60,7 +60,7 @@ octomind run -c max_identical_rounds=0 -c log_level=debug
 
 ## `octomind configure`
 
-畫面上只有一份清單：最前面是 Octomind hub（建議選項），接著是所有支援的供應商，最後是「Skip for now」。輸入文字可以篩選，按 Enter 選取，按 Esc 的效果和 Skip 相同。hub 的設定流程沿用 `octomind login`，並把三個模型都設為 `octohub:auto`。已經有金鑰的供應商會排在最前面。如果你選擇直接使用某個供應商，設定流程會以隱藏輸入的方式詢問它的金鑰和其他缺少的必要變數（沒有輸入任何內容時會再問一次），接著提供可篩選的模型清單，其中有一列「other」讓你自行輸入模型 ID。OpenRouter 和 Ollama Cloud 的清單是從它們的公開模型目錄抓取的；如果抓取失敗，你就自行輸入 ID。選好主模型後，設定流程會詢問 `Use <model> for compression too? It shortens long conversations; a cheaper model often fits. [Y/n]`；按 Enter 表示兩個用途都使用同一個模型，輸入 `n` 則會開啟壓縮模型的選擇清單。
+畫面上只有一份清單：最前面是 Octomind hub（建議選項），接著是所有支援的供應商，最後是「Skip for now」。輸入文字可以篩選，按 Enter 選取，按 Esc 的效果和 Skip 相同。hub 的設定流程沿用 `octomind login`，並把主模型和壓縮模型都設為 `octohub:auto`。已經有金鑰的供應商會排在最前面。如果你選擇直接使用某個供應商，設定流程會以隱藏輸入的方式詢問它的金鑰和其他缺少的必要變數（沒有輸入任何內容時會再問一次），接著提供可篩選的模型清單，其中有一列「other」讓你自行輸入模型 ID。OpenRouter 和 Ollama Cloud 的清單是從它們的公開模型目錄抓取的；如果抓取失敗，你就自行輸入 ID。選好主模型後，設定流程會詢問 `Use <model> for compression too? It shortens long conversations; a cheaper model often fits. [Y/n]`；按 Enter 表示兩個用途都使用同一個模型，輸入 `n` 則會開啟壓縮模型的選擇清單。
 
 ```bash
 octomind configure
@@ -73,7 +73,7 @@ octomind configure
 
 ## `octomind login`
 
-透過由瀏覽器確認的裝置登入流程登入，並把產生的 OctoHub 金鑰儲存到 Octomind 的環境變數檔案中。
+登入 Octomind hub：你在瀏覽器中確認代碼，Octomind 會把你的 hub 金鑰存到它的 `.env` 檔案。
 
 | 旗標 | 說明 |
 |------|-------------|
@@ -96,9 +96,9 @@ octomind run -m 'chatgpt:<model>'
 
 ## `octomind config [OPTIONS]`
 
-建立、驗證、顯示或升級設定。不帶任何旗標時的行為，請見下面範例中的說明。
+建立、驗證、顯示或升級設定。不帶任何旗標時，如果還沒有設定檔就建立預設設定；否則這個指令本身不做任何變更。
 
-設定會在指令分派之前載入，因此即使你指定了 `--show` 或 `--validate`，也可能建立或移轉設定。
+Octomind 會先載入設定再執行子指令，所以即使是 `--show` 或 `--validate` 也可能建立或移轉設定。
 
 **會修改設定的旗標**（套用變更後，儲存到載入設定時使用的路徑）：
 
@@ -121,7 +121,7 @@ octomind run -m 'chatgpt:<model>'
 | `--list-themes` | 列出可用的 markdown 主題。 |
 | `--upgrade` | 在需要移轉時升級並改寫標準設定檔。 |
 
-**關於 `--api-key`：** 參數解析器接受 `--api-key provider:key` 引數，但基於安全考量，API 金鑰永遠不能儲存在設定檔裡，因此修改設定的流程在執行時會拒絕它。請改為設定供應商對應的環境變數，做法可以參考[環境變數](04-environment-variables.zh-tw.md)中的憑證範例。各個憑證變數也列在[環境變數](04-environment-variables.zh-tw.md)中。
+**關於 `--api-key`：** 參數解析器接受 `--api-key provider:key` 引數，但基於安全考量，API 金鑰永遠不能儲存在設定檔裡，因此修改設定的流程在執行時會拒絕它。請改為設定供應商的環境變數；[環境變數](04-environment-variables.zh-tw.md)列出了各個憑證變數，並附有範例。
 
 `--list-themes`、`--show`、`--validate` 和 `--upgrade` 只能單獨使用：把它們彼此併用，或和會修改設定的旗標（包括 `--api-key`）併用，都會視為用法錯誤而拒絕。需要值的選項只接受一個值。`--markdown-enable` 必須是 `true` 或 `false`；`--system default` 會清除舊版提示詞。
 
@@ -129,7 +129,7 @@ octomind run -m 'chatgpt:<model>'
 octomind config --model octohub:auto --log-level debug
 octomind config --markdown-enable true --markdown-theme dark
 octomind config --system default
-octomind config --mcp-providers core,runtime,orchestration,agent
+octomind config --mcp-providers core,runtime,orchestration
 octomind config --upgrade
 ```
 
@@ -340,7 +340,7 @@ octomind untap myorg/my-tap
 | `--preview` | `-p` | 顯示每個預留位置值的簡短預覽（最多 3 行） |
 | `--expand` | `-e` | 顯示預留位置完整展開後的值 |
 
-不帶任何旗標時，`vars` 以**清單**模式執行（顯示名稱和說明）。如果兩個旗標同時指定，`--expand` 優先於 `--preview`。
+不帶任何旗標時，`vars` 以**清單**模式執行（顯示名稱和說明）。`--preview` 和 `--expand` 不能併用。
 
 ```bash
 octomind vars
@@ -426,15 +426,19 @@ octomind completion zsh > ~/.zfunc/_octomind
 
 在 shell 設定檔中，請在 `compinit` 之前把 `~/.zfunc` 加入 Zsh 的 `fpath`。
 
-`octomind run <TAB>` 的動態代理標籤補全，以及 `octomind workflow <TAB>` 的 tap 工作流程補全，只會透過隱藏的 `complete` 輔助指令注入到 **bash**、**zsh** 和 **fish** 的腳本中。PowerShell 和 Elvish 的補全維持靜態。
+只有 **bash**、**zsh** 和 **fish** 的腳本會補全 `octomind run <TAB>` 的代理標籤、`octomind workflow <TAB>` 的 tap 工作流程，以及 `octomind untap <TAB>` 的已安裝 tap。這些名稱來自隱藏的 `complete` 指令。PowerShell 和 Elvish 的腳本不會補全這些名稱。
 
 ## 隱藏內部指令
 
-這些指令不會出現在一般的說明中，但仍然可以呼叫。`complete` 讀取快取的 tap 資料；遇到未知的子指令時什麼都不印。
+一般的說明不會列出這些指令，但你仍然可以呼叫它們。它們是由 Octomind 和你的 shell 代你執行的。`complete` 讀取快取的 tap 資料；遇到未知的子指令時什麼都不印。
 
 | 指令／引數 | 必填／預設 | 意義 |
 |---|---|---|
-| `complete SUBCOMMAND` | 必填 | `run` 列出代理標籤和設定中的角色；`workflow` 列出公開的工作流程。 |
+| `complete SUBCOMMAND` | 必填 | `run` 列出代理標籤和設定中的角色；`workflow` 列出公開的工作流程；`untap` 列出已安裝的 tap。 |
+| `compact --fold PATH --session-file PATH` | 兩者皆必填 | 一次性的 `run` 在結束時啟動它，在背景完成尚未做完的壓縮。 |
+| `engine-tools` | 不接受引數；僅限含 `server` 的建置 | 外部引擎啟動它，以存取其工作階段的工具。 |
+| `acp --copy` | 關閉 | 由啟動自身副本的工作階段設定；該副本不能再啟動其他副本。 |
+| `acp --bound-tap` | 關閉；需要 `TAG` 和 `--name` | 由 tap 執行設定，用來載入固定給該次執行的那一份清單。 |
 
 ```bash
 octomind complete run
@@ -457,7 +461,7 @@ octomind run developer --sandbox
 | `1` | 指令執行失敗，錯誤訊息印到 stderr。非常駐的 `run` 在供應商呼叫失敗時也會以 `1` 結束。 |
 | `2` | 命令列引數無效（引數解析器在執行任何動作之前就會回報）。 |
 | `75` | 非互動的 `run` 因為達到花費門檻而停止（`max_request_spending_threshold` 或 `max_session_spending_threshold`）。stderr 的最後會是 `Stopped: request spending threshold reached` 或 `Stopped: session spending threshold reached`。工作階段已經儲存，因此可以續接執行（`EX_TEMPFAIL`）。 |
-| `130` | `run` 工作階段被強制停止：第二次按下 Ctrl+C，或在 Unix 上收到 SIGTERM。第一次按 Ctrl+C 只會取消目前的操作。 |
+| `130` | `run` 工作階段被強制停止：第二次按下 Ctrl+C，或在 Unix 上收到 SIGTERM。第一次按 Ctrl+C 只會取消目前的操作。如果第二次停止要求打斷了 `server` 的關閉流程，`server` 也會以 `130` 結束。 |
 
 在互動式 TTY 中達到工作階段花費門檻時，程式會詢問 `Do you want to continue? (y/N)`，而不是以 `75` 結束行程。
 

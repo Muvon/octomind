@@ -223,7 +223,7 @@ e serviços externos independentes também não entram num teto rígido comparti
 - Com a sua própria credencial da OpenAI, confira `test -n "$OPENAI_API_KEY"` e use `openai:gpt-5.6-sol` como o nome de modelo
   do papel ou o mapeamento `"spend-brief"`. Siga a [configuração de provedor](../usage/04-providers.pt-br.md); compare os relatórios medidos.
 - Remova a sobrescrita `plugins` para rodar o plugin Besydr de novo em tarefas que precisem de verificações de conclusão e inclua as
-  chamadas de modelo dele na comparação de gastos. Veja [Supervisor](../usage/14-supervisor.pt-br.md).
+  chamadas de modelo dele na comparação de gastos. Veja [Plugin Besydr](../usage/14-supervisor.pt-br.md).
 - Ative `cache_keepalive_enabled = true` só quando quiser renovações de cache em provedores suportados; o orçamento de pings é
   derivado do preço do modelo e para sozinho. Provedores sem política de keepalive são pulados.
 

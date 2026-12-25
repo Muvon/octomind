@@ -54,7 +54,7 @@ const INTERNAL_ERROR: i64 = -32603;
 
 /// How an engine starts the pipe to one session's tools.
 #[derive(Debug, Clone)]
-pub(crate) struct Endpoint {
+pub(crate) struct PipeCommand {
 	pub command: String,
 	pub args: Vec<String>,
 	pub env: Vec<(String, String)>,
@@ -62,9 +62,9 @@ pub(crate) struct Endpoint {
 
 /// Serves one session's tools until it is dropped.
 pub(crate) struct ToolServer {
-	pub endpoint: Endpoint,
+	pub pipe: PipeCommand,
 	/// The MCP server each tool comes from, by tool name.
-	pub sources: HashMap<String, String>,
+	pub server_by_tool: HashMap<String, String>,
 	task: tokio::task::JoinHandle<()>,
 }
 
@@ -90,7 +90,7 @@ impl ToolServer {
 	/// tools stay out: they work on octomind's model loop, which does not run here.
 	/// Call it in the session's scope, with the role's servers started.
 	pub async fn start(session_id: String, config: Config) -> Result<Self> {
-		let mut sources = HashMap::new();
+		let mut server_by_tool = HashMap::new();
 		let mut tools = Vec::new();
 		for (server, function) in crate::mcp::sourced_functions(&config).await {
 			let Some(server) = server else { continue };
@@ -103,7 +103,7 @@ impl ToolServer {
 				tool["annotations"] = serde_json::to_value(annotations)?;
 			}
 			tools.push(tool);
-			sources.insert(function.name, server);
+			server_by_tool.insert(function.name, server);
 		}
 		let instructions = config
 			.mcp
@@ -118,7 +118,7 @@ impl ToolServer {
 		let listener = TcpListener::bind(("127.0.0.1", 0)).await?;
 		let address = listener.local_addr()?;
 		let token = uuid::Uuid::new_v4().simple().to_string();
-		let endpoint = Endpoint {
+		let pipe = PipeCommand {
 			command: std::env::current_exe()?
 				.into_os_string()
 				.into_string()
@@ -137,8 +137,8 @@ impl ToolServer {
 			instructions,
 		});
 		Ok(Self {
-			endpoint,
-			sources,
+			pipe,
+			server_by_tool,
 			task: tokio::spawn(accept(listener, session)),
 		})
 	}
@@ -171,14 +171,18 @@ async fn accept(listener: TcpListener, session: Arc<Session>) {
 /// One connection: its token on the first line, then MCP, a message per line.
 async fn serve(stream: TcpStream, session: Arc<Session>) -> Result<()> {
 	let (reader, mut writer) = stream.into_split();
-	let mut lines = BufReader::new(reader).lines();
-	let greeting = tokio::time::timeout(GREETING_TIMEOUT, lines.next_line())
+	let mut reader = BufReader::new(reader);
+	let mut greeting = String::new();
+	// A stranger's line may have no end, so no more is read than a token and its newline.
+	let mut first_line = (&mut reader).take(session.token.len() as u64 + 1);
+	tokio::time::timeout(GREETING_TIMEOUT, first_line.read_line(&mut greeting))
 		.await
 		.context("no token arrived")??;
-	anyhow::ensure!(greeting.as_deref() == Some(session.token.as_str()), "wrong token");
+	anyhow::ensure!(greeting.trim_end() == session.token, "wrong token");
+	let mut lines = reader.lines();
 
 	let (answers, mut outgoing) = tokio::sync::mpsc::unbounded_channel::<Value>();
-	let calls = Calls {
+	let calls = ToolCalls {
 		session,
 		answers,
 		running: Arc::default(),
@@ -195,7 +199,7 @@ async fn serve(stream: TcpStream, session: Arc<Session>) -> Result<()> {
 	}
 }
 
-struct Calls {
+struct ToolCalls {
 	session: Arc<Session>,
 	answers: tokio::sync::mpsc::UnboundedSender<Value>,
 	/// Cancel triggers of the calls that run now, by request id.
@@ -203,7 +207,7 @@ struct Calls {
 }
 
 /// The engine is gone or does not want the answers any more.
-impl Drop for Calls {
+impl Drop for ToolCalls {
 	fn drop(&mut self) {
 		for (_, cancel) in self.running.lock().unwrap().drain() {
 			cancel.send_replace(true);
@@ -211,7 +215,7 @@ impl Drop for Calls {
 	}
 }
 
-impl Calls {
+impl ToolCalls {
 	async fn read<R: AsyncRead + Unpin>(&self, lines: &mut Lines<BufReader<R>>) -> Result<()> {
 		while let Some(line) = lines.next_line().await? {
 			let message: Value = serde_json::from_str(&line).context("not a JSON message")?;

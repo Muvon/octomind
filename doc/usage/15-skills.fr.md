@@ -50,11 +50,11 @@ Pour les noms nus, Octomind découvre les compétences dans cet ordre, avec une 
 2. **Répertoire universel du projet** : `<workdir>/.agents/skills/<name>/SKILL.md`
 3. **Répertoire universel global** : `~/.agents/skills/<name>/SKILL.md`
 4. **Plugins d’agent** : compétences sous les racines de plugins découvertes (`plugins/<plugin>/skills/<name>/SKILL.md`)
-5. **Compétences générées par évolution** : artefacts locaux à la machine admissibles en essai ou actifs, toujours de la plus faible autorité
+5. **Compétences qu’un plugin enregistre** : par exemple, les compétences que le plugin Besydr génère à partir des sessions passées ; toujours la priorité la plus basse
 
-Au premier démarrage, Octomind déplace les compétences de `~/.config/agents/skills/` vers `~/.agents/skills/`, en laissant dans l’ancien dossier toute compétence dont le nom y existe déjà et en journalisant le conflit.
+Au démarrage, Octomind déplace les compétences encore présentes dans `~/.config/agents/skills/` vers `~/.agents/skills/`, en laissant dans l’ancien dossier toute compétence dont le nom y existe déjà et en journalisant le conflit.
 
-Une spécialité d’un agent est une compétence, pas un nouvel agent ; une variante est l’exception (voir [Compétence ou variante](../integration/04-tap-system.fr.md#compétence-ou-variante)).
+Pour donner une spécialité à un agent, ajoutez une compétence, pas un nouvel agent ; une variante est l’exception (voir [Compétence ou variante](../integration/04-tap-system.fr.md#compétence-ou-variante)).
 Un espace de noms est un répertoire `agents/<namespace>/` d’un tap. Son agent de base a le tag `<namespace>` et ses variantes
 `<namespace>:<variant>` ; voir [Système de taps](../integration/04-tap-system.fr.md#disposition-dun-tap). Les listes manuelles montrent les compétences de tap
 de tous les espaces de noms d’agents installés. Utilisez un nom nu pour une compétence de l’espace de noms courant et
@@ -64,18 +64,19 @@ si la tâche a besoin de ses outils. Les chargements entre espaces de noms sont 
 `<tap>/skills/` n’est pas parcouru ; déplacez ces compétences sous leur espace de noms propriétaire et retirez `domains:`.
 
 Un paquet de compétences dans l’un des répertoires universels fonctionne sans tap. Les compétences de plugins gèrent le listage et le chargement manuel ou par environnement,
-mais le réservoir d’activation automatique ne parcourt pour l’instant que les taps, les répertoires universels et les liaisons générées.
+mais l’activation automatique ne cherche pour l’instant que dans les taps, les répertoires universels et les compétences qu’un plugin enregistre.
 Les [Skills over MCP](07-mcp-tools.fr.md#skill--gestion-des-compétences-des-taps) sont découverts séparément par l’outil `skill`
 et demandent une approbation interactive pour se charger. La propriété par espace de noms des taps ne s’applique pas aux compétences locales, de plugin ou MCP.
 
 ## Configuration
 
-Le modèle livré fournit cette section `[skills]` obligatoire. Les cinq champs sont obligatoires dans la configuration
-résolue ; modifiez la section existante au lieu de remplacer toute la configuration par un fragment :
+Le modèle livré contient cette section `[skills]`. Tous les champs sauf `activation_advice` sont obligatoires. Modifiez la
+section existante au lieu de remplacer votre configuration par un fragment :
 
 ```toml
 [skills]
 auto_activation = true       # enable/disable auto-activation via declarative rules
+activation_advice = true     # suggest relevant skills when none activated and the model can use the skill tool
 auto_validation = false      # enable/disable auto-validation via validate scripts (default: false)
 activation_timeout = 3       # reserved (rules are in-process, no timeout needed)
 validation_timeout = 60      # seconds per script; 0 uses a one-hour timeout
@@ -213,7 +214,7 @@ rules:
 
 ### Filtrage d’activation
 
-L’activation automatique ne tourne pas à chaque message : elle est filtrée pour éviter des chargements coûteux de serveurs MCP sur de faux positifs :
+L’activation automatique ignore certains messages, pour qu’un mot isolé ne démarre pas des serveurs MCP dont vous n’avez pas besoin :
 
 - **Filtre d’intention** : le message doit avoir **au moins 8 caractères non blancs** (après retrait du XML). De courts
   acquiescements comme `try`, `ok`, `do it` ou `fix bug` ne déclenchent jamais de compétence (ni de capacité).

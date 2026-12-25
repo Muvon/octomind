@@ -223,7 +223,7 @@ y los servicios externos independientes tampoco forman parte de un tope comparti
 - Con tu propia credencial de OpenAI, comprueba `test -n "$OPENAI_API_KEY"` y usa `openai:gpt-5.6-sol` como nombre del modelo del
   rol o en la asignación `"spend-brief"`. Sigue la [preparación del proveedor](../usage/04-providers.es.md); compara los informes medidos.
 - Quita la anulación `plugins` para volver a ejecutar el plugin Besydr en tareas que necesiten comprobaciones de finalización e incluye
-  sus llamadas al modelo en tu comparación de gasto. Ver [Supervisor](../usage/14-supervisor.es.md).
+  sus llamadas al modelo en tu comparación de gasto. Ver [Plugin Besydr](../usage/14-supervisor.es.md).
 - Activa `cache_keepalive_enabled = true` solo si quieres refrescos de caché en proveedores compatibles; el presupuesto de pings se
   deriva del precio del modelo y se detiene por sí mismo. Se omiten los proveedores sin política de mantenimiento de la caché.
 

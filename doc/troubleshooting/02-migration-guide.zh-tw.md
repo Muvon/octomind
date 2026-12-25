@@ -1,6 +1,6 @@
 # 遷移指南：升級 Octomind 與它的設定
 
-當你要升級現有的 Octomind 安裝，或是要把手寫的設定移植到目前的設定結構描述（第 32 版）時，請使用本指南。內容涵蓋模型和工具設定的變更，以及升級後無法載入時的復原方法。
+當你要升級現有的 Octomind 安裝，或是要把手寫的設定移植到目前的設定結構描述（第 41 版）時，請使用本指南。內容涵蓋模型和工具設定的變更，以及升級後無法載入時的復原方法。
 
 ## 備份與升級
 
@@ -13,7 +13,7 @@ octomind config --upgrade
 octomind config --validate
 ```
 
-如果 `.before-upgrade` 已經存在，請換一個沒用過的備份目的地。已註冊的遷移鏈會把舊檔案升級到結構描述 `35`；沒有版本號的檔案會視為 `0`。它會在以原子方式取代所選檔案之前先建立備份，並印出備份路徑。它只會轉換自己的遷移步驟所負責的欄位，所以版本號升級了，並不代表一份舊設定已經具備目前所有必填欄位。
+如果 `.before-upgrade` 已經存在，請換一個沒用過的備份目的地。已註冊的遷移鏈會把舊檔案升級到結構描述 `41`；沒有版本號的檔案會視為 `0`。它會在以原子方式取代所選檔案之前先建立備份，並印出備份路徑。它只會轉換自己的遷移步驟所負責的欄位，所以版本號升級了，並不代表一份舊設定已經具備目前所有必填欄位。
 
 不要手動修改 `version` 來強迫執行或略過某次遷移。對已經是最新版本的檔案，`--upgrade` 不會做任何修復。
 
@@ -49,7 +49,7 @@ timeout_seconds = 30
 tools = []
 ```
 
-這會取代先前任何名為 `runtime` 的項目。版本化的升級鏈只針對所選的設定檔執行，不會處理每一個同層檔案，所以也請檢查覆蓋用的檔案裡有沒有舊的鍵、重複的角色和舊的伺服器類型。
+這會取代先前任何名為 `runtime` 的項目。升級會改寫所選的設定檔。在同層檔案中，它只改寫已停用的代理標籤，並移除 `[[agents]]` 和內建 `agent` 伺服器，所以其他舊的鍵、重複的角色和伺服器類型要自己檢查。
 
 ## 模型設定段落與供應商格式
 
@@ -299,7 +299,7 @@ CLI 在分派指令之前就會載入並驗證設定，所以無效的 TOML 或�
 octomind config --validate
 ```
 
-已經標記為 `35` 的檔案不會再次遷移。請不要調低版本號來修補缺少的欄位，而是把缺少的欄位從範本補到正確的表格裡。特別要注意，壓縮的純量鍵必須放在巢狀的 `[compression.attention]` 或 `[compression.model]` 標頭之前。
+已經標記為 `41` 的檔案不會再次遷移。請不要調低版本號來修補缺少的欄位，而是把缺少的欄位從範本補到正確的表格裡。特別要注意，壓縮的純量鍵必須放在巢狀的 `[compression.attention]` 或 `[compression.model]` 標頭之前。
 
 ### 為什麼角色或伺服器的設定不見了？
 
@@ -334,24 +334,25 @@ cp -R "${migration_config_dir}.before-upgrade" "$migration_config_dir"
 |---|---|
 | `3` | 在缺少時加入 `compression.analysis_findings_max_tokens` 和注意力設定 |
 | `4` | 把 `compression.pressure_levels` 換成 `threshold` |
-| `5` | 加入缺少的監督器 gate 與 plan 設定 |
 | `6` | 移除過時的壓縮提示設定 |
-| `7` | 移除過時的監督器裁判、委派 gate、偵測器參數，以及 gate/plan 的預算設定 |
 | `8` | 移除 `compression.decision.ignore_cost` |
-| `9` | 加入 `supervisor.condense.adaptive`（範本預設為 `false`） |
-| `10` | 移除學習的 `backend`、`store` 和 `retrieve`；監督器學習改用檔案 |
-| `11` | 加入 `supervisor.learning.evolution.enabled`（範本預設為 `false`） |
-| `12` | 把模型設定段落改為巢狀結構，並移除監督器各子系統獨立的模型設定 |
-| `18` | 加入 `supervisor.learning.evolution` 的影子控制門檻（`min_samples`、`noise_margin`、`cost_allowance`、`cost_per_gain`、`max_trial_uses`） |
-| `14`–`17`、`19` | 已停用的評估表插入步驟；既有的舊值由第 22 版轉換 |
+| `12` | 把模型設定段落改為巢狀結構 |
 | `20` | 加入時間校準段落 |
-| `21` | 加入選用的事後檢討（hindsight）段落 |
-| `22` | 把評估路由移到 `[decision]`；將六個舊的監督器開關以 OR 合併成 `decision.supervisor` |
-| `27` | 加入選用的建議（advise）段落 |
+| `23` | 加入 `commit_attribution` |
+| `26` | 加入 `model.stream_timeout_seconds` 和 `model.request_transport` |
+| `28` | 加入 `compression.idle` |
+| `30` | 在 `default` 和 `[taps]` 中，把舊的領導代理標籤改名為 `chief` |
 | `32` | 移除 `[supervisor]` 和 `[decision]`，把 `max_identical_rounds` 移到根層，加入 Besydr 外掛項目；詳見下文 |
+| `33` | 加入 `mcp.code_mode` |
+| `34` | 移除 `temperature`、`top_p` 和 `top_k` |
 | `35` | 把已停用的社群 tap 標籤改寫為目前的代理（例如 `content:editor` 改為 `writer`），範圍包括 `default`、`[taps]` 的鍵、外掛的 `roles` 和 MCP 的 `auto_bind`，涵蓋 `config.toml` 及旁邊的其他 `.toml` 檔案；其他標籤（包括像 `acme:reviewer` 這類私有 tap 的變體）維持原樣。每改寫一個標籤就印出一行。它也會移除和舊範本隨附版本完全相同的本機 `assistant` 角色（改過的角色會保留，並提示它會蓋過 tap 代理），並從範本加入 `registry.tap` 和 `registry.ref` |
+| `36` | 移除內建的 `[[agents]]` 項目和內建 `agent` 伺服器；自訂的 `[[agents]]` 項目會讓升級中止 |
+| `37` | 加入 `compression.plan` |
+| `38` | 加入 `mcp.async_yield_seconds` 和 `mcp.async_max_wait_seconds` |
+| `40` | 加入 `skills.activation_advice` |
+| `41` | 移除 `[jobs]` |
 
-第 `22` 版會保留舊的模型、recall、技能、capability 和壓縮的值與註解。原本的授權器、condense、distill、plan、gate 和 evolution 開關合併成單一的 `supervisor` 旗標：只要任何一個開關是 true，就啟用符合條件的監督器決策和演化評分。缺少的必填旗標會從範本取得；如果值的格式錯誤，或新舊表格互相衝突，升級會在寫入任何內容之前中止。在單一檔案、目錄覆寫或代理清單這些邊界上，未遷移的舊表格會被拒絕。`decision.model` 空白或缺少時會停用路由；五個布林值仍然都是必填，未知的 decision 鍵會被拒絕。
+其他版本目前不做任何變更。它們大多原本是用來編輯 `[supervisor]` 或 `[decision]`，而第 32 版移除了這兩個表格。
 
 第 `4` 版會保留既有的門檻值；如果沒有，就採用舊的壓力等級門檻中最低的一個；連舊門檻都沒有時，使用範本值。
 

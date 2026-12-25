@@ -46,7 +46,7 @@ octomind run -c max_identical_rounds=0 -c log_level=debug
 
 전역 설정 파일은 macOS와 Linux의 `~/.local/share/octomind/config/config.toml`
 (Windows는 `%LOCALAPPDATA%\octomind\config\config.toml`)에 있습니다. `OCTOMIND_CONFIG_PATH`로 로드 경로를
-재정의하거나 `OCTOMIND_DATA_DIR`로 데이터 트리를 옮기십시오. 로드/저장 경로 차이는
+재정의하거나 `OCTOMIND_DATA_DIR`로 데이터 트리를 옮기십시오. 로드와 저장이 이 경로를 어떻게 쓰는지는
 [환경 변수](04-environment-variables.ko.md)를 참고하십시오.
 
 ### 설정 다시 로드 (Unix)
@@ -74,8 +74,8 @@ Unix에서는 실행 중인 프로세스가 Octomind 0.80.2 이상인지 확인�
 ## `octomind configure`
 
 화면 하나에 Octomind 허브(권장)를 먼저, 그다음 지원하는 모든 제공업체, "Skip for now"를 나열합니다. 입력해
-필터링하고 Enter로 선택하며 Esc는 Skip처럼 동작합니다. 허브 설정은 `octomind login`을 재사용하고 세 모델을 모두
-`octohub:auto`로 설정합니다. 키가 이미 있는 제공업체를 먼저 나열합니다. 직접 제공업체는 키와 누락된 필수 변수를
+필터링하고 Enter로 선택하며 Esc는 Skip처럼 동작합니다. 허브 설정은 `octomind login`을 재사용하고 메인 모델과 압축 모델
+모두 `octohub:auto`로 설정합니다. 키가 이미 있는 제공업체를 먼저 나열합니다. 직접 제공업체는 키와 누락된 필수 변수를
 숨김 입력으로 묻고(빈 입력이면 다시 묻기), 모델 ID를 직접 입력하는 "other" 행이 있는 필터 가능 모델 목록을 제공합니다.
 OpenRouter와 Ollama Cloud의 목록은 공개 모델 카탈로그에서 가져오며, 실패하면 ID를 직접 입력합니다. 메인 모델 다음에
 `Use <model> for compression too? It shortens long conversations; a cheaper model often fits. [Y/n]`를 묻습니다. Enter는 둘 다에 유지하고, `n`은 압축 모델 선택기를 엽니다.
@@ -98,7 +98,7 @@ stdin과 stdout이 모두 터미널이고 `--format`과 `--daemon`이 없어야 
 
 ## `octomind login`
 
-브라우저 확인 기기 흐름으로 로그인하고 발급된 OctoHub 키를 Octomind 환경 파일에 저장합니다.
+Octomind 허브에 로그인합니다. 브라우저에서 코드를 확인하면 Octomind가 허브 키를 `.env` 파일에 저장합니다.
 
 | 플래그 | 설명 |
 |------|-------------|
@@ -123,9 +123,10 @@ octomind run -m 'chatgpt:<model>'
 
 ## `octomind config [OPTIONS]`
 
-설정을 생성, 검증, 표시, 업그레이드합니다. 플래그가 없는 경우는 아래 예제 설명을 참고하십시오.
+설정을 생성, 검증, 표시, 업그레이드합니다. 플래그가 없으면 설정이 없을 때 기본 설정을 만들고, 있으면 명령 자체는 아무것도
+바꾸지 않습니다.
 
-로드는 명령 디스패치 전에 일어나며 `--show`나 `--validate`에서도 설정을 만들거나 마이그레이션할 수 있습니다.
+Octomind는 하위 명령을 실행하기 전에 설정을 로드하므로 `--show`나 `--validate`도 설정을 만들거나 마이그레이션할 수 있습니다.
 
 **변경 플래그**(변경을 적용한 뒤 로드한 설정 경로에 저장):
 
@@ -149,9 +150,8 @@ octomind run -m 'chatgpt:<model>'
 | `--upgrade` | 마이그레이션이 필요하면 표준 설정 파일을 업그레이드해 다시 씀. |
 
 **`--api-key` 참고:** 파서는 `--api-key provider:key` 인수를 받지만 변경 경로가 런타임에 거부합니다. 보안상 API 키는
-설정 파일에 저장할 수 없습니다. 대신 [환경 변수](04-environment-variables.ko.md)의 자격 증명 예제를 사용해 제공업체의
-환경 변수를 설정하십시오. 자격 증명 변수는 [환경
-변수](04-environment-variables.ko.md)를 참고하십시오.
+설정 파일에 저장할 수 없습니다. 대신 [환경 변수](04-environment-variables.ko.md)에 자격 증명
+변수 목록과 예제가 있습니다.
 
 `--list-themes`, `--show`, `--validate`, `--upgrade`는 단독으로 실행합니다. 서로 또는 변경 플래그(`--api-key`
 포함)와 함께 쓰면 사용 오류로 거부합니다. 값 옵션은 값 하나를 받습니다. `--markdown-enable`은 `true`나 `false`가
@@ -161,7 +161,7 @@ octomind run -m 'chatgpt:<model>'
 octomind config --model octohub:auto --log-level debug
 octomind config --markdown-enable true --markdown-theme dark
 octomind config --system default
-octomind config --mcp-providers core,runtime,orchestration,agent
+octomind config --mcp-providers core,runtime,orchestration
 octomind config --upgrade
 ```
 
@@ -385,8 +385,7 @@ octomind untap myorg/my-tap
 | `--preview` | `-p` | 각 자리표시자 값의 짧은 미리보기(최대 3줄) |
 | `--expand` | `-e` | 자리표시자의 확장된 전체 값 표시 |
 
-플래그가 없으면 `vars`는 **목록** 모드(이름과 설명)로 실행합니다. 두 플래그를 모두 주면 `--expand`가 `--preview`보다
-우선합니다.
+플래그가 없으면 `vars`는 **목록** 모드(이름과 설명)로 실행합니다. `--preview`와 `--expand`는 함께 쓸 수 없습니다.
 
 ```bash
 octomind vars
@@ -483,17 +482,22 @@ octomind completion zsh > ~/.zfunc/_octomind
 
 셸 설정에서 `compinit` 전에 `~/.zfunc`를 Zsh의 `fpath`에 추가하십시오.
 
-`octomind run <TAB>`의 동적 에이전트 태그 완성과 `octomind workflow <TAB>`의 tap 워크플로 완성은 숨겨진 `complete`
-도우미를 통해 **bash**, **zsh**, **fish** 스크립트에만 주입합니다. PowerShell과 Elvish는 정적입니다.
+**bash**, **zsh**, **fish** 스크립트만 `octomind run <TAB>`의 에이전트 태그, `octomind workflow <TAB>`의 tap 워크플로,
+`octomind untap <TAB>`의 설치한 tap을 완성합니다. 이름은 숨겨진 `complete` 명령에서 가져옵니다. PowerShell과 Elvish
+스크립트는 이 이름들을 완성하지 않습니다.
 
 ## 숨겨진 내부 명령
 
-이 명령은 일반 도움말에서 빠지지만 호출할 수 있습니다. `complete`는 캐시된 tap 데이터를 읽으며 알 수 없는 하위 명령은
-아무것도 출력하지 않습니다.
+일반 도움말에는 나오지 않지만 호출할 수는 있습니다. Octomind와 셸이 대신 실행합니다. `complete`는 캐시된 tap
+데이터를 읽으며 알 수 없는 하위 명령은 아무것도 출력하지 않습니다.
 
 | 명령 / 인수 | 필수 / 기본값 | 의미 |
 |---|---|---|
-| `complete SUBCOMMAND` | 필수 | `run`은 에이전트 태그와 설정 역할, `workflow`는 공개 워크플로를 나열. |
+| `complete SUBCOMMAND` | 필수 | `run`은 에이전트 태그와 설정 역할, `workflow`는 공개 워크플로, `untap`은 설치한 tap을 나열. |
+| `compact --fold PATH --session-file PATH` | 둘 다 필수 | 일회성 `run`이 종료할 때 시작해 대기 중인 압축을 백그라운드에서 마칩니다. |
+| `engine-tools` | 인수 없음. `server`를 포함한 빌드에만 있음 | 외부 엔진이 자기 세션의 도구에 접근하려고 시작합니다. |
+| `acp --copy` | 꺼짐 | 자기 사본을 시작하는 세션이 설정합니다. 사본은 더 이상 사본을 시작할 수 없습니다. |
+| `acp --bound-tap` | 꺼짐, `TAG`와 `--name` 필요 | tap 실행이 해당 실행에 고정한 매니페스트를 그대로 로드하려고 설정합니다. |
 
 ```bash
 octomind complete run
@@ -518,7 +522,7 @@ octomind run developer --sandbox
 | `1` | 명령 실패. 오류를 stderr에 출력. 비데몬 `run`도 제공업체 호출이 실패하면 `1`로 종료. |
 | `2` | 잘못된 명령줄 인수(실행 전에 인수 파서가 보고). |
 | `75` | 비대화형 `run`이 지출 임계값(`max_request_spending_threshold` 또는 `max_session_spending_threshold`)에서 멈춤. stderr는 `Stopped: request spending threshold reached` 또는 `Stopped: session spending threshold reached`로 끝납니다. 세션은 저장되므로 재개할 수 있습니다(`EX_TEMPFAIL`). |
-| `130` | `run` 세션이 강제 중지됨: 두 번째 Ctrl+C 또는 Unix의 SIGTERM. 첫 Ctrl+C는 현재 작업만 취소합니다. |
+| `130` | `run` 세션이 강제 중지됨: 두 번째 Ctrl+C 또는 Unix의 SIGTERM. 첫 Ctrl+C는 현재 작업만 취소합니다. `server`도 두 번째 중지 요청이 종료 절차를 중간에 끊으면 `130`으로 종료합니다. |
 
 대화형 TTY에서는 세션 지출 임계값에서 `75`로 프로세스를 멈추는 대신 `Do you want to continue? (y/N)`을 묻습니다.
 

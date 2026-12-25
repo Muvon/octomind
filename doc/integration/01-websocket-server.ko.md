@@ -26,8 +26,8 @@ websocat ws://127.0.0.1:8080
 {"type":"message","request_id":"message-1","session_id":"my-session","content":"Explain src/main.rs"}
 ```
 
-`session` 프레임은 세션 서비스와 백그라운드 inbox 모니터를 초기화합니다. 기존 세션은 `message`나 `command`로
-직접 로드할 수도 있지만, 이 프레임은 없는 세션을 만들지 않습니다.
+`session` 프레임은 세션을 준비하고, 예약 결과와 위임 결과를 전달하는 백그라운드 작업을 시작합니다. `message`와
+`command`로 기존 세션을 직접 로드할 수도 있지만, 없는 세션을 만들지는 않습니다.
 
 ## 서버 시작
 
@@ -40,7 +40,7 @@ octomind server --host 127.0.0.1 --port 8080 --sandbox
 | `TAG` | `default` (`assistant`) | 에이전트 이름(예: `developer`) 또는 로컬 역할 이름 |
 | `--host` | `127.0.0.1` | 바인드 주소 |
 | `--port`, `-p` | `8080` | 포트. `0`은 빈 포트를 선택하며, 시작 줄 `WebSocket server started on ws://<addr>`에 바인드된 주소가 출력됩니다 |
-| `--sandbox` | 설정 `sandbox` (`false`) | 모든 파일 시스템 쓰기를 현재 작업 디렉터리로 제한 |
+| `--sandbox` | 설정 `sandbox` (`false`) | 파일 시스템 쓰기를 현재 작업 디렉터리와 `~/.local/share`, `~/.npm`, 임시 폴더 같은 몇몇 다른 경로로 제한 |
 | `--allow-origin` | 없음 | 연결을 허용할 브라우저 origin. 반복 가능 |
 
 | 환경 변수 | 설명 |
@@ -73,8 +73,8 @@ origin도 토큰이 필요하고 없으면 `401`을 받습니다.
 
 ## 브라우저 origin
 
-루프백 바인딩만으로는 브라우저 클라이언트를 인증하지 못하므로 핸드셰이크는 브라우저 origin을 명시적으로 확인합니다.
-수락된 연결은 설정한 도구 모음을 사용하고 세션 응답을 읽을 수 있습니다.
+루프백에서 수신하는 것만으로는 브라우저의 웹 페이지가 연결하는 것을 막지 못하므로, 서버는 핸드셰이크 중에 브라우저
+origin을 확인합니다. 수락된 연결은 설정한 도구를 사용하고 세션 응답을 읽을 수 있습니다.
 
 따라서 서버는 `--allow-origin`에 없는 `Origin` 헤더가 있는 핸드셰이크를 환영 프레임 전에 `HTTP
 403`으로 거부합니다.
@@ -91,7 +91,7 @@ origin은 브라우저가 보낸 그대로(스킴, 호스트, 포트, 끝 슬래
 
 서버에는 사용자 개념이 없습니다. 프로세스 하나는 신원 하나를 담당합니다. 설정, MCP 서버 프로세스, OAuth 토큰은
 프로세스 전역이며 모든 세션이 공유하므로, 모든 세션의 모든 도구 호출이 같은 자격 증명으로 나갑니다.
-`session_id`는 권한이 아니라 이름입니다. 어떤 연결이든 어떤 세션이든 재개할 수 있습니다.
+`session_id`는 암호가 아니라 이름일 뿐입니다. 어떤 연결이든 어떤 세션이든 재개할 수 있습니다.
 
 여러 사용자를 서비스하려면 사용자마다 프로세스 하나를 실행하고 프로세스마다 별도의 `OCTOMIND_DATA_DIR`을
 주십시오. 지원하는 모든 플랫폼에서 설정, OAuth 상태, 세션, 로그, 캐시가 분리됩니다. 미디어는 별도의 루트를
@@ -656,7 +656,7 @@ evolution은 `data`가 있는 `status`가 아니라 전용 이벤트입니다. �
 }
 ```
 
-`source_kind`는 다음 중 하나입니다: `schedule`, `monitor`, `background_agent`, `background_job`, `tap_run`, `skill`,
+`source_kind`는 다음 중 하나입니다: `schedule`, `monitor`, `background_job`, `tap_run`, `skill`,
 `skill_validator`, `inject`, `webhook`, `guardrail_hook`, `guardrail_validator`.
 
 세션이 로드되면(바인드, 또는 디스크 세션에 대한 `message`나 `command`) 서버는 세션이 내려갈 때(`close`, `/exit`)까지
@@ -753,7 +753,7 @@ MCP 서버가 `elicitation/create`를 보내면 `elicitation_v1`로 바인드한
 #### 외부 엔진
 
 세션은 octomind 자신 대신 다른 코딩 프로그램이 실행할 수 있습니다. 그 프로그램은 자체 로그인, 자체 모델, 자체 도구로
-작업합니다. 세션을 만들 때 `engine`에 지정하세요.
+작업합니다. [외부 엔진](06-outside-engines.ko.md)에는 완전한 클라이언트, 프로그램별 로그인 방법, 프로그램 간 차이가 있습니다. 세션을 만들 때 `engine`에 프로그램을 지정하세요.
 
 ```json
 {"type":"session","session_id":"my-session","engine":"claude","cwd":"/home/me/projects/app","role":"developer"}

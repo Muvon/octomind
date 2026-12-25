@@ -1,10 +1,10 @@
 # Octomind ドキュメント：オープンソースのAIコーディングエージェントCLI
 
-Octomindはターミナル向けのオープンソースのAIコーディングエージェントおよびエージェントランタイムです。Rustのバイナリ1つで、どのモデルも使え、MCPネイティブでツールに対応します。これらのガイドで、OctomindのCLIエージェントランタイムのインストール、設定、運用、またはRustコードへの貢献ができます。まずターミナルのセッションから始め、次に自動化、連携、開発のガイドに進んでください。
+Octomindはターミナル向けのオープンソースのAIコーディングエージェントおよびエージェントランタイムです。Rustのバイナリ1つで、選んだモデルを使い、ツールはMCPサーバーから取得します。これらのガイドでは、インストール、設定、実行の方法と、Rustコードに手を加える方法を説明します。まずターミナルのセッションから始め、次に自動化、連携、開発のガイドに進んでください。
 
 ## はじめに
 
-バイナリをインストールし、Octomindアカウントにサインインすると、同梱のOctoHubの既定モデルを使えます：
+バイナリをインストールして自分のOctomindアカウントにサインインすると、使えるようになります。既定の設定は、モデルをOctomindのhubから取得します：
 
 ```bash
 curl -fsSL https://octomind.run/install.sh | bash
@@ -12,18 +12,18 @@ octomind login
 octomind
 ```
 
-`octomind login`は、ブラウザとCLIに表示されるコードの確認を求め、hubキーをユーザー単位の`config/.env`に、アカウントの認証情報を`config/auth.json`に保存します。モデルの選択は変わりません。新しい設定では、既定のエージェントは`assistant`、モデル名は`octohub:auto`です。詳しい手順は[インストール](usage/01-installation.ja.md)と[クイックスタート](usage/02-quickstart.ja.md)を参照してください。
+`octomind login`は、ブラウザとCLIに表示されるコードの確認を求め、hubキーをOctomind専用の`config/.env`に、アカウントの認証情報を`config/auth.json`に保存します。モデルの選択は変わりません。新しい設定では、既定のエージェントは`assistant`、モデル名は`octohub:auto`です。詳しい手順は[インストール](usage/01-installation.ja.md)と[クイックスタート](usage/02-quickstart.ja.md)を参照してください。
 
 ## 設定
 
-ロールやツールを追加する前に、設定を確認して検証します：
+ロールやツールを追加する前に、設定を表示してエラーがないか確認します：
 
 ```bash
 octomind config --show
 octomind config --validate
 ```
 
-既定の設定は、Linux/macOSでは`~/.local/share/octomind/config/`、Windowsでは`%LOCALAPPDATA%/octomind/config/`にあります。`OCTOMIND_DATA_DIR`でOctomindの状態の保存場所を変えられます。例：
+既定の設定は、Linux/macOSでは`~/.local/share/octomind/config/`、Windowsでは`%LOCALAPPDATA%/octomind/config/`にあります。`OCTOMIND_DATA_DIR`を設定すると、Octomindのすべてのデータを別のフォルダーに置けます：
 
 ```bash
 OCTOMIND_DATA_DIR="$PWD/.octomind-data" octomind config --show
@@ -55,7 +55,7 @@ octomind run --resume project-review
 printf '%s\n' 'Summarize the responsibilities of an MCP server in three sentences.' | octomind run --format plain
 ```
 
-`run`の位置引数に指定するのは、メッセージではなくロール/タグです。常駐ワーカーは[デーモンとフック](integration/03-daemon-and-hooks.ja.md)、複数ステップの実行は[ワークフロー](usage/09-workflows.ja.md)を参照してください。
+`octomind run`の引数は起動するエージェントなので、メッセージはstdinで渡します。常駐ワーカーは[デーモンとフック](integration/03-daemon-and-hooks.ja.md)、複数ステップの実行は[ワークフロー](usage/09-workflows.ja.md)を参照してください。
 
 ## 使い方ガイド
 
@@ -64,7 +64,7 @@ printf '%s\n' 'Summarize the responsibilities of an MCP server in three sentence
 | [インストール](usage/01-installation.ja.md) | 推奨手順、その他のインストール方法、シェル補完 |
 | [クイックスタート](usage/02-quickstart.ja.md) | 最初のセッション、よく使うコマンド、非対話の利用 |
 | [設定](usage/03-configuration.ja.md) | 設定の場所、マージ、モデル、ロール、MCPサーバー |
-| [プロバイダー](usage/04-providers.ja.md) | OctoHub、プロバイダーの認証情報、モデルの選択、ローカルCLIバックエンド |
+| [プロバイダー](usage/04-providers.ja.md) | Octomindのhub、プロバイダーの認証情報、モデルの選択、ローカルCLIバックエンド |
 | [セッション](usage/05-sessions.ja.md) | 対話セッション、保存、マルチモーダル入力 |
 | [ロール](usage/06-roles.ja.md) | ロール、プロンプト、権限、ツールアクセス |
 | [MCPツール](usage/07-mcp-tools.ja.md) | 組み込みツールと実行時のツール管理 |
@@ -74,11 +74,11 @@ printf '%s\n' 'Summarize the responsibilities of an MCP server in three sentence
 | [構造化出力](usage/11-structured-output.ja.md) | 自動化向けのJSON Schema出力 |
 | [エディター連携](usage/12-editor-integration.ja.md) | Neovim、Zed、JetBrainsの設定 |
 | [学習](usage/13-learning.ja.md) | 過去のセッションの教訓(Besydrプラグインが提供) |
-| [Besydrプラグイン](usage/14-supervisor.ja.md) | 完了確認、計画、要約(Besydrプラグインが提供) |
+| [Besydrプラグイン](usage/14-supervisor.ja.md) | 完了確認、計画、ツール結果の短縮(Besydrプラグインが提供) |
 | [スキル](usage/15-skills.ja.md) | 自動で有効になるスキルと検証器 |
-| [トークン効率](usage/16-token-efficiency.ja.md) | コンテキストと機能の効率 |
+| [トークン効率](usage/16-token-efficiency.ja.md) | Octomindがコンテキストを小さく保つ仕組みと、調整できる項目 |
 | [ローカルツール](usage/17-local-tools.ja.md) | プロジェクト内のスクリプトをMCPツールとして公開 |
-| [ガードレール](usage/18-guardrails.ja.md) | 決定論的なプロジェクトポリシーとフック |
+| [ガードレール](usage/18-guardrails.ja.md) | ツール呼び出しを止めるプロジェクトのルールと、結果を検査するスクリプト |
 
 ## 連携ガイド
 
@@ -89,6 +89,7 @@ printf '%s\n' 'Summarize the responsibilities of an MCP server in three sentence
 | [デーモンとフック](integration/03-daemon-and-hooks.ja.md) | 長時間動くセッションとwebhookの待ち受け |
 | [Tapシステム](integration/04-tap-system.ja.md) | エージェント、スキル、機能、ワークフローのレジストリ |
 | [プラグイン](integration/05-plugins.ja.md) | プラグインを書くためのリファレンス：イベント、効果、設定 |
+| [外部エンジン](integration/06-outside-engines.ja.md) | Claude Code、Codex、Antigravity、OpenCode、Piを1つのクライアントで使う |
 
 ## ユースケース
 
@@ -124,7 +125,8 @@ printf '%s\n' 'Summarize the responsibilities of an MCP server in three sentence
 | [ソースからのビルド](dev/01-building-from-source.ja.md) | Rustの準備と開発ビルド |
 | [アーキテクチャ](dev/02-architecture.ja.md) | ソースのモジュールと内部の流れ |
 | [MCPサーバー開発](dev/03-mcp-server-development.ja.md) | Octomind向けMCPサーバーの作り方 |
-| [学習ベンチマーク](dev/05-learning-benchmark.ja.md) | 検索と統合の契約ベンチマーク |
+| [学習ベンチマーク](dev/05-learning-benchmark.ja.md) | 学習をBesydrが担うようになった後の学習ベンチマークの扱い |
+| [エンジンの追加](dev/06-adding-an-engine.ja.md) | セッションを動かせる別のコーディングプログラムを接続する |
 
 ## よくある質問
 

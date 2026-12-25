@@ -1,8 +1,8 @@
 # Referência de variáveis de ambiente
 
 Use esta referência para configurar credenciais, mover o estado ou diagnosticar a inicialização e os scripts com
-variáveis de ambiente. Ela inventaria as leituras diretas de ambiente em `src/`, as configurações delegadas aos
-provedores e as variáveis só de build/teste.
+variáveis de ambiente. Ela lista as variáveis que o próprio Octomind lê (em `src/`), as que a biblioteca de modelos dele lê
+e as que só builds e testes usam.
 
 ## Primeiros passos
 
@@ -36,7 +36,7 @@ Comportamentos principais:
 - **O `.env` sobrescreve o ambiente do sistema.** Quando uma variável está definida nos dois, o valor do `.env` tem precedência.
 - **O `.env` do projeto sobrescreve o do usuário.** Uma chave definida no diretório de trabalho tem precedência sobre a mesma chave no diretório de configuração compartilhado.
 - **Valores vazios são tratados como "não definidos".** Uma variável com valor vazio (ou só espaços) é informada como `NotFound` na detecção de origem de chave de api — mas ainda sobrescreve um valor anterior. Provedores individuais não precisam tratar strings vazias como ausentes.
-- **Rastreio de origem.** O `EnvTracker` registra se cada variável veio do ambiente do sistema (`System`) ou do arquivo `.env` (`DotEnv`); as linhas de status de credencial no `octomind config` mostram essa origem. O rastreio compara valores antes/depois, então
+- **Rastreio de origem.** As linhas de status de credencial no `octomind config` mostram se cada variável veio do ambiente do sistema (`System`) ou de um arquivo `.env` (`DotEnv`). O Octomind compara os valores antes e depois de carregar o `.env`, então
   um valor idêntico no `.env` ainda é informado com a origem de ambiente original.
 
 `YOUR_PROVIDER_KEY` é a credencial que você obtém daquele provedor. A leitura do `.env` acontece antes da carga da CLI/configuração;
@@ -49,10 +49,11 @@ Por segurança, todas as chaves de api são lidas de variáveis de ambiente. **N
 config --api-key provider:key` é rejeitado de propósito em execução ("API keys can no longer be set in config
 file for security reasons") e manda você exportar a variável de ambiente correspondente.
 
-A autenticação de provedor é delegada, via [providers.rs](../../src/providers.rs), à implementação octolib 0.43.1 travada.
-Esses nomes são contratos explícitos de provedor, não uma regra universal de prefixo em maiúsculas. As chaves são lidas durante
-as verificações de credencial e as requisições do provedor; sobrescritas de URL são lidas quando as requisições são montadas, exceto as configurações do backend CLI,
-que são capturadas quando esse backend é construído.
+As variáveis de provedor são lidas pelo octolib, a biblioteca de modelos que o Octomind usa (versão 0.62.3, via
+[providers.rs](../../src/providers.rs)). Os nomes abaixo são explícitos por provedor, não uma regra universal de prefixo em
+maiúsculas. As chaves são lidas durante as verificações de credencial e as requisições do provedor. Sobrescritas de URL são
+lidas quando as requisições são montadas, exceto as configurações do backend CLI, que são capturadas quando esse backend é
+construído.
 
 ### Credenciais de provedor
 
@@ -89,6 +90,9 @@ Obrigatórias, salvo quando a linha diz o contrário; credenciais não definidas
 | `META_API_KEY` | `meta` | Credencial da Meta Model API; cai para `MODEL_API_KEY` quando ausente. |
 | `TINKER_API_KEY` | `tinker` | Credencial do Tinker. |
 | `WEBWRIGHT_API_KEY` | `webwright` | Credencial do WebWright. |
+| `ISOQUANT_API_KEY` | `isoquant` | Credencial da Isoquant. |
+| `REFLECTION_API_KEY` | `reflection` | Credencial da Reflection. |
+| `XIAOMI_API_KEY` | `xiaomi` | Credencial do Xiaomi MiMo. |
 | `OCTOHUB_API_KEY` | `octohub` | Credencial do gateway; o `octomind login` a grava no `.env` compartilhado e no processo atual. A consulta de conta também a lê para migração legada. |
 | `OLLAMA_API_KEY` | `ollama` | Opcional; omitida vira credencial vazia. |
 | `LOCAL_API_KEY` | `local` | Opcional; omitida vira credencial vazia. |
@@ -106,9 +110,10 @@ echo "Explain this project" | octomind run --model openrouter:anthropic/claude-s
 | `OPENAI_OAUTH_ACCOUNT_ID` | Obrigatória junto do token OAuth da OpenAI no caminho de requisição dele. |
 | `ANTHROPIC_OAUTH_ACCESS_TOKEN` | O caminho de requisição OAuth da Anthropic no octolib tem prioridade sobre a autenticação por chave. |
 
-A verificação prévia de sessão da CLI atual chama `get_api_key()`, que retorna erro quando qualquer uma das variáveis de token de acesso OAuth
-está presente. Assim, o suporte a OAuth no nível do provedor não faz funcionar uma inicialização de `octomind run` só com OAuth. No caminho por chave
-de api, remova o token conflitante do `.env` e do ambiente de inicialização:
+Antes de uma sessão da CLI começar, o Octomind procura uma chave de api, e essa verificação falha quando qualquer uma das
+variáveis de token de acesso OAuth está definida. Então uma configuração só com OAuth não consegue iniciar o `octomind run`,
+mesmo que o provedor suporte OAuth. Para usar uma chave de api, remova o token conflitante do `.env` e do ambiente de
+inicialização:
 
 ```bash
 unset OPENAI_OAUTH_ACCESS_TOKEN ANTHROPIC_OAUTH_ACCESS_TOKEN
@@ -152,9 +157,17 @@ endpoint embutido. Não há `GOOGLE_API_URL` genérica nem fallback universal `<
 | `META_API_URL` | Endpoint de requisição da Meta Model API. |
 | `TINKER_API_URL` | Endpoint de requisição do Tinker. |
 | `WEBWRIGHT_API_URL` | Endpoint de requisição do WebWright. |
+| `DEEPSEEK_API_URL` | Endpoint do DeepSeek. |
+| `MOONSHOT_API_URL` | Endpoint da Moonshot. |
+| `TOGETHER_API_URL` | Endpoint da Together. |
+| `ISOQUANT_API_URL` | Endpoint da Isoquant. |
+| `REFLECTION_API_URL` | Endpoint da Reflection. |
+| `XIAOMI_API_URL` | Endpoint do Xiaomi MiMo. |
+| `ALIBABA_WORKSPACE_ID` | Workspace da Alibaba; sem `ALIBABA_API_URL`, e a menos que `ALIBABA_API_MODE=openai`, seleciona o endpoint Anthropic Messages do workspace. |
+| `<PREFIX>_API_MODE` | `anthropic` ou `openai`, o protocolo a usar; outros valores são recusados. Lida para `alibaba`, `deepseek`, `isoquant`, `local`, `minimax`, `moonshot`, `tinker`, `xiaomi` e `zai`. |
+| `LOCAL_ANTHROPIC_MODELS` | IDs de modelo `local:`, separados por vírgula, que sempre usam o protocolo Anthropic Messages. |
 
-Os adaptadores travados de DeepSeek, Moonshot e Together usam endpoints fixos; as variáveis de URL de API deles não são lidas. Para o seu
-serviço local em execução (troque o modelo por um que ele sirva):
+Para o seu serviço local em execução (troque o modelo por um que ele sirva):
 
 ```bash
 export LOCAL_API_URL="http://127.0.0.1:8080/v1/chat/completions"
@@ -163,7 +176,7 @@ octomind run --model local:my-model
 
 ### Variáveis de backend do meta-provedor CLI
 
-`cli:BACKEND/MODEL` roda um executável instalado. A verificação prévia de credenciais do Octomind ignora `cli`; o programa
+`cli:BACKEND/MODEL` roda um executável instalado. O Octomind não verifica credenciais para `cli`; o programa
 externo cuida da própria autenticação. O nome normalizado do backend vai em maiúsculas nos nomes das variáveis.
 
 | Variável | Comportamento padrão / sobrescrita na construção do backend |
@@ -217,8 +230,8 @@ OCTOMIND_SKILLS=code-review OCTOMIND_CAPABILITIES=filesystem octomind run develo
 
 ## Telemetria
 
-O Octomind informa uso anônimo para que a CLI seja moldada por evidências e não por palpites. Vem **ligada por padrão** —
-desligue com `DO_NOT_TRACK=1`, `OCTOMIND_TELEMETRY=0` ou `telemetry = false` na configuração.
+O Octomind informa uso anônimo para que possamos decidir o que melhorar na CLI. Vem **ligado por padrão**. Desligue com
+`DO_NOT_TRACK=1`, `OCTOMIND_TELEMETRY=0` ou `telemetry = false` na configuração.
 Desativar a telemetria é local e imediato: nenhuma requisição é feita para anunciar isso, e nada é guardado em buffer.
 
 A primeira execução cujo stderr seja um terminal imprime uma vez um aviso de três linhas: o que é enviado, como desligar e como
@@ -404,7 +417,7 @@ MCP](../usage/07-mcp-tools.pt-br.md).
 | Marcadores `{{ENV:KEY}}` de tap | Na resolução do agente, lê a variável nomeada; valores não definidos podem ser pedidos de forma interativa, acrescentados ao `./.env` do diretório de inicialização e guardados no processo; um valor explicitamente vazio é aceito. |
 | `command`, `args`, `env` de stdio MCP ou `headers` HTTP com `{{ENV:KEY}}` | Resolvidos a partir do ambiente pai antes de iniciar/conectar. Dependências ausentes/vazias bloqueiam a ativação da capacidade. Entradas explícitas do filho sobrescrevem valores herdados. |
 | Predicados de regra de skill `env(KEY)` / `env(KEY=value)` | Na correspondência de regras, comparam a variável nomeada com o valor exato indicado, ou exigem presença não vazia quando não há valor. |
-| Inspeção de origem de credencial | O `EnvTracker` tira um snapshot de todas as entradas Unicode do ambiente antes do dotenv e lê as chaves pedidas para status; não define outra lista fixa de configurações. |
+| Inspeção de origem de credencial | O `octomind config` registra todas as variáveis de ambiente Unicode antes de carregar o `.env` e lê as chaves de que precisa para o status; não define outras configurações. |
 
 ```toml
 [[mcp.servers]]
@@ -432,6 +445,8 @@ Defina `PRIVATE_API_TOKEN` com a credencial do seu servidor antes de conectar; o
 | `HOME`, `LOCALAPPDATA` | Entradas de plataforma da biblioteca de diretórios para os caminhos padrão de dados/home; `HOME` também é salva/restaurada diretamente em testes de skill. |
 | `TMPDIR` | Entrada de diretório temporário da plataforma no macOS/Unix; afeta arquivos de runtime e snapshots de extração via `std::env::temp_dir()`. |
 | `PATH` | Busca de executáveis por subprocessos/dependências; salva/restaurada diretamente por testes do código e lida pelo provedor CLI. |
+| `CODEX_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY` | Chaves de api dos engines `codex` e `antigravity`; sem uma delas, o engine usa o próprio login. Veja [Engines externos](../integration/06-outside-engines.md). |
+| `WSL_DISTRO_NAME` | A presença dela marca uma linha de telemetria como vinda do WSL. |
 
 Essas entradas são lidas ao resolver um diretório, executável, prompt ou protocolo de imagem, não como sobrescritas de TOML.
 A presença de `KITTY_WINDOW_ID` tem precedência sobre `TERM`, que tem precedência sobre `TERM_PROGRAM`. O Octomind não lê `HF_HUB_CACHE` nem
@@ -468,7 +483,7 @@ acima. Esses nomes e valores de fixture não acrescentam opções de configuraç
   de configuração compartilhado padrão sob a raiz de dados. `OCTOMIND_CONFIG_PATH` só escolhe o comportamento de carga/gravação do TOML.
 - **Por que o Bedrock diz que falta uma chave apesar de a configuração mostrar o AWS definido?** A linha de status verifica
   `AWS_ACCESS_KEY_ID`; o provedor exige `AWS_BEARER_TOKEN_BEDROCK`.
-- **Por que o OAuth falha antes da primeira requisição?** A verificação prévia da CLI exige `get_api_key()`; veja a ressalva de OAuth.
+- **Por que o OAuth falha antes da primeira requisição?** O Octomind precisa de uma chave de api antes de uma sessão começar; veja a ressalva de OAuth.
 - **Por que desativar a telemetria ainda deixa arquivos locais?** O opt-out da telemetria não desativa logs de sessão,
   contabilidade local nem arquivamentos de compressão.
 
@@ -480,9 +495,8 @@ Leituras diretas: [env_source.rs](../../src/config/env_source.rs), [loading.rs](
 [skill.rs](../../src/mcp/runtime/skill.rs) (predicados `env(KEY)` de skill),
 [capability.rs](../../src/mcp/runtime/capability.rs). Delegação/verificação prévia de provedores:
 [providers.rs](../../src/providers.rs), [setup.rs](../../src/session/chat/session/setup.rs). Os nomes e
-variáveis de provedor foram conferidos no código travado do `octolib 0.43.1`, `src/llm/factory.rs` e `src/llm/providers/*.rs`
-(incluindo `cli/mod.rs`); as variáveis de avaliação, em `src/evaluation/providers/typesafe.rs` e
-`src/evaluation/providers/cloudflare.rs`. O comportamento do cache de modelos está
+variáveis de provedor foram conferidos no código travado do `octolib 0.62.3`, `src/llm/factory.rs` e `src/llm/providers/*.rs`
+(incluindo `cli/mod.rs`). O comportamento do cache de modelos está
 em `src/embedding/provider/huggingface/mod.rs` e `src/storage.rs`.
 
 ## Veja também

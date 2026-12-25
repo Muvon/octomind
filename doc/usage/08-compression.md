@@ -1,7 +1,8 @@
 # Context Compression and Context Window Management
 
 Configure and inspect context compression, which manages the context window of long-running Octomind sessions with
-automatic folds and task boundaries. This guide also explains retained context and archive recovery.
+automatic folds and task boundaries. A fold is one compression pass. This guide also explains retained context and
+archive recovery.
 
 ## Get Started
 
@@ -27,7 +28,7 @@ As sessions grow, token costs increase and context windows fill up. The compress
 3. Drains older exchanges into an AI-generated summary while re-injecting the most recent intent
 4. Retains critical knowledge across compressions
 
-Two related safety nets sit on top of the adaptive engine:
+Two related features work alongside automatic compression:
 
 - **The context ceiling** — the lower of `max_session_tokens_threshold` (root config, default `300000`) and the session
   model's usable window; reaching its safety margin requests a forced fold (see [The Hard Ceiling](#the-hard-ceiling)).
@@ -64,6 +65,7 @@ The example uses an explicit compression model override; the shipped name is `oc
 | Field | Shipped default | Purpose |
 |-------|-----------------|---------|
 | `compression.threshold` | `120000` | Soft automatic trigger; `0` disables automatic folding |
+| `compression.idle` | `true` | Compress before a new message when the prompt cache has expired and that saves money |
 | `compression.plan` | `true` | Consider an early fold once when a plugin advances an existing plan to its next task |
 | `compression.knowledge_retention` | `25` | Maximum rolling critical-knowledge entries |
 | `compression.analysis_findings_max_tokens` | `6000` | Retained findings budget; `0` disables this channel |
@@ -75,7 +77,7 @@ The example uses an explicit compression model override; the shipped name is `oc
 
 Plan completion is a timing hint, not a command to fold: the normal cost, cooldown and safety checks still apply.
 An interactive terminal shows a notice when that early check runs; the notice does not mean a fold happened.
-Starting, revising or finishing a plan does not request compaction. Set `plan = false` to keep the
+Starting, revising or finishing a plan does not request compression. Set `plan = false` to keep the
 usual automatic policy without this hint; it does not change how the plugin manages plans.
 
 To enable attributed PACT summaries, set these tables after scalar `[compression]` fields; replace existing tables
@@ -112,7 +114,8 @@ cache_keepalive_enabled = true  # opt in; shipped default is false
 
 - Only models whose provider returns a keepalive policy are pinged; the runtime skips other models.
 - Through `octohub:` the hub decides per lane: a ping goes only to the provider that served the conversation, and a
-  lane whose provider cannot be pre-warmed answers with a zero-read, zero-cost reply, which ends the keepalive. Needs
+  lane (one route to a model provider) that cannot be pre-warmed answers with a zero-read, zero-cost reply, which ends
+  the keepalive. Needs
   octohub >= 0.16.3.
 - The ping **interval is 0.9 × the TTL of the newest cache marker** (270s for the 5m conversation cache), not a config
   value.
@@ -210,6 +213,9 @@ Compression becomes eligible when the full context (messages + system prompt + t
 the **fire line**: `compression.threshold`, pulled down automatically when the model's window is small so at least 5
 API calls of measured growth still fit below the ceiling.
 
+Idle compression does not wait for the fire line. When you send a message after the session model's prompt cache has
+expired, Octomind compresses first if that saves money. `compression.idle = false` or `threshold = 0` turns this off.
+
 **Computed depth.** How deep each compression goes is not configured. The controller picks the post-compression token
 target directly from measured session dynamics:
 
@@ -255,7 +261,7 @@ bypasses that cooldown.
 
 ### Amortization Gate
 
-Behind the fire line, a fold has to earn its place. Two regimes:
+Behind the fire line, a fold has to save more than it costs. There are two cases:
 
 - **Genuine turn boundary** (between a user message and its first API call): after eligibility and feasibility checks,
   the economic gate accepts the fold without requiring amortization.
@@ -292,7 +298,8 @@ boundary, and only to the exact range it was computed from (a content fingerprin
 range discards the summary). One fold is in flight at a time.
 
 - **Turn end**: a finished fold is applied before the session is saved — replace only, never auto-continue. A fold still
-  running stays parked and is collected at the next round; turn end never waits on it.
+  running stays parked and is collected at the next round; turn end never waits on it. When a one-shot run exits
+  first, Octomind hands the fold to a child process so a later resume can collect it.
 - **Ceiling margin**: a pending fold is awaited, and its result applied without the veto; with no fold pending the
   trigger runs inline and forced (see [The Hard Ceiling](#the-hard-ceiling)).
 - **Failure cooldown**: a fold that fails, is cancelled, or is discarded holds unforced attempts for one runway of calls
@@ -352,13 +359,13 @@ folds (including `/done` and ceiling folds) require three.
 
 ### Lossless Archive and Recall
 
-Compression is not one-way. Drained messages are written to per-session JSONL archives, and (when the PACT
+You can get compressed text back. Drained messages are written to per-session JSONL archives, and (when the PACT
 attention/governance machinery is on — governance is on by default) each drain also writes a sidecar index of
 content-addressed **block IDs** (`b:<hex>`). The live summary cites stable session handles such as `block17` instead. Repeated
 folds reuse the same handle for the same block; recall still verifies the underlying block and accepts canonical IDs
 from older summaries. The archive and its session-local name map stay on disk.
 
-The **`recall` tool** closes the loop: the model passes up to 2 cited block IDs per call and gets their original text
+With the **`recall` tool**, the model passes up to 2 cited block IDs per call and gets their original text
 with role labels (surrounding whitespace is trimmed). Recalled content arrives as a normal tool result—appended at the
 tail, never rewriting history—and is subject to the global `mcp_response_tokens_threshold`. If the session has no block
 registry yet, or an ID is unknown, the tool returns an error instead of guessing or scanning an uncited archive.
@@ -382,7 +389,7 @@ when the limit is exceeded. Separately, `analysis_findings_max_tokens` (default 
 relevance, recency, and diversity; `0` disables that findings channel.
 
 **Intermediate learning.** Octomind tells each plugin before a fold drops messages and after it is applied. With the Besydr
-plugin, every successful automatic compaction can start a lesson-extraction pass from the messages before the fold, so the turns the fold discards are still learned
+plugin, every successful automatic compression can start a lesson-extraction pass from the messages before the fold, so the turns the fold discards are still learned
 from, including in a one-shot autonomous run, which has a single user message however long it works. This is
 asynchronous and never blocks compression. See [Learning](13-learning.md).
 

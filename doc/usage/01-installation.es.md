@@ -1,6 +1,6 @@
 # Instalar Octomind: CLI de agente de programación con IA de código abierto
 
-Instala Octomind, agente de programación con IA de código abierto, inicia sesión en OctoHub, la pasarela predeterminada, y activa el autocompletado.
+Instala Octomind, agente de programación con IA de código abierto, inicia sesión en el hub de Octomind (el servicio de modelos predeterminado) y activa el autocompletado.
 
 ## Primeros pasos
 
@@ -35,7 +35,7 @@ octomind login
 
 El comando muestra un código de aprobación, abre la página de aprobación en el navegador y espera la confirmación. Si el
 navegador no puede abrirse, imprime la URL. El acceso completado guarda `OCTOHUB_API_KEY` en
-`<data-dir>/config/.env`, así que no necesitas credenciales aparte para los modelos accesibles por esa pasarela.
+`<data-dir>/config/.env`, así que no necesitas credenciales aparte para los modelos que uses a través del hub.
 
 ### 3. Arranca Octomind
 
@@ -43,8 +43,8 @@ navegador no puede abrirse, imprime la URL. El acceso completado guarda `OCTOHUB
 octomind
 ```
 
-Ejecutar `octomind` sin subcomando inicia la misma sesión interactiva que `octomind run`. La configuración predeterminada
-usa `octohub:auto` para los modelos principal y de compresión.
+Ejecutar `octomind` sin subcomando inicia la misma sesión interactiva que `octomind run`. Por defecto, tanto la
+sesión como la compresión (que acorta una conversación larga) usan `octohub:auto`.
 Cuando no existe configuración y stdin y stdout son terminales, el arranque abre la configuración de modelos antes de crearla. Elige el hub,
 usa tu propio proveedor o sáltalo para quedarte con los valores predeterminados. Ejecuta `octomind configure` para repetir la configuración más tarde; consulta la
 [referencia de la CLI](../reference/01-cli-reference.es.md#octomind-configure). Las ejecuciones no interactivas crean los valores predeterminados sin preguntar.

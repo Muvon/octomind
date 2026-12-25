@@ -15,7 +15,7 @@ octomind config --upgrade   # run the current migration explicitly
 octomind configure          # interactive provider, credentials, and model setup
 ```
 
-Beim ersten interaktiven Start von `octomind` oder `octomind run` ohne Konfiguration bietet die Einrichtung vor dem Schreiben der Vorlage den Hub,
+Beim ersten interaktiven Start von `octomind` oder `octomind run` ohne Konfiguration bietet die Einrichtung vor dem Schreiben der Vorlage den Octomind-Hub,
 deinen eigenen Anbieter oder Überspringen an. `octomind configure` ändert nur die Namen des Haupt- und Komprimierungsmodells und bewahrt Kommentare
 und andere Einstellungen; Zugangsdaten liegen getrennt im Nutzer-`.env`.
 
@@ -61,7 +61,7 @@ Die ausgelieferten Wurzeleinstellungen beginnen mit Folgendem. Ändere diese Sch
 `version` überlässt du dem Migrationssystem.
 
 ```toml
-version = 25
+version = 41
 log_level = "info"
 default = "assistant"
 sandbox = false
@@ -76,6 +76,7 @@ enable_markdown_rendering = true
 markdown_theme = "default"
 max_session_spending_threshold = 0.0
 max_request_spending_threshold = 0.0
+max_identical_rounds = 10
 auto_capabilities = true
 ```
 
@@ -93,14 +94,14 @@ Jedes Wurzelfeld und jede Prüfregel steht in der [Konfigurationsreferenz](../re
 
 ## Modellprofile und Zwecke
 
-Octomind stellt Anfragen für genau zwei eigene Zwecke:
+Octomind selbst ruft ein Modell für zwei Dinge auf:
 
 | Zweck | Konfiguration | Wofür |
 |---------|---------------|----------|
 | `main` | `[model]` | Das aktive Sitzungsgespräch und sein Cache-Keepalive |
 | `compression` | `[compression.model]` | Entscheidungen und Zusammenfassungen der Gesprächskomprimierung |
 
-Das Hauptprofil ist vollständig und die Vererbungsbasis:
+`[model]` setzt jedes Feld, und die anderen Profile gehen davon aus:
 
 ```toml
 [model]
@@ -128,7 +129,7 @@ Zum Beispiel nach Konfiguration der Zugangsdaten:
 octomind run -m 'openai:gpt-5.6-sol'
 ```
 
-Das ändert den Modellnamen der Sitzung. Die Komprimierung behält ihr eigenes Profil; konfiguriere auch sie, wenn du OctoHub verlässt. Siehe
+Das ändert den Modellnamen der Sitzung. Die Komprimierung behält ihr eigenes Profil; konfiguriere auch sie, wenn du den Octomind-Hub verlässt. Siehe
 [KI-Anbieter](04-providers.de.md#eigene-schlüssel-mitbringen).
 
 ## Rollen und Tags
@@ -139,7 +140,7 @@ Basis-Agent eines Namensraums (`developer`) oder `<namespace>:<variant>` für ei
 
 ## MCP-Server
 
-Die Standard-Registry deklariert vier eingebaute MCP-Server:
+Die Standard-Registry deklariert drei eingebaute MCP-Server:
 
 | Server | Tool-Gruppe |
 |--------|------------|
@@ -222,14 +223,14 @@ Sende nach dem Speichern der Dateien SIGHUP an den Octomind-Prozess:
 kill -HUP <pid>
 ```
 
-Interaktives und Daemon-`octomind run`, `octomind acp` und `octomind server` lesen das ursprüngliche Konfigurationsverzeichnis in der üblichen
-Reihenfolge, mit den ursprünglichen `-c`-Überschreibungen. Das Neuladen legt keine Dateien an, migriert nicht und liest `.env` nicht neu. Lehnt der
+Bei SIGHUP lesen interaktives und Daemon-`octomind run`, `octomind acp` und `octomind server` das ursprüngliche
+Konfigurationsverzeichnis in der üblichen Reihenfolge neu, mit den ursprünglichen `-c`-Überschreibungen. Das Neuladen legt keine Dateien an, migriert nicht und liest `.env` nicht neu. Lehnt der
 Prozess ein Neuladen ab, meldet er den Grund auf stderr oder in den Dienst-Logs und behält die letzte akzeptierte Konfiguration. Korrigiere die
 Dateien und sende erneut.
 Geänderte Standard- und konfigurierte Rollenmodelle, neue oder geänderte Modellüberschreibungen in `[taps]` und neue oder geänderte ausdrückliche
 Komprimierungsmodelle (`[compression.model]` `name`) müssen dieselbe lokale Zugangsprüfung wie eine neue Sitzung bestehen. Das Entfernen einer
-Tap- oder ausdrücklichen Komprimierungsüberschreibung verlangt einen Neustart, weil dadurch ein Fallback zum Tragen kommen kann, der von einem festgelegten
-Manifest abhängt.
+Tap- oder ausdrücklichen Komprimierungsüberschreibung verlangt einen Neustart, weil das Modell, auf das dann zurückgefallen wird, von der beim Start
+geladenen Agentendefinition abhängen kann.
 Unveränderte Auswahlen werden bei der Übernahme nicht erneut geprüft, und kein Anbieter wird kontaktiert. Bei aufgeteilten Dateien schreibe alle
 fertig, bevor du signalisierst.
 
@@ -336,5 +337,5 @@ octomind config --show
 - [Umgebungsvariablen](../reference/04-environment-variables.de.md) — Laufzeit- und Zugangsvariablen
 - [KI-Anbieter](04-providers.de.md) — Modell-Gateways und Anbieter-Einrichtung
 - [Komprimierung](08-compression.de.md) — Verhalten und Konfiguration der Komprimierung
-- [Plugins und der Supervisor](14-supervisor.de.md) — die Liste `plugins` und was Besydr für octomind tut
+- [Besydr-Plugin](14-supervisor.de.md) — die Liste `plugins` und was Besydr für octomind tut
 - [Workflows](09-workflows.de.md) — externe Workflow-Konfiguration

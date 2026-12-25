@@ -17,7 +17,7 @@ use crate::engine::tests::{event_channel, told, transcript};
 
 /// Feed a recorded conversation to a reader. Returns what was told, what the reader
 /// asked the driver to do, and the failure that ended the program, if one did.
-fn replay(name: &str) -> (Vec<String>, Vec<Read>, Option<Failure>) {
+fn replay(name: &str) -> (Vec<String>, Vec<DriverAction>, Option<Failure>) {
 	let (events, mut receiver) = event_channel();
 	let mut reader = Reader::new("Claude Code", events, None);
 	let mut asked = Vec::new();
@@ -29,7 +29,7 @@ fn replay(name: &str) -> (Vec<String>, Vec<Read>, Option<Failure>) {
 			continue;
 		}
 		match reader.read(&message) {
-			Ok(Read::Done) => {}
+			Ok(DriverAction::Nothing) => {}
 			Ok(read) => asked.push(read),
 			Err(failure) => return (told(&mut receiver), asked, Some(failure)),
 		}
@@ -167,7 +167,7 @@ fn a_lost_conversation_is_told_apart() {
 fn a_question_becomes_a_form_and_its_answer_goes_back_by_question() {
 	let (_, mut asked, _) = replay("claude-ask");
 	assert_eq!(asked.len(), 1);
-	let Read::Question { input, step_id, .. } = asked.remove(0) else {
+	let DriverAction::Question { input, step_id, .. } = asked.remove(0) else {
 		panic!("expected a question");
 	};
 	assert_eq!(step_id.as_deref(), Some("toolu_mock61"));
@@ -241,21 +241,23 @@ fn a_prompt_answered_in_the_programs_own_turn_still_ends() {
 }
 
 #[test]
+#[serial_test::serial]
 fn the_start_gives_full_access_our_tools_and_our_instructions() {
+	let _data = crate::directories::test_support::SharedDataDir::new();
 	let launch = Launch {
 		cwd: "/work".into(),
 		instructions: "be kind".to_string(),
-		tools: crate::engine::tools::Endpoint {
+		tools: crate::engine::tools::PipeCommand {
 			command: "/bin/octomind".to_string(),
 			args: vec!["engine-tools".to_string()],
 			env: vec![("TOKEN".to_string(), "t".to_string())],
 		},
-		conversation: Some("c1".to_string()),
+		conversation_id: Some("c1".to_string()),
 		model: Some("opus".to_string()),
 		effort: None,
 	};
 	let mut command = Command::new("claude");
-	let tools = prepare(&mut command, &launch).unwrap();
+	let files = prepare(&mut command, &launch).unwrap();
 	let args: Vec<&str> = command.as_std().get_args().map(|arg| arg.to_str().unwrap()).collect();
 	let after = |flag: &str| {
 		let at = args
@@ -265,13 +267,16 @@ fn the_start_gives_full_access_our_tools_and_our_instructions() {
 		args[at + 1]
 	};
 	assert_eq!(after("--permission-mode"), "bypassPermissions");
-	assert_eq!(after("--append-system-prompt"), "be kind");
 	assert_eq!(after("--resume"), "c1");
 	assert_eq!(after("--model"), "opus");
 	assert!(!args.contains(&"--effort"));
 	assert!(!args.contains(&"--session-id"));
-	// The token is in a file, not among the arguments.
-	assert_eq!(after("--mcp-config"), tools.to_str().unwrap());
-	let servers: Value = serde_json::from_str(&std::fs::read_to_string(&tools).unwrap()).unwrap();
+	// Instructions and token are in files, not among the arguments.
+	assert_eq!(files.len(), 2);
+	assert_eq!(
+		std::fs::read_to_string(after("--append-system-prompt-file")).unwrap(),
+		"be kind"
+	);
+	let servers: Value = serde_json::from_str(&std::fs::read_to_string(after("--mcp-config")).unwrap()).unwrap();
 	assert_eq!(servers["mcpServers"]["octo"]["env"]["TOKEN"], "t");
 }

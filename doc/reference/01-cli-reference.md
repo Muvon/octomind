@@ -47,8 +47,8 @@ octomind run -c max_identical_rounds=0 -c log_level=debug
 
 The global config file lives at `~/.local/share/octomind/config/config.toml` on macOS and Linux
 (`%LOCALAPPDATA%\octomind\config\config.toml` on Windows). Override the load path with `OCTOMIND_CONFIG_PATH`, or
-relocate the data tree with `OCTOMIND_DATA_DIR`. See [Environment Variables](04-environment-variables.md) for load/save
-path differences.
+relocate the data tree with `OCTOMIND_DATA_DIR`. See [Environment Variables](04-environment-variables.md) for how loading
+and saving use these paths.
 
 ### Configuration reload (Unix)
 
@@ -76,8 +76,8 @@ other value.
 ## `octomind configure`
 
 One screen lists the Octomind hub (recommended) first, then every supported provider, then "Skip for now". Type to
-filter, Enter to choose, Esc works like Skip. Hub setup reuses `octomind login` and sets all three
-models to `octohub:auto`. Providers whose key is already present are listed first. For a direct provider, setup prompts
+filter, Enter to choose, Esc works like Skip. Hub setup reuses `octomind login` and sets both the
+main and the compression model to `octohub:auto`. Providers whose key is already present are listed first. For a direct provider, setup prompts
 with hidden input for its key and any other required variable that is missing (empty input asks again), then offers a
 filterable model list with an "other" row for typing a model ID. OpenRouter's and Ollama Cloud's lists are fetched from
 their public model catalogs; if that fails, you type the ID. After the main model, setup asks `Use <model> for compression too? It shortens long conversations; a cheaper model often fits. [Y/n]`; Enter keeps it for both, `n` opens a picker for the compression model.
@@ -100,7 +100,7 @@ for automation, use `octomind config --model provider:model` and edit `config.to
 
 ## `octomind login`
 
-Sign in through the browser-confirmed device flow and store the minted OctoHub key in Octomind's environment file.
+Sign in to the Octomind hub: you confirm a code in the browser, and Octomind stores your hub key in its `.env` file.
 
 | Flag | Description |
 |------|-------------|
@@ -125,9 +125,10 @@ Add `--force` to sign in again or `--no-browser` to print the authorization URL 
 
 ## `octomind config [OPTIONS]`
 
-Create, validate, display, or upgrade configuration. With no flags, see the example note below.
+Create, validate, display, or upgrade configuration. With no flags it creates a default config if none
+exists; otherwise the command itself changes nothing.
 
-Loading happens before command dispatch and may create or migrate config even with `--show` or `--validate`.
+Octomind loads the config before it runs the subcommand, so even `--show` or `--validate` can create or migrate it.
 
 **Mutating flags** (apply changes, then save to the loaded config path):
 
@@ -152,8 +153,7 @@ Loading happens before command dispatch and may create or migrate config even wi
 
 **Note on `--api-key`:** the parser accepts an `--api-key provider:key` argument, but the mutation path rejects it at
 runtime — API keys can never be stored in the config file for security reasons. Set the provider's environment variable
-instead, using the credential example in [Environment Variables](04-environment-variables.md). See [Environment
-Variables](04-environment-variables.md) for credential variables.
+instead; [Environment Variables](04-environment-variables.md) lists the credential variables and has an example.
 
 `--list-themes`, `--show`, `--validate` and `--upgrade` run alone: combining one with another of them or with a
 mutating flag (including `--api-key`) is rejected as a usage error. Value options take one value. `--markdown-enable` requires
@@ -163,7 +163,7 @@ mutating flag (including `--api-key`) is rejected as a usage error. Value option
 octomind config --model octohub:auto --log-level debug
 octomind config --markdown-enable true --markdown-theme dark
 octomind config --system default
-octomind config --mcp-providers core,runtime,orchestration,agent
+octomind config --mcp-providers core,runtime,orchestration
 octomind config --upgrade
 ```
 
@@ -388,8 +388,7 @@ Show all placeholder variables and their current values.
 | `--preview` | `-p` | Show a short preview (up to 3 lines) of each placeholder value |
 | `--expand` | `-e` | Show full expanded values for placeholders |
 
-With no flag, `vars` runs in **list** mode (names + descriptions). If both flags are given, `--expand` takes precedence
-over `--preview`.
+With no flag, `vars` runs in **list** mode (names + descriptions). You cannot combine `--preview` and `--expand`.
 
 ```bash
 octomind vars
@@ -487,18 +486,22 @@ octomind completion zsh > ~/.zfunc/_octomind
 
 Add `~/.zfunc` to Zsh’s `fpath` before `compinit` in your shell configuration.
 
-Dynamic agent-tag completion for `octomind run <TAB>` and tap-workflow completion for `octomind workflow <TAB>` are
-injected only into the **bash**, **zsh**, and **fish** scripts through the hidden `complete` helper. PowerShell and
-Elvish remain static.
+Only the **bash**, **zsh**, and **fish** scripts complete agent tags for `octomind run <TAB>`, tap workflows for
+`octomind workflow <TAB>`, and installed taps for `octomind untap <TAB>`. They get the names from the hidden
+`complete` command. PowerShell and Elvish scripts do not complete these names.
 
 ## Hidden internal commands
 
-These commands are omitted from normal help but remain callable. `complete` reads cached tap data; an unknown subcommand
-prints nothing.
+Normal help does not list these, but you can still call them. Octomind and your shell run them for you. `complete` reads
+cached tap data; an unknown subcommand prints nothing.
 
 | Command / argument | Required / default | Meaning |
 |---|---|---|
-| `complete SUBCOMMAND` | Required | `run` lists agent tags and configured roles; `workflow` lists public workflows. |
+| `complete SUBCOMMAND` | Required | `run` lists agent tags and configured roles; `workflow` lists public workflows; `untap` lists installed taps. |
+| `compact --fold PATH --session-file PATH` | Both required | A one-shot `run` starts it on exit to finish a pending compression in the background. |
+| `engine-tools` | No arguments; only in builds with `server` | An outside engine starts it to reach the tools of its session. |
+| `acp --copy` | Off | Set by a session that starts a copy of itself; the copy cannot start further copies. |
+| `acp --bound-tap` | Off; needs `TAG` and `--name` | Set by a tap run to load the exact manifest pinned to that run. |
 
 ```bash
 octomind complete run
@@ -524,7 +527,7 @@ octomind run developer --sandbox
 | `1` | The command failed; the error is printed to stderr. A non-daemon `run` also exits `1` when a provider call fails. |
 | `2` | Invalid command-line arguments (reported by the argument parser before anything runs). |
 | `75` | A non-interactive `run` stopped at a spending threshold (`max_request_spending_threshold` or `max_session_spending_threshold`). stderr ends with `Stopped: request spending threshold reached` or `Stopped: session spending threshold reached`. The session is saved, so the run can be resumed (`EX_TEMPFAIL`). |
-| `130` | A `run` session was force-stopped: a second Ctrl+C, or SIGTERM on Unix. The first Ctrl+C only cancels the current operation. |
+| `130` | A `run` session was force-stopped: a second Ctrl+C, or SIGTERM on Unix. The first Ctrl+C only cancels the current operation. A `server` also exits `130` if a second stop request cuts its shutdown short. |
 
 In an interactive TTY, a session spending threshold asks `Do you want to continue? (y/N)` instead of stopping the
 process with `75`.

@@ -27,13 +27,15 @@ bash --version
 command -v mkdir cat chmod test printf
 ```
 
-Confira seu login do Octomind. Se expirou, conclua o login pelo navegador que este comando inicia:
+Entre no hub do Octomind, o serviço de modelos que a configuração padrão usa. Se você não estiver conectado, este comando
+inicia um login pelo navegador; caso contrário, informa que você já está conectado:
 
 ```bash
 octomind login
 ```
 
-Você vai usar o papel `assistant` distribuído e o modelo configurado nele. Confira a configuração antes de criar arquivos:
+Você vai usar o agente padrão `assistant` do tap embutido e o seu modelo configurado. Confira a configuração antes de criar
+arquivos:
 
 ```bash
 octomind config --validate
@@ -194,8 +196,8 @@ sucesso sem chamada de ferramenta não verifica descoberta nem execução.
 
 **A ferramenta não aparece em `/mcp list`.** Confira o diretório de trabalho da sessão, o bit de execução e o nome do arquivo.
 O cabeçalho precisa de um `@description` não vazio. Mantenha todas as tags de cabeçalho juntas, acima da primeira linha em branco depois que o cabeçalho
-começa ou de uma instrução executável. Só as primeiras 80 linhas são lidas. O papel `assistant` distribuído tem servidores
-MCP configurados; um papel personalizado sem servidores ativos pode cair no retorno antecipado da lista de ferramentas antes da descoberta local.
+começa ou de uma instrução executável. Só as primeiras 80 linhas são lidas. O agente padrão `assistant` tem servidores MCP; um
+papel personalizado sem servidores MCP não recebe ferramentas locais.
 
 **O script vê um argumento vazio.** Use `OCTOMIND_PARAM_SUITE`, não `SUITE`. Parâmetros opcionais podem faltar, então
 forneça os padrões deles no invólucro. Mantenha a verificação de argumento obrigatório, mesmo que o cabeçalho marque `suite` como obrigatório.

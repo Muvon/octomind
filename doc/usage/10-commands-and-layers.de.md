@@ -24,11 +24,10 @@ Konfigurationsorte und Laderegeln stehen in der [Konfigurationsreferenz](../refe
 ## Erweiterungsarten
 
 - **Befehle** — über ACP laufende Schritte, interaktiv mit `/run <name>` ausgelöst (`[[commands]]`).
-- **Agenten** — installierte oder sitzungsprivate Tap-Rollen, an die über `orchestration:tap` delegiert wird.
+- **Agenten** — installierte oder sitzungsprivate Tap-Rollen, an die das Modell über `orchestration:tap` Arbeit abgibt.
 - **Prompts** — wiederverwendbare Vorlagen, mit `/prompt <name>` eingereiht (`[[prompts]]`).
 
-All das definiert der Nutzer (oder ein Tap liefert es). Die Standardkonfiguration bringt einen Befehl (`reduce`) und einen Agenten
-(`context_gatherer`) mit.
+All das definierst du selbst oder bekommst es von einem Tap. Die Standardkonfiguration bringt einen Befehl (`reduce`) mit.
 
 ## Eigene Befehle
 
@@ -54,7 +53,7 @@ output_mode = "append"
 output_role = "assistant"
 ```
 
-`input_mode`, `output_mode` und `output_role` sind **alle Pflicht** — sie haben keine serde-Standards, das Weglassen ist also ein TOML-Parsefehler.
+`input_mode`, `output_mode` und `output_role` sind **alle Pflicht** — sie haben keine Standardwerte, das Weglassen ist also ein TOML-Parsefehler.
 Nur `workdir` hat einen Standard (`"."`).
 
 ### Eingabemodi
@@ -63,8 +62,8 @@ Wie der Befehl die Gesprächseingabe bekommt:
 
 | Modus | Beschreibung |
 |------|-------------|
-| `"last"` | Ausdrückliche Eingabe plus die letzte Assistant-Antwort; bei leerer Eingabe die letzte Antwort oder die letzte echte Nutzeraufgabe |
-| `"all"` | Chronologisches Transkript ohne Systemnachrichten, gefolgt von der aktuellen Aufgabe |
+| `"last"` | Die letzte Assistant-Antwort plus deine Eingabe; ohne Eingabe nimmt `/run` deine letzte Nachricht als Eingabe |
+| `"all"` | Jede Nachricht außer Systemnachrichten, älteste zuerst, gefolgt von der aktuellen Aufgabe |
 | `"summary"` | Aneinandergehängter Assistant-Text, auf 2000 Zeichen gekürzt, plus aktuelle Eingabe und die Aufforderung zur Zusammenfassung |
 
 ### Ausgabemodi
@@ -117,10 +116,10 @@ allowed_tools = []
 /run analysis Check the assumptions in this design
 ```
 
-`/run` löst Befehle über `Config::get_role_config` auf; die aktuelle Zusammenführung liefert den Rollen die globalen `[[commands]]`. Der Elternteil
-nutzt die aufgelöste Befehlsmenge der aktuellen Rolle; das Programm in `command` wählt die Kindrolle. Weitere Wörter nach dem Befehlsnamen werden
-seine Eingabe. Ohne sie liefert `/run` die letzte echte Nutzeraufgabe. Die Ausgabenprüfungen von Sitzung und Anfrage können die Ausführung vor dem
-Start des Kindes ablehnen.
+Jede Rolle sieht dieselbe Liste `[[commands]]`; der Wert `command` wählt die Rolle, die die Arbeit macht.
+Wörter nach dem Befehlsnamen werden seine Eingabe. Ohne sie sendet `/run` die letzte Nachricht, die du getippt hast.
+Am Ausgabenlimit der Anfrage startet der Befehl nicht. Am Sitzungslimit fragt eine Terminal-Sitzung zuerst y/N; eine nicht
+interaktive startet ihn nicht.
 
 ## Agenten
 
@@ -128,9 +127,9 @@ Wie du einen Spezialisten anlegst, ausführst und speicherst, steht unter [Arbei
 
 ## Prompt-Vorlagen
 
-Wiederverwendbare Prompts, mit `/prompt <name>` in die Sitzung geschickt. Der Text kommt in die Sitzungs-Inbox und wird von der Hauptschleife als
-normale **Nutzernachricht** im nächsten Zug aufgenommen — die KI antwortet darauf wie auf einen frischen Nutzerzug, er wird nicht still angehängt.
-Die Vorlage wird wörtlich gesendet: eine Variablenersetzung (`{role}`, `{model}` usw.) ist derzeit nicht implementiert.
+Wiederverwendbare Prompts, die du mit `/prompt <name>` schickst. Der Text wird eingereiht und kommt im nächsten Zug als normale
+**Nutzernachricht** an, das Modell antwortet also darauf. Er wird genau so gesendet, wie er geschrieben ist: Variablen wie
+`{role}` oder `{model}` werden nicht ersetzt.
 
 Das Feld `description` ist optional; die Beispiele setzen es, du kannst es weglassen.
 

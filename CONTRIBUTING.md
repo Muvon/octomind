@@ -290,6 +290,7 @@ The pre-commit hooks run automatically on `git commit`:
 | Format | `cargo fmt --all` |
 | Lint | `cargo clippy --all-targets --all-features -- -D warnings` |
 | Compile | `cargo check --all-targets --all-features` |
+| Docs translations | `python .github/scripts/check_doc_translations.py` |
 | Trailing whitespace | `trailing-whitespace` |
 | File endings | `end-of-file-fixer` |
 | Merge conflicts | `check-merge-conflict` |

@@ -8,7 +8,7 @@
 
 ## 用意するもの
 
-- プランナーのタグつき一覧で動く[動的ワークフローのファンアウト](../usage/09-workflows.ja.md)。
+- [動的ワークフローのファンアウト](../usage/09-workflows.ja.md)：プランナーのタグつき一覧の項目ごとに分岐を1つ作ります。
 - 渡された根拠と推論を分ける[ローカルロール](../usage/06-roles.ja.md)。
 - 再利用できる調査パケットを使う[stdin駆動の実行](../reference/01-cli-reference.ja.md)。
 - 計画、結果、まとめを含む[JSONLの結果](../usage/11-structured-output.ja.md)。
@@ -173,7 +173,7 @@ octomind workflow research.toml --dry-run
 
 ### 5. 調査パケットをstdinで実行する
 
-オーケストレーターはstdinの前後の空白を除き、空のパケットは拒否します。進捗はstderrに、JSONLはファイルに出ます。予算は完了した作業の後に確認します。実行中の調査の分岐を正確な金額で止めることはできません。
+Octomindはstdinの前後の空白を除き、空のパケットは拒否します。進捗はstderrに、JSONLはファイルに出ます。予算は完了した作業の後に確認します。実行中の調査の分岐を正確な金額で止めることはできません。
 
 ```bash
 octomind workflow research.toml --format jsonl < research-input.txt > research.jsonl

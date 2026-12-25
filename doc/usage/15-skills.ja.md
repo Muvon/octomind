@@ -45,22 +45,23 @@ octomind run developer
 2. **プロジェクトの汎用ディレクトリ** — `<workdir>/.agents/skills/<name>/SKILL.md`
 3. **グローバルの汎用ディレクトリ** — `~/.agents/skills/<name>/SKILL.md`
 4. **エージェントプラグイン** — 検出したプラグインルート下のスキル(`plugins/<plugin>/skills/<name>/SKILL.md`)
-5. **生成された進化スキル** — このマシンの対象の試行・有効な成果物。常に最も低い権限
+5. **プラグインが登録するスキル** — たとえば、Besydrプラグインが過去のセッションから生成するスキル。常に最も低い優先度
 
-Octomindの初回起動時、`~/.config/agents/skills/`のスキルを`~/.agents/skills/`に移します。そこに同じ名前がすでにあるスキルは古いフォルダーに残し、衝突をログに記録します。
+Octomindは起動時に、`~/.config/agents/skills/`に残っているスキルを`~/.agents/skills/`に移します。そこに同じ名前がすでにあるスキルは古いフォルダーに残し、衝突をログに記録します。
 
-エージェントの専門性は新しいエージェントではなくスキルで、バリアントは例外です([スキルかバリアントか](../integration/04-tap-system.ja.md#スキルかバリアントか)を参照)。
+エージェントに専門性を持たせるには、新しいエージェントではなくスキルを追加します。バリアントは例外です([スキルかバリアントか](../integration/04-tap-system.ja.md#スキルかバリアントか)を参照)。
 namespaceはtapの`agents/<namespace>/`ディレクトリです。基本エージェントのタグは`<namespace>`、バリアントは`<namespace>:<variant>`です。[Tapシステム](../integration/04-tap-system.ja.md#tapの構成)を参照してください。手動の一覧はインストール済みの全エージェントnamespaceのtapスキルを示します。現在のnamespaceのスキルは修飾なしの名前、別のnamespaceは`namespace/name`で指定します。namespaceをまたぐ読み込みは指示だけを注入します。スキルの機能は有効にせず、同梱リソースも公開せず、検証器も実行しません。タスクにそのツールが必要なら、持ち主を実行するか委任してください。namespaceの切り替えで、またいで読み込んだものは消えます。古い最上位の`<tap>/skills/`ディレクトリは検索しません。そのスキルは持ち主のnamespaceの下に移し、`domains:`を削除してください。
 
-どちらの汎用ディレクトリのスキルパックもtapなしで動きます。プラグインのスキルは一覧と手動・環境変数の読み込みに対応しますが、自動有効化の対象は現在、tap、汎用ディレクトリ、生成されたバインドだけを調べます。[MCP経由のスキル](07-mcp-tools.ja.md#skill--tapのスキル管理)は`skill`ツールが別に検出し、読み込みには対話の承認が必要です。tapのnamespace所有は、ローカル、プラグイン、MCPのスキルには適用されません。
+どちらの汎用ディレクトリのスキルパックもtapなしで動きます。プラグインのスキルは一覧と手動・環境変数の読み込みに対応しますが、自動有効化の対象は現在、tap、汎用ディレクトリ、プラグインが登録するスキルだけを調べます。[MCP経由のスキル](07-mcp-tools.ja.md#skill--tapのスキル管理)は`skill`ツールが別に検出し、読み込みには対話の承認が必要です。tapのnamespace所有は、ローカル、プラグイン、MCPのスキルには適用されません。
 
 ## 設定
 
-同梱のテンプレートは、この必須の`[skills]`セクションを持ちます。解決後の設定では5項目すべてが必須です。部分的な抜粋で設定全体を置き換えず、既存のセクションを編集してください：
+同梱のテンプレートには、この`[skills]`セクションがあります。`activation_advice`以外の項目はすべて必須です。部分的な抜粋で設定を置き換えず、既存のセクションを編集してください：
 
 ```toml
 [skills]
 auto_activation = true       # enable/disable auto-activation via declarative rules
+activation_advice = true     # suggest relevant skills when none activated and the model can use the skill tool
 auto_validation = false      # enable/disable auto-validation via validate scripts (default: false)
 activation_timeout = 3       # reserved (rules are in-process, no timeout needed)
 validation_timeout = 60      # seconds per script; 0 uses a one-hour timeout
@@ -183,7 +184,7 @@ rules:
 
 ### 有効化の条件
 
-自動有効化はすべてのメッセージで実行するわけではありません。誤検知によるMCPサーバーの高コストな読み込みを避けるために、条件が設けられています：
+自動有効化は一部のメッセージを飛ばします。たまたま含まれた語で、不要なMCPサーバーが起動しないようにするためです：
 
 - **意図の条件** — ユーザーメッセージは(XMLを除いた後)**空白以外が8文字以上**必要です。`try`、`ok`、`do it`、`fix bug`のような短い返事は、スキルや機能の自動有効化を起こしません。
 - **XMLブロックの除去** — `content`/`match`/`semantic`の評価前に、`<tag>...</tag>`ブロック(注入した`<skill>`の内容、`<validation>`のフィードバック、貼り付けたログ、systemタグ)を除くため、注入されたコンテキストで誤検知しません。

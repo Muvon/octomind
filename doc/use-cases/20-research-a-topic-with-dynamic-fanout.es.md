@@ -10,7 +10,7 @@ que un planificador identifique las investigaciones, ejecute una rama por elemen
 
 ## Qué vas a preparar
 
-- [Ramificación dinámica en un flujo](../usage/09-workflows.es.md) movido por una lista etiquetada del planificador.
+- [Ramificación dinámica en un flujo](../usage/09-workflows.es.md): una rama por cada elemento de una lista etiquetada del planificador.
 - [Roles locales](../usage/06-roles.es.md) que separen la evidencia aportada de la inferencia.
 - [Ejecución por stdin](../reference/01-cli-reference.es.md) con un paquete de investigación reutilizable.
 - [Resultados JSONL](../usage/11-structured-output.es.md) con el plan, los hallazgos y la síntesis.
@@ -181,7 +181,7 @@ octomind workflow research.toml --dry-run
 
 ### 5. Pasar el paquete de investigación por stdin
 
-El orquestador recorta stdin y rechaza un paquete vacío. El progreso aparece en stderr mientras el JSONL va al archivo.
+Octomind recorta stdin y rechaza un paquete vacío. El progreso aparece en stderr mientras el JSONL va al archivo.
 El presupuesto se comprueba tras el trabajo completado; no puede detener ramas de investigación ya en marcha en una cifra exacta.
 
 ```bash

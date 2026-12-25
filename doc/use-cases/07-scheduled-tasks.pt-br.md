@@ -16,8 +16,9 @@ octomind run --name project-monitor
 /schedule
 ```
 
-Papéis interativos da CLI sempre recebem as ferramentas `schedule` e `monitor` do servidor `orchestration`. Sessões não interativas, ACP
-e WebSocket usam as concessões normais do papel; o papel `assistant` do template inclui `orchestration:*`.
+Em uma sessão interativa da CLI, o seu papel recebe as ferramentas `schedule` e `monitor` do servidor `orchestration`, a
+menos que o papel tenha sido criado com `tap create` ou que o seu `mcp.allowed_tools` global as exclua. Sessões não
+interativas, ACP e WebSocket só dão o que o papel concede; o agente de tap padrão `assistant` inclui orchestration.
 `/schedule` vai direto para o agendador, sem exigir que a IA chame uma ferramenta.
 
 Na ferramenta de IA, `command="add"` exige `message`. Omitir `when` e `every` resulta, por padrão, num disparo único na próxima
@@ -26,13 +27,13 @@ ociosidade. Um `every` temporal, como `"10m"`, também exige `when` para definir
 ## Agendar trabalho de acompanhamento
 
 As transcrições a seguir ilustram prompts e argumentos de ferramentas de IA, não comandos de shell literais. Uma mensagem agendada
-entra no inbox da sessão e é processada quando o loop de resposta puder tratá-la; não interrompe uma resposta do modelo em
+entra no inbox da sessão (a fila de mensagens pendentes) e é processada quando o loop de resposta puder tratá-la; não interrompe uma resposta do modelo em
 andamento. Ela mantém metadados de origem do agendamento e não substitui a tarefa humana ativa.
 
 ### Básico: disparar na próxima ociosidade (padrão)
 
-O agendamento mais simples não tem horário nenhum — dispara assim que a sessão fica ociosa (sem taps em execução, jobs de shell
-destacados nem jobs de agentes em segundo plano):
+O agendamento mais simples não tem horário nenhum — dispara assim que a sessão fica ociosa (sem taps em execução nem jobs
+de shell destacados):
 
 ```text
 > When you're done with the current work, summarize everything we did today
@@ -196,7 +197,7 @@ octomind run --resume project-monitor
 ```
 
 **Por que uma execução por pipe não termina?** Sem `--daemon`, uma execução não interativa espera enquanto restarem agendamentos, monitores, execuções de tap,
-agentes em segundo plano ou jobs de shell destacados. Um agendamento recorrente pode, portanto, mantê-la viva indefinidamente.
+ou jobs de shell destacados. Um agendamento recorrente pode, portanto, mantê-la viva indefinidamente.
 Sessões interativas e execuções em daemon continuam vivas independentemente da fila de agendamentos. Remova repetições indesejadas usando o
 ID de `/schedule` ou `schedule(command="list")`.
 
@@ -206,12 +207,12 @@ ID de `/schedule` ou `schedule(command="list")`.
 **Por que uma repetição por ociosidade continua gerando prompts?** Ela pode disparar de novo depois que a própria resposta termina; é um loop autônomo,
 não um timer. Remova-a ou use `edit ... every="none"` para deixar só o próximo disparo por ociosidade.
 
-**Posso transformar uma entrada temporal numa entrada de ociosidade?** O handler atual de `edit` aceita horários e intervalos numéricos,
-mas não muda o modo de gatilho nem aceita `when="idle"`/`every="idle"`. Remova e adicione a entrada de novo:
+**Posso transformar uma entrada temporal numa entrada de ociosidade?** Sim, `edit` aceita `when="idle"`. Se a entrada se
+repete por um intervalo de tempo, passe também `every="idle"` ou `every="none"`:
 
 ```text
-/schedule remove abc12345
-/schedule add when="idle" message="Summarize the completed work"
+/schedule edit abc12345 when="idle"
+/schedule edit def67890 when="idle" every="idle"
 ```
 
 **Qual fuso horário é usado?** O fuso local do processo em execução. Um horário do dia no passado vai para amanhã; uma
@@ -224,7 +225,7 @@ conexão/processo da sessão vivos; o agendamento não é um serviço cron exter
 
 | Formato | Exemplo | Descrição |
 |--------|---------|-------------|
-| Ociosidade | `idle` | Dispara na próxima vez que a sessão estiver ociosa (sem taps, jobs de shell ou agentes em execução) |
+| Ociosidade | `idle` | Dispara na próxima vez que a sessão estiver ociosa (sem taps ou jobs de shell em execução) |
 | Imediato | `now` | Dispara no próximo tick do agendador |
 | Relativo | `in 5m` | Minutos a partir de agora |
 | Relativo | `in 2h` | Horas a partir de agora |

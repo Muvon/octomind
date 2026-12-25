@@ -28,7 +28,7 @@ Drei eingebaute Server werden als `[[mcp.servers]]`-Einträge in `config-templat
 
 | Server | Ort | Tools |
 |--------|----------|-------|
-| `core` | `src/mcp/core/` | `recall`, wenn attention oder attention governance aktiviert ist |
+| `core` | `src/mcp/core/` | `recall`, wenn attention oder attention governance aktiviert ist; `context` in einer delegierten Sitzung |
 | `orchestration` | `src/mcp/orchestration/` | `tap`, `schedule`, `monitor` |
 | `runtime` | `src/mcp/runtime/` | `mcp`, `skill`, `capability` |
 
@@ -95,12 +95,12 @@ Füge eine Moduldeklaration und **drei** Match-Arme hinzu: Auflistung und Ausfü
 pub mod text_metrics;
 ```
 
-**(b)** Füge in `server_functions_for` einen Auflistungsarm hinzu, damit das Tool im System-Prompt erscheint. Für einen
+**(b)** Füge in `server_functions_for` einen Auflistungsarm hinzu, damit dem Modell das Tool angeboten wird. Für einen
 zustandslosen Server nutze den Cache-Helfer `get_filtered_server_functions`:
 
 ```rust
 "text_metrics" => {
-    get_filtered_server_functions("text_metrics", server.tools(), text_metrics::get_all_functions)
+    get_filtered_server_functions("text_metrics", &allowed, text_metrics::get_all_functions)
 }
 ```
 
@@ -208,9 +208,8 @@ auto_bind = ["developer"]
 ```
 
 `tools = []` bedeutet, dass **alle** Tools dieses Servers offengelegt werden. Ein nicht leeres Array filtert nach exaktem Namen
-oder Präfixmuster mit nachgestelltem `*` (`is_tool_allowed_by_patterns`), z. B. `tools = ["text_*"]`. Bei externen Servern
-kann das Laufzeit-Overlay (das Tool `capability` mit `action = "enable"`) zusätzlich Tools freischalten, die der statische
-Filter sonst verbergen würde.
+oder Präfixmuster mit nachgestelltem `*` (`is_tool_allowed_by_patterns`), z. B. `tools = ["text_*"]`. Wird zur Laufzeit eine
+Fähigkeit aktiviert (das Tool `capability` mit `action = "enable"`), kann das Tools freischalten, die dieser Filter verbirgt.
 
 Alternativ bindest du den Server über `server_refs` und `allowed_tools` einer Rolle. Füge diese neue Rolle in eine
 Geschwisterdatei `roles.toml` in deinem Konfigurationsverzeichnis ein:
@@ -475,6 +474,7 @@ Tool-Listen werden je Server gecacht (`FUNCTION_CACHE` in `src/mcp/server.rs`), 
 | `git` | Ob `workdir` selbst Wurzel eines Git-Repositorys ist (nicht ein übergeordnetes) |
 | `shell` | Ob die Sitzung das Tool `shell` dieses Servers jetzt aufrufen darf (boolesch). `false`, wenn der Tool-Filter der Rolle für diesen Server `shell` weglässt. Biete Funktionen, die Befehle ausführen (den Parameter `check` von octofs bei Bearbeitungs-Tools), nur an, wenn es `true` ist. Eine alte Verbindung sendet den Wert vom Verbindungsaufbau |
 | `context_epoch` | Generation des Modellkontexts der Sitzung (vorzeichenlose Ganzzahl, nur moderne Verbindungen). Sie ändert sich, wenn das Modell erhaltene Tool-Ergebnisse verliert: Komprimierung, Kürzen an Ort und Stelle, Umschreiben der Historie durch `/run`, per Abbruch verworfene Ergebnisse, (Neu-)Initialisierung der Sitzung. Werte wiederholen sich nie |
+| `script` | `true` bei einem Tool-Aufruf aus einem Code-Modus-Skript (nur moderne Verbindungen). Das Modell sieht nur, was das Skript ausgibt, werte dieses Ergebnis also nicht als vom Modell gesehen |
 
 Regeln für Server-Autoren:
 
@@ -518,7 +518,7 @@ Register laufender `tools/call`-Runden, geschlüsselt nach Server und Anfrage-ID
 - **Ältere Server über stdio** tragen keine Zuordnung (SEP-2260 definiert dafür kein Feld im Protokoll): die Frage wird nur
   zugeordnet, wenn alle laufenden Aufrufe auf diesem Server zu einer Sitzung gehören, sonst abgelehnt.
 
-Bei einem Aufruf innerhalb von `with_non_interactive` (Subagents, abgekoppelte MCP-Tasks) wird nie nachgefragt. Solange eine Frage offen
+Ein Aufruf innerhalb von `with_non_interactive` (ein abgekoppelter MCP-Task) fragt nie jemanden. Solange eine Frage offen
 ist, pausiert der Zähler `awaiting_user` ihres Aufrufs sowohl die Leerlauf-Frist als auch die absolute Grenze; endet die Runde,
 zieht ihr `ended`-Token die Frage zurück, selbst wenn der Server sie nie abbricht. Fähigkeiten folgen derselben Regel:
 Fähigkeiten je Anfrage bieten `elicitation` nur, wenn die aufrufende Sitzung einen Beantworter hat; ein alter Handshake, der für

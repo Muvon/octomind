@@ -19,7 +19,7 @@ octomind run --name ci-watcher --daemon --format jsonl
 | `--hook <NAME>` | Einen konfigurierten Webhook-Listener aktivieren. Wiederholbar. |
 
 `--daemon` wirkt in der nicht-interaktiven Schleife. Eine Sitzung ist nicht-interaktiv, wenn du irgendeinen `--format`-Wert übergibst
-oder stdin kein TTY ist (`is_interactive_session = format.is_none() && stdin.is_terminal()`). Aus einem Terminal übergib also
+oder stdin kein TTY ist. Aus einem Terminal übergib also
 `--format plain` oder `--format jsonl`; mit gepiptem stdin ist `--format` optional.
 
 Gib für eine Pipeline, einen Dienst oder einen Hintergrund-Shelljob einen nicht leeren Start-Prompt an. Der Prozess liest stdin bis EOF,
@@ -41,9 +41,10 @@ kill -TERM "$ci_watcher_pid"
 Unter Unix räumt SIGTERM die MCP-Server auf und endet mit Status 130. Das ist eine Prozessbeendigung, keine Aufforderung, den aktuellen
 KI-Zug abzuschließen; es kann eine IPC-Datei zum Aufräumen beim nächsten Bind zurücklassen.
 
-Ohne `--daemon` wartet ein nicht-interaktiver Lauf trotzdem auf ausstehende Zeitpläne, Monitore, Agenten, abgekoppelte Shelljobs und
-Tap-Läufe; er endet, wenn diese Arbeit erledigt ist. Normale Fehler von Modellaufrufen werden gemeldet und der Daemon hört weiter,
-Start- oder andere weitergereichte Fehler können den Prozess aber beenden.
+Ohne `--daemon` wartet ein nicht-interaktiver Lauf trotzdem auf ausstehende Zeitpläne, Monitore mit Timeout, abgekoppelte
+Shelljobs und Tap-Läufe und endet, wenn sie erledigt sind. Auf einen dauerhaften Monitor wartet er nicht. Mit `--daemon` wird
+ein fehlgeschlagener Modellaufruf gemeldet und der Daemon hört weiter, Start- und einige andere Fehler beenden den Prozess
+aber trotzdem.
 
 ### Andere langlebige Hintergrundsitzungen
 
@@ -56,7 +57,7 @@ ebenfalls dauerhafte Sitzungen. Sie erreichen dich aber anders:
 - **`octomind acp`** — die Brücke zum Agent Client Protocol. Der ACP-Client steuert die Sitzung über stdio; `octomind acp` hat kein
   `--hook`-Flag und stellt keinen `octomind send`-Socket bereit.
 
-Alle Einstiege teilen dieselbe interne Inbox-Abstraktion, aber nur `octomind run` bindet die unten beschriebenen externen Listener für
+Alle Einstiege teilen dieselbe interne Nachrichtenwarteschlange, aber nur `octomind run` bindet die unten beschriebenen externen Listener für
 `octomind send` und `--hook`-Webhooks.
 
 Unter Unix stelle sicher, dass der laufende Prozess Octomind 0.80.2 oder neuer ist; ältere Versionen können bei SIGHUP enden.
@@ -76,10 +77,10 @@ octomind send --name ci-watcher "Check the build status"
 echo "Check the build status" | octomind send --name ci-watcher
 ```
 
-Ein erfolgreiches send bestätigt das Einreihen, nicht den Abschluss durch die KI; die Antwort liest du in der Daemon-Ausgabe. Der Listener
-antwortet über die Verbindung mit `ok\n` bei Erfolg oder `error: ...\n` bei Fehlschlag; der Befehl `send` endet bei einem Fehler mit Status
-ungleich null. Läuft keine Sitzung dieses Namens, scheitert `send` sofort. Der Endpunkt im Fehler hängt von deinem Laufzeitverzeichnis
-und deiner Nutzer-ID ab:
+Ein erfolgreiches send heißt, dass die Nachricht eingereiht ist, nicht dass die KI geantwortet hat; die Antwort liest du in der
+Daemon-Ausgabe. Der Listener antwortet mit `ok\n` bei Erfolg oder `error: ...\n` bei Fehlschlag, und `send` endet bei einem
+Fehler mit Status ungleich null. Läuft keine Sitzung dieses Namens, scheitert `send` sofort. Der Endpunkt im Fehler hängt von
+deinem Laufzeitverzeichnis und deiner Nutzer-ID ab:
 
 ```text
 no running session named 'ci-watcher' (socket not found at "/tmp/octomind-1000/ci-watcher.sock")
@@ -103,7 +104,8 @@ beim nächsten Bind entfernt). Die eingefügte Nachricht wird getrimmt; eine lee
 
 ## Webhook-Hooks
 
-HTTP-Webhook-Listener, die Nutzlasten durch Skripte leiten und die Ausgabe in die Sitzung einfügen.
+Ein Hook ist ein HTTP-Listener. Er übergibt jeden Anfragekörper an dein Skript und fügt die Ausgabe des Skripts als Nachricht
+in die Sitzung ein.
 
 ### Konfiguration
 
@@ -196,6 +198,7 @@ Externe Sender (GitHub, Slack usw.) können diese Statuscodes deuten:
 | `200 ok` | Skript erfolgreich; getrimmtes stdout in die Sitzung eingefügt |
 | `204` | Skript erfolgreich, aber leere Ausgabe; nichts eingefügt |
 | `400` | Anfragekörper konnte nicht gelesen werden |
+| `413` | Anfragekörper größer als 10 MiB (Skript nicht ausgeführt) |
 | `405` | Nicht-POST abgelehnt (Skript nicht ausgeführt) |
 | `500` | Skript ließ sich nicht starten, hatte einen I/O-Fehler oder endete ungleich null |
 | `504` | Skript überschritt `timeout` Sekunden und wurde beendet |
@@ -231,13 +234,13 @@ curl -i 'http://127.0.0.1:9876/push?source=local' \
 Erwarte HTTP `200` mit `ok`, gefolgt von einem eingefügten Zug in der Daemon-Ausgabe. Das Skript liest den eigenen Header als
 `HOOK_HEADER_X_GITHUB_EVENT`, den Pfad als `HOOK_PATH=/push` und die Query als `HOOK_QUERY=source=local`. Alle Pfade nehmen POST an;
 einen Routenfilter gibt es nicht. Der Listener prüft keine Webhook-Signaturen und bietet weder TLS noch Authentifizierung. Dieses lokale
-Beispiel prüft keine Signatur; ergänze das in deinem Skript oder Proxy, bevor du entfernte Ereignisse annimmst. Ein Hook-`200` bestätigt
-das Einreihen, nicht den Abschluss der Arbeit der KI.
+Beispiel prüft keine Signatur; ergänze das in deinem Skript oder Proxy, bevor du entfernte Ereignisse annimmst. Ein Hook-`200` heißt, dass die
+Nachricht eingereiht ist, nicht dass die KI fertig ist.
 
 ## Einheitliche Inbox
 
-Alle eingefügten Nachrichten fließen durch eine einheitliche Inbox. Jede Sitzung hat ihre eigene isolierte Warteschlange mit
-asynchronen Benachrichtigungen.
+Jede eingefügte Nachricht landet in der Inbox, einer Warteschlange, die jede Sitzung für sich hat. Eine neue Nachricht weckt
+eine untätige Sitzung.
 
 **Nachrichtenquellen:**
 
@@ -254,10 +257,11 @@ asynchronen Benachrichtigungen.
 
 - **GuardValidator** — Ausgabe eines Guardrail-`[[validator]]` am Zugende (siehe [Guardrails](../usage/18-guardrails.de.md))
 
-An Zuggrenzen leert sich die Warteschlange von vorn. Aufeinanderfolgende systemverwaltete Ergebnisse lassen sich in einen KI-Zug
-bündeln; Einfügungen, die wie Nachrichten von Menschen behandelt werden (`send` und Webhooks), bekommen je einen eigenen Zug. Während eines aktiven Zuges kann die Laufzeit
-ein Systemergebnis von weiter hinten verbrauchen und neue Nutzeraufgaben liegen lassen. Wiederholt ausstehende Ausgabe desselben
-Monitors wird zusammengefasst und begrenzt, eine strikte FIFO-Reihenfolge mit einem Zug je Ereignis ist also nicht zugesichert.
+Zwischen den Zügen nimmt Octomind Nachrichten vom Anfang der Warteschlange. Aufeinanderfolgende Ergebnisse aus
+Hintergrundarbeit können sich einen KI-Zug teilen; jede Nachricht aus `send` oder einem Webhook bekommt einen eigenen Zug.
+Während eines Zuges kann Octomind ein Hintergrundergebnis von weiter hinten in der Warteschlange aufgreifen und deine neuen
+Nachrichten warten lassen. Ausstehende Ausgabe desselben Monitors wird zusammengeführt und in der Größe begrenzt. Verlass dich
+also weder auf einen Zug je Ereignis noch auf die strikte Ankunftsreihenfolge.
 
 ## Häufige Fragen
 

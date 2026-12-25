@@ -146,10 +146,10 @@ askOctomind('ws://127.0.0.1:8080', 'Explain how authentication works')
 {"type":"command","request_id":"info-1","session_id":"dev-session","command":"info","args":[]}
 ```
 
-`info` 같은 명령은 `data`가 담긴 `status`를 기다려 완료로 봅니다. 명령은 일반적으로 `cost`를 내지 않습니다. 정상
-성공한 전경 메시지는 `cost`로 끝나며, 실패 시 cost를 기다리지 말고 `error`를 처리하십시오. `request_id`는 확인과 일부
-오류에 나타나지만 assistant, cost, 명령 status 이벤트에는 없습니다. 연결당 진행 중 작업 하나를 추적하고, 모든 오류에 상관
-ID가 있다고 가정하지 마십시오.
+`info` 같은 명령은 `data`가 담긴 `status`를 기다려 완료로 봅니다. 명령은 일반적으로 `cost`를 내지 않습니다. 메시지
+턴은 `cost`로 끝나며, 실패했다면 그 앞에 `error`가 옵니다. 턴 시작 전에 거부된 메시지는 `error`만 받습니다.
+`request_id`는 확인, 일부 오류, 턴을 끝내는 `cost` 프레임에 나타나며 `assistant`나 명령 `status` 이벤트에는 없습니다.
+연결당 진행 중 작업 하나를 추적하고, 모든 오류에 상관 ID가 있다고 가정하지 마십시오.
 
 ## 미디어 참조 보내기
 
@@ -192,7 +192,7 @@ ID는 ASCII 문자/숫자 정확히 24자여야 하고, `ID.extension` 이름의
 
 ## 여러 세션 운영
 
-동시 전경 작업에는 별도 연결을 쓰십시오. 연결 루프는 다음을 읽기 전에 각 요청을 기다립니다. 위 도우미는 호출마다 연결을 열고
+동시 전경 작업에는 별도 연결을 쓰십시오. 연결 하나는 한 번에 요청 하나를 처리하기 때문입니다. 위 도우미는 호출마다 연결을 열고
 세션 이름을 생략해 서로 다른 세션을 얻습니다.
 
 ```javascript
@@ -212,8 +212,8 @@ Promise.all([
   네이티브 클라이언트는 이 검사를 우회하며, 허용 목록은 그들을 인증하지 않습니다.
 - **실패 전에 왜 ack가 왔나요?** ack는 파싱·검증된 입력을 받았다는 뜻이지, 세션 존재, 잠금 획득, 실행 성공이 아닙니다. 잘못된
   JSON이나 의미 검증 오류는 ack가 없습니다.
-- **답이 왜 불완전한가요?** `error`, 조기 소켓 종료, 클라이언트 시간 초과를 처리하십시오. assistant 이벤트는 응답 블록이며
-  토큰 델타를 보장하지 않습니다. 백그라운드 생산자가 있는 세션은 이벤트를 계속 소비하십시오.
+- **답이 왜 불완전한가요?** `error`, 조기 소켓 종료, 클라이언트 시간 초과를 처리하십시오. `assistant` 이벤트는 답의
+  블록 하나를 담으며 토큰 하나라는 보장은 없습니다. 백그라운드 작업이 도는 세션은 이벤트를 계속 읽으십시오.
 - **큰 페이로드가 왜 끊겼나요?** 프레임/메시지 한도와 내용 검증 모두 10 MiB입니다. 직렬화 봉투가 전송 한도에 포함되며, 너무
   큰 프레임은 애플리케이션 오류 없이 연결을 닫을 수 있습니다.
 
@@ -229,13 +229,13 @@ Promise.all([
 | Server -> Client | `thinking` | 확장 thinking(`content`, 모델이 지원하면) |
 | Server -> Client | `tool_use` | 호출 중인 도구(`tool`, `tool_id`, `server`, `params`) |
 | Server -> Client | `tool_result` | 도구 실행 결과(`tool`, `tool_id`, `server`, `content`, `success`) |
-| Server -> Client | `cost` | 누적 세션 사용량/비용. 성공한 전경 메시지를 완료하며 백그라운드 처리도 냄 |
-| Server -> Client | `status` | `message`의 자유 형식 상태 텍스트(연결 환영, `Session created: <id>` / `Session resumed: <id>`, 명령 실행 알림, `Session ended`, `Conversation compressed` 등). 명령 완료 status는 `data`를 담으며, 성공한 전경 메시지는 `cost`로 끝남. 선택 `session_id`. |
+| Server -> Client | `cost` | 누적 세션 사용량/비용. 메시지 턴(실패하거나 취소한 턴 포함)과 세션이 스스로 시작한 각 턴을 끝냄 |
+| Server -> Client | `status` | `message`의 자유 형식 상태 텍스트(연결 환영, `Session created: <id>` / `Session resumed: <id>`, 명령 실행 알림, `Session ended`, `Conversation compressed` 등). 명령 완료 status는 `data`를 담으며, 메시지 턴은 `cost`로 끝남. 선택 `session_id`. |
 | Server -> Client | `error` | `message`의 오류 텍스트. 일부 실패 경로에 `request_id`(보장 안 됨) |
 | Server -> Client | `mcp_notification` | MCP 서버에서 전달한 알림(`server`, `method`, `params`, 선택 `tool_id`) |
 | Server -> Client | `skill` | 스킬 수명 주기 이벤트(`action` = activate/use/forget, `name`, 선택 `trigger`) |
-| Server -> Client | `evolution` | 근거 있는 동작 수명 주기 이벤트(`action`, `id`, `name`, `kind`, `state`, `scope`) |
-| Server -> Client | `injected` | 대화에 추가 중인 inbox 입력(`source_kind` = schedule/monitor/background_agent/background_job/tap_run/skill/skill_validator/inject/webhook/guardrail_hook/guardrail_validator, `source_label`, `content`). AI 응답 직전에 내보내 UI가 발동 원인을 보여 줄 수 있음 |
+| Server -> Client | `evolution` | 근거 있는 동작 수명 주기 이벤트(`action`, `id`, `name`, `kind`, `state`, `scope`). 정의되어 있지만 현재는 보내지 않음 |
+| Server -> Client | `injected` | 대화에 추가 중인 inbox 입력(`source_kind` = schedule/monitor/background_job/tap_run/skill/skill_validator/inject/webhook/guardrail_hook/guardrail_validator, `source_label`, `content`). AI 응답 직전에 내보내 UI가 발동 원인을 보여 줄 수 있음 |
 
 세션이 내는 모든 프레임은 `stream_seq`(스트림별 1, 2, 3 …)도 담으므로, 재연결한 대시보드는 `resume`으로 바인드해 놓친
 것만 렌더할 수 있습니다.

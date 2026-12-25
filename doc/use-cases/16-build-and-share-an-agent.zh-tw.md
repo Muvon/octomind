@@ -1,6 +1,6 @@
 # 為你的團隊打造可重複使用的發布審查代理
 
-把一個發布審查代理包裝成 tap，讓全團隊都能安裝。如此一來，每一次發布審查都會依照同一份檢查清單進行，推出與回復（rollback）的細節也包含在內。
+把一個發布審查代理包裝成 tap（存放代理的資料夾或 Git 儲存庫），讓全團隊都能安裝。如此一來，每一次發布審查都會依照同一份檢查清單進行，推出與回復（rollback）的細節也包含在內。
 
 ## 要解決的問題
 
@@ -51,7 +51,7 @@ octomind tap init "$TAP_OWNER/release-kit" --agent release-reviewer
 
 ### 2. 確認代理要放在哪裡
 
-入門代理就是 tap 裡的 `agents/release-reviewer/default.toml`。目錄 `release-reviewer` 是代理的命名空間，檔案 `default.toml` 是它的基本代理，所以標籤就是 `release-reviewer`。如果要加入發布審查用的技能，請放在 `agents/release-reviewer/skills/` 底下。能力、相依套件安裝程式、工作流程和 Agent Plugins 各自有自己的最上層目錄。這個代理只需要清單檔，因為發布說明會由你在對話中提供。
+入門代理就是 tap 裡的 `agents/release-reviewer/default.toml`。目錄 `release-reviewer` 是代理的命名空間（它的技能和變體共用的名稱）。檔案 `default.toml` 是它的基本代理，所以你執行時用的標籤是 `release-reviewer`。如果要加入發布審查用的技能，請放在 `agents/release-reviewer/skills/` 底下。能力、相依套件安裝程式、工作流程和 Agent Plugins 各自有自己的最上層目錄。這個代理只需要清單檔，因為發布說明會由你在對話中提供。
 
 在取代入門檔案之前，先看一下它的內容：
 
@@ -63,7 +63,7 @@ cat octomind-release-kit/agents/release-reviewer/default.toml
 
 用下面這份完整的清單取代 `octomind-release-kit/agents/release-reviewer/default.toml`。請在第一次執行代理之前就存檔，這樣最初寫入快取的副本才會包含你的指示。
 
-標題和描述這兩個標頭是讓探索功能認識這個代理用的。執行時的標籤來自命名空間目錄，Octomind 會把它寫入第一個角色的 `name`。你明確填寫的名稱請和路徑保持一致。
+`Title` 和 `Description` 這兩行註解，是別人搜尋代理時用來描述它的。Octomind 會把第一個角色的 `name` 設成來自目錄的標籤，所以你寫的名稱請和路徑保持一致。
 
 `TEAM_PRODUCT` 是一個不需要保密的輸入值。替換時，它的值會直接寫進提示詞，所以不要用這個欄位放憑證。清單中刻意不指定模型設定，讓每位安裝者自行選擇模型。
 
@@ -97,7 +97,7 @@ allowed_tools = []
 
 第一次執行時請使用範例中的產品名稱。每位團隊成員都可以匯出不同的值，不需要修改 tap。同一個輸入值也會出現在歡迎訊息中，所以你在送出請求之前就能確認替換是否正確。
 
-如果沒有設定這個變數，解析清單時可能會向你詢問，並把你輸入的值存到目前目錄的 `.env` 中供之後使用。事先匯出變數，也可以避免在管線執行時出現輸入提示。請使用不含 TOML 分隔字元的簡單文字。
+如果沒有設定這個變數，Octomind 可能會向你詢問它的值，並存到目前目錄的 `.env` 中。事先匯出變數，也可以避免在管線執行時出現輸入提示。請使用不含 TOML 分隔字元的簡單文字。
 
 ```bash
 export TEAM_PRODUCT='Harbor Reports'
@@ -167,7 +167,7 @@ printf '%s\n' 'Review: Harbor Reports changes a CSV column name. No rollout or r
 
 ## 技能還是變體
 
-一個代理涵蓋一整個工作領域，並且自己完成工作。領域內的專長（一套程序、一種格式、一個司法管轄區、一個平台）則是該代理命名空間中的技能。這是預設做法，社群 tap 就是這樣建構的：34 個基本代理、數百個由命名空間擁有的技能，沒有任何變體。
+一個代理涵蓋一整個工作領域，並且自己完成工作。領域內的專長（一套程序、一種格式、一個司法管轄區、一個平台）則是該代理命名空間中的技能。這是預設做法，社群 tap 就是這樣建構的：36 個基本代理、數百個由命名空間擁有的技能，沒有任何變體。
 
 變體（`<namespace>:<variant>`）是例外。它只用於私有 tap，而且只有在技能做不到的時候才使用。請依序回答下列問題來決定：
 

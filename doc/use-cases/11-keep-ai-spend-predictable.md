@@ -223,7 +223,7 @@ and independent external services also do not become part of a shared hard ceili
 - With your own OpenAI credential, check `test -n "$OPENAI_API_KEY"` and use `openai:gpt-5.6-sol` as the role model
   name or the `"spend-brief"` mapping. Follow [provider setup](../usage/04-providers.md); compare measured reports.
 - Remove the `plugins` override to run the Besydr plugin again for tasks that need completion checks, then include its
-  model calls in your spending comparison. See [Supervisor](../usage/14-supervisor.md).
+  model calls in your spending comparison. See [Besydr plugin](../usage/14-supervisor.md).
 - Enable `cache_keepalive_enabled = true` only when you want supported-provider cache refreshes; the ping budget is
   derived from model pricing and stops on its own. Providers without a keepalive policy are skipped.
 

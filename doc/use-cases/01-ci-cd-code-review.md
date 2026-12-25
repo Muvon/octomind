@@ -18,12 +18,12 @@ comes from stdin.
 
 ## Choose the output format
 
-Two facts shape everything below, so get them straight up front:
+Know these two things before you write the script:
 
-1. **`--format plain` is human-oriented output, not data.** The assistant reply is wrapped in `─────` horizontal rules
+1. **`--format plain` is for people to read, not for scripts.** The assistant reply is wrapped in `─────` horizontal rules
    and markdown-rendered by default; terminal styling is applied when the output environment supports it. It is not an
    input for `jq`.
-2. **`--format jsonl` is the machine-readable surface.** It emits a *stream* of type-tagged JSON objects, one per line —
+2. **`--format jsonl` is the output your script can parse.** It emits a *stream* of type-tagged JSON objects, one per line —
    `assistant`, `cost`, and (when they occur) `thinking`, `tool_use`, `tool_result`, `status`. It is NOT a single JSON
    object. To get the model's answer you filter the `assistant` line(s) out of the stream.
 
@@ -32,7 +32,7 @@ Two facts shape everything below, so get them straight up front:
 > events within the JSONL stream. Strict schema enforcement is requested from the provider.
 
 > **Note on agents:** the commands below use the `developer` tap agent. It ships via the built-in default tap
-> `muvon/tap`, which auto-clones on first use and attempts updates on subsequent resolution. See [Tap
+> `muvon/tap`, which is cloned on first use and refreshed in the background after that. See [Tap
 > System](../integration/04-tap-system.md).
 
 ### Basic: Review from Stdin

@@ -47,8 +47,8 @@ octomind run -c max_identical_rounds=0 -c log_level=debug
 
 El archivo de configuración global está en `~/.local/share/octomind/config/config.toml` en macOS y Linux
 (`%LOCALAPPDATA%\octomind\config\config.toml` en Windows). Cambia la ruta de carga con `OCTOMIND_CONFIG_PATH`, o
-reubica el árbol de datos con `OCTOMIND_DATA_DIR`. Consulta [Variables de entorno](04-environment-variables.es.md) para las diferencias
-entre rutas de carga y guardado.
+reubica el árbol de datos con `OCTOMIND_DATA_DIR`. Consulta [Variables de entorno](04-environment-variables.es.md) para ver cómo la carga y el
+guardado usan estas rutas.
 
 ### Recarga de configuración (Unix)
 
@@ -76,8 +76,8 @@ otro valor.
 ## `octomind configure`
 
 Una pantalla lista primero el hub de Octomind (recomendado), luego cada proveedor admitido y al final «Skip for now». Escribe para
-filtrar, Enter para elegir, Esc funciona como Skip. La configuración del hub reutiliza `octomind login` y pone los tres
-modelos en `octohub:auto`. Los proveedores cuya clave ya existe salen primero. En un proveedor directo, el asistente pide
+filtrar, Enter para elegir, Esc funciona como Skip. La configuración del hub reutiliza `octomind login` y pone en `octohub:auto`
+tanto el modelo principal como el de compresión. Los proveedores cuya clave ya existe salen primero. En un proveedor directo, el asistente pide
 con entrada oculta su clave y cualquier otra variable obligatoria que falte (una entrada vacía vuelve a preguntar) y ofrece una
 lista de modelos filtrable con una fila «other» para escribir un ID de modelo. Las listas de OpenRouter y Ollama Cloud se obtienen de
 sus catálogos públicos; si falla, escribes el ID. Tras el modelo principal, pregunta `Use <model> for compression too? It shortens long conversations; a cheaper model often fits. [Y/n]`; Enter lo deja para ambos, `n` abre un selector para el modelo de compresión.
@@ -100,7 +100,7 @@ para automatizar, usa `octomind config --model provider:model` y edita `config.t
 
 ## `octomind login`
 
-Inicia sesión mediante el flujo de dispositivo confirmado en el navegador y guarda la clave OctoHub generada en el archivo de entorno de Octomind.
+Inicia sesión en el hub de Octomind: confirmas un código en el navegador y Octomind guarda tu clave del hub en su archivo `.env`.
 
 | Opción | Descripción |
 |------|-------------|
@@ -125,9 +125,10 @@ Añade `--force` para iniciar sesión de nuevo o `--no-browser` para imprimir la
 
 ## `octomind config [OPTIONS]`
 
-Crea, valida, muestra o actualiza la configuración. Sin opciones, ver la nota de ejemplo de abajo.
+Crea, valida, muestra o actualiza la configuración. Sin opciones, crea una configuración predeterminada si no
+existe ninguna; si ya existe, el comando en sí no cambia nada.
 
-La carga ocurre antes del despacho del comando y puede crear o migrar la configuración incluso con `--show` o `--validate`.
+Octomind carga la configuración antes de ejecutar el subcomando, así que incluso `--show` o `--validate` pueden crearla o migrarla.
 
 **Opciones que modifican** (aplican cambios y guardan en la ruta de configuración cargada):
 
@@ -152,8 +153,7 @@ La carga ocurre antes del despacho del comando y puede crear o migrar la configu
 
 **Nota sobre `--api-key`:** el analizador acepta un argumento `--api-key provider:key`, pero la ruta de modificación lo rechaza en
 ejecución: las claves de API nunca pueden guardarse en el archivo de configuración por seguridad. Define la variable de entorno del
-proveedor, usando el ejemplo de credenciales de [Variables de entorno](04-environment-variables.es.md). Consulta [Variables de
-entorno](04-environment-variables.es.md) para las variables de credenciales.
+proveedor; [Variables de entorno](04-environment-variables.es.md) lista las variables de credenciales y trae un ejemplo.
 
 `--list-themes`, `--show`, `--validate` y `--upgrade` se ejecutan solas: combinar una con otra de ellas o con una
 opción que modifica (incluida `--api-key`) se rechaza como error de uso. Las opciones con valor toman uno. `--markdown-enable` requiere
@@ -163,7 +163,7 @@ opción que modifica (incluida `--api-key`) se rechaza como error de uso. Las op
 octomind config --model octohub:auto --log-level debug
 octomind config --markdown-enable true --markdown-theme dark
 octomind config --system default
-octomind config --mcp-providers core,runtime,orchestration,agent
+octomind config --mcp-providers core,runtime,orchestration
 octomind config --upgrade
 ```
 
@@ -388,8 +388,7 @@ Muestra todas las variables de marcador y sus valores actuales.
 | `--preview` | `-p` | Muestra una vista breve (hasta 3 líneas) de cada valor |
 | `--expand` | `-e` | Muestra los valores expandidos completos |
 
-Sin opciones, `vars` funciona en modo **lista** (nombres y descripciones). Si se dan ambas, `--expand` prevalece
-sobre `--preview`.
+Sin opciones, `vars` funciona en modo **lista** (nombres y descripciones). No puedes combinar `--preview` y `--expand`.
 
 ```bash
 octomind vars
@@ -486,18 +485,22 @@ octomind completion zsh > ~/.zfunc/_octomind
 
 Añade `~/.zfunc` al `fpath` de Zsh antes de `compinit` en tu configuración del shell.
 
-El autocompletado dinámico de etiquetas de agente en `octomind run <TAB>` y de flujos de taps en `octomind workflow <TAB>` se
-inyecta solo en los scripts de **bash**, **zsh** y **fish** mediante el ayudante oculto `complete`. PowerShell y
-Elvish son estáticos.
+Solo los scripts de **bash**, **zsh** y **fish** autocompletan las etiquetas de agente en `octomind run <TAB>`, los flujos de taps en
+`octomind workflow <TAB>` y los taps instalados en `octomind untap <TAB>`. Obtienen los nombres del comando oculto
+`complete`. Los scripts de PowerShell y Elvish no autocompletan estos nombres.
 
 ## Comandos internos ocultos
 
-Estos comandos no aparecen en la ayuda normal pero se pueden invocar. `complete` lee datos de taps en caché; un subcomando desconocido
-no imprime nada.
+La ayuda normal no los lista, pero puedes invocarlos. Octomind y tu shell los ejecutan por ti. `complete` lee datos de taps
+en caché; un subcomando desconocido no imprime nada.
 
 | Comando / argumento | Obligatorio / predeterminado | Significado |
 |---|---|---|
-| `complete SUBCOMMAND` | Obligatorio | `run` lista etiquetas de agente y roles configurados; `workflow` lista los flujos públicos. |
+| `complete SUBCOMMAND` | Obligatorio | `run` lista etiquetas de agente y roles configurados; `workflow` lista los flujos públicos; `untap` lista los taps instalados. |
+| `compact --fold PATH --session-file PATH` | Ambos obligatorios | Un `run` de un solo uso lo arranca al salir para terminar en segundo plano una compresión pendiente. |
+| `engine-tools` | Sin argumentos; solo en compilaciones con `server` | Un motor externo lo arranca para acceder a las herramientas de su sesión. |
+| `acp --copy` | Desactivado | Lo pone una sesión que arranca una copia de sí misma; la copia no puede arrancar más copias. |
+| `acp --bound-tap` | Desactivado; necesita `TAG` y `--name` | Lo pone una ejecución de tap para cargar exactamente el manifiesto fijado para esa ejecución. |
 
 ```bash
 octomind complete run
@@ -523,7 +526,7 @@ octomind run developer --sandbox
 | `1` | El comando falló; el error se imprime en stderr. Un `run` sin daemon también sale con `1` cuando falla una llamada al proveedor. |
 | `2` | Argumentos de línea de comandos inválidos (los informa el analizador antes de ejecutar nada). |
 | `75` | Un `run` no interactivo se detuvo en un umbral de gasto (`max_request_spending_threshold` o `max_session_spending_threshold`). stderr termina con `Stopped: request spending threshold reached` o `Stopped: session spending threshold reached`. La sesión se guarda, así que puede reanudarse (`EX_TEMPFAIL`). |
-| `130` | Se forzó la parada de una sesión `run`: un segundo Ctrl+C, o SIGTERM en Unix. El primer Ctrl+C solo cancela la operación actual. |
+| `130` | Se forzó la parada de una sesión `run`: un segundo Ctrl+C, o SIGTERM en Unix. El primer Ctrl+C solo cancela la operación actual. Un `server` también sale con `130` si una segunda petición de parada interrumpe su apagado. |
 
 En un TTY interactivo, un umbral de gasto de sesión pregunta `Do you want to continue? (y/N)` en lugar de detener el
 proceso con `75`.

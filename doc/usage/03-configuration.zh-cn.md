@@ -14,7 +14,7 @@ octomind config --upgrade   # run the current migration explicitly
 octomind configure          # interactive provider, credentials, and model setup
 ```
 
-如果配置缺失，那么在第一次以交互方式启动 `octomind` 或 `octomind run` 时，设置向导会先让你选择使用 hub、使用自己的提供商，或者跳过，然后才写入模板。`octomind configure` 只修改主模型和压缩模型的名称，注释和其他设置都会保留；凭据单独保存在用户级的 `.env` 里。
+如果配置缺失，那么在第一次以交互方式启动 `octomind` 或 `octomind run` 时，设置向导会先让你选择使用 Octomind hub、使用自己的提供商，或者跳过，然后才写入模板。`octomind configure` 只修改主模型和压缩模型的名称，注释和其他设置都会保留；凭据单独保存在用户级的 `.env` 里。
 
 默认模板来自 `config-templates/default.toml`，并且嵌入在二进制文件里。旧版本的配置会在加载时自动升级；迁移在替换原文件之前，会先在它旁边写一份带版本号的备份。
 
@@ -54,7 +54,7 @@ OCTOMIND_CONFIG_PATH="$HOME/.config/octomind/config.toml" octomind config --vali
 出厂的根级设置以下面这些内容开头。请在任何 TOML 表头之前修改这些已有的键；不要把它们追加到 `[model]` 下面。`version` 留给迁移系统处理，不要手动改。
 
 ```toml
-version = 25
+version = 41
 log_level = "info"
 default = "assistant"
 sandbox = false
@@ -69,6 +69,7 @@ enable_markdown_rendering = true
 markdown_theme = "default"
 max_session_spending_threshold = 0.0
 max_request_spending_threshold = 0.0
+max_identical_rounds = 10
 auto_capabilities = true
 ```
 
@@ -85,14 +86,14 @@ octomind config --markdown-theme dark
 
 ## 模型配置与用途
 
-Octomind 自己发出的请求只有两种用途：
+Octomind 自身调用模型只做两件事：
 
 | 用途 | 配置位置 | 用在哪里 |
 |---------|---------------|----------|
 | `main` | `[model]` | 当前会话的对话及其缓存保活 |
 | `compression` | `[compression.model]` | 对话压缩的判断和摘要 |
 
-主模型配置是完整的一份，也是其他配置继承的基准：
+`[model]` 设置所有字段，其他配置档都从它出发：
 
 ```toml
 [model]
@@ -118,7 +119,7 @@ runtime override > active role profile > tap model mapping > main [model]
 octomind run -m 'openai:gpt-5.6-sol'
 ```
 
-这样改变的是会话使用的模型名。压缩仍然保留它自己的模型配置；如果你要从 OctoHub 迁走，记得把它也一起配置好。参见 [AI 提供商](04-providers.zh-cn.md#自带密钥)。
+这样改变的是会话使用的模型名。压缩仍然保留它自己的模型配置；如果你要从 Octomind hub 迁走，记得把它也一起配置好。参见 [AI 提供商](04-providers.zh-cn.md#自带密钥)。
 
 ## 角色与标签
 
@@ -126,7 +127,7 @@ octomind run -m 'openai:gpt-5.6-sol'
 
 ## MCP 服务器
 
-默认注册表声明了四个内置 MCP 服务器：
+默认注册表声明了三个内置 MCP 服务器：
 
 | 服务器 | 工具组 |
 |--------|------------|
@@ -201,7 +202,7 @@ octomind config --validate
 kill -HUP <pid>
 ```
 
-交互式和守护进程方式的 `octomind run`、`octomind acp` 以及 `octomind server` 会按通常的合并顺序重新读取原来的配置目录，并保留最初传入的 `-c` 覆盖项。重新加载不会创建或迁移文件，也不会重读 `.env`。如果进程拒绝某次重新加载，它会在 stderr 或服务日志里说明原因，并继续使用最后一次接受的配置。请改正文件后再发一次信号。发生变化的默认模型和已配置角色模型、新增或修改过的 `[taps]` 模型覆盖项，以及新增或修改过的显式压缩模型（`[compression.model]` 的 `name`），都必须通过和新会话一样的本地凭据检查。删除某个 tap 或显式的压缩模型覆盖项需要重启，因为删除后可能会露出一个依赖固定清单的回退值。没有变化的选择在发布时不会再检查，整个过程也不会联系任何提供商。如果配置分成了多个文件，请在全部写完之后再发信号。
+收到 SIGHUP 时，交互式和守护进程方式的 `octomind run`、`octomind acp` 以及 `octomind server` 会按通常的合并顺序重新读取原来的配置目录，并保留最初传入的 `-c` 覆盖项。重新加载不会创建或迁移文件，也不会重读 `.env`。如果进程拒绝某次重新加载，它会在 stderr 或服务日志里说明原因，并继续使用最后一次接受的配置。请改正文件后再发一次信号。发生变化的默认模型和已配置角色模型、新增或修改过的 `[taps]` 模型覆盖项，以及新增或修改过的显式压缩模型（`[compression.model]` 的 `name`），都必须通过和新会话一样的本地凭据检查。删除某个 tap 或显式的压缩模型覆盖项需要重启，因为它回退到的模型可能取决于启动时加载的智能体定义。没有变化的选择在发布时不会再检查，整个过程也不会联系任何提供商。如果配置分成了多个文件，请在全部写完之后再发信号。
 
 原来的进程会继续运行，现有会话和 WebSocket 连接保持打开。新会话，以及下一个请求或收件箱回合，会使用已接受的改动，例如默认模型、请求限制和已配置的命令。正在进行中的回合仍然使用它原来的配置。
 
@@ -287,5 +288,5 @@ octomind config --show
 - [环境变量](../reference/04-environment-variables.zh-cn.md)：运行时和凭据变量
 - [AI 提供商](04-providers.zh-cn.md)：模型网关和提供商设置
 - [压缩](08-compression.zh-cn.md)：压缩的行为与配置
-- [插件与监督器](14-supervisor.zh-cn.md)：`plugins` 列表以及 Besydr 为 octomind 做了什么
+- [Besydr 插件](14-supervisor.zh-cn.md)：`plugins` 列表以及 Besydr 为 octomind 做了什么
 - [工作流](09-workflows.zh-cn.md)：外部工作流配置

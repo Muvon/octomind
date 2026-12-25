@@ -38,7 +38,7 @@ plugins = [
 - Quand le programme `besydr` n’est pas installé, Octomind le télécharge à la première utilisation depuis la version signée que
   désigne `install_manifest`. La version doit être signée avec `install_key`, sinon rien n’est installé. Octomind ne met jamais
   à jour le programme tout seul.
-- Clés de fournisseur : Besydr lit la clé OctoHub que stocke `octomind login`, un utilisateur connecté n’a donc rien à configurer.
+- Clés de fournisseur : Besydr lit la clé du hub Octomind que stocke `octomind login`, un utilisateur connecté n’a donc rien à configurer.
 
 Les configurations écrites avant la version 32 reçoivent cette entrée quand Octomind les met à niveau, sauf si elles listent déjà un plugin
 nommé `besydr`.
@@ -56,7 +56,7 @@ celui d’Octomind.
 Avec ou sans plugin, Octomind exécute toujours :
 
 - la boucle d’agent, les outils et les serveurs MCP, les sessions et le suivi des coûts ;
-- la compaction des longues conversations, dont `/done` ;
+- la compression des longues conversations, dont `/done` ;
 - les règles de `.agents/guardrails.toml` (voir [Garde-fous](18-guardrails.fr.md)) ;
 - le stockage et l’affichage du plan (`/plan`). L’agent n’a aucun outil pour modifier le plan ; un plugin le crée et le fait avancer ;
 - la ligne d’état : l’agent termine chaque réponse par une ligne cachée qui indique son état, qu’Octomind lit et
@@ -65,9 +65,9 @@ Avec ou sans plugin, Octomind exécute toujours :
   des résultats déjà vus depuis le dernier résultat nouveau, le tour se termine par un avis nommant l’appel répété. `0` désactive
   l’arrêt. C’est une clé racine de `config.toml`, et `-c max_identical_rounds=0` la fixe pour une exécution ;
 - ses propres règles pour la compétence et la capacité qu’une demande active, l’agent qui reçoit une tâche déléguée et
-  les résultats d’outils qu’une compaction résume.
+  les résultats d’outils qu’une compression résume.
 
-Octomind peut demander aux plugins un jugement sur l’activation des compétences, l’activation des capacités et la compaction. Sans réponse,
+Octomind peut demander aux plugins un jugement sur l’activation des compétences, l’activation des capacités et la compression. Sans réponse,
 le résultat de la règle s’applique. La correspondance automatique des agents ne demande pas de jugement de plugin. Voir
 [Plugins : judge](../integration/05-plugins.fr.md#judge).
 

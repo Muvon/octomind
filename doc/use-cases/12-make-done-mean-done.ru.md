@@ -12,7 +12,7 @@
 ## Что вы настроите
 
 - Проверку завершения, менеджер плана и сжатие слишком больших текстовых результатов инструментов — их обеспечивает
-  плагин Besydr. Новая конфигурация подключает плагин по умолчанию; см. [Супервизор](../usage/14-supervisor.ru.md) и
+  плагин Besydr. Новая конфигурация подключает плагин по умолчанию; см. [Плагин Besydr](../usage/14-supervisor.ru.md) и
   [механику Besydr](https://besydr.com/docs/mechanics).
 - [Валидатор ограничителей после хода](../usage/18-guardrails.ru.md), который запускает набор тестов.
 - [Локальную роль](../usage/06-roles.ru.md) с явно настроенным [MCP-сервером](../usage/07-mcp-tools.ru.md).
@@ -82,7 +82,7 @@ grep besydr .octomind-config/config.toml
 ```
 
 В записи `besydr` не должно быть `enabled = false`. Если программа `besydr` не установлена, Octomind скачает её при
-первом использовании. Besydr читает ключ OctoHub, который сохраняет `octomind login`, поэтому задавать ключ не нужно.
+первом использовании. Besydr читает ключ хаба Octomind, который сохраняет `octomind login`, поэтому задавать ключ не нужно.
 
 В собственном конфигурационном файле Besydr проверка завершения (`[gate]`), менеджер плана (`[plan]`) и сжатие
 (`[condense]`) включены по умолчанию; см. [конфигурацию Besydr](https://besydr.com/docs/configuration). Besydr также по
@@ -268,7 +268,7 @@ python3 -c 'import json; r=json.load(open("validation.json")); print(r["exit_cod
 
 ## См. также
 
-- [Супервизор](../usage/14-supervisor.ru.md)
+- [Плагин Besydr](../usage/14-supervisor.ru.md)
 - [Механика Besydr](https://besydr.com/docs/mechanics)
 - [Ограничители](../usage/18-guardrails.ru.md)
 - [Роли](../usage/06-roles.ru.md)

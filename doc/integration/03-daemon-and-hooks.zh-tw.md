@@ -17,7 +17,7 @@ octomind run --name ci-watcher --daemon --format jsonl
 | `--format <plain\|jsonl>` | stdin 為終端機時選擇非互動輸出。建議程式化取用者用 `jsonl`；`plain` 也行。 |
 | `--hook <NAME>` | 啟用設定的 webhook 監聽器。可重複。 |
 
-`--daemon` 在非互動迴圈中生效。傳入任何 `--format` 值或 stdin 不是 TTY 時工作階段為非互動（`is_interactive_session = format.is_none() && stdin.is_terminal()`）。所以從終端機請傳 `--format plain` 或 `--format jsonl`；管線 stdin 時 `--format` 可省略。
+`--daemon` 在非互動迴圈中生效。傳入任何 `--format` 值或 stdin 不是 TTY 時工作階段為非互動。所以從終端機請傳 `--format plain` 或 `--format jsonl`；管線 stdin 時 `--format` 可省略。
 
 管線、服務或背景 shell 工作要提供非空的初始提示詞。行程在啟動監聽器前讀 stdin 到 EOF；即使帶 `--daemon`，`/dev/null` 和空管線也會失敗。`--daemon` 讓行程存活但不與終端機分離：
 
@@ -35,7 +35,7 @@ kill -TERM "$ci_watcher_pid"
 
 在 Unix 上，收到 SIGTERM 時，行程會清理 MCP 伺服器並以狀態 130 結束。這是終止行程，不是請它完成目前的 AI 回合；可能留下 IPC 檔供下次綁定時清理。
 
-沒有 `--daemon` 時，非互動執行仍會等待待處理的排程、monitor、代理、分離的 shell 工作和 tap 執行；這些工作用盡後結束。一般模型呼叫失敗會回報，常駐程式會繼續監聽，但啟動或其他向上傳遞的錯誤仍可能終止行程。
+沒有 `--daemon` 時，非互動執行仍會等待待處理的排程、有設定逾時的 monitor、分離的 shell 工作和 tap 執行，這些都完成後就結束；它不會等待常駐型（persistent）monitor。有 `--daemon` 時，模型呼叫失敗會回報，常駐程式會繼續監聽，但啟動錯誤和其他某些錯誤仍會終止行程。
 
 ### 其他長時間背景工作階段
 
@@ -45,7 +45,7 @@ kill -TERM "$ci_watcher_pid"
 
 - **`octomind acp`**：Agent Client Protocol 橋接。ACP 用戶端透過 stdio 驅動工作階段；`octomind acp` 沒有 `--hook` 旗標，也不公開 `octomind send` socket。
 
-所有進入點共用同一內部 inbox 抽象，但只有 `octomind run` 綁定下述的外部 `octomind send` 和 `--hook` webhook 監聽器。
+所有進入點使用同一套內部訊息佇列，但只有 `octomind run` 綁定下述的外部 `octomind send` 和 `--hook` webhook 監聽器。
 
 在 Unix 上，確認執行中的行程是 Octomind 0.80.2 以上；舊版可能在 SIGHUP 時終止。儲存設定後，對常駐行程送出 `kill -HUP <pid>`。常駐程式和進行中的回合會繼續執行；下一個 inbox 回合使用已接受的變更。被拒的重新載入保留上次接受的設定，webhook 定義（`[[hooks]]`）的變更需要重啟。見[重新載入設定](../usage/03-configuration.zh-tw.md#重新載入執行中的行程unix)。
 
@@ -61,7 +61,7 @@ octomind send --name ci-watcher "Check the build status"
 echo "Check the build status" | octomind send --name ci-watcher
 ```
 
-傳送成功只確認排入佇列，不代表 AI 完成；回應請看常駐程式的輸出。監聽器在線上以 `ok\n` 表示成功、`error: ...\n` 表示失敗；收到錯誤時 `send` 指令回非零結束。沒有該名稱的工作階段在執行時 `send` 立即失敗。錯誤中的端點取決於執行期目錄和使用者 ID：
+傳送成功表示訊息已排入佇列，不代表 AI 已經回答；回應請看常駐程式的輸出。監聽器成功時回覆 `ok\n`、失敗時回覆 `error: ...\n`，遇到錯誤時 `send` 以非零狀態結束。沒有該名稱的工作階段在執行時 `send` 立即失敗。錯誤中的端點取決於執行期目錄和使用者 ID：
 
 ```text
 no running session named 'ci-watcher' (socket not found at "/tmp/octomind-1000/ci-watcher.sock")
@@ -82,7 +82,7 @@ no running session named 'ci-watcher' (socket not found at "/tmp/octomind-1000/c
 
 ## Webhook 掛鉤
 
-HTTP webhook 監聽器把 payload 送進腳本，並把輸出注入工作階段。
+掛鉤（hook）是一個 HTTP 監聽器。它把每個請求本文交給你的腳本，再把腳本的輸出當成訊息加進工作階段。
 
 ### 設定
 
@@ -166,6 +166,7 @@ POST 抵達時：
 | `200 ok` | 腳本成功；去空白的 stdout 已注入工作階段 |
 | `204` | 腳本成功但輸出為空；未注入 |
 | `400` | 讀取請求本文失敗 |
+| `413` | 請求本文大於 10 MiB（腳本未執行） |
 | `405` | 拒絕非 POST 請求（腳本未執行） |
 | `500` | 腳本啟動失敗、I/O 錯誤或非零結束 |
 | `504` | 腳本超過 `timeout` 秒被終止 |
@@ -196,11 +197,11 @@ curl -i 'http://127.0.0.1:9876/push?source=local' \
   --data '{"repository":{"full_name":"example/demo"},"ref":"refs/heads/main","pusher":{"name":"alice"},"commits":[{"id":"abc123"}]}'
 ```
 
-預期 HTTP `200` 帶 `ok`，隨後常駐程式的輸出中出現注入回合。腳本可讀自訂標頭 `HOOK_HEADER_X_GITHUB_EVENT`、路徑 `HOOK_PATH=/push`、查詢 `HOOK_QUERY=source=local`。所有路徑接受 POST；沒有設定的路由過濾。監聽器不驗證 webhook 簽章，也不提供 TLS/驗證。此本機範例不做簽章驗證；接受遠端事件前在腳本或代理中加上。掛鉤回傳 `200` 只確認排入佇列，不代表 AI 工作完成。
+預期 HTTP `200` 帶 `ok`，隨後常駐程式的輸出中出現注入回合。腳本可讀自訂標頭 `HOOK_HEADER_X_GITHUB_EVENT`、路徑 `HOOK_PATH=/push`、查詢 `HOOK_QUERY=source=local`。所有路徑接受 POST；沒有設定的路由過濾。監聽器不驗證 webhook 簽章，也不提供 TLS/驗證。此本機範例不做簽章驗證；接受遠端事件前在腳本或代理中加上。掛鉤回傳 `200` 表示訊息已排入佇列，不代表 AI 已經完成工作。
 
 ## 統一 Inbox
 
-所有注入訊息都流經統一的 inbox 系統。每個工作階段有自己隔離的佇列，支援非同步通知。
+每一則注入的訊息都會進到 inbox，也就是每個工作階段各自擁有的佇列。新訊息會喚醒閒置的工作階段。
 
 **訊息來源：**
 
@@ -216,7 +217,7 @@ curl -i 'http://127.0.0.1:9876/push?source=local' \
 
 - **GuardValidator**：防護規則回合結束 `[[validator]]` 的輸出（見[防護規則](../usage/18-guardrails.zh-tw.md)）
 
-在回合邊界，佇列從前端排空。連續的系統管理結果可併成一個 AI 回合；人類形式的注入（`send` 和 webhook）各自一回合。進行中回合內，執行環境可消費佇列後段的系統結果，同時讓新的使用者任務等待。同一 monitor 的重複待處理輸出會合併且有界，所以這不是嚴格的一事件一回合 FIFO 契約。
+回合之間，Octomind 從佇列前端取出訊息。接連到達的背景工作結果可以共用一個 AI 回合；每則 `send` 或 webhook 訊息各自占一回合。回合進行中，Octomind 可能先取走佇列後面的背景結果，讓你的新訊息繼續等待。同一 monitor 尚未處理的輸出會合併，大小也有上限。所以不要假設一個事件對應一回合，也不要假設嚴格依到達順序處理。
 
 ## 常見問題
 

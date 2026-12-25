@@ -41,7 +41,7 @@ Lege `hooks/github-push.sh` im Checkout mit folgendem Inhalt an:
 mkdir -p hooks
 ```
 
-Der Vertrag ist einfach und entscheidet sich am **Exit-Code** des Skripts:
+Der **Exit-Code** des Skripts entscheidet, was passiert:
 
 - **Exit 0 mit nicht leerem stdout** — das getrimmte stdout wird als nächste Nutzernachricht eingespeist (der Listener antwortet `200 ok`).
 - **Exit 0 mit leerem stdout** — nichts wird eingespeist; der Listener antwortet `204 No Content`.
@@ -199,7 +199,7 @@ Ergebnisse von Hintergrundagenten und Tap-Läufen kommen ebenfalls über die Inb
 
 ## Umgebung des Hook-Skripts
 
-Dein Skript bekommt reichlich Kontext über Umgebungsvariablen:
+Dein Skript bekommt die Details der Anfrage in Umgebungsvariablen:
 
 | Variable | Beispiel |
 |----------|---------|

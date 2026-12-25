@@ -3,6 +3,8 @@
 L’Agent Client Protocol (ACP) permet à Octomind d’être un sous-agent JSON-RPC par stdio, pour les éditeurs et la délégation d’agent à
 agent.
 
+Sur cette page, Octomind est l’agent qu’un autre programme exécute. Pour le sens inverse, où Octomind exécute Claude Code, Codex et d’autres programmes pour votre application, voir [Moteurs externes](06-outside-engines.fr.md).
+
 ACP fournit :
 
 - la communication JSON-RPC par stdio
@@ -26,7 +28,8 @@ octomind acp --name editor-session
 | `--resume`, `-r` | Reprendre une session précise par son nom au `new_session` |
 | `--resume-recent` | Reprendre au `new_session` la session la plus récente du répertoire courant |
 | `--model`, `-m` | Remplacer le modèle de toutes les sessions |
-| `--sandbox` | Restreindre les écritures de fichiers au répertoire courant |
+| `--effort` | Remplacer l’effort de raisonnement de toutes les sessions : `none`, `low`, `medium`, `high`, `xhigh` ou `max` |
+| `--sandbox` | Restreindre les écritures de fichiers au répertoire de travail courant et à quelques autres chemins comme `~/.local/share`, `~/.npm` et les dossiers temporaires |
 
 L’agent lit les messages JSON-RPC sur stdin et écrit les réponses sur stdout. Une fois initialisé, le moteur ACP envoie
 ses diagnostics dans des fichiers sous le répertoire de données :
@@ -51,9 +54,8 @@ travail en cours continue. Les nouvelles sessions et le tour suivant utilisent l
 réflexion de l’agent quand elle applique le [rechargement](../usage/03-configuration.fr.md#recharger-un-processus-en-marche-unix) ; cherchez dans le journal ACP
 les rechargements refusés.
 
-> La sortie ACP réutilise le même pipeline interne `ServerMessage` que le serveur WebSocket ; la traduction
-> `ToolCall`/`ToolCallUpdate` reflète les types de messages WebSocket. Voir [Serveur WebSocket](01-websocket-server.fr.md) pour les formes
-> de messages partagées.
+> Le serveur WebSocket et l’agent ACP partent des mêmes événements internes, les appels d’outils portent donc les mêmes informations.
+> ACP les envoie sous forme de notifications `session/update`. Voir [Serveur WebSocket](01-websocket-server.fr.md) pour les événements.
 
 Par exemple, reprenez une session nommée et remplacez son modèle :
 
@@ -78,8 +80,8 @@ Sémantique de l’injection :
 - **Transports** : les serveurs `Stdio` et `HTTP` sont acceptés (délai codé en dur à 30 s, filtre d’outils par serveur vide ; les filtres
   d’outils du rôle s’appliquent toujours). `SSE` et les transports inconnus sont ignorés en silence avec une ligne de journal.
 
-- **Instantané de configuration** : l’injection ne modifie pas la configuration de base. Les processus MCP et l’enregistrement des outils restent partagés dans
-  le processus de l’agent ; ce n’est pas une limite distincte d’identifiants ou de processus.
+- **Par session** : l’injection ne modifie ni votre fichier de configuration ni la configuration de base. Les processus MCP et le registre d’outils restent
+  partagés dans le processus de l’agent, cela ne sépare donc ni les identifiants ni les processus.
 
 - **Dédoublonnés par nom** : un serveur dont le nom est déjà présent n’est pas ajouté de nouveau.
 - **Champs ignorés** : les `env` des Stdio injectés et les `headers` HTTP ne sont pas recopiés dans la configuration de serveur d’Octomind. Placez
@@ -339,9 +341,8 @@ ACP ne démarre pas les écouteurs `octomind send` ni de webhooks utilisés par 
 
 La voie du prompt présente aussi le travail en file dans la boîte de réception comme des fragments utilisateur étiquetés par source avant le nouveau prompt utilisateur.
 
-Le moniteur est piloté par événements, pas par sondage : à chaque boucle il verse dans la boîte de réception les entrées de planification échues ou sur inactivité, puis attend sur un
-`tokio::select!` soit le prochain minuteur de planification (`next_schedule_sleep`), soit une notification de boîte de réception. Il quitte quand
-la session est détruite.
+Le moniteur ne fait pas de sondage. Il met en file les entrées de planification échues ou sur inactivité, puis attend le prochain minuteur de planification ou
+un nouveau message dans la boîte de réception. Il quitte quand la session est détruite.
 
 ## Élicitation MCP
 
@@ -356,8 +357,7 @@ les demandes par URL exigent aussi la capacité `url`. Sans la capacité, l’é
 Au-delà des commandes slash envoyées comme prompts, un hôte peut invoquer les commandes de session par programme avec la méthode
 d’extension ACP `octomind/command`.
 
-> La bibliothèque ACP retire le `_` initial d’un nom de méthode avant le routage, l’agent reconnaît donc le nom de méthode sans
-> le préfixe tiret bas.
+> Le `_` initial fait partie du nom de méthode sur le réseau. L’agent reconnaît `_octomind/command`.
 
 Sur le fil, incluez le tiret bas initial et une barre oblique initiale dans la commande (contrairement aux commandes WebSocket) :
 
@@ -393,13 +393,11 @@ Le résultat de la commande se traduit ainsi dans la réponse :
 |----------------|----------|
 | Traitée | `success: true`, `output: null`, `error: null` |
 | Traitée avec sortie | `success: true`, `output` = le JSON de la commande |
-| Sortie | `success: true`, `output` = `{ "action": "exit" }` |
+| Sortie, ou changement de session tel que `/new` | `success: true`, `output` = `{ "action": "exit" }` |
 | Traitée comme saisie utilisateur (commande inconnue) | `success: false`, `error` = `"Unknown command: <command>"` |
 
-`/done` par la méthode d’extension ne fait que compresser : les `args` qui suivent ne deviennent pas un prompt de suite. Utilisez `/done` dans
-`session/prompt` quand vous voulez que des instructions à la suite soient traitées. Les commandes dépendant du contexte de session comme `/status`
-doivent aussi passer par `session/prompt` : le distributeur d’extension n’établit pas le contexte de session local à la tâche requis par
-ces gestionnaires.
+`/done` par la méthode d’extension ne fait que compresser : il ignore les `args` qui suivent. Envoyez `/done` dans `session/prompt` quand
+vous voulez que les instructions à la suite soient traitées. Les autres commandes de session, comme `/status`, fonctionnent par l’un ou l’autre canal :
 
 ```json
 {"jsonrpc":"2.0","id":10,"method":"session/prompt","params":{"sessionId":"editor-session","prompt":[{"type":"text","text":"/status agents"}]}}
@@ -407,10 +405,9 @@ ces gestionnaires.
 
 ## Annulation
 
-Une notification `session/cancel` déclenche `SessionCancellation::shutdown()` sur la session visée, signalant à
-l’opération en cours de s’arrêter. Un appel d’API en cours réussi renvoie alors `StopReason::Cancelled` au lieu de
-`StopReason::EndTurn`. Comme l’agent tourne sur un seul thread dans un `LocalSet`, l’annulation ne prend effet qu’au prochain point d’attente
-du prompt.
+Une notification `session/cancel` demande à la session visée d’arrêter l’opération en cours. Le prompt en attente renvoie alors
+`StopReason::Cancelled` au lieu de `StopReason::EndTurn`. L’agent tourne sur un seul thread, l’arrêt ne prend donc effet
+que lorsque l’opération en cours attend à nouveau (par exemple le réseau).
 
 Envoyez l’annulation sans ID de requête JSON-RPC pendant qu’un prompt tourne :
 
@@ -425,7 +422,7 @@ active ; des échecs d’API peuvent tout de même renvoyer une erreur JSON-RPC 
 
 | Symptôme | À vérifier |
 |---------|---------------|
-| La commande apparaît dans l’éditeur mais échoue | Les entrées annoncées `session`, `workflow` et `agents` n’ont pas de gestionnaire. |
+| La commande apparaît dans l’éditeur mais n’y fait rien | `/clear` et `/copy` agissent sur la machine de l’agent. `/new` ne fait que signaler une demande de sortie. |
 | L’hôte attend indéfiniment après `/exit` | `/exit` signale l’intention ; fermez le stdin du sous-processus pour terminer ACP. |
 | Le webhook ne reçoit aucune requête | ACP n’a pas d’option `--hook` et ne démarre aucun écouteur HTTP ; utilisez le démon run. |
 | Méthode d’extension introuvable | Envoyez `_octomind/command` sur le fil et `/info` ou une autre commande préfixée d’une barre. |
@@ -467,12 +464,14 @@ de l’ensemble complet des commandes de la CLI interactive :
 | `done` | — | Forcer la compression du contexte de conversation ; avec un plugin qui apprend des sessions, démarrer aussi l’extraction de leçons en arrière-plan |
 | `info` | — | Afficher la ventilation des tokens et des coûts de cette session |
 | `clear` | — | Effacer l’écran |
-| `copy` | — | Copier la dernière réponse dans le presse-papiers |
+| `copy` | `[last\|assistant\|user\|all]` | Copier la dernière réponse dans le presse-papiers |
 | `context` | `[all\|assistant\|user\|tool\|large]` | Afficher le contexte de session |
 | `list` | `[page]` | Lister toutes les sessions disponibles |
-| `session` | `[session_name]` | Annoncée pour la compatibilité des clients, mais non implémentée par le distributeur de commandes de session |
-| `run` | `<command_name>` | Exécuter une commande |
-| `workflow` | `<workflow_name> [input]` | Annoncée pour la compatibilité des clients, mais non implémentée ; lancez les workflows avec `octomind workflow <name-or-file>` |
+| `new` | `[title]` | Signale seulement une demande de sortie ; créez les sessions avec `session/new` |
+| `rename` | `[title]` | Définir le titre affiché de la session (sans titre, il est effacé) |
+| `reply` | `[N\|words]` | Renvoyer une réponse antérieure sous forme de texte cité |
+| `run` | `<command_name>` | Exécuter une couche de commande |
+| `workflow` | `<workflow_name> [input]` | Lister les workflows des taps ou en lancer un |
 | `mcp` | `[info\|list\|full\|health\|dump\|validate]` | Gestion des serveurs MCP |
 | `plan` | — | Afficher le plan courant |
 | `prompt` | `[template_name]` | Gérer les gabarits de prompts |
@@ -481,9 +480,11 @@ de l’ensemble complet des commandes de la CLI interactive :
 | `loglevel` | `[none\|info\|debug]` | Régler le niveau de journalisation |
 | `report` | `[day\|week\|month] [here]` | Générer un rapport d’utilisation détaillé de cette session ; `day`, `week` et `month` couvrent les sessions CLI interactives par jour et projet, `here` seulement le projet courant |
 | `skill` | `[name\|pattern\|page]` | Lister, filtrer ou activer/désactiver des compétences |
-| `effort` | `[low\|medium\|high]` | Voir ou changer le niveau d’effort de raisonnement |
+| `effort` | `[none\|low\|medium\|high\|xhigh\|max]` | Voir ou changer le niveau d’effort de raisonnement |
 | `schedule` | `[list\|add\|remove\|edit] [<id>] [when=...] [message=...] [every=...]` | Planifier un message à injecter plus tard |
-| `agents` | `[session]` | Annoncée mais non gérée par la distribution partagée ; utilisez `/status` pour le travail asynchrone |
+| `status` | `[agents\|monitors\|jobs]` | Afficher les agents actifs, les jobs MCP et les moniteurs de commandes |
+| `share` | — | Téléverser la session et afficher une URL de partage |
+| `analyze` | — | Afficher l’URL d’une visionneuse web pour la session ; elle ne fonctionne que sur la machine de l’agent |
 | `usage` | — | Afficher les dépenses et quotas du compte Octomind connecté |
 | `login` | — | Démarrer la connexion au compte Octomind |
 | `exit` | — | Signaler une demande de sortie ; l’arrêt du sous-processus reste à la charge de l’hôte |
@@ -500,11 +501,10 @@ Par exemple, demandez des informations MCP par le canal du prompt :
 {"jsonrpc":"2.0","id":5,"method":"session/prompt","params":{"sessionId":"editor-session","prompt":[{"type":"text","text":"/mcp list"}]}}
 ```
 
-Utilisez la référence des [commandes de session](../reference/02-session-commands.fr.md) pour des exemples d’arguments. La liste annoncée
-ne garantit pas la distribution : `session`, `workflow` et `agents` ne sont pas gérées. `/done` compresse et peut démarrer
-l’extraction de leçons quand un plugin la fournit ; malgré sa description annoncée, ce gestionnaire ne fait pas de commit automatique. Les commandes `clear`/`copy` distantes s’exécutent sur
-l’hôte de l’agent et n’effacent pas votre éditeur ni ne copient dans son presse-papiers. La commande non annoncée `/reply` renvoie la réponse citée
-en texte JSON ; elle ne peut pas remplir la saisie de l’éditeur.
+Utilisez la référence des [commandes de session](../reference/02-session-commands.fr.md) pour des exemples d’arguments. Les plugins peuvent ajouter leurs
+propres commandes à la liste. `/done` compresse la conversation, et un plugin qui apprend des sessions démarre aussi l’extraction
+de leçons. `clear` et `copy` s’exécutent sur la machine de l’agent : ils n’effacent pas votre éditeur et ne copient pas dans son presse-papiers.
+`/reply` renvoie la réponse citée en texte JSON ; elle ne peut pas remplir la saisie de l’éditeur.
 
 ## Contexte de session transmis aux serveurs MCP en aval
 

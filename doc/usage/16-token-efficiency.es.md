@@ -1,7 +1,7 @@
 # Eficiencia de tokens: reduce el uso y el costo de tokens del LLM
 
 Usa esta guía para gastar menos tokens del LLM: acota los esquemas de herramientas con capacidades bajo demanda e inspecciona el contexto que
-envías. Cubre la activación en ejecución, el desalojo de herramientas y los límites de esos mecanismos.
+envías. Cubre la activación en ejecución, el desalojo de herramientas (volver a descargarlas) y los límites de esos mecanismos.
 
 ## Primeros pasos
 
@@ -36,7 +36,7 @@ max_session_tokens_threshold = 300000
 | `max_session_tokens_threshold` | `300000` | Techo de contexto de sesión configurado, acotado además por la capacidad del modelo |
 
 Para comprimir el historial, consulta [Compresión](08-compression.es.md). La condensación de resultados de herramientas demasiado grandes la hace el plugin
-Besydr, no Octomind; ver [Supervisor](14-supervisor.es.md) y la [mecánica de Besydr](https://besydr.com/docs/mechanics).
+Besydr, no Octomind; ver [Plugin Besydr](14-supervisor.es.md) y la [mecánica de Besydr](https://besydr.com/docs/mechanics).
 Desalojar capacidades no reduce el texto anterior de la conversación.
 
 ### Anatomía de una capacidad
@@ -99,9 +99,9 @@ project-read = "default"
 
 ## La herramienta `capability`
 
-Una herramienta MCP integrada de `runtime`. El servidor `runtime` aloja `mcp`, `agent`, `skill` y `capability`; `orchestration`
+Una herramienta MCP integrada de `runtime`. El servidor `runtime` aloja `mcp`, `skill` y `capability`; `orchestration`
 aloja `tap`, `schedule` y `monitor`; `core` expone `recall` con condiciones. Planificar no es una herramienta: lo hace un plugin
-(ver [Supervisor](14-supervisor.es.md)).
+(ver [Plugin Besydr](14-supervisor.es.md)).
 
 | Acción | Descripción |
 |--------|-------------|
@@ -130,7 +130,8 @@ Pasa un objeto de argumentos por llamada a la herramienta MCP `capability`. Los 
 ```
 
 `enable` y `disable` son idempotentes. El autoactivador y la precarga por entorno usan este registro de ejecución. Las capacidades declaradas por
-habilidades usan otra ruta de carga de servidores y recuento de referencias; no las gobierna el LRU de modo directo.
+habilidades usan otra ruta de carga de servidores y recuento de referencias. El límite de cuatro capacidades activas en modo
+directo (`mcp.code_mode = false`, ver [Desalojo LRU](#desalojo-lru)) no las gobierna. LRU significa usada menos recientemente.
 
 **Dominios.** El listado, el descubrimiento y la activación nueva por nombre se limitan al *dominio* de la sesión actual: el nombre
 de la etiqueta del rol activo sin su `:<variant>` (por ejemplo, `developer` en `developer:acme`). Una capacidad con lista `domains` no vacía solo
@@ -169,7 +170,7 @@ Dentro de `prepare_for_api_call`, al preparar la petición (la activación en s�
 
 ```text
 user message arrives
-  → skill activation on the CLI input path
+  → skill activation
   → optional input pipe
   → prepare_for_api_call
        ├─ compression check
@@ -242,8 +243,9 @@ aporta la señal que desempata.
 
 Las descripciones se escriben para personas y tienden a un lenguaje abstracto del dominio ("PostgreSQL adapter for relational
 queries"). Los mensajes de los usuarios son concretos y de acción ("I want to look at the slow query in our Postgres prod").
-La media de los K mejores cosenos sobre disparadores de ejemplo escritos a mano ("query a postgres database", "EXPLAIN ANALYZE a slow postgres
-query", "look at the postgres schema") sitúa el centroide de la capacidad donde están de verdad los usuarios.
+Los disparadores de ejemplo escritos a mano ("query a postgres database", "EXPLAIN ANALYZE a slow postgres query", "look at the
+postgres schema") suenan como lo que escriben los usuarios, así que la media de los K mejores cosenos sobre ellos encaja mejor con
+un mensaje.
 
 ## Filtrado por dominio
 

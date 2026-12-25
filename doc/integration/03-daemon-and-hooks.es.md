@@ -19,7 +19,7 @@ octomind run --name ci-watcher --daemon --format jsonl
 | `--hook <NAME>` | Activa un escuchador de webhooks configurado. Repetible. |
 
 `--daemon` tiene efecto en el bucle no interactivo. Una sesión es no interactiva cuando pasas cualquier valor de `--format` o
-cuando stdin no es un TTY (`is_interactive_session = format.is_none() && stdin.is_terminal()`). Por tanto, desde una terminal
+cuando stdin no es un TTY. Por tanto, desde una terminal
 pasa `--format plain` o `--format jsonl`; con stdin por tubería, `--format` es opcional.
 
 En una tubería, un servicio o un trabajo de shell en segundo plano, da un prompt inicial no vacío. El proceso lee stdin hasta EOF
@@ -41,9 +41,10 @@ kill -TERM "$ci_watcher_pid"
 En Unix, SIGTERM limpia los servidores MCP y sale con estado 130. Es la terminación del proceso, no una petición de terminar
 el turno de IA actual; puede dejar un archivo IPC que se limpia la próxima vez que se enlace el socket.
 
-Sin `--daemon`, una ejecución no interactiva sigue esperando las programaciones, monitores, agentes, trabajos de shell desacoplados y
-ejecuciones de tap pendientes; sale cuando ese trabajo se agota. Los fallos normales de llamadas al modelo se informan y el daemon sigue escuchando,
-aunque los de arranque u otros errores propagados pueden terminar el proceso.
+Sin `--daemon`, una ejecución no interactiva sigue esperando las programaciones, los monitores con tiempo límite, los trabajos de shell
+desacoplados y las ejecuciones de tap pendientes, y sale cuando terminan. No espera a un monitor persistente. Con `--daemon`, una
+llamada al modelo que falla se informa y el daemon sigue escuchando, aunque los errores de arranque y algunos otros sí terminan
+el proceso.
 
 ### Otras sesiones de larga duración en segundo plano
 
@@ -56,7 +57,7 @@ ejecutan sesiones persistentes, pero llegan a ti de otra forma:
 - **`octomind acp`**: el puente del Agent Client Protocol. El cliente ACP dirige la sesión por stdio; `octomind acp`
   no tiene la opción `--hook` ni expone un socket de `octomind send`.
 
-Todos los puntos de entrada comparten la misma abstracción interna de bandeja, pero solo `octomind run` enlaza el `octomind send` externo
+Todos los puntos de entrada usan la misma cola interna de mensajes, pero solo `octomind run` enlaza el `octomind send` externo
 y los escuchadores de webhooks `--hook` que se describen abajo.
 
 En Unix, confirma que el proceso en ejecución es Octomind 0.80.2 o posterior; las versiones antiguas pueden terminar con SIGHUP.
@@ -76,10 +77,10 @@ octomind send --name ci-watcher "Check the build status"
 echo "Check the build status" | octomind send --name ci-watcher
 ```
 
-Un envío correcto confirma que se encoló, no que la IA haya terminado; lee la salida del daemon para ver la respuesta. El escuchador
-responde en el protocolo con `ok\n` si va bien o `error: ...\n` si falla; el comando `send` sale con código distinto de cero
-cuando recibe un error. Si no hay ninguna sesión en marcha con ese nombre, `send` falla de inmediato. El endpoint del error
-depende de tu directorio de ejecución e ID de usuario:
+Un envío correcto significa que el mensaje está en cola, no que la IA haya respondido; lee la salida del daemon para ver la respuesta.
+El escuchador responde con `ok\n` si va bien o `error: ...\n` si falla, y `send` sale con código distinto de cero si hay error. Si
+no hay ninguna sesión en marcha con ese nombre, `send` falla de inmediato. El endpoint del error depende de tu directorio de
+ejecución e ID de usuario:
 
 ```text
 no running session named 'ci-watcher' (socket not found at "/tmp/octomind-1000/ci-watcher.sock")
@@ -103,7 +104,8 @@ en el siguiente enlace). El mensaje inyectado se recorta; uno vacío se rechaza 
 
 ## Hooks de webhooks
 
-Escuchadores de webhooks HTTP que pasan las cargas por scripts e inyectan su salida en la sesión.
+Un hook es un escuchador HTTP. Pasa el cuerpo de cada petición a tu script y añade la salida del script a la sesión como un
+mensaje.
 
 ### Configuración
 
@@ -196,6 +198,7 @@ Los emisores externos (GitHub, Slack, etc.) pueden interpretar estos códigos:
 | `200 ok` | El script tuvo éxito; su stdout recortado se inyectó en la sesión |
 | `204` | El script tuvo éxito pero no produjo salida; no se inyectó nada |
 | `400` | No se pudo leer el cuerpo de la petición |
+| `413` | El cuerpo de la petición supera los 10 MiB (no se ejecuta el script) |
 | `405` | Petición distinta de POST rechazada (no se ejecuta el script) |
 | `500` | El script no se pudo lanzar, tuvo un error de E/S o salió con código distinto de cero |
 | `504` | El script superó los segundos de `timeout` y se le terminó |
@@ -232,12 +235,12 @@ Espera un HTTP `200` con `ok`, seguido de un turno inyectado en la salida del da
 `HOOK_HEADER_X_GITHUB_EVENT`, la ruta como `HOOK_PATH=/push` y la consulta como `HOOK_QUERY=source=local`. Todas las rutas
 aceptan POST; no hay filtro de rutas configurado. El escuchador no valida firmas de webhooks ni ofrece
 TLS ni autenticación. Este ejemplo local no valida firmas; añádelo en tu script o proxy antes de
-aceptar eventos remotos. El `200` de un hook confirma que se encoló, no que la IA haya terminado.
+aceptar eventos remotos. Un `200` de un hook significa que el mensaje está en cola, no que la IA haya terminado.
 
 ## Bandeja unificada
 
-Todos los mensajes inyectados pasan por un sistema de bandeja unificado. Cada sesión tiene su propia cola aislada con
-notificaciones asíncronas.
+Todos los mensajes inyectados van a la bandeja de entrada, una cola que cada sesión tiene para sí. Un mensaje nuevo despierta a
+una sesión inactiva.
 
 **Orígenes de mensajes:**
 
@@ -254,10 +257,10 @@ notificaciones asíncronas.
 
 - **GuardValidator**: salida de un `[[validator]]` de fin de turno de una salvaguarda (ver [Salvaguardas](../usage/18-guardrails.es.md))
 
-En los límites de turno, la cola se vacía por el frente. Los resultados consecutivos gestionados por el sistema pueden agruparse en un turno de IA;
-las inyecciones de aspecto humano (`send` y webhooks) tienen cada una su propio turno. Durante un turno activo, el runtime puede consumir un
-resultado del sistema de más atrás en la cola dejando pendientes las tareas nuevas del usuario. La salida pendiente repetida del mismo
-monitor se fusiona y acota, así que no es un contrato FIFO estricto de un evento por turno.
+Entre turnos, Octomind toma mensajes del principio de la cola. Los resultados de trabajo en segundo plano que van seguidos pueden
+compartir un turno de IA; cada mensaje de `send` o de webhook tiene su propio turno. Durante un turno, Octomind puede recoger un
+resultado en segundo plano que esté más atrás en la cola y dejar esperando tus mensajes nuevos. La salida pendiente del mismo
+monitor se fusiona y tiene un tamaño máximo. Así que no cuentes con un evento por turno ni con un orden de llegada estricto.
 
 ## Preguntas frecuentes
 

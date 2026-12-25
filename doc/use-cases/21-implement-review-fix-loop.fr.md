@@ -204,7 +204,8 @@ to = "reviews"
 
 ### 5. Valider les trajets et examiner l’accès aux outils
 
-Les arêtes d’un nœud sont testées dans l’ordre du fichier. La première qui correspond gagne ; la dernière arête inconditionnelle est son repli obligatoire.
+Les arêtes (les trajets entre étapes) partant d’une étape sont testées dans l’ordre du fichier. La première qui correspond gagne ; la dernière arête
+inconditionnelle est son repli obligatoire.
 Sans `when.output`, la correspondance examine le nœud qui vient de se terminer, ici `verdict`.
 
 Le `(?m)^PASS\s*$` du modèle correspond à une ligne `PASS` seule n’importe où dans la réponse, y compris dans un refus plus long.

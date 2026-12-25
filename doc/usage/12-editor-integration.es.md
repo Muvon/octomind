@@ -74,8 +74,8 @@ La primera petición `session/new` consume `--name`, `--resume` y `--resume-rece
 las sesiones creadas o cargadas durante la vida del proceso ACP. Arranca el proceso en el directorio del proyecto;
 `session/new` aporta además un directorio de trabajo de sesión.
 
-Los formatos de configuración de plugins de editor no están implementados en este repositorio. En la configuración de agente externo de tu cliente, usa
-el ejecutable y la lista de argumentos de arriba; los ejemplos de protocolo de abajo definen el lado de Octomind de la conexión.
+El plugin de tu editor define su propio formato de configuración. En su configuración de agente externo, usa
+el ejecutable y la lista de argumentos de arriba; los ejemplos de protocolo de abajo muestran lo que Octomind espera y devuelve.
 
 ## Neovim
 
@@ -238,28 +238,23 @@ texto. La URI etiqueta el recurso; el manejador consume `blob`. El modelo elegid
 
 ## Comandos de barra disponibles
 
-El agente ACP anuncia actualmente **26 nombres de comandos** durante la sesión. Los nombres se envían **sin la `/` inicial**:
-el cliente la antepone al mostrarlos:
+El agente ACP anuncia **30 nombres de comandos** durante la sesión, seguidos de los comandos de los plugins conectados.
+Los nombres se envían **sin la `/` inicial**; tu cliente la añade al mostrarlos:
 
-`help`, `role`, `model`, `done`, `info`, `clear`, `copy`, `context`, `list`, `session`, `run`, `workflow`, `mcp`,
-`plan`, `prompt`, `image`, `video`, `loglevel`, `report`, `skill`, `effort`, `schedule`, `agents`, `usage`, `login`,
-`exit`
+`help`, `role`, `model`, `done`, `info`, `clear`, `copy`, `context`, `list`, `new`, `rename`, `reply`, `run`,
+`workflow`, `mcp`, `plan`, `prompt`, `image`, `video`, `loglevel`, `report`, `skill`, `effort`, `schedule`, `status`,
+`share`, `analyze`, `usage`, `login`, `exit`
 
 Notas:
 
-- El menú omite algunos comandos registrados e incluye dos nombres no admitidos. Comandos como
-  `/share`, `/analyze`, `/rename`, `/reply` y `/status` no se anuncian por ACP. `/reply` sigue funcionando si se escribe,
-  pero devuelve la cita como texto JSON en vez de rellenar la entrada del editor.
+- `/reply` devuelve la cita como texto JSON en vez de rellenar la entrada del editor.
 - `/done` se trata de forma especial en ACP: comprime la conversación e informa el resultado. Si pasas instrucciones
   al final (`/done <instructions>`), el agente comprime primero, envía el estado de compresión y después procesa las
   instrucciones como un prompt normal.
-- Dos nombres anunciados no están conectados al despachador compartido: `session` y `agents`. ACP los informa
-  como no admitidos si se invocan. Usa `session/new`/`session/load` de ACP para gestionar sesiones desde el cliente y `/status agents`
-  para la actividad.
 - `/workflow` ejecuta flujos de tap por nombre: `/workflow` solo los lista, `/workflow <name>` muestra una definición sin
   ejecutarla y `/workflow <name> <input>` la ejecuta y devuelve su salida y costo al terminar. Los archivos de flujo
   en disco siguen ejecutándose con la CLI `octomind workflow`.
-- `/effort` acepta `low`, `medium`, `high`, `xhigh` o `max` (la pista anunciada solo muestra los tres primeros).
+- `/effort` acepta `none`, `low`, `medium`, `high`, `xhigh` o `max`.
 - Los editores que admiten entrada de barra libre pueden enviar otros comandos registrados aunque no estén en el menú;
   los comandos desconocidos reciben una respuesta de comando no admitido en lugar de llegar al modelo.
 
@@ -273,7 +268,7 @@ Para clientes que aceptan entrada de barra libre:
 /done Review the next requirement.
 ```
 
-La descripción anunciada de `/done` menciona un auto-commit, pero su manejador comprime la conversación (y, con un plugin que aprende de las sesiones, inicia la extracción de lecciones); no
+`/done` comprime la conversación (y, con un plugin que aprende de las sesiones, inicia la extracción de lecciones); no
 hace commit de cambios. `/done` con instrucciones al final es propio de la ruta de prompts.
 
 ### Ejecución de comandos por programa
@@ -296,7 +291,7 @@ de la ruta de prompts.
 Mientras corre una sesión, el agente emite una notificación `SessionInfoUpdate` con una carga `_meta["octomind.usage"]` sobre
 la notificación de sesión con `session_tokens`, `session_cost`, `input_tokens`, `output_tokens`, `cache_read_tokens`,
 `cache_write_tokens` y `reasoning_tokens`. Los clientes que pasan `_meta` pueden mostrar el costo y uso de tokens en vivo.
-El bloque de uso tiene esta forma (valores ilustrativos):
+El bloque de uso tiene esta forma (valores ilustrativos; se omiten sus campos `model` y `supervisor_accounting`):
 
 ```json
 {"octomind.usage":{"session_tokens":1200,"session_cost":0.01,"input_tokens":1000,"output_tokens":200,"cache_read_tokens":0,"cache_write_tokens":0,"reasoning_tokens":0}}
@@ -320,8 +315,8 @@ octomind acp --help
 
 **Sin respuesta o bloqueado:**
 
-- Con el perfil de fábrica `octohub:auto`, ejecuta `octomind login`; con un modelo de proveedor directo, asegúrate de que su variable de
-  credencial llegue al proceso del editor
+- Con el modelo predeterminado `octohub:auto` (lo sirve el hub de Octomind), ejecuta `octomind login`; con un modelo de proveedor
+  directo, asegúrate de que su variable de credencial llegue al proceso del editor
 - Puede que el editor necesite heredar variables de entorno del shell
 - Mira `~/.local/share/octomind/logs/acp-debug.log` en busca de errores de ejecución
 

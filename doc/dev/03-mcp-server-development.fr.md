@@ -28,7 +28,7 @@ Trois serveurs intégrés sont livrés comme entrées `[[mcp.servers]]` dans `co
 
 | Serveur | Emplacement | Outils |
 |--------|----------|-------|
-| `core` | `src/mcp/core/` | `recall` quand l’attention ou la gouvernance de l’attention est activée |
+| `core` | `src/mcp/core/` | `recall` quand l’attention ou la gouvernance de l’attention est activée ; `context` dans une session déléguée |
 | `orchestration` | `src/mcp/orchestration/` | `tap`, `schedule`, `monitor` |
 | `runtime` | `src/mcp/runtime/` | `mcp`, `skill`, `capability` |
 
@@ -95,12 +95,12 @@ Ajoutez une déclaration de module et **trois** bras de match : le listage et l�
 pub mod text_metrics;
 ```
 
-**(b)** Ajoutez un bras de listage dans `server_functions_for` pour que l’outil apparaisse dans le prompt système. Pour un serveur sans état,
+**(b)** Ajoutez un bras de listage dans `server_functions_for` pour que l’outil soit proposé au modèle. Pour un serveur sans état,
 utilisez la fonction utilitaire de cache `get_filtered_server_functions` :
 
 ```rust
 "text_metrics" => {
-    get_filtered_server_functions("text_metrics", server.tools(), text_metrics::get_all_functions)
+    get_filtered_server_functions("text_metrics", &allowed, text_metrics::get_all_functions)
 }
 ```
 
@@ -208,9 +208,8 @@ auto_bind = ["developer"]
 ```
 
 `tools = []` signifie que **tous** les outils de ce serveur sont exposés. Un tableau non vide filtre par nom exact ou par motif de préfixe
-terminé par `*` (`is_tool_allowed_by_patterns`), par exemple `tools = ["text_*"]`. Pour les serveurs externes, la surcouche à l’exécution
-(l’outil `capability` avec `action = "enable"`) peut en plus débloquer des outils que le filtre statique masquerait
-autrement.
+terminé par `*` (`is_tool_allowed_by_patterns`), par exemple `tools = ["text_*"]`. L’activation d’une capacité à l’exécution (l’outil
+`capability` avec `action = "enable"`) peut débloquer des outils que ce filtre masque.
 
 Vous pouvez aussi lier le serveur par les `server_refs` et `allowed_tools` d’un rôle. Ajoutez ce nouveau rôle à un
 `roles.toml` voisin dans votre répertoire de configuration :
@@ -471,6 +470,7 @@ Les listes d’outils sont mises en cache par serveur (`FUNCTION_CACHE` dans `sr
 | `git` | Indique si `workdir` est lui-même la racine d’un dépôt git (pas d’un dépôt parent) |
 | `shell` | Indique si la session peut appeler l’outil `shell` de ce serveur à cet instant (booléen). `false` quand le filtre d’outils du rôle pour ce serveur laisse `shell` de côté. N’offrez les fonctions qui exécutent des commandes (le paramètre `check` des outils d’édition d’octofs) que s’il vaut `true`. Une ancienne connexion envoie la valeur qu’elle avait à la connexion |
 | `context_epoch` | Génération du contexte du modèle de la session (entier non signé, connexions modernes seulement). Elle change chaque fois que le modèle perd des résultats d’outils qu’on lui avait servis : compaction, élagages sur place, réécritures d’historique par `/run`, résultats écartés par une annulation, (ré)initialisation de session. Les valeurs ne se répètent jamais |
+| `script` | `true` sur un appel d’outil fait par un script en code mode (connexions modernes seulement). Le modèle ne voit que ce que le script affiche, ne considérez donc pas ce résultat comme vu par le modèle |
 
 Règles pour les auteurs de serveurs :
 
@@ -514,7 +514,7 @@ registre des tours `tools/call` en cours, indexé par serveur et ID de requête 
 - **Les serveurs plus anciens en stdio** ne transmettent aucune association (SEP-2260 ne définit aucun champ sur le réseau) : la question n’est routée que si
   tous les appels en cours sur ce serveur appartiennent à une seule session, sinon elle est refusée.
 
-Un appel fait dans `with_non_interactive` (sous-agents, tâches MCP détachées) ne reçoit jamais de question. Tant qu’une question est ouverte,
+Un appel fait dans `with_non_interactive` (une tâche MCP détachée) n’interroge jamais personne. Tant qu’une question est ouverte,
 le compteur `awaiting_user` de son appel suspend l’échéance d’inactivité et le plafond absolu ; à la fin du tour, son jeton `ended`
 retire la question même si le serveur ne l’annule jamais. Les capacités suivent la même règle :
 les capacités par requête n’offrent `elicitation` que si la session appelante a un répondeur ; une ancienne poignée de main, qui

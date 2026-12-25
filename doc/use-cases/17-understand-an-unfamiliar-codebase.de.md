@@ -117,8 +117,9 @@ printf '%s\n' "$tutorial_config_dir/onboarding.toml"
 ```
 
 Speichere die folgende vollständige Rollendeklaration unter dem gedruckten Pfad `onboarding.toml`. Nutze eine neue Datei; hast du schon eine mit dem
-Namen, wähle im selben Verzeichnis einen anderen freien `.toml`-Namen. Octomind führt diese Dateien mit der Hauptkonfiguration zusammen. Der Verweis `core`
-nutzt einen ausgelieferten eingebauten Server und hält den Weg zur MCP-Tool-Liste für die Entdeckung offen.
+Namen, wähle im selben Verzeichnis einen anderen freien `.toml`-Namen. Octomind führt diese Dateien mit der Hauptkonfiguration zusammen. `core`
+ist ein in Octomind eingebauter Server. Eine Rolle braucht mindestens einen MCP-Server, sonst listet Octomind keine Tools für
+sie, auch nicht dein lokales.
 
 ```toml
 [[roles]]
@@ -150,7 +151,7 @@ octomind run onboarding --name legacy-map
 Tippe jeden Befehl einzeln. `/info` nennt Rolle `onboarding`, Modell und Sitzungsnamen. `/context user` sollte die ausgeklappten Anweisungen samt
 README-Inhalt und verfolgtem Baum enthalten. `/mcp full` sollte `read_project_file` mit dem erforderlichen String-Argument `path` enthalten.
 
-Die Kontextansicht zeigt gespeicherte Nachrichten. Sie liest keine neuen Dateien, nur weil du den Kontext sehen willst.
+`/context` zeigt die Nachrichten, die die Sitzung schon enthält. Dabei werden keine Dateien gelesen.
 
 ```text
 /info

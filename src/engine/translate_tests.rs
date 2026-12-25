@@ -17,8 +17,8 @@ use serde_json::json;
 use super::*;
 
 fn translator() -> Translator {
-	let sources = HashMap::from([("generate_media".to_string(), "cloud".to_string())]);
-	Translator::new("s1".to_string(), "codex", sources)
+	let server_by_tool = HashMap::from([("generate_media".to_string(), "cloud".to_string())]);
+	Translator::new("s1".to_string(), "codex", server_by_tool)
 }
 
 fn step(id: &str, name: &str, server: Option<&str>, status: StepStatus, output: &str) -> Step {
@@ -159,6 +159,39 @@ fn the_end_of_a_turn_closes_what_is_open() {
 }
 
 #[test]
+fn a_step_that_outlives_the_turn_is_no_failure() {
+	let mut translator = translator();
+	translator.step(step("t1", "shell", None, StepStatus::Running, "ready"));
+	assert_eq!(
+		shown(&translator.step(step("t1", "shell", None, StepStatus::OutlivesTurn, "ready"))),
+		["tool_result: true ready\nStill running when the turn ended."]
+	);
+	assert!(translator.finish().is_empty());
+}
+
+#[test]
+fn output_that_comes_in_parts_is_shortened_like_a_whole_one() {
+	for length in [
+		0,
+		STEP_END_BYTES,
+		STEP_MAX_BYTES,
+		STEP_MAX_BYTES + 1,
+		5 * STEP_MAX_BYTES,
+	] {
+		let whole: String = ('a'..='z').cycle().take(length).collect();
+		let mut output = LongOutput::default();
+		for part in whole.as_bytes().chunks(1000) {
+			output.push(std::str::from_utf8(part).unwrap());
+			assert!(output.head.len() + output.tail.len() <= STEP_END_BYTES + STEP_MAX_BYTES);
+		}
+		let shown = output.to_string();
+		assert!(shown.len() <= STEP_MAX_BYTES, "{length} became {}", shown.len());
+		assert_eq!(shown == whole, length <= STEP_MAX_BYTES);
+		assert_eq!(shown, shorten_text(whole), "of {length} bytes");
+	}
+}
+
+#[test]
 fn long_output_keeps_beginning_and_end() {
 	let mut translator = translator();
 	let output = format!("first{}last", "é".repeat(STEP_MAX_BYTES));
@@ -166,7 +199,7 @@ fn long_output_keeps_beginning_and_end() {
 	let ServerMessage::ToolResult(result) = &frames[1] else {
 		panic!("expected a result");
 	};
-	assert!(result.content.len() < STEP_MAX_BYTES + 100);
+	assert!(result.content.len() <= STEP_MAX_BYTES);
 	assert!(result.content.starts_with("first") && result.content.ends_with("last"));
 	assert!(result.content.contains("bytes left out"));
 }

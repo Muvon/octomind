@@ -1,7 +1,7 @@
 # Instale o Octomind: CLI de agente de código com IA, de código aberto
 
-Instale o Octomind, um agente de código com IA de código aberto para o terminal, entre no gateway OctoHub padrão e configure
-o autocompletar do shell.
+Instale o Octomind, um agente de código com IA de código aberto para o terminal, entre no hub do Octomind (o serviço de
+modelos padrão) e configure o autocompletar do shell.
 
 ## Primeiros passos
 
@@ -36,7 +36,7 @@ octomind login
 
 O comando mostra um código de aprovação, abre a página de aprovação no navegador e espera a confirmação. Se o
 navegador não puder abrir, ele imprime a URL. O login concluído guarda `OCTOHUB_API_KEY` em
-`<data-dir>/config/.env`, então você não precisa de credenciais separadas para os modelos acessados por esse gateway.
+`<data-dir>/config/.env`, então você não precisa de credenciais separadas para os modelos que usa pelo hub.
 
 ### 3. Inicie o Octomind
 
@@ -44,8 +44,8 @@ navegador não puder abrir, ele imprime a URL. O login concluído guarda `OCTOHU
 octomind
 ```
 
-Rodar `octomind` sem subcomando inicia a mesma sessão interativa de `octomind run`. A configuração padrão
-usa `octohub:auto` para as finalidades de modelo principal e de compressão.
+Rodar `octomind` sem subcomando inicia a mesma sessão interativa de `octomind run`. A sessão e a
+compressão usam `octohub:auto` por padrão (compressão é encolher uma conversa longa).
 Quando não existe configuração e stdin e stdout são terminais, a inicialização abre a configuração de modelo antes de criá-la. Escolha o hub,
 use seu próprio provedor ou pule para manter os padrões. Rode `octomind configure` para repetir a configuração depois; veja a
 [referência da CLI](../reference/01-cli-reference.pt-br.md#octomind-configure). Execuções não interativas criam os padrões sem perguntar.

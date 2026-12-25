@@ -68,7 +68,7 @@ Use um ID de tap na sua própria conta do GitHub ao publicar. A instalação rem
 
 ### Tap embutido
 
-O tap padrão `muvon/tap` está sempre presente como **alternativa de menor prioridade**. Ele é clonado automaticamente no primeiro uso, e
+O tap padrão `muvon/tap` está sempre presente e vem **depois dos taps que você adiciona**. Ele é clonado automaticamente no primeiro uso, e
 não pode ser adicionado (`tap muvon/tap` é rejeitado) nem removido (`untap muvon/tap` é rejeitado).
 
 A seção `[registry]` da sua configuração o nomeia e define a revisão a servir:
@@ -88,6 +88,7 @@ Numa busca de manifesto sem cache, a prioridade é:
 
 1. Taps adicionados pelo usuário (na ordem em que foram adicionados)
 2. Tap padrão embutido (`muvon/tap`)
+3. Seu tap pessoal, que guarda os agentes salvos com `tap(action="persist")`
 
 Quando mais de um tap fornece o mesmo nome de agente, **o primeiro tap listado tem precedência** e uma linha de log em nível de debug é
 emitida (`'…' found in multiple taps — using first match`). Skills também usam a busca em que o primeiro tem precedência. Referências
@@ -144,7 +145,7 @@ de agentes deixam o alias de fora. Um link que aponte para fora do diretório n�
 nome é um agente próprio e nunca é redirecionado. Um arquivo `agents/<name>.toml` direto em `agents/`
 é um erro que nomeia o caminho que o arquivo precisa ter, `agents/<name>/default.toml`. Uma variante é um manifesto completo;
 não herda nada do agente base. Para a descoberta, os comentários de cabeçalho `# Title:` e `# Description:`
-são obrigatórios e alimentam o associação de agentes da ferramenta `tap` (são o corpus de embeddings). Eles
+são obrigatórios: a ferramenta `tap` compara sua tarefa com eles para escolher um agente. Eles
 **não** são usados pelo autocompletar do `octomind run`, que deriva a tag só do nome do arquivo:
 
 ```toml
@@ -177,7 +178,7 @@ Se o papel precisar de ferramentas para gerenciar a própria configuração (`mc
 
 Um agente cobre uma área inteira de trabalho e faz o trabalho ele mesmo. Uma especialidade dentro da área (um procedimento, um formato, uma
 jurisdição, uma plataforma) é uma skill do namespace do agente. Esse é o padrão, e é como o tap da comunidade
-`muvon/tap` é montado: 34 agentes base, centenas de skills pertencentes aos namespaces, nenhuma variante.
+`muvon/tap` é montado: 36 agentes base, centenas de skills pertencentes aos namespaces, nenhuma variante.
 
 Uma variante (`<namespace>:<variant>`) é a exceção. É para um tap privado, e só quando uma skill não resolve.
 Escolha perguntando, nesta ordem:
@@ -256,9 +257,9 @@ inicialização do MCP. CWD é resolvido depois, ao renderizar os prompts. Escap
 as chaves (`{{{{INPUT:KEY}}}}`).
 
 - **`{{INPUT:KEY}}`** — armazenamento persistente de valores. É perguntado ao usuário **uma vez**, depois salvo em `inputs.toml` na
-  raiz de dados e reutilizado em toda execução posterior. Use-o para credenciais/IDs que você quer digitar uma única vez. (O escopo não
-  interativo do resolvedor falha com valores ausentes. Uma execução de tap servida dentro do processo da sessão está nesse escopo; um
-  processo `octomind acp` iniciado sozinho não. Preencha os inputs antes de rodar sem supervisão.)
+  raiz de dados e reutilizado em toda execução posterior. Use-o para credenciais/IDs que você quer digitar uma única vez.
+  Execuções de tap, `octomind acp` e `octomind server` não conseguem perguntar, então falham em um valor ausente. Preencha
+  os inputs antes de rodar sem supervisão.
 
 - **`{{ENV:KEY}}`** — variável de ambiente. Se `KEY` estiver definida, mesmo como string vazia, é usada direto; senão o
   usuário é perguntado e o valor é acrescentado a `./.env` no diretório atual (carregado automaticamente na próxima execução) e
@@ -267,14 +268,14 @@ as chaves (`{{{{INPUT:KEY}}}}`).
 - **`{{CWD}}`** — o diretório de trabalho atual em execução (resolvido pela camada de marcadores de prompt, por exemplo dentro de um prompt
   `system` de papel).
 
-Quando um agente chama `tap(action="run", prompt=…)`, o runtime escolhe o agente de destino entre os agentes que o chamador pode alcançar:
+Quando um agente chama `tap(action="run", prompt=…)`, o Octomind escolhe o agente de destino entre os agentes que o chamador pode alcançar:
 
 - Um agente base com a capacidade `orchestration` alcança as variantes do próprio namespace, sem cabeçalho.
 - O cabeçalho `# Uses:` de um agente base adiciona agentes: uma lista separada por vírgulas cujas entradas são `<namespace>`,
   `<namespace>:<variant>` ou `*` para todos os outros agentes, variantes incluídas. Um agente com o cabeçalho declara a
   capacidade `orchestration`. Uma entrada vazia, o próprio nome do agente ou um agente inexistente é um erro quando
   o agente carrega.
-- Uma variante não tem cabeçalho `# Uses:` (o runtime não o lê) e só alcança cópias de si mesma.
+- Uma variante não tem cabeçalho `# Uses:` (o Octomind não o lê) e só alcança cópias de si mesma.
 - Um chamador que não é um agente de tap, como um papel da sua configuração local, alcança todos os agentes instalados.
 
 ```toml
@@ -385,7 +386,7 @@ server_refs = ["runtime"]
 allowed_tools = ["runtime:*"]
 ```
 
-`[roles.mcp]` aqui é um fragmento de provedor consumido pela expansão de manifesto, não uma declaração de papel. Num manifesto de agente,
+Aqui, `[roles.mcp]` é um trecho que o Octomind mescla no manifesto do agente; ele não declara um papel. Num manifesto de agente,
 mantenha `[[roles]]` com um `name` explícito. A ativação de capacidade em execução precisa de ligação concreta `[[mcp.servers]]` ou de
 dependências a instalar; um fragmento só com referências serve à expansão estática de manifesto.
 
@@ -520,7 +521,7 @@ antes de automatizar agentes ACP e execuções de tap; não espere que o stdin d
 ### De dentro de uma sessão — a ferramenta de orquestração `tap`
 
 Dentro de uma sessão em execução, o modelo pode passar uma tarefa a outro agente usando a ferramenta `tap` do servidor embutido `orchestration`.
-O runtime associa o prompt a um agente. O modelo também pode nomear um com `role`, o nome de um agente. Um agente pode iniciar cópias de si mesmo assim (`role` igual ao próprio nome, ou sem `role` quando não alcança nenhum outro agente), e `readonly: true` inicia uma cópia somente leitura.
+O Octomind associa o prompt a um agente. O modelo também pode nomear um com `role`, o nome de um agente. Um agente pode iniciar cópias de si mesmo assim (`role` igual ao próprio nome, ou sem `role` quando não alcança nenhum outro agente), e `readonly: true` inicia uma cópia somente leitura.
 
 O agente iniciado sabe que responde a outro agente, porque o octomind acrescenta uma seção `<delegated_run>` ao prompt de sistema
 dele. Ninguém pode responder a ele no meio da execução, então ele não pergunta: faz a leitura mais razoável do pedido, termina
@@ -585,7 +586,7 @@ segundo plano; a resposta chega como mensagem de usuário no próximo turno. Vej
 | Edições locais não aparecem | Os symlinks são ao vivo, mas um cache de manifesto recente tem precedência. Verifique o arquivo em cache da tag. |
 | Um agente removido ainda resolve | Remover um tap não apaga os manifestos em cache. |
 | A descoberta falha nos metadados | Adicione comentários de cabeçalho `# Title:` e `# Description:` não vazios antes da primeira tabela TOML. |
-| A execução em segundo plano espera antes da inicialização | Preencha os valores INPUT e ENV de forma interativa antes de usar o ACP. |
+| A execução em segundo plano falha em um valor ausente | Preencha antes os valores INPUT e ENV em uma execução interativa. |
 | Uma capacidade está indisponível | Verifique o arquivo de provedor selecionado, o nome/prefixo exato e o filtro de domínio em execução. |
 | Uma sobrescrita de modelo parece ignorada | O nome de modelo explícito de um papel e a sobrescrita em execução têm prioridade sobre `[taps]`. |
 
@@ -622,12 +623,12 @@ taps/
 ```
 
 Taps do GitHub são clonados de `github.com/<user>/octomind-<repo>` (note o prefixo `octomind-` no nome do repositório) e são sincronizados
-durante o carregamento completo dos taps, no máximo a cada 15 minutos e na hora na primeira execução de uma versão nova do octomind. A
-descoberta no caminho crítico usa os dados de tap já locais, sem sincronizar. Taps locais são symlinks ao vivo, mas a resolução de agentes ainda usa o
+durante o carregamento completo dos taps, no máximo a cada 15 minutos e na hora na primeira execução de uma versão nova do octomind. Listar
+e completar nomes de agentes lê a cópia local sem sincronizar. Taps locais são symlinks ao vivo, mas a resolução de agentes ainda usa o
 cache separado de manifestos abaixo. O `muvon/tap` padrão é clonado automaticamente no primeiro uso.
 
 O clone de um tap do GitHub é um espelho somente leitura: cada sincronização o redefine para o branch padrão de origem (o tap embutido: para `[registry] ref`), descartando edições locais,
-commits locais e arquivos novos nele. Se uma sincronização do tap embutido falhar, o Octomind imprime uma linha no stderr (`Could not update tap …; the previous checkout is still in use`) e tenta de novo na próxima inicialização. Para personalizar agentes, use um tap local ou faça push para o repositório do tap.
+commits locais e arquivos novos nele. Se uma sincronização do tap embutido falhar, o Octomind imprime uma linha no stderr (`Could not update tap … The previous checkout is still in use.`) e tenta de novo na próxima inicialização. Para personalizar agentes, use um tap local ou faça push para o repositório do tap.
 
 A sincronização roda em segundo plano. Um nome de agente que o clone ainda não tenha espera a sincronização que essa execução
 iniciou, por até 30 segundos, e é então procurado de novo; assim, um agente publicado desde a última sincronização resolve na
@@ -669,7 +670,7 @@ As respostas persistidas de `{{INPUT:KEY}}` ficam ao lado do cache, em `inputs.t
 - [Leitura do registro e das capacidades](../../src/agent/registry.rs), [substituição de inputs](../../src/agent/inputs.rs),
   [scripts de dependência](../../src/agent/deps.rs) e [ferramenta tap](../../src/mcp/orchestration/tap.rs).
 
-- [Ferramentas MCP](../usage/07-mcp-tools.pt-br.md) — argumentos das ferramentas tap, runtime e de agente.
+- [Ferramentas MCP](../usage/07-mcp-tools.pt-br.md) — argumentos das ferramentas `tap`, `mcp`, `skill` e `capability`.
 - [Skills](../usage/15-skills.pt-br.md) — regras de escrita e ativação de skills.
 - [Workflows](../usage/09-workflows.pt-br.md) — arquivos de workflow de tap e execução pela CLI.
 - [Referência de configuração](../reference/03-config-reference.pt-br.md) — configurações de papel e modelo.

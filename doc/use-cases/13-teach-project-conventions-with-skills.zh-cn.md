@@ -11,7 +11,7 @@
 
 - 会话启动时加载的[项目 `AGENTS.md` 指令](../usage/03-configuration.zh-cn.md)。
 - 一个[归属于某个命名空间、带内容激活规则的技能](../usage/15-skills.zh-cn.md)。
-- 一个[本地 tap](../integration/04-tap-system.zh-cn.md)，其中包含该技能和它的可执行验证器。
+- 一个[本地 tap](../integration/04-tap-system.zh-cn.md)（由 Octomind 加载的、存放智能体和技能的文件夹），其中包含该技能和它的验证器（一个检查结果的脚本）。
 - [用 `/skill` 查看和开关技能](../reference/02-session-commands.zh-cn.md)。
 - 一个显式配置的 [MCP 服务器](../usage/07-mcp-tools.zh-cn.md)，用于读取文件和运行命令。
 
@@ -138,8 +138,8 @@ test -s project-tap/agents/conventions/skills/customer-domain/SKILL.md
 用下面的命令保存脚本。技能验证器的第一个参数是 `assistant`，最终的 assistant 文本则通过 stdin 传给它。
 这个验证器读取并消费该文本，然后检查实际的项目。
 
-当它以非零状态退出且 stderr 非空时，就会产生要求修复的反馈。成功时它返回 0，并把该技能的失败计数清零。
-它保存的 `skill-validation.json` 让你可以看到实际运行的是哪项检查。
+当它以非零状态退出，并向 stderr 打印错误（stderr 为空时则是 stdout）时，Octomind 把这段文本发回给智能体去修复。
+退出 0 会把该技能的失败计数清零。`skill-validation.json` 显示运行的是哪项检查。
 
 ```bash
 cat > project-tap/agents/conventions/skills/customer-domain/validate <<'EOF'
@@ -196,8 +196,8 @@ timeout_seconds = 300
 tools = []
 ```
 
-把技能目录注册为本地 tap，`tutorial/conventions` 就是在这里创建的本地注册名。验证器运行器目前只在 tap 中查找验证器，
-同一个验证器如果只放在 `.agents/skills` 下，是不会运行的。
+把 `project-tap` 以名称 `tutorial/conventions` 注册为本地 tap。Octomind 目前只对 tap 中的技能运行验证器。
+同一个脚本放在 `.agents/skills` 下是不会运行的。
 
 ```bash
 octomind tap tutorial/conventions ./project-tap
@@ -207,8 +207,8 @@ octomind run conventions
 
 ### 6. 检查自动激活并完成修复
 
-把请求作为一条消息发送。这条消息超过八个非空白字符，并且包含关键字 `customer`，所以能通过意图门槛并匹配技能规则。
-被激活技能的正文会加入模型上下文。
+把请求作为一条消息发送。自动激活需要至少八个非空白字符，而这条规则需要单词 `customer`。
+技能激活后，它的指令会添加到模型上下文。
 
 收到回复后，`/skill` 应该显示 `customer-domain` 处于激活状态。请留意约定检查工具的输出，然后在“验证是否生效”一节中查看保存下来的验证结果。
 
@@ -259,7 +259,7 @@ python3 -c 'import json; r=json.load(open("skill-validation.json")); print(r["ex
 ## 故障排查
 
 **技能出现在列表里但从不激活。** 请检查它所属的目录和规则，以及目录名与 frontmatter 中的名称是否一致。添加技能后需要重启。
-“ok”这类简短的应答无法通过自动激活的意图门槛。
+自动激活会跳过非空白字符少于八个的消息，例如“ok”。
 
 **验证器从不运行。** 请确认 `validate` 放在已注册的 tap 内，启用了 `auto_validation`，并且脚本有可执行权限。
 `/loglevel debug` 会显示启动错误和超时错误，但这些错误本身不会产生修复反馈。

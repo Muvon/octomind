@@ -1,6 +1,6 @@
 # Octomind AI 智能体运行时的架构
 
-这份面向贡献者的指南用来追踪一个请求在 Octomind 运行时中的路径：从 CLI 配置到会话、MCP 工具和监督。
+这份面向贡献者的指南用来追踪一个请求在 Octomind 运行时中的路径：从 CLI 配置到会话、MCP 工具和插件。
 它标出了改代码时必须保持的运行时边界。
 
 ## 入口点与会话初始化
@@ -118,7 +118,7 @@ Octomind 为两种用途发起模型请求，由 `src/providers.rs` 中的 `Mode
 
 | 服务器 | 提供的工具 |
 |--------|--------------|
-| `core` | 代码模式（`code` 和目录搜索）；启用 attention 或 attention governance 时提供 `recall` |
+| `core` | 代码模式（`code` 和目录搜索）；启用 attention 或 attention governance 时提供 `recall`；委派会话中提供 `context` |
 | `orchestration` | `tap`、`schedule`、`monitor` |
 | `runtime` | `mcp`、`skill`、`capability` 管理 |
 | `local` | `<workdir>/.agents/tools/` 下的可执行项目工具 |
@@ -131,9 +131,9 @@ Octomind 为两种用途发起模型请求，由 `src/providers.rs` 中的 `Mode
 存在两份清单。`get_available_functions` 返回所有可调用的工具，用于路由和显示。
 `get_model_functions` 返回发给模型的内容。开启 `[mcp] code_mode`（默认开启）时，发给模型的是内置工具，
 以及在会话有外部工具时的 `code`。外部工具名在 `code` 的描述中形成目录。
-当索引超过 MCP 响应 token 的正值阈值时，`src/mcp/code/mod.rs` 改发服务器索引并提供 `search_tools`；
-脚本也可以用 `help("server")` 查询某个服务器。脚本发起的工具调用同样回到 `execute_tool_call`，
-因此护栏和 `tool.before` 检查对每一次都生效。
+当这份目录长于 `mcp_response_tokens_threshold` 个 token（默认 20000，`0` 表示不限制）时，
+`src/mcp/code/mod.rs` 改为发送一份服务器列表，并添加 `search_tools` 工具；脚本也可以用 `help("server")` 查询某个服务器。
+脚本发起的工具调用同样回到 `execute_tool_call`，因此护栏和 `tool.before` 检查对每一次都生效。
 
 动态 MCP 服务器在运行时更新工具映射。有会话上下文时，它们的注册表按会话索引，执行检查会拒绝属于另一个会话的动态工具。
 `<workdir>/.agents/tools/` 下的项目本地可执行工具使用合成的 `local` 服务器，并对照当前工作目录重新校验。
@@ -169,7 +169,7 @@ CLI 的两个循环、ACP 的 `prompt`、WebSocket 的 `handle_user_message` 以
 `src/session/chat/session/api_executor.rs` 看起；响应处理、工具循环和 `run_validators` 从
 `src/session/chat/response.rs` 看起。
 
-超过 `mcp.async_yield_seconds` 仍未结束的合格工具调用，可以作为后台任务继续。
+超过 `mcp.async_yield_seconds` 仍未结束的合格工具调用，可以作为后台任务继续（默认值 `0` 表示关闭此功能）。
 让出控制权、移交、运行中回执和 `wait` 的逻辑由 `src/session/chat/response/async_calls.rs` 负责。
 结果存放在 `src/session/background_jobs.rs`，并通过 `src/session/chat/response/tool_execution.rs` 中的
 `add_late_tool_results` 重新进入对话记录。`src/providers.rs` 中的 `project_async_results`
@@ -193,13 +193,14 @@ ACP 把同样的内部事件转换为 ACP 的 `session/update` 通知和扩展�
 各自从同一份日志中恢复自己的快照。
 
 压缩的编排入口是 `src/session/chat/conversation_compression/` 中的 `check_and_compress_conversation`。
-自动调用遵从自适应触发线和冷却时间；`/done` 用同一引擎，触发类型为
-`CompressionTrigger::Done`。一次成功的压缩会写入一个 `COMPRESSION_POINT`，保存压缩后的状态，保留有上限的关键知识，
-通常还会为当前摘要中省略的细节保留一份无损归档。在
-`conversation_compression/apply.rs` 中，如果归档校验失败，可选的 PACT 压缩会中止；强制压缩在存储故障后可以继续，
+自动压缩通常会等到上下文超过一个由 Octomind 自行调整的 token 水位（触发线）才执行。计划任务完成，或你发送新消息时提示词缓存已过期，
+可能让它提前启动。冷却时间可以推迟一次压缩，但不会推迟到超出上下文上限。`/done` 用同一引擎，触发类型为 `CompressionTrigger::Done`。
+一次成功的压缩会写入一个 `COMPRESSION_POINT`，保存新状态，保留有限数量的关键知识，通常还会为摘要遗漏的内容保留一份无损归档。
+PACT 是由 `compression.attention.enabled` 或 `compression.attention.governance.enabled`（后者默认开启）开启的压缩模式。
+在 `conversation_compression/apply.rs` 中，如果归档校验失败，可选的 PACT 压缩会中止；强制压缩在存储故障后可以继续，
 但该轮无法精确召回。
 
-在上面的交互式 `architecture-notes` 会话中，完成任务后请求执行一次压缩，然后退出：
+在上面的交互式 `architecture-notes` 会话中，完成任务后压缩对话，然后退出：
 
 ```text
 /done
@@ -322,6 +323,7 @@ src/
 
 - [从源码构建](01-building-from-source.zh-cn.md)
 - [MCP 服务器开发](03-mcp-server-development.zh-cn.md)
+- [添加引擎](06-adding-an-engine.zh-cn.md)
 - [配置参考](../reference/03-config-reference.zh-cn.md)
 - [ACP 集成](../integration/02-acp-protocol.zh-cn.md)
 - [WebSocket 服务器](../integration/01-websocket-server.zh-cn.md)

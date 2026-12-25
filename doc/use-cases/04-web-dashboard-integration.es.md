@@ -150,9 +150,10 @@ En una conexión establecida, envía el nombre del comando sin `/`. Para una ses
 ```
 
 Para dar por terminado un comando como `info`, espera un `status` con `data`; los comandos en general no emiten `cost`. Un
-mensaje en primer plano correcto termina con `cost`; ante un fallo, gestiona `error` sin esperar el costo. `request_id`
-aparece en las confirmaciones y en algunos errores, pero no en los eventos de asistente, costo ni estado de comandos. Lleva una sola
-operación pendiente por conexión y no supongas que todo error tiene ID de correlación.
+turno de mensaje termina con `cost`, precedido de un `error` si falló; un mensaje rechazado antes de su turno solo recibe `error`.
+`request_id` aparece en las confirmaciones, en algunos errores y en la trama `cost` que cierra tu turno, pero no en los eventos
+`assistant` ni en los `status` de comandos. Lleva una sola operación pendiente por conexión y no supongas que todo error tiene ID
+de correlación.
 
 ## Enviar referencias a medios
 
@@ -195,8 +196,8 @@ reenvían al modelo. Consulta el [contrato de adjuntos](../integration/01-websoc
 
 ## Manejar varias sesiones
 
-Usa conexiones separadas para el trabajo simultáneo en primer plano; el bucle de la conexión espera cada petición antes de leer la
-siguiente. El ayudante de arriba abre una conexión por llamada y omite el nombre de sesión para obtener sesiones distintas:
+Usa conexiones separadas para el trabajo simultáneo en primer plano, porque una conexión atiende una petición cada vez. El
+ayudante de arriba abre una conexión por llamada y omite el nombre de sesión para obtener sesiones distintas:
 
 ```javascript
 Promise.all([
@@ -216,8 +217,8 @@ credenciales, el acceso al sistema de archivos y las herramientas configuradas d
   nativos sin cabecera `Origin` saltan esta comprobación; una lista de permitidos no los autentica.
 - **¿Por qué llegó un ack antes de un fallo?** El ack significa que se recibió una entrada analizada y validada, no que su sesión
   exista, que haya obtenido un cerrojo o que la ejecución haya ido bien. Un JSON no válido o errores de validación semántica no reciben ack.
-- **¿Por qué una respuesta está incompleta?** Gestiona `error`, el cierre anticipado del socket y un tiempo de espera del cliente. Los eventos del asistente contienen
-  bloques de respuesta, no deltas de tokens garantizados. Sigue consumiendo eventos en sesiones con productores en segundo plano.
+- **¿Por qué una respuesta está incompleta?** Gestiona `error`, el cierre anticipado del socket y un tiempo de espera del cliente. Un evento `assistant`
+  contiene un bloque de la respuesta, no necesariamente un token. Sigue leyendo eventos en las sesiones que ejecutan trabajo en segundo plano.
 - **¿Por qué una carga grande desconectó?** Los límites de trama y mensaje y la validación de contenido usan 10 MiB. El sobre
   serializado cuenta para el límite de transporte; las tramas demasiado grandes pueden cerrar la conexión sin error de aplicación.
 
@@ -233,13 +234,13 @@ credenciales, el acceso al sistema de archivos y las herramientas configuradas d
 | Servidor -> Cliente | `thinking` | Razonamiento ampliado (`content`, si el modelo lo admite) |
 | Servidor -> Cliente | `tool_use` | Herramienta que se llama (`tool`, `tool_id`, `server`, `params`) |
 | Servidor -> Cliente | `tool_result` | Resultado de la herramienta (`tool`, `tool_id`, `server`, `content`, `success`) |
-| Servidor -> Cliente | `cost` | Uso y costo acumulados de la sesión; completa un mensaje en primer plano correcto y también lo emite el procesado en segundo plano |
-| Servidor -> Cliente | `status` | Texto de estado libre en `message` (p. ej. la bienvenida de conexión, `Session created: <id>` / `Session resumed: <id>`, avisos de comando ejecutado, `Session ended`, `Conversation compressed`). Los estados de finalización de comandos llevan `data`; los mensajes en primer plano correctos terminan con `cost`. Puede llevar `session_id` opcional. |
+| Servidor -> Cliente | `cost` | Uso y costo acumulados de la sesión; cierra un turno de mensaje (también uno fallido o cancelado) y cada turno que la sesión inicia por sí misma |
+| Servidor -> Cliente | `status` | Texto de estado libre en `message` (p. ej. la bienvenida de conexión, `Session created: <id>` / `Session resumed: <id>`, avisos de comando ejecutado, `Session ended`, `Conversation compressed`). Los estados de finalización de comandos llevan `data`; los turnos de mensaje terminan con `cost`. Puede llevar `session_id` opcional. |
 | Servidor -> Cliente | `error` | Texto de error en `message`, con `request_id` en algunas rutas de fallo; no está garantizado |
 | Servidor -> Cliente | `mcp_notification` | Notificación reenviada de un servidor MCP (`server`, `method`, `params`, `tool_id` opcional) |
 | Servidor -> Cliente | `skill` | Evento del ciclo de vida de una habilidad (`action` = activate/use/forget, `name`, `trigger` opcional) |
-| Servidor -> Cliente | `evolution` | Evento del ciclo de vida de un comportamiento fundamentado (`action`, `id`, `name`, `kind`, `state`, `scope`) |
-| Servidor -> Cliente | `injected` | Entrada de la bandeja que se añade a la conversación (`source_kind` = schedule/monitor/background_agent/background_job/tap_run/skill/skill_validator/inject/webhook/guardrail_hook/guardrail_validator, `source_label`, `content`); se emite justo antes de que responda la IA para que la interfaz muestre qué lo disparó |
+| Servidor -> Cliente | `evolution` | Evento del ciclo de vida de un comportamiento fundamentado (`action`, `id`, `name`, `kind`, `state`, `scope`); definido, pero hoy no se envía |
+| Servidor -> Cliente | `injected` | Entrada de la bandeja que se añade a la conversación (`source_kind` = schedule/monitor/background_job/tap_run/skill/skill_validator/inject/webhook/guardrail_hook/guardrail_validator, `source_label`, `content`); se emite justo antes de que responda la IA para que la interfaz muestre qué lo disparó |
 
 Cada trama que produce una sesión lleva además `stream_seq` (1, 2, 3 … por flujo), así que un panel que se reconecta puede
 enlazarse con `resume` y pintar solo lo que se perdió.

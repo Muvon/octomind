@@ -3,8 +3,8 @@
 Usa `.agents/guardrails.toml` para definir salvaguardas de agentes de IA: transformar la entrada, denegar llamadas de herramientas y ejecutar avisos. Esta guía es para
 autores de proyectos que escriben scripts de aviso, deciden qué llamadas de la sesión deben coincidir y comprueban los límites de ejecución.
 
-Para comprobaciones semánticas contra la petición del usuario, el plugin Besydr ofrece una comprobación opcional de admisión de herramientas (desactivada por
-defecto). Se ejecuta antes que las herramientas; ver [Supervisor](14-supervisor.es.md) y la
+Para comprobaciones semánticas contra la petición del usuario, el plugin Besydr tiene una comprobación de admisión de herramientas (activada por
+defecto). Se ejecuta antes que las herramientas; ver [Plugin Besydr](14-supervisor.es.md) y la
 [mecánica de Besydr](https://besydr.com/docs/mechanics).
 
 ## Primeros pasos
@@ -101,7 +101,7 @@ capability(arg_name=regex)       # regex matched against a specific arg
 > - En los destinos de `match` / `when` y en la carga del hook (campo `capability` / variable `OCTOMIND_CAPABILITY`) significa un
 > **nombre de capacidad**: la capacidad de tap resuelta que posee la herramienta (p. ej. `shell`, `filesystem-read`).
 > - En `[[guard]] has` significa un **nombre de servidor MCP**: el nombre de una entrada `[[mcp.servers]]` configurada y activa en el
-> rol (p. ej. `core`, `runtime`, `agent`, `filesystem`). *No* son nombres de capacidad, así que `has = "filesystem-read"`
+> rol (p. ej. `core`, `runtime`, `orchestration`, `filesystem`). *No* son nombres de capacidad, así que `has = "filesystem-read"`
 > solo funciona si ese es también un nombre real de servidor configurado.
 
 ### Cómo una llamada de herramienta se resuelve en una capacidad
@@ -289,7 +289,7 @@ message = "rm -rf blocked."              # required: shown to the model
   - cada entrada de `has` es el nombre de un **servidor** MCP de la configuración de rol fusionada, Y
   - cada elemento de `when` se cumple contra el registro de llamadas de la sesión.
 - **`has` usa nombres de servidores MCP, no de capacidades.** Se comprueba contra el conjunto de entradas `[[mcp.servers]]`
-  configuradas y activas en el rol actual (p. ej. `core`, `runtime`, `agent`, `filesystem`), *no* contra el vocabulario de capacidades
+  configuradas y activas en el rol actual (p. ej. `core`, `runtime`, `orchestration`, `filesystem`), *no* contra el vocabulario de capacidades
   que usan `match`/`when`. La comprobación lee los nombres de servidor de la configuración fusionada; no verifica una conexión viva ni
   incluye todo servidor registrado dinámicamente.
 - Cuando la regla se dispara, la llamada se **bloquea** antes de que corra el ejecutor. El modelo recibe un error de herramienta sintético:
@@ -543,8 +543,8 @@ Estas condiciones registran llamadas intentadas, no resultados. Una condición `
 prueba fallida o con una llamada permitida anterior del mismo lote. Usa comprobaciones reales en scripts o resultados de herramientas para establecer
 el éxito.
 
-La acción `capability` de `tap` de una sola llamada en la sesión principal tiene una ruta especial en línea que salta las comprobaciones de lote,
-el registro de llamadas y los hooks de resultado. Las salvaguardas no son un sandbox completo de procesos ni de sistema de archivos.
+La acción `capability` de `tap` de una sola llamada en la sesión principal se ejecuta en línea. Se le aplican las reglas `[[guard]]` y
+queda en el registro de llamadas, pero los scripts `[[hook]]` no se ejecutan para ella. Las salvaguardas no son un sandbox completo de procesos ni de sistema de archivos.
 
 ---
 
@@ -601,7 +601,7 @@ Clases de origen de la bandeja (el campo `source_kind` de la salida JSONL/WebSoc
 | `guardrail_validator` | un script `[[validator]]` salió con código distinto de cero (con stdout recortado no vacío) |
 
 Estos dos valores permiten distinguir las inyecciones de salvaguardas de los demás orígenes que comparten la cola:
-`skill_validator`, `schedule`, `webhook`, `background_agent`, `tap_run`, `skill` e `inject`. Filtra el flujo JSONL/WebSocket
+`skill_validator`, `schedule`, `monitor`, `background_job`, `webhook`, `tap_run`, `skill` e `inject`. Filtra el flujo JSONL/WebSocket
 por `source_kind` para ver solo la salida de salvaguardas. Consulta [Servidor
 WebSocket](../integration/01-websocket-server.es.md) para el esquema completo de salida estructurada.
 
@@ -664,7 +664,7 @@ de arranque no inyecta avisos de reparación. Comprueba los permisos de ejecuci�
 agotarse el tiempo; no se garantiza limpiar procesos descendientes.
 
 **¿Las reglas generadas sobrescriben este archivo?** No. Un plugin puede registrar reglas para una sesión y Octomind las añade
-después de las escritas. El plugin Besydr lo hace con sus reglas generadas, desactivadas por defecto; gestiónalas
+después de las escritas. El plugin Besydr lo hace con sus reglas generadas, activadas por defecto; gestiónalas
 con su comando `/learning evolution`. Consulta [Aprendizaje](13-learning.es.md).
 
 ## Referencia del código

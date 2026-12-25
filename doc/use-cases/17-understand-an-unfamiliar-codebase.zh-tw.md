@@ -104,7 +104,7 @@ tutorial_config_dir="$(dirname "$tutorial_config_file")"
 printf '%s\n' "$tutorial_config_dir/onboarding.toml"
 ```
 
-把下面的完整角色宣告存到剛才印出的 `onboarding.toml` 路徑。請使用新檔案；如果已經有同名檔案，就在同一個目錄裡另外選一個沒用過的 `.toml` 檔名。Octomind 會把這些檔案和主設定合併。`core` 這個參照使用的是內建的伺服器，它也能讓 MCP 工具清單的查詢路徑保持可用。
+把下面的完整角色宣告存到剛才印出的 `onboarding.toml` 路徑。請使用新檔案；如果已經有同名檔案，就在同一個目錄裡另外選一個沒用過的 `.toml` 檔名。Octomind 會把這些檔案和主設定合併。`core` 是內建於 Octomind 的伺服器。角色至少需要一個 MCP 伺服器，否則 Octomind 不會為它列出任何工具，包括你的本機工具。
 
 ```toml
 [[roles]]
@@ -135,7 +135,7 @@ octomind run onboarding --name legacy-map
 
 請一條一條分開輸入指令。`/info` 會顯示 `onboarding` 角色、模型和工作階段名稱。`/context user` 應該包含展開後的指示，也就是 README 內容和受追蹤的檔案樹。`/mcp full` 應該包含 `read_project_file`，而且有一個必填的字串參數 `path`。
 
-脈絡顯示功能檢視的是已經儲存的訊息，它不會只因為你要求查看脈絡就去讀取新檔案。
+`/context` 顯示工作階段已經保存的訊息。它不會讀取任何檔案。
 
 ```text
 /info

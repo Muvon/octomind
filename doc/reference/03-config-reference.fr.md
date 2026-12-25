@@ -66,7 +66,7 @@ octomind config --validate
 
 | Champ | Type | Défaut | Description |
 |-------|------|---------|-------------|
-| `version` | u32 | `37` | Version de la configuration. Ne pas modifier. Sert aux mises à niveau automatiques. |
+| `version` | u32 | `41` | Version de la configuration. Ne pas modifier. Sert aux mises à niveau automatiques. |
 | `log_level` | chaîne | `"info"` | Verbosité de la journalisation : `"none"`, `"info"`, `"debug"` |
 | `default` | chaîne | `"assistant"` | Agent par défaut pour un `run`, `acp` ou `server` sans argument. Voir la note ci-dessous. |
 | `sandbox` | bool | `false` | Restreint les écritures pour `run`, `acp` et `server` ; ces commandes acceptent aussi `--sandbox`. |
@@ -76,7 +76,7 @@ octomind config --validate
 > **À propos de la valeur de `default` :** `"assistant"` est un **agent de tap** livré par le tap intégré par défaut `muvon/tap` (qui se résout vers le dépôt GitHub `github.com/muvon/octomind-tap`), *pas* un rôle défini dans ce fichier. C’est l’assistant global. Un nom est d’abord recherché parmi vos `[[roles]]` locaux, un rôle local du même nom qu’un agent de tap a donc priorité ; sinon il démarre l’agent de tap de ce nom. La valeur est un tag : `<namespace>` pour l’agent de base d’un espace de noms, ou `<namespace>:<variant>` pour une variante d’un tap privé ; `<namespace>:default` est l’agent de base.
 
 ```toml
-version = 37
+version = 41
 log_level = "info"
 default = "assistant"
 sandbox = false
@@ -163,7 +163,8 @@ s’écrire en tables `[[plugins]]`, par exemple dans un fichier de configuratio
 | `install_key` | chaîne | absent | Clé publique Ed25519 (base64 de 32 octets) avec laquelle le manifeste doit être signé. Exige `install_manifest` ; chacun est invalide sans l’autre. |
 
 Les clés inconnues d’une entrée sont refusées. Quand un plugin ne peut pas démarrer ou ne répond pas, octomind continue sans lui
-et affiche un avis ; après 3 événements sans réponse d’affilée, le plugin est mis en pause 30 secondes puis réessayé (voir
+et affiche un avis. Après 3 événements échoués ou sans réponse d’affilée, il met le plugin en pause 30 secondes puis réessaie.
+Chaque essai raté double la pause, jusqu’à 10 minutes (voir
 [Échecs](../integration/05-plugins.fr.md#échecs)). Les réglages propres à Besydr sont dans son fichier de configuration, pas ici : voir
 [la configuration de Besydr](https://besydr.com/docs/configuration).
 
@@ -246,12 +247,11 @@ Définir des rôles personnalisés qui remplacent ou étendent les agents fourni
 | `system` | chaîne | oui | Prompt système. Accepte les variables de modèle. |
 | `welcome` | chaîne | oui | Message de bienvenue au début de la session. Accepte les variables de modèle ; utilisez `""` pour aucune bannière. |
 
-Les entrées de rôles livrées sont ci-dessous ; les chaînes `system` complètes sont dans le modèle lié. Aucune de ces quatre
+Les entrées de rôles livrées sont ci-dessous ; les chaînes `system` complètes sont dans le modèle lié. Aucune de ces trois
 entrées ne déclare de surcharge de modèle. `system` et `welcome` sont des chaînes obligatoires, sans défaut générique pour un nouveau rôle.
 
 | Nom | But du système par défaut / bienvenue | `server_refs` par défaut | `allowed_tools` par défaut |
 |---|---|---|---|
-| `assistant` | Assistant serviable avec le répertoire de travail ; `Hello! Ready to code. Working in {{CWD}} (Role: {{ROLE}})` | `["core", "orchestration", "runtime", "filesystem"]` | `["core:*", "orchestration:*", "runtime:*", "filesystem:*"]` |
 | `task_refiner` | Affiner la vraie demande de l’utilisateur ; bienvenue `""`. | `[]` | `[]` |
 | `task_researcher` | Rassembler un contexte ciblé ; bienvenue `""`. | `["filesystem"]` | `["view"]` |
 | `reduce` | Conserver l’historique d’architecture ; bienvenue `""`. | `[]` | `[]` |
@@ -295,7 +295,7 @@ Configuration MCP (Model Context Protocol) globale.
 
 | Champ | Type | Défaut | Description |
 |-------|------|---------|-------------|
-| `allowed_tools` | string[] | `[]` | Filtre d’outils global ; la fusion du rôle le remplace par le `allowed_tools` du rôle, liste vide comprise. |
+| `allowed_tools` | string[] | `[]` | Limite externe des outils pour chaque rôle et chaque serveur que vous activez pendant une session ; un serveur sans outil autorisé ne démarre jamais. Vide = aucune limite. |
 | `code_mode` | bool | `true` | Activé : les outils MCP externes (stdio/http) ne sont pas envoyés au modèle comme définitions d’outils ; l’outil intégré `code` les liste par signature et le modèle les appelle depuis des scripts, dans chaque session quelles que soient les autorisations accordées au rôle. Désactivé : chaque outil est envoyé comme définition et il n’y a pas d’outil `code`. |
 | `async_yield_seconds` | entier | `0` | Combien de secondes un appel à un serveur MCP, un outil de projet ou `code` peut durer avant que son tour reçoive une réponse sans lui. L’appel continue comme job de la session et son résultat atteint le modèle à la fin. `0` = désactivé : un appel retient son tour jusqu’à son retour, et une tâche serveur que renvoie l’appel d’une session tourne de toute façon en job d’arrière-plan. Voir [Appels d’outils de longue durée](../usage/07-mcp-tools.fr.md#appels-doutils-de-longue-durée). |
 | `async_max_wait_seconds` | entier | `600` | La plus longue durée, en secondes (1 à 86400), qu’un appel `wait` retient pour le résultat d’un appel en cours. Lu seulement quand `async_yield_seconds` n’est pas `0`. |
@@ -311,7 +311,7 @@ externe) :
 |--------|-------|-------------|
 | `core` | `recall` (quand l’attention ou la gouvernance est activée) | Récupération de la mémoire de session ; la gouvernance est activée par défaut |
 | `orchestration` | `tap`, `schedule`, `monitor` | Délégation, messages planifiés et surveillance de flux d’événements |
-| `runtime` | `mcp`, `skill`, `capability` | Reconfiguration du harnais et de la surface d’outils |
+| `runtime` | `mcp`, `skill`, `capability` | Changer de serveurs, de compétences et de capacités pendant une session |
 
 > **`filesystem` n’est pas déclaré ici.** C’est un serveur `stdio` externe adossé à octofs et fourni par les capacités des taps. La disponibilité des outils vient du serveur externe installé. `/mcp full` montre les schémas de référence du serveur installé.
 
@@ -346,8 +346,7 @@ externe) :
 Le modèle déclare `core`, `runtime` et `orchestration`, chacun avec `type = "builtin"`, `timeout_seconds =
 30` et `tools = []`. Les entrées HTTP/stdio sont des exemples commentés, pas des défauts actifs. Les délais doivent être de 1 à 3600 secondes.
 Les serveurs liés automatiquement gagnent aussi des `server_refs` et, en cas de restriction, une autorisation `server:*` dans le rôle fusionné. Les exécutables
-de `.agents/tools/` forment une surface d’outils locale enregistrée dynamiquement en plus ; ce n’est pas une autre entrée de serveur du
-modèle.
+de `.agents/tools/` deviennent aussi des outils ; vous ne déclarez pas de serveur pour eux.
 
 ```toml
 [mcp]
@@ -488,6 +487,7 @@ Activation et validation automatiques des compétences.
 | Champ | Type | Défaut | Description |
 |-------|------|---------|-------------|
 | `auto_activation` | bool | `true` | Activer l’activation déclarative par règles (vérifiée à chaque message utilisateur) |
+| `activation_advice` | bool | `true` | Suggérer les compétences pertinentes quand aucune ne s’est activée et que le modèle peut utiliser l’outil `skill` |
 | `auto_validation` | bool | `false` | Activer l’exécution des scripts validate à la fin des tours de l’assistant |
 | `activation_timeout` | u64 | `3` | Réservé. Les règles sont évaluées dans le processus (aucun délai nécessaire) |
 | `validation_timeout` | u64 | `60` | Secondes par script validate. `0` = illimité |
@@ -496,6 +496,7 @@ Activation et validation automatiques des compétences.
 ```toml
 [skills]
 auto_activation = true
+activation_advice = true
 auto_validation = false
 activation_timeout = 3
 validation_timeout = 60
@@ -541,16 +542,18 @@ Système de compression automatique du contexte.
 | `knowledge_retention` | usize | `25` | Nombre maximal d’entrées de connaissances critiques conservées d’une compression à l’autre |
 | `analysis_findings_max_tokens` | usize | `6000` | Budget strict de tokens des résultats d’analyse conservés ; `0` désactive leur conservation |
 | `threshold` | usize | `120000` | Déclencheur de base de la compression automatique en tokens ; `0` désactive les contrôles automatiques, `/done` pouvant toujours forcer la compression |
+| `idle` | bool | `true` | Quand vous envoyez un message après l’expiration du cache de prompts du fournisseur, compresser d’abord si le calcul de coût indique que cela économise de l’argent |
 | `plan` | bool | `true` | Après qu’un plugin confirme une tâche achevée et qu’une autre tâche du plan reste, envisager un repli anticipé sous les contrôles normaux de coût et de sécurité |
 
-Le déclencheur automatique s’adapte pendant un long tour : les replis successifs montent la base géométriquement, plafonnée sous le
-plafond utilisable ; un vrai tour utilisateur la réinitialise. La compression peut donc attendre au-delà de `threshold`.
+Le déclencheur s’adapte pendant un long tour : chaque compression le monte géométriquement, plafonné sous le plafond utilisable,
+et votre message suivant le réinitialise. La compression peut donc attendre au-delà de `threshold`.
 
 > **La profondeur est calculée, pas configurée.** Quand la compression devient éligible, la profondeur de chaque compression est déduite à chaque cycle du rythme mesuré de croissance de la session et du plafond de contexte : le plus bas de `max_session_tokens_threshold` (voir Performances et limites) et de la fenêtre utilisable du modèle de session. Le ratio déduit reste toujours dans [2.0, 16.0].
 
 ### `[compression.attention]`
 
-Gouvernance optionnelle de provenance et d’archive à la manière de PACT autour de la compression.
+Suivi optionnel à la manière de PACT autour de la compression : il enregistre d’où vient chaque élément de preuve et protège
+l’état de la tâche en cours.
 
 | Champ | Type | Défaut | Description |
 |-------|------|---------|-------------|
@@ -599,6 +602,7 @@ Modèle utilisé pour les décisions de compression et la génération des résu
 knowledge_retention = 25
 analysis_findings_max_tokens = 6000
 threshold = 120000
+idle = true
 plan = true
 
 [compression.model]
@@ -612,8 +616,8 @@ request_timeout_seconds = 300
 
 ## Champs analysés absents des réglages actifs du modèle
 
-Ce sont des surfaces de configuration acceptées, pas des défauts livrés en plus. Les champs d’exécution seuls `role_map`,
-`runtime_output_mode`, `working_directory` et `config_path` sont ignorés par serde et ne peuvent pas être définis en TOML.
+Octomind lit aussi les champs ci-dessous, bien que le modèle ne les définisse pas. Il remplit lui-même `role_map`,
+`runtime_output_mode`, `working_directory` et `config_path` pendant l’exécution ; vous ne pouvez pas les définir en TOML.
 
 | Chemin | Type | Comportement s’il est omis | Signification |
 |---|---|---|---|
@@ -647,8 +651,8 @@ Règle le cache des manifestes d’agents récupérés dans les taps. Les source
 | `ref` | chaîne | aucun ; obligatoire, défini par le modèle de configuration | Branche, tag ou commit du tap intégré à servir. Les taps que vous ajoutez suivent leur branche par défaut. Octomind n’a de repli intégré pour aucune des deux clés ; la mise à niveau de la configuration les écrit. |
 
 Les manifestes récupérés sont mis en cache à `<data>/agents/<tag>.<source>.toml`, le `:` d’un tag de variante étant écrit `_`, où `<source>` est le tap, et pour le tap intégré aussi la `ref`. Dans le TTL, le manifeste en cache est servi
-immédiatement ; une fois périmé, la copie en cache est tout de même servie (service périmé) pendant qu’un rafraîchissement en arrière-plan récupère la dernière
-version. Voir [Système de taps](../integration/04-tap-system.fr.md) pour le comportement du registre.
+immédiatement. Une fois plus ancien que le TTL, Octomind utilise toujours la copie en cache et récupère la dernière version en
+arrière-plan. Voir [Système de taps](../integration/04-tap-system.fr.md) pour le comportement du registre.
 
 ```toml
 [registry]

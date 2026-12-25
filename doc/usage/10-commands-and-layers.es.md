@@ -24,11 +24,10 @@ Consulta la [Referencia de configuración](../reference/03-config-reference.es.m
 ## Tipos de extensión
 
 - **Comandos**: pasos respaldados por ACP que se lanzan de forma interactiva con `/run <name>` (`[[commands]]`).
-- **Agentes**: roles de tap instalados o privados de la sesión a los que se delega con `orchestration:tap`.
+- **Agentes**: roles de tap instalados o privados de la sesión a los que el modelo pasa trabajo con `orchestration:tap`.
 - **Prompts**: plantillas de prompt reutilizables que se ponen en cola con `/prompt <name>` (`[[prompts]]`).
 
-Todos los define el usuario (o los aporta un tap). La configuración predeterminada trae un comando (`reduce`) y un agente
-(`context_gatherer`).
+Todos ellos los defines tú o los obtienes de un tap. La configuración predeterminada trae un comando (`reduce`).
 
 ## Comandos propios
 
@@ -63,8 +62,8 @@ Cómo recibe el comando la entrada de la conversación:
 
 | Modo | Descripción |
 |------|-------------|
-| `"last"` | La entrada explícita más la última respuesta del asistente; con entrada vacía, la última respuesta del asistente o la última tarea auténtica del usuario |
-| `"all"` | Transcripción cronológica sin mensajes de sistema seguida de la tarea actual |
+| `"last"` | La última respuesta del asistente más tu entrada; sin entrada, `/run` usa tu último mensaje como entrada |
+| `"all"` | Todos los mensajes salvo los de sistema, del más antiguo al más reciente, seguidos de la tarea actual |
 | `"summary"` | Texto del asistente concatenado y truncado a 2000 caracteres, más la entrada actual y una petición de resumir |
 
 ### Modos de salida
@@ -117,10 +116,10 @@ allowed_tools = []
 /run analysis Check the assumptions in this design
 ```
 
-`/run` resuelve los comandos con `Config::get_role_config`; la fusión de configuración actual aporta a los roles el conjunto
-global `[[commands]]`. El padre usa los comandos resueltos del rol actual; el ejecutable de `command` selecciona el rol hijo.
-Las palabras adicionales tras el nombre del comando son su entrada explícita. Sin ellas, `/run` aporta la última tarea auténtica
-del usuario. Las comprobaciones de gasto de sesión y petición pueden rechazar la ejecución antes de que arranque el hijo.
+Todos los roles ven la misma lista `[[commands]]`; el valor `command` elige el rol que hace el trabajo.
+Las palabras tras el nombre del comando son su entrada. Sin ellas, `/run` envía el último mensaje que escribiste.
+Al llegar al límite de gasto por petición, el comando no arranca. Al llegar al límite de sesión, una sesión de terminal pregunta
+antes y/N; una no interactiva no lo arranca.
 
 ## Agentes
 
@@ -128,10 +127,9 @@ Consulta [Delegar trabajo en roles de tap](../use-cases/05-multi-agent-delegatio
 
 ## Plantillas de prompt
 
-Prompts reutilizables que se envían a la sesión con `/prompt <name>`. El texto se pone en la cola de la bandeja de la sesión y el bucle
-principal lo recoge como un **mensaje de usuario** normal en el siguiente turno, así que la IA lo responde como un turno nuevo del usuario; no
-se añade en silencio. La plantilla se envía literalmente: la sustitución de variables de plantilla de prompt (`{role}`, `{model}`, etc.)
-no está implementada.
+Prompts reutilizables que envías con `/prompt <name>`. El texto se pone en cola y llega como un **mensaje de usuario** normal en el
+siguiente turno, así que el modelo lo responde. Se envía exactamente como está escrito: las variables como `{role}` o `{model}` no se
+sustituyen.
 
 El campo `description` es opcional; los ejemplos de abajo lo definen, pero puede omitirse.
 

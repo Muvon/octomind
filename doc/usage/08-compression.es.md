@@ -1,7 +1,7 @@
 # Compresión del contexto y gestión de la ventana de contexto
 
 Configura e inspecciona la compresión del contexto, que gestiona la ventana de las sesiones largas de Octomind con
-plegados automáticos y límites de tarea. Esta guía explica también el contexto que se conserva y la recuperación del archivo.
+plegados automáticos y límites de tarea. Un plegado es una pasada de compresión. Esta guía explica también el contexto que se conserva y la recuperación del archivo.
 
 ## Primeros pasos
 
@@ -27,7 +27,7 @@ A medida que las sesiones crecen, suben los costos de tokens y se llenan las ven
 3. Vacía los intercambios antiguos en un resumen generado por IA y vuelve a inyectar la intención más reciente
 4. Conserva el conocimiento crítico entre compresiones
 
-Dos redes de seguridad se apoyan sobre el motor adaptativo:
+Dos funciones trabajan junto a la compresión automática:
 
 - **El techo de contexto**: el menor entre `max_session_tokens_threshold` (configuración raíz, por defecto `300000`) y la
   ventana utilizable del modelo de la sesión; al llegar a su margen de seguridad se pide un plegado forzado (ver [El techo estricto](#el-techo-estricto)).
@@ -64,6 +64,7 @@ El ejemplo usa una anulación explícita del modelo de compresión; el nombre de
 | Campo | Valor de fábrica | Propósito |
 |-------|-----------------|---------|
 | `compression.threshold` | `120000` | Disparador automático blando; `0` desactiva el plegado automático |
+| `compression.idle` | `true` | Comprime antes de un mensaje nuevo cuando la caché de prompts ha caducado y eso ahorra dinero |
 | `compression.plan` | `true` | Considera un plegado temprano una vez cuando un plugin avanza un plan existente a su siguiente tarea |
 | `compression.knowledge_retention` | `25` | Máximo de entradas de conocimiento crítico en rotación |
 | `compression.analysis_findings_max_tokens` | `6000` | Presupuesto de hallazgos retenidos; `0` desactiva este canal |
@@ -75,7 +76,7 @@ El ejemplo usa una anulación explícita del modelo de compresión; el nombre de
 
 Completar un plan es una pista de momento, no una orden de plegar: siguen aplicándose las comprobaciones habituales de costo, enfriamiento y seguridad.
 Una terminal interactiva muestra un aviso cuando se ejecuta esa comprobación temprana; el aviso no significa que haya habido plegado.
-Empezar, revisar o terminar un plan no pide compactación. Pon `plan = false` para mantener la
+Empezar, revisar o terminar un plan no pide compresión. Pon `plan = false` para mantener la
 política automática habitual sin esta pista; no cambia cómo gestiona los planes el plugin.
 
 Para activar resúmenes PACT con atribución, define estas tablas después de los campos escalares de `[compression]`; sustituye las tablas
@@ -112,7 +113,8 @@ cache_keepalive_enabled = true  # opt in; shipped default is false
 
 - Solo se hacen pings a modelos cuyo proveedor devuelva una política de mantenimiento de la caché; el runtime omite los demás.
 - A través de `octohub:` el hub decide por vía: un ping va solo al proveedor que sirvió la conversación, y una
-  vía cuyo proveedor no se pueda precalentar responde con una respuesta de cero lecturas y costo cero, lo que termina el mantenimiento de la caché. Requiere
+  vía (una ruta hacia un proveedor de modelos) que no se pueda precalentar responde con una respuesta de cero lecturas y costo cero, lo que termina
+  el mantenimiento de la caché. Requiere
   octohub >= 0.16.3.
 - El **intervalo de ping es 0.9 × el TTL de la marca de caché más reciente** (270s para la caché de conversación de 5m), no un valor
   de configuración.
@@ -210,6 +212,9 @@ La compresión es elegible cuando el contexto completo (mensajes + prompt de sis
 la **línea de disparo**: `compression.threshold`, rebajada automáticamente cuando la ventana del modelo es pequeña para que aún quepan al menos 5
 llamadas de API de crecimiento medido bajo el techo.
 
+La compresión por inactividad no espera a la línea de disparo. Cuando envías un mensaje después de que haya caducado la caché de prompts
+del modelo de la sesión, Octomind comprime primero si eso ahorra dinero. `compression.idle = false` o `threshold = 0` lo desactiva.
+
 **Profundidad calculada.** Cuánto profundiza cada compresión no se configura. El controlador elige el objetivo de tokens tras comprimir
 directamente de la dinámica medida de la sesión:
 
@@ -255,7 +260,7 @@ salta ese enfriamiento.
 
 ### Control de amortización
 
-Tras la línea de disparo, un plegado tiene que ganarse su sitio. Dos regímenes:
+Tras la línea de disparo, un plegado tiene que ahorrar más de lo que cuesta. Hay dos casos:
 
 - **Límite de turno real** (entre un mensaje del usuario y su primera llamada a la API): tras las comprobaciones de elegibilidad y viabilidad,
   el control económico acepta el plegado sin exigir amortización.
@@ -291,7 +296,8 @@ posterior, y solo al rango exacto del que se calculó (una huella de contenido d
 cambiado descarta el resumen). Hay un único plegado en vuelo.
 
 - **Fin de turno**: un plegado terminado se aplica antes de guardar la sesión (solo sustituye, nunca continúa por sí mismo). Uno que aún
-  corre queda aparcado y se recoge en la siguiente ronda; el fin de turno no lo espera.
+  corre queda aparcado y se recoge en la siguiente ronda; el fin de turno no lo espera. Cuando una ejecución de un solo uso sale
+  antes, Octomind entrega el plegado a un proceso hijo para que una reanudación posterior pueda recogerlo.
 - **Margen del techo**: se espera el plegado pendiente y su resultado se aplica sin veto; si no hay ninguno, el
   disparador corre en línea y forzado (ver [El techo estricto](#el-techo-estricto)).
 - **Enfriamiento por fallo**: un plegado que falla, se cancela o se descarta suspende los intentos no forzados durante un horizonte de llamadas
@@ -351,13 +357,13 @@ forzados (incluidos `/done` y los de techo), tres.
 
 ### Archivo sin pérdidas y recuperación
 
-La compresión no es de un solo sentido. Los mensajes vaciados se escriben en archivos JSONL por sesión y (cuando la maquinaria
+Puedes recuperar el texto comprimido. Los mensajes vaciados se escriben en archivos JSONL por sesión y (cuando la maquinaria
 PACT de atención y gobierno está activa; el gobierno lo está por defecto) cada vaciado escribe además un índice auxiliar de
 **ID de bloque** direccionados por contenido (`b:<hex>`). El resumen vivo cita identificadores de sesión estables como `block17`. Los plegados
 repetidos reutilizan el mismo identificador para el mismo bloque; recall sigue verificando el bloque subyacente y acepta los ID canónicos
 de resúmenes antiguos. El archivo y su mapa de nombres local de sesión quedan en disco.
 
-La **herramienta `recall`** cierra el ciclo: el modelo pasa hasta 2 ID de bloque citados por llamada y recibe su texto original
+Con la **herramienta `recall`**, el modelo pasa hasta 2 ID de bloque citados por llamada y recibe su texto original
 con etiquetas de rol (sin espacios alrededor). El contenido recuperado llega como un resultado normal de herramienta (añadido al
 final, sin reescribir nunca el historial) y está sujeto al `mcp_response_tokens_threshold` global. Si la sesión aún no tiene registro de
 bloques, o el ID es desconocido, la herramienta devuelve un error en vez de adivinar o recorrer un archivo no citado.
@@ -381,7 +387,7 @@ al superar el límite. Aparte, `analysis_findings_max_tokens` (por defecto `6000
 relevancia, actualidad y diversidad; `0` desactiva ese canal.
 
 **Aprendizaje intermedio.** Octomind avisa a cada plugin antes de que un plegado descarte mensajes y después de aplicarlo. Con el plugin
-Besydr, cada compactación automática correcta puede iniciar una extracción de lecciones de los mensajes previos al plegado, así que los turnos que el plegado descarta
+Besydr, cada compresión automática correcta puede iniciar una extracción de lecciones de los mensajes previos al plegado, así que los turnos que el plegado descarta
 también enseñan, incluso en una ejecución autónoma de una sola vez, que tiene un único mensaje de usuario por mucho que trabaje. Es
 asíncrono y nunca bloquea la compresión. Consulta [Aprendizaje](13-learning.es.md).
 

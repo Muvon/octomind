@@ -26,8 +26,8 @@ Depois de `Session created: my-session` ou `Session resumed: my-session`:
 {"type":"message","request_id":"message-1","session_id":"my-session","content":"Explain src/main.rs"}
 ```
 
-Um quadro `session` inicializa os serviços da sessão e o monitor de inbox em segundo plano. Sessões existentes também podem ser carregadas
-direto por `message` ou `command`; esses quadros nunca criam uma sessão inexistente.
+Um quadro `session` prepara a sessão e inicia a tarefa em segundo plano que entrega os resultados agendados e delegados.
+`message` e `command` também podem carregar direto uma sessão existente, mas nunca criam uma que não existe.
 
 ## Iniciar o servidor
 
@@ -40,7 +40,7 @@ octomind server --host 127.0.0.1 --port 8080 --sandbox
 | `TAG` | `default` (`assistant`) | Nome do agente (por exemplo, `developer`) ou de um papel local |
 | `--host` | `127.0.0.1` | Endereço de escuta |
 | `--port`, `-p` | `8080` | Porta. `0` escolhe uma porta livre; a linha de inicialização `WebSocket server started on ws://<addr>` mostra o endereço usado |
-| `--sandbox` | configuração `sandbox` (`false`) | Restringe toda escrita no sistema de arquivos ao diretório de trabalho atual |
+| `--sandbox` | configuração `sandbox` (`false`) | Restringe a escrita no sistema de arquivos ao diretório de trabalho atual e a alguns outros caminhos, como `~/.local/share`, `~/.npm` e pastas temporárias |
 | `--allow-origin` | nenhum | Origem de navegador autorizada a conectar. Pode repetir |
 
 | Ambiente | Descrição |
@@ -73,8 +73,8 @@ origem permitida ainda precisa do token, ou recebe `401`.
 
 ## Origens de navegador
 
-O handshake verifica explicitamente as origens de navegador, porque só escutar em loopback não autentica clientes de navegador. Uma
-conexão aceita pode usar o conjunto de ferramentas configurado e ler respostas de sessões.
+O servidor verifica as origens de navegador durante o handshake, porque só escutar em loopback não impede que uma página
+web no seu navegador se conecte. Uma conexão aceita pode usar as ferramentas configuradas e ler respostas de sessões.
 
 Por isso o servidor recusa qualquer handshake com um cabeçalho `Origin` não listado em `--allow-origin`, com `HTTP
 403` antes do quadro de boas-vindas:
@@ -91,7 +91,7 @@ conectam sem configuração.
 
 O servidor não tem noção de usuário. Um processo serve uma identidade: configuração, processos de servidores MCP e tokens OAuth são
 globais ao processo e compartilhados por todas as sessões, então toda chamada de ferramenta de toda sessão sai com as mesmas credenciais.
-`session_id` é um nome, não uma capability — qualquer conexão pode retomar qualquer sessão.
+`session_id` é só um nome, não uma senha: qualquer conexão pode retomar qualquer sessão.
 
 Para atender vários usuários, rode um processo por usuário e dê a cada processo um `OCTOMIND_DATA_DIR` separado. Isso separa
 configuração, estado OAuth, sessões, logs e caches em todas as plataformas suportadas. A mídia usa uma raiz separada, então defina
@@ -663,7 +663,7 @@ processá-la:
 }
 ```
 
-`source_kind` é um de: `schedule`, `monitor`, `background_agent`, `background_job`, `tap_run`, `skill`,
+`source_kind` é um de: `schedule`, `monitor`, `background_job`, `tap_run`, `skill`,
 `skill_validator`, `inject`, `webhook`, `guardrail_hook`, `guardrail_validator`.
 
 Depois que uma sessão é carregada — por um bind, ou por um `message` ou `command` para uma sessão em disco — o servidor roda um
@@ -761,7 +761,8 @@ conexão não a vinculou com `oauth_v1`.
 #### Motores externos
 
 Uma sessão pode ser executada por outro programa de programação em vez do próprio octomind. O programa trabalha com seu próprio
-login, seus próprios modelos e suas próprias ferramentas. Informe-o em `engine` ao criar a sessão:
+login, seus próprios modelos e suas próprias ferramentas. [Motores externos](06-outside-engines.pt-br.md) traz um cliente completo, o login de cada programa
+e as diferenças entre eles. Informe o programa em `engine` ao criar a sessão:
 
 ```json
 {"type":"session","session_id":"my-session","engine":"claude","cwd":"/home/me/projects/app","role":"developer"}

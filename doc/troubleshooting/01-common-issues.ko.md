@@ -44,13 +44,13 @@ uname -m
 ### 기본 OctoHub 로그인
 
 기본 제공 메인 모델과 압축 모델 프로필의 기본값은 모두
-`octohub:auto`입니다. 기기 흐름으로 인증합니다.
+`octohub:auto`(Octomind 허브의 모델)입니다. 허브에 로그인합니다.
 
 ```bash
 octomind login
 ```
 
-로그인에 성공하면 발급된 모델 게이트웨이 자격 증명을 Octomind의 사용자 범위 `.env`에
+로그인에 성공하면 Octomind 허브 키를 Octomind의 사용자 범위 `.env`에
 `OCTOHUB_API_KEY`로 저장합니다. 기존 로그인을 바꾸려면 `octomind login --force`를 사용하십시오. 브라우저가 없는
 머신에서는 확인 URL을 출력합니다.
 
@@ -158,8 +158,8 @@ OCTOMIND_CONFIG_PATH="$HOME/.local/share/octomind/config/config.toml" octomind c
 
 정적 서버는 `server_refs`나 정확한 `auto_bind` 일치로 선택합니다.
 대화형 CLI 세션은 `schedule`과 `monitor`도 받으며, 이 암묵적 허가는 `tap`을 추가하지 않습니다.
-런타임 MCP 도구와 기능은 세션 중에 도구를 추가할 수 있습니다. 기본 제공 설정은 내장 서버 네 개,
-`core`, `orchestration`, `runtime`, `agent`를 선언합니다. `filesystem`은 내장이 아니라 외부 동반 서버이며 역할
+런타임 MCP 도구와 기능은 세션 중에 도구를 추가할 수 있습니다. 기본 제공 설정은 내장 서버 세 개,
+`core`, `orchestration`, `runtime`을 선언합니다. `filesystem`은 내장이 아니라 외부 동반 서버이며 역할
 참조만으로는 설정되지 않습니다. 실제로 구성된 도구를 확인합니다.
 
 ```text
@@ -350,7 +350,7 @@ threshold = 120000
 ```
 
 `0`은 자동 압축을 끄지만 `/done`은 여전히 임계값/쿨다운 보호를 우회합니다. 자동 검사는 API 호출과 도구 결과 경계에서
-실행되며, 대상이 되어도 즉시 압축한다는 보장은 없습니다. 전체 동작은 [압축](../usage/08-compression.ko.md)을 참고하십시오.
+실행되며, 발동 기준에 도달해도 압축이 바로 실행된다는 보장은 없습니다. 전체 동작은 [압축](../usage/08-compression.ko.md)을 참고하십시오.
 
 ### 실행 중인 세션에 보낼 수 없음
 
@@ -432,7 +432,8 @@ Landlock은 커널 5.13+가 필요합니다.
 uname -r  # Check kernel version
 ```
 
-이전 커널에서는 샌드박스가 가능한 범위에서만 제한하는 모드(실패할 수 있음)로 실행되며 실패하지 않고 경고를 로그합니다.
+이전 커널에서도 Octomind는 실패하지 않습니다. 일부 제한만 적용해 실행하며, 커널이 Landlock을 강제하지 않으면 아무 제한
+없이 실행합니다. 어느 쪽인지는 info 로그에 나옵니다.
 
 ### macOS: 샌드박스 권한
 

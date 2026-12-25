@@ -6,10 +6,10 @@
 ## 시작하기
 
 `mcp` 도구는 `runtime` 내장 MCP 서버에 있습니다. 역할에 그 서버가 포함되고 `runtime:mcp`나 `runtime:*`를 허용해야
-합니다. 템플릿의 `assistant` 역할은 `runtime:*`를 허용합니다.
+합니다. 기본 제공 tap의 `octomind` 에이전트에는 이 도구가 있고, 기본 `assistant` 에이전트에는 없습니다.
 
 ```bash
-octomind run assistant
+octomind run octomind
 ```
 
 서버를 추가하기 전에 AI에게 서버를 살펴보게 하십시오.
@@ -126,7 +126,8 @@ auto_bind = ["assistant"]
 }
 ```
 
-끝의 `*`는 이름 접두사에 일치하고, `tools: []`는 전체 목록을 노출합니다.
+끝의 `*`는 이름 접두사에 일치하고, `tools: []`는 전체 목록을 노출합니다. `enable`은 매번 이미 노출된 도구에 추가하므로,
+범위를 좁히려면 먼저 서버를 `disable`하십시오.
 
 ```json
 {
@@ -193,7 +194,7 @@ Octomind 설정 디렉터리에 `mcp-octocode.toml`을 씁니다. 설정에서 �
 로드해도 `persist`는 항상 여기에 씁니다. 영속성을 시험할 때는 일반 데이터 디렉터리를 쓰십시오.
 
 ```bash
-OCTOMIND_DATA_DIR="$PWD/.octomind-data" octomind run assistant
+OCTOMIND_DATA_DIR="$PWD/.octomind-data" octomind run octomind
 ```
 
 영속한 `mcp-*.toml` 파일은 일반 설정 파일 뒤에 로드하며 같은 이름의 서버를 재정의합니다. 서버 비활성화는 실시간 도구 목록에만 영향이 있고 저장 설정을 다시 쓰지 않습니다.
@@ -240,7 +241,8 @@ OCTOMIND_DATA_DIR="$PWD/.octomind-data" octomind run assistant
 
 **왜 활성화가 실패하거나 도구를 노출하지 않나요?** stdio는 실행 파일과 인수를, HTTP는 실제 MCP 엔드포인트와 인증을
 확인하십시오. `/mcp health`와 `/mcp full`을 쓰고 필터 문자열을 반환된 도구 이름과 비교하십시오. `mcp` 자체가 없으면
-역할의 `server_refs`와 `allowed_tools`에 `runtime` 접근이 있는지 확인하십시오.
+역할의 `server_refs`와 `allowed_tools`에 `runtime` 접근이 있는지 확인하십시오. tap 에이전트에는 `runtime` capability가
+필요합니다.
 
 **왜 서버가 다음 세션에 돌아오나요?** `disable`과 `remove`는 저장 설정을 바꾸지 않습니다. `unpersist`로 영속 재정의를
 제거하고, 다른 선언이나 명시적 역할 참조를 확인하십시오.
@@ -257,7 +259,7 @@ OCTOMIND_DATA_DIR="$PWD/.octomind-data" octomind run assistant
 | `persist` | `name` | 등록 설정 저장, `auto_bind` 설정 또는 비움 |
 | `unpersist` | `name` | 대응 `mcp-<name>.toml` 재정의 삭제 |
 
-동적 에이전트에는 자체 `agent` 관리 도구가 있습니다. 에이전트 설정과 실행은
+세션 중에 에이전트를 만들려면 `action="create"`로 `tap`을 사용하십시오. 에이전트 설정과 실행은
 [멀티 에이전트 위임](05-multi-agent-delegation.ko.md)을 참고하십시오.
 
 구현: [런타임 서버 관리](../../src/mcp/runtime/dynamic.rs),

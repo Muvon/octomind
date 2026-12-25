@@ -32,8 +32,8 @@ Comprueba tu inicio de sesión. Una cuenta autenticada imprime `already signed i
 octomind login
 ```
 
-El ejemplo usa `octohub:auto` en ambas ramas para que tu inicio de sesión baste. Compara perspectivas de revisión
-independientes, no dos modelos subyacentes garantizadamente distintos. Después puedes asignar modelos de distintos proveedores.
+El ejemplo usa `octohub:auto` en ambas ramas para que tu inicio de sesión baste. Las dos ramas pueden ejecutarse sobre el mismo
+modelo subyacente, así que lo que comparas son dos ángulos de revisión. Después puedes asignar modelos de distintos proveedores.
 
 ## Pasos
 
@@ -157,7 +157,7 @@ octomind workflow compare.toml --dry-run
 
 ### 5. Ejecutar y guardar las tres respuestas
 
-Usa `--format jsonl`: una ejecución de flujo normal no tiene eventos de resultado en stdout. El progreso va a stderr; el archivo de abajo
+Usa `--format jsonl`: sin él, un flujo no escribe nada en stdout. El progreso va a stderr; el archivo de abajo
 recibe las respuestas de las ramas completadas, la del juez y un evento de costo final si va bien.
 
 ```bash

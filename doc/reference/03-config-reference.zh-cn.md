@@ -53,7 +53,7 @@ octomind config --validate
 
 | 字段 | 类型 | 默认值 | 说明 |
 |-------|------|---------|-------------|
-| `version` | u32 | `37` | 配置版本。不要修改。用于自动升级。 |
+| `version` | u32 | `41` | 配置版本。不要修改。用于自动升级。 |
 | `log_level` | string | `"info"` | 日志详细程度：`"none"`、`"info"`、`"debug"` |
 | `default` | string | `"assistant"` | 不带参数的 `run`、`acp` 和 `server` 使用的默认智能体。见下面说明。 |
 | `sandbox` | bool | `false` | 限制 `run`、`acp` 和 `server` 的写入；这些命令也接受 `--sandbox`。 |
@@ -63,7 +63,7 @@ octomind config --validate
 > **关于 `default` 值：**`"assistant"` 是内置默认 tap `muvon/tap`（解析到 GitHub 仓库 `github.com/muvon/octomind-tap`）提供的 **tap 智能体**——*不是*本配置文件中定义的角色。它是全局助手。名称先对照本地 `[[roles]]` 解析，因此与 tap 智能体同名的本地角色优先；否则启动该名称的 tap 智能体。该值是标签：`<namespace>` 表示命名空间的基础智能体，`<namespace>:<variant>` 表示私有 tap 中的变体；`<namespace>:default` 是基础智能体。
 
 ```toml
-version = 37
+version = 41
 log_level = "info"
 default = "assistant"
 sandbox = false
@@ -143,7 +143,7 @@ plugins = [
 | `install_manifest` | string | 无 | 签名发布清单的 `https://` URL。`command` 未安装时，octomind 从中下载适合本机的程序。仅用于 `stdio` 和 `socket`；需要 `command` 和 `install_key`。 |
 | `install_key` | string | 无 | 清单必须用其签名的 Ed25519 公钥（32 字节的 base64）。需要 `install_manifest`；两者缺一即无效。 |
 
-条目中的未知键被拒绝。插件无法启动或不应答时，octomind 在没有它的情况下继续并显示提示；连续 3 个未应答事件后暂停插件 30 秒再试（见
+条目中的未知键被拒绝。插件无法启动或不应答时，octomind 在没有它的情况下继续并显示提示。连续 3 个事件失败或未应答后，它把插件暂停 30 秒再重试。每次重试失败，暂停时间翻倍，最长 10 分钟（见
 [故障](../integration/05-plugins.zh-cn.md#失败)）。Besydr 自己的设置在 Besydr 的配置文件中，不在这里：见
 [Besydr 配置](https://besydr.com/docs/configuration)。
 
@@ -217,11 +217,10 @@ codesearch = "octocode"  # uses capabilities/codesearch/octocode.toml
 | `system` | string | 是 | 系统提示词。支持模板变量。 |
 | `welcome` | string | 是 | 会话开始时显示的欢迎语。支持模板变量；不要横幅用 `""`。 |
 
-出厂角色条目如下；完整默认 `system` 字符串见链接的模板。这四条都未声明模型覆盖。`system` 和 `welcome` 是必需字符串，新角色没有通用默认值。
+出厂角色条目如下；完整默认 `system` 字符串见链接的模板。这三条都未声明模型覆盖。`system` 和 `welcome` 是必需字符串，新角色没有通用默认值。
 
 | 名称 | 默认系统提示词用途 / 欢迎语 | 默认 `server_refs` | 默认 `allowed_tools` |
 |---|---|---|---|
-| `assistant` | 带工作目录的乐于助人的助手；`Hello! Ready to code. Working in {{CWD}} (Role: {{ROLE}})` | `["core", "orchestration", "runtime", "filesystem"]` | `["core:*", "orchestration:*", "runtime:*", "filesystem:*"]` |
 | `task_refiner` | 提炼用户真实请求；欢迎语 `""`。 | `[]` | `[]` |
 | `task_researcher` | 收集聚焦上下文；欢迎语 `""`。 | `["filesystem"]` | `["view"]` |
 | `reduce` | 保留架构历史；欢迎语 `""`。 | `[]` | `[]` |
@@ -263,7 +262,7 @@ allowed_tools = ["core:*", "orchestration:*", "runtime:*", "filesystem:*"]
 
 | 字段 | 类型 | 默认值 | 说明 |
 |-------|------|---------|-------------|
-| `allowed_tools` | string[] | `[]` | 全局工具过滤；角色合并时用该角色的 `allowed_tools` 替换它，包括空列表。 |
+| `allowed_tools` | string[] | `[]` | 对所有角色以及会话中激活的所有服务器的工具上限；没有任何允许工具的服务器永远不会启动。空 = 不限制。 |
 | `code_mode` | bool | `true` | 开：外部 MCP 工具（stdio/http）不作为工具定义发给模型；内置 `code` 工具按签名列出它们，模型从脚本调用，每个会话都如此，不论角色授予什么。关：每个工具作为工具定义发送，且没有 `code` 工具。 |
 | `async_yield_seconds` | integer | `0` | 对 MCP 服务器、项目工具或 `code` 的调用可运行多少秒，超过这一时间，它所在的轮次会先行应答，不带该调用的结果。调用作为会话任务继续，结束时结果到达模型。`0` = 关：调用占住回合直到返回；会话调用返回的服务器任务无论如何都作为后台任务运行。见[长时间运行的工具调用](../usage/07-mcp-tools.zh-cn.md#长时间运行的工具调用)。 |
 | `async_max_wait_seconds` | integer | `600` | 一次 `wait` 调用为运行中调用的结果最长等多少秒（1 到 86400）。仅当 `async_yield_seconds` 非 `0` 时读取。 |
@@ -278,7 +277,7 @@ MCP 服务器定义。支持三种类型：`builtin`、`http`、`stdio`。
 |--------|-------|-------------|
 | `core` | `recall`（启用注意力或治理时） | 会话记忆检索；治理默认开启 |
 | `orchestration` | `tap`、`schedule`、`monitor` | 委派、定时消息和事件流监控 |
-| `runtime` | `mcp`、`skill`、`capability` | 框架和工具集的重新配置 |
+| `runtime` | `mcp`、`skill`、`capability` | 在会话中更换服务器、技能和能力 |
 
 > **这里没有声明 `filesystem`**。它是由 octofs 支撑的外部 `stdio` 服务器，经 tap 能力提供。工具可用性来自已安装的外部服务器。`/mcp full` 显示已安装服务器的权威 schema。
 
@@ -311,7 +310,7 @@ MCP 服务器定义。支持三种类型：`builtin`、`http`、`stdio`。
 | `cwd` | string | 否；缺省 | 子进程工作目录；省略时继承 Octomind 的工作目录（插件可设为其根） |
 
 模板声明 `core`、`runtime` 和 `orchestration`，各为 `type = "builtin"`、`timeout_seconds =
-30`、`tools = []`。HTTP/stdio 条目是注释掉的示例，不是生效默认值。超时须为 1–3600 秒。自动绑定的服务器在合并角色中还获得 `server_refs`，受限时还获得 `server:*` 许可。`.agents/tools/` 中的可执行文件构成另一个动态注册的本地工具；它们不是模板中的另一种服务器条目。
+30`、`tools = []`。HTTP/stdio 条目是注释掉的示例，不是生效默认值。超时须为 1–3600 秒。自动绑定的服务器在合并角色中还获得 `server_refs`，受限时还获得 `server:*` 许可。`.agents/tools/` 中的可执行文件也会成为工具；你不需要为它们声明服务器。
 
 ```toml
 [mcp]
@@ -444,6 +443,7 @@ prompt = """Please review the code above focusing on:
 | 字段 | 类型 | 默认值 | 说明 |
 |-------|------|---------|-------------|
 | `auto_activation` | bool | `true` | 启用声明式规则激活（每条用户消息检查） |
+| `activation_advice` | bool | `true` | 当没有技能被激活且模型能使用 `skill` 工具时，推荐相关技能 |
 | `auto_validation` | bool | `false` | 启用在助手回合结束时执行验证脚本 |
 | `activation_timeout` | u64 | `3` | 保留。规则在进程内求值（无需超时） |
 | `validation_timeout` | u64 | `60` | 每个验证脚本的秒数。`0` = 无限 |
@@ -452,6 +452,7 @@ prompt = """Please review the code above focusing on:
 ```toml
 [skills]
 auto_activation = true
+activation_advice = true
 auto_validation = false
 activation_timeout = 3
 validation_timeout = 60
@@ -496,15 +497,16 @@ schema 版本 20 之前的配置在升级时获得本节；已有的值保留。
 | `knowledge_retention` | usize | `25` | 跨压缩保留的关键知识条目上限 |
 | `analysis_findings_max_tokens` | usize | `6000` | 保留分析发现的硬 token 预算；`0` 禁用保留 |
 | `threshold` | usize | `120000` | 自动压缩的基线 token 触发值；`0` 禁用自动检查，但 `/done` 仍可强制压缩 |
+| `idle` | bool | `true` | 当你在提供商的提示词缓存过期后发送消息时，如果成本计算表明能省钱，就先压缩 |
 | `plan` | bool | `true` | 插件确认任务完成且还有其他计划任务后，在正常成本和安全检查下考虑一次提前压缩 |
 
-在一个很长的回合内，自动触发值会自适应调整：连续压缩会让基线按几何级数增长，但始终低于可用上限；出现真实的用户回合时基线重置。因此，压缩可能在超过 `threshold` 之后才发生。
+在一个很长的回合内，触发值会自适应调整：每次压缩都让它按几何级数提高，但低于可用上限；你的下一条消息会重置它。因此，压缩可能在超过 `threshold` 之后才发生。
 
 > **压缩深度由程序计算，无需配置**。当可以进行压缩时，每一轮的压缩深度根据实测的会话增长速度和上下文上限推导，上限取 `max_session_tokens_threshold`（见性能与限制）与会话模型可用窗口二者中的较小值。推导出的比率总是落在 [2.0, 16.0] 范围内。
 
 ### `[compression.attention]`
 
-围绕压缩过程的可选功能：PACT 式的来源追踪与归档治理。
+围绕压缩过程的可选 PACT 式记录：它记录每条证据的来源，并保护当前任务的状态。
 
 | 字段 | 类型 | 默认值 | 说明 |
 |-------|------|---------|-------------|
@@ -552,6 +554,7 @@ verify_hash = true
 knowledge_retention = 25
 analysis_findings_max_tokens = 6000
 threshold = 120000
+idle = true
 plan = true
 
 [compression.model]
@@ -565,7 +568,7 @@ request_timeout_seconds = 300
 
 ## 生效模板设置中没有的解析字段
 
-这些是可以接受的配置项，不是额外的出厂默认值。仅运行时的 `role_map`、`runtime_output_mode`、`working_directory` 和 `config_path` 被 serde 跳过，不能在 TOML 中设置。
+Octomind 还会读取下面这些字段，尽管模板没有设置它们。`role_map`、`runtime_output_mode`、`working_directory` 和 `config_path` 由它在运行时自己填充，你不能在 TOML 中设置。
 
 | 路径 | 类型 | 省略时行为 | 含义 |
 |---|---|---|---|
@@ -594,7 +597,7 @@ request_timeout_seconds = 300
 | `tap` | string | 无；必需，模板设为 `"muvon/tap"` | 内置 tap，`user/repo` 形式。总是在你用 `octomind tap` 添加的 tap 之后加载，且不能用该命令添加或删除。 |
 | `ref` | string | 无；必需，由配置模板设置 | 要提供的内置 tap 分支、标签或提交。你自己添加的 tap 跟随其默认分支。Octomind 对这两个键都没有内置兜底；配置升级会写入。 |
 
-获取的清单缓存在 `<data>/agents/<tag>.<source>.toml`，变体标签中的 `:` 写作 `_`，`<source>` 是 tap，对内置 tap 还含 `ref`。TTL 内立即使用缓存清单；过期后仍提供缓存副本（陈旧服务），同时后台刷新获取最新版本。注册表行为见 [Tap 系统](../integration/04-tap-system.zh-cn.md)。
+获取的清单缓存在 `<data>/agents/<tag>.<source>.toml`，变体标签中的 `:` 写作 `_`，`<source>` 是 tap，对内置 tap 还含 `ref`。TTL 内立即使用缓存清单。超过 TTL 后，Octomind 仍使用缓存副本，并在后台获取最新版本。注册表行为见 [Tap 系统](../integration/04-tap-system.zh-cn.md)。
 
 ```toml
 [registry]

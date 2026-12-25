@@ -31,8 +31,8 @@ Prüfe deine bestehende Anmeldung. Bist du angemeldet, gibt der Befehl `already 
 octomind login
 ```
 
-Das Beispiel nutzt `octohub:auto` für beide Zweige, deine Anmeldung reicht also zum Start. Es vergleicht unabhängige Review-Perspektiven, keine zwei
-garantiert verschiedenen Modelle darunter. Danach kannst du verschiedene Anbietermodelle zuweisen.
+Das Beispiel nutzt `octohub:auto` für beide Zweige, deine Anmeldung reicht also zum Start. Beide Zweige laufen möglicherweise auf demselben
+zugrunde liegenden Modell, du vergleichst also zwei Review-Blickwinkel. Danach kannst du verschiedene Anbietermodelle zuweisen.
 
 ## Schritte
 
@@ -156,7 +156,7 @@ octomind workflow compare.toml --dry-run
 
 ### 5. Ausführen und alle drei Antworten speichern
 
-Nutze `--format jsonl`: ein gewöhnlicher Workflow-Lauf hat keine Ergebnisereignisse auf stdout. Der Fortschritt geht nach stderr; die Datei unten
+Nutze `--format jsonl`: ohne diese Option schreibt ein Workflow nichts auf stdout. Der Fortschritt geht nach stderr; die Datei unten
 bekommt die abgeschlossenen Zweigantworten, die Antwort des Jurors und bei Erfolg ein abschließendes Kostenereignis.
 
 ```bash

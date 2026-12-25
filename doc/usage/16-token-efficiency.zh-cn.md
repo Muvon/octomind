@@ -1,7 +1,7 @@
 # Token 效率：降低 LLM 的 token 用量和成本
 
 本指南帮你降低 LLM token 用量：用按需加载的能力保持工具 schema 精简，并查看会话发送的上下文。
-它涵盖运行时激活、工具淘汰以及这些机制的限制。
+它涵盖运行时激活、工具淘汰（把工具再卸载掉）以及这些机制的限制。
 
 ## 开始使用
 
@@ -34,7 +34,7 @@ max_session_tokens_threshold = 300000
 | `mcp_response_tokens_threshold` | `20000` | 限制单个工具结果的上下文 |
 | `max_session_tokens_threshold` | `300000` | 配置的会话上下文上限，还受模型容量限制 |
 
-历史压缩见[压缩](08-compression.zh-cn.md)。超大工具结果的精简由 Besydr 插件完成，而不是 Octomind；见[监督器](14-supervisor.zh-cn.md)和
+历史压缩见[压缩](08-compression.zh-cn.md)。超大工具结果的精简由 Besydr 插件完成，而不是 Octomind；见[Besydr 插件](14-supervisor.zh-cn.md)和
 [Besydr 的工作机制](https://besydr.com/docs/mechanics)。能力淘汰不会缩减之前的对话文本。
 
 ### 能力的构成
@@ -93,8 +93,8 @@ project-read = "default"
 
 ## `capability` 工具
 
-内置的 `runtime` MCP 工具。`runtime` 服务器承载 `mcp`、`agent`、`skill` 和 `capability`；`orchestration`
-承载 `tap`、`schedule` 和 `monitor`；`core` 有条件地暴露 `recall`。计划不是工具：它归插件管（见[监督器](14-supervisor.zh-cn.md)）。
+内置的 `runtime` MCP 工具。`runtime` 服务器承载 `mcp`、`skill` 和 `capability`；`orchestration`
+承载 `tap`、`schedule` 和 `monitor`；`core` 有条件地暴露 `recall`。计划不是工具：它归插件管（见[Besydr 插件](14-supervisor.zh-cn.md)）。
 
 | 动作 | 说明 |
 |--------|-------------|
@@ -122,7 +122,7 @@ project-read = "default"
 ```
 
 `enable` 和 `disable` 是幂等的。自动激活器和环境变量预加载使用同一运行时注册表。技能声明的能力走单独的服务器加载/引用计数路径，
-不受 direct 模式 LRU 管理。
+direct 模式（`mcp.code_mode = false`，见 [LRU 淘汰](#lru-淘汰)）下四个活动能力的上限不约束它们。LRU 指最近最少使用。
 
 **域**。列出、发现和新的具名激活都限于当前会话的*域*——当前角色标签名去掉 `:<variant>`（例如 `developer:acme` 的域是 `developer`）。
 `domains` 列表非空的能力只对这些域中的角色可见；空列表表示通用。`list` 和 `discover` 静默省略域外能力，`enable`
@@ -154,7 +154,7 @@ project-read = "default"
 
 ```text
 user message arrives
-  → skill activation on the CLI input path
+  → skill activation
   → optional input pipe
   → prepare_for_api_call
        ├─ compression check
@@ -222,8 +222,8 @@ user message arrives
 ### 为什么用触发短语而不是描述
 
 描述是写给人看的，常用抽象的领域语言（“用于关系查询的 PostgreSQL 适配器”）。用户消息是具体、口语化的（“我想看看 Postgres
-生产环境里那个慢查询”）。对手写示例触发短语（"query a postgres database"、"EXPLAIN ANALYZE a slow postgres
-query"、"look at the postgres schema"）做 top-K 均值余弦，把能力中心放在用户实际表达的位置。
+生产环境里那个慢查询”）。手写的示例触发短语（"query a postgres database"、"EXPLAIN ANALYZE a slow postgres query"、
+"look at the postgres schema"）听起来像用户实际输入的话，所以对它们做 top-K 均值余弦能更好地匹配消息。
 
 ## 域门槛
 

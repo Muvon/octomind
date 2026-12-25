@@ -14,7 +14,7 @@
 
 // WebSocket server implementation
 
-use super::engine_session::{self, Engines};
+use super::engine_session::{self, EngineSessions};
 use super::stream::{SessionStream, StreamSink, Streams};
 use crate::config::Config;
 use crate::mcp::oauth::browser;
@@ -167,7 +167,7 @@ pub(super) struct ServerState {
 	/// Active sessions (session_id -> ChatSession).
 	sessions: Arc<Mutex<HashMap<String, ChatSession>>>,
 	/// Active sessions an outside engine answers.
-	pub(super) engines: Engines,
+	pub(super) engine_sessions: EngineSessions,
 	/// Held for a message's entire processing, so different connections never
 	/// drive the same session concurrently.
 	pub(super) session_locks: SessionLocks,
@@ -203,7 +203,7 @@ impl ServerState {
 			config,
 			role,
 			sessions: Arc::default(),
-			engines: Engines::default(),
+			engine_sessions: EngineSessions::default(),
 			session_locks: Arc::default(),
 			role_configs: Arc::default(),
 			turns: Arc::default(),
@@ -220,7 +220,7 @@ impl ServerState {
 
 	/// A session of either kind is loaded, and nobody drives it right now.
 	async fn is_loaded(&self, session_id: &str) -> bool {
-		self.sessions.lock().await.contains_key(session_id) || self.engines.is_loaded(session_id).await
+		self.sessions.lock().await.contains_key(session_id) || self.engine_sessions.is_loaded(session_id).await
 	}
 
 	pub(super) fn reserve_session(&self, session_id: &str) -> Result<SessionReservation> {
@@ -384,8 +384,8 @@ impl WebSocketServer {
 
 	/// End the programs of all outside engines, for the moment the server is asked to
 	/// stop. Their conversations stay in the engines' own files.
-	pub async fn end_engines(&self) {
-		self.state.engines.shut_down().await;
+	pub async fn shut_down_engines(&self) {
+		self.state.engine_sessions.programs.shut_down().await;
 	}
 
 	/// Start the WebSocket server
@@ -1118,7 +1118,7 @@ async fn process_client_message(
 			}
 
 			drop(guard);
-			ctx.server.engines.wake(&session_id).await;
+			ctx.server.engine_sessions.wake(&session_id).await;
 			wake_inbox_monitor(session_id).await;
 			result
 		}
@@ -1157,7 +1157,7 @@ async fn process_client_message(
 			}
 
 			drop(guard);
-			ctx.server.engines.wake(&session_id).await;
+			ctx.server.engine_sessions.wake(&session_id).await;
 			wake_inbox_monitor(session_id).await;
 			result
 		}
@@ -1204,7 +1204,7 @@ async fn handle_close_message(
 	};
 
 	let unloaded = server.sessions.lock().await.remove(&session_id);
-	let was_loaded = unloaded.is_some() || server.engines.close(&session_id).await;
+	let was_loaded = unloaded.is_some() || server.engine_sessions.close(&session_id).await;
 	if let Some(mut chat_session) = unloaded {
 		// The session is dropped below: save the pings' cost, which no later turn will carry.
 		if server.finish_keepalive(&mut chat_session, false).await > 0 {
@@ -1698,7 +1698,7 @@ async fn handle_session_message(
 			return refuse_bind(ws_sender, ack, &error).await;
 		}
 	}
-	let engine = match engine_session::requested(&msg, &session_id) {
+	let engine = match engine_session::engine_for_bind(&msg, &session_id) {
 		Ok(engine) => engine,
 		Err(failure) => {
 			let error = ServerMessage::coded_error(failure.words, ack.request_id.clone(), failure.kind.code());
@@ -1737,7 +1737,7 @@ async fn handle_session_message(
 	// Bound or refused, nothing sets the session up any more: a frame that drove it
 	// meanwhile was answered busy, and an inbox monitor that tried waits to be woken.
 	drop(guard);
-	ctx.server.engines.wake(&session_id).await;
+	ctx.server.engine_sessions.wake(&session_id).await;
 	wake_inbox_monitor(session_id).await;
 	bound
 }

@@ -137,7 +137,7 @@ askOctomind('ws://127.0.0.1:8080', 'Explain how authentication works')
 {"type":"command","request_id":"info-1","session_id":"dev-session","command":"info","args":[]}
 ```
 
-`info`などのコマンドの完了は、`data`を持つ`status`を待ちます。コマンドは通常`cost`を出しません。通常の前面メッセージが成功すると`cost`で終わります。失敗時はcostを待たずに`error`を処理してください。`request_id`は確認と一部のエラーに付きますが、assistant、cost、コマンドのstatusイベントには付きません。接続ごとに未完了の操作は1つだけ追跡し、すべてのエラーに対応付けIDがあると考えないでください。
+`info`などのコマンドの完了は、`data`を持つ`status`を待ちます。コマンドは通常`cost`を出しません。メッセージのターンは`cost`で終わり、失敗した場合はその前に`error`が届きます。ターンが始まる前に拒否されたメッセージには`error`だけが返ります。`request_id`は確認、一部のエラー、ターンを終える`cost`フレームに付きますが、`assistant`やコマンドの`status`イベントには付きません。接続ごとに未完了の操作は1つだけ追跡し、すべてのエラーに対応付けIDがあると考えないでください。
 
 ## メディアの参照を送る
 
@@ -190,7 +190,7 @@ Promise.all([
 
 - **ブラウザのハンドシェイクが403になるのはなぜですか。** スキームとポートを含めたページの正確なoriginを許可してください。`Origin`ヘッダーのないネイティブクライアントはこの確認を通ります。許可リストは認証ではありません。
 - **失敗の前にackが届いたのはなぜですか。** ackは、解析と検証を通った入力を受け取ったという意味で、セッションの存在、ロックの取得、実行の成功を示すものではありません。不正なJSONや意味の検証エラーにはackは返りません。
-- **返答が不完全なのはなぜですか。** `error`、ソケットの早期切断、クライアントのタイムアウトを処理してください。assistantイベントは応答のブロックで、トークンの差分とは限りません。バックグラウンドの生成元があるセッションはイベントを受け続けてください。
+- **返答が不完全なのはなぜですか。** `error`、ソケットの早期切断、クライアントのタイムアウトを処理してください。`assistant`イベントは返答の1ブロックで、1トークンとは限りません。バックグラウンド作業を実行するセッションでは、イベントを読み続けてください。
 - **大きなペイロードで切断されたのはなぜですか。** フレームとメッセージの上限と内容の検証はどちらも10 MiBです。シリアル化した外枠も通信の上限に含まれ、大きすぎるフレームはアプリケーションのエラーなしに接続を閉じることがあります。
 
 ## プロトコルのメッセージ
@@ -205,13 +205,13 @@ Promise.all([
 | Server -> Client | `thinking` | 拡張思考(`content`。モデルが対応する場合) |
 | Server -> Client | `tool_use` | 呼び出し中のツール(`tool`、`tool_id`、`server`、`params`) |
 | Server -> Client | `tool_result` | ツールの実行結果(`tool`、`tool_id`、`server`、`content`、`success`) |
-| Server -> Client | `cost` | セッションの累計使用量と費用。成功した前面メッセージを完了し、バックグラウンド処理でも出力 |
-| Server -> Client | `status` | `message`の自由形式の状態テキスト(接続の歓迎、`Session created: <id>` / `Session resumed: <id>`、コマンド実行の通知、`Session ended`、`Conversation compressed`など)。コマンド完了のstatusは`data`を持つ。成功した前面メッセージは`cost`で終わる。任意の`session_id`を持つことがある。 |
+| Server -> Client | `cost` | セッションの累計使用量と費用。メッセージのターン(失敗やキャンセルを含む)と、セッションが自分で始めた各ターンの終わりに出力 |
+| Server -> Client | `status` | `message`の自由形式の状態テキスト(接続の歓迎、`Session created: <id>` / `Session resumed: <id>`、コマンド実行の通知、`Session ended`、`Conversation compressed`など)。コマンド完了のstatusは`data`を持つ。メッセージのターンは`cost`で終わる。任意の`session_id`を持つことがある。 |
 | Server -> Client | `error` | `message`のエラーテキスト。一部の失敗経路では`request_id`が付くが、保証はない |
 | Server -> Client | `mcp_notification` | MCPサーバーから転送された通知(`server`、`method`、`params`、任意の`tool_id`) |
 | Server -> Client | `skill` | スキルのライフサイクルイベント(`action` = activate/use/forget、`name`、任意の`trigger`) |
-| Server -> Client | `evolution` | 根拠のある振る舞いのライフサイクルイベント(`action`、`id`、`name`、`kind`、`state`、`scope`) |
-| Server -> Client | `injected` | 会話に追加中のinbox入力(`source_kind` = schedule/monitor/background_agent/background_job/tap_run/skill/skill_validator/inject/webhook/guardrail_hook/guardrail_validator、`source_label`、`content`)。UIがきっかけを表示できるよう、AIが応答する直前に送る |
+| Server -> Client | `evolution` | 根拠のある振る舞いのライフサイクルイベント(`action`、`id`、`name`、`kind`、`state`、`scope`)。定義されているが、現在は送信されない |
+| Server -> Client | `injected` | 会話に追加中のinbox入力(`source_kind` = schedule/monitor/background_job/tap_run/skill/skill_validator/inject/webhook/guardrail_hook/guardrail_validator、`source_label`、`content`)。UIがきっかけを表示できるよう、AIが応答する直前に送る |
 
 セッションが生成するすべてのフレームには`stream_seq`(ストリームごとに1、2、3 …)も付くため、再接続するダッシュボードは`resume`でバインドし、受け取れなかった分だけを描画できます。
 

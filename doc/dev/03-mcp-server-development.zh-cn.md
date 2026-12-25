@@ -28,7 +28,7 @@
 
 | 服务器 | 位置 | 工具 |
 |--------|----------|-------|
-| `core` | `src/mcp/core/` | 启用 attention 或 attention governance 时的 `recall` |
+| `core` | `src/mcp/core/` | 启用 attention 或 attention governance 时的 `recall`；委派会话中的 `context` |
 | `orchestration` | `src/mcp/orchestration/` | `tap`、`schedule`、`monitor` |
 | `runtime` | `src/mcp/runtime/` | `mcp`、`skill`、`capability` |
 
@@ -94,12 +94,12 @@ pub fn get_all_functions() -> Vec<McpFunction> {
 pub mod text_metrics;
 ```
 
-**(b)** 在 `server_functions_for` 中添加列举分支，让工具出现在系统提示词里。无状态的服务器使用缓存辅助函数
+**(b)** 在 `server_functions_for` 中添加列举分支，让该工具提供给模型。无状态的服务器使用缓存辅助函数
 `get_filtered_server_functions`：
 
 ```rust
 "text_metrics" => {
-    get_filtered_server_functions("text_metrics", server.tools(), text_metrics::get_all_functions)
+    get_filtered_server_functions("text_metrics", &allowed, text_metrics::get_all_functions)
 }
 ```
 
@@ -204,8 +204,8 @@ auto_bind = ["developer"]
 ```
 
 `tools = []` 表示暴露该服务器的**全部**工具。非空数组按确切名称或以 `*` 结尾的前缀模式过滤
-（`is_tool_allowed_by_patterns`），例如 `tools = ["text_*"]`。对外部服务器，运行时叠加
-（`capability` 工具配 `action = "enable"`）还可以解锁静态过滤器本会隐藏的工具。
+（`is_tool_allowed_by_patterns`），例如 `tools = ["text_*"]`。在运行时启用能力
+（`capability` 工具配 `action = "enable"`）可以解锁这个过滤器隐藏的工具。
 
 另一种做法是通过角色的 `server_refs` 和 `allowed_tools` 绑定服务器。在配置目录中的同级文件
 `roles.toml` 里添加这个新角色：
@@ -459,6 +459,7 @@ crate::mcp::initialize_servers_for_role_with_callback(config, Some(&callback)).a
 | `git` | `workdir` 本身是否为 git 仓库根目录（不是父级仓库） |
 | `shell` | 会话此刻能否调用该服务器的 `shell` 工具（布尔值）。当角色对该服务器的工具过滤器排除了 `shell` 时为 `false`。只有它为 `true` 时，才提供会执行命令的功能（octofs 编辑工具上的 `check` 参数）。旧式连接发送的是连接时的值 |
 | `context_epoch` | 会话模型上下文的代次（无符号整数，仅新式连接）。每当模型丢失已经给过它的工具结果时它就改变：压缩、原地裁剪、`/run` 历史重写、因取消而丢弃的结果、会话（重新）初始化。取值从不重复 |
+| `script` | 代码模式脚本发起的工具调用上为 `true`（仅新式连接）。模型只看到脚本打印的内容，所以不要认为模型看过这个结果 |
 
 给服务器作者的规则：
 
@@ -498,7 +499,7 @@ WebSocket 服务器让它跟随输出归属（`src/websocket/stream.rs` 中的 `
 - **基于 stdio 的旧版服务器**不带任何关联信息（SEP-2260 没有定义传输字段）：只有当该服务器上所有进行中的调用都属于同一会话时
   才路由问题，否则拒绝。
 
-在 `with_non_interactive` 内发起的调用（子智能体、分离的 MCP 任务）永远不会被提问。问题未决期间，该调用的
+在 `with_non_interactive` 内发起的调用（分离的 MCP 任务）永远不会向任何人提问。问题未决期间，该调用的
 `awaiting_user` 计数器同时暂停空闲截止时间和绝对上限；轮次结束时，它的 `ended` 令牌会撤回问题，即使服务器从未取消。
 能力声明遵循同样的规则：按请求的能力声明只有在调用方会话有应答方时才提供 `elicitation`；旧式握手代表整条共享连接，
 当进程调用 `accept_elicitations`（交互式 CLI、`octomind server`、`octomind acp`）时提供它。向旧版服务器提供的协议版本是

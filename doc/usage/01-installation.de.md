@@ -1,6 +1,7 @@
 # Octomind installieren: die Open-Source-CLI für den KI-Coding-Agenten
 
-Installiere den Open-Source-KI-Coding-Agenten Octomind fürs Terminal, melde dich beim Standard-Gateway OctoHub an und richte Shell-Vervollständigung ein.
+Installiere den Open-Source-KI-Coding-Agenten Octomind fürs Terminal, melde dich beim Octomind-Hub (dem Standard-Modelldienst) an
+und richte Shell-Vervollständigung ein.
 
 ## Loslegen
 
@@ -33,7 +34,7 @@ octomind login
 ```
 
 Der Befehl zeigt einen Bestätigungscode, öffnet die Bestätigungsseite im Browser und wartet. Kann der Browser nicht öffnen, gibt er die URL aus.
-Die abgeschlossene Anmeldung speichert `OCTOHUB_API_KEY` in `<data-dir>/config/.env`, du brauchst für Modelle über dieses Gateway also keine
+Die abgeschlossene Anmeldung speichert `OCTOHUB_API_KEY` in `<data-dir>/config/.env`, du brauchst für Modelle, die du über den Hub nutzt, also keine
 eigenen Zugangsdaten.
 
 ### 3. Octomind starten
@@ -42,8 +43,8 @@ eigenen Zugangsdaten.
 octomind
 ```
 
-`octomind` ohne Unterbefehl startet dieselbe interaktive Sitzung wie `octomind run`. Die Standardkonfiguration nutzt `octohub:auto` für Haupt- und
-Komprimierungsmodell. Gibt es keine Konfiguration und sind stdin und stdout Terminals, öffnet der Start vor dem Anlegen die Modelleinrichtung.
+`octomind` ohne Unterbefehl startet dieselbe interaktive Sitzung wie `octomind run`. Standardmäßig nutzen sowohl die Sitzung als auch die
+Komprimierung (das Verkleinern eines langen Gesprächs) `octohub:auto`. Gibt es keine Konfiguration und sind stdin und stdout Terminals, öffnet der Start vor dem Anlegen die Modelleinrichtung.
 Wähle den Hub, nutze deinen eigenen Anbieter oder überspringe, um die Standards zu behalten. Mit `octomind configure` wiederholst du die
 Einrichtung später; siehe die [CLI-Referenz](../reference/01-cli-reference.de.md#octomind-configure). Nicht-interaktive Läufe legen Standards ohne
 Nachfragen an. Eine neue Konfiguration führt auch das Plugin Besydr, das octomind beim ersten Einsatz herunterlädt und nie von selbst aktualisiert;

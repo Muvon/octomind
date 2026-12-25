@@ -37,7 +37,7 @@ AI processes event, takes action
 mkdir -p hooks
 ```
 
-脚本与监听器之间的约定很简单，结果由脚本的**退出码**决定：
+脚本的**退出码**决定接下来发生什么：
 
 - **退出码为 0 且 stdout 非空** — 去掉首尾空白后的 stdout 会作为下一条用户消息注入，监听器返回 `200 ok`。
 - **退出码为 0 但 stdout 为空** — 不注入任何内容，监听器返回 `204 No Content`。
@@ -177,7 +177,7 @@ octomind send --name code-monitor 'Summarize the events received so far.'
 
 ## 钩子脚本环境
 
-脚本可以通过环境变量获得丰富的上下文信息：
+脚本通过环境变量获得请求的详细信息：
 
 | 变量 | 示例 |
 |----------|---------|

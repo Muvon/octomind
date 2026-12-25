@@ -22,7 +22,7 @@
 
 | 伺服器 | 位置 | 工具 |
 |--------|----------|-------|
-| `core` | `src/mcp/core/` | 啟用注意力（attention）或注意力治理時提供 `recall` |
+| `core` | `src/mcp/core/` | 啟用注意力（attention）或注意力治理時提供 `recall`；在委派的工作階段中提供 `context` |
 | `orchestration` | `src/mcp/orchestration/` | `tap`、`schedule`、`monitor` |
 | `runtime` | `src/mcp/runtime/` | `mcp`、`skill`、`capability` |
 
@@ -83,11 +83,11 @@ pub fn get_all_functions() -> Vec<McpFunction> {
 pub mod text_metrics;
 ```
 
-**(b)** 在 `server_functions_for` 中加入清單分支，讓工具出現在系統提示詞中。無狀態的伺服器請使用帶快取的輔助函式 `get_filtered_server_functions`：
+**(b)** 在 `server_functions_for` 中加入清單分支，讓模型能拿到這個工具。無狀態的伺服器請使用帶快取的輔助函式 `get_filtered_server_functions`：
 
 ```rust
 "text_metrics" => {
-    get_filtered_server_functions("text_metrics", server.tools(), text_metrics::get_all_functions)
+    get_filtered_server_functions("text_metrics", &allowed, text_metrics::get_all_functions)
 }
 ```
 
@@ -186,7 +186,7 @@ tools = []
 auto_bind = ["developer"]
 ```
 
-`tools = []` 表示開放這個伺服器的**所有**工具。如果陣列不是空的，就依完整名稱或結尾帶 `*` 的前綴樣式過濾（`is_tool_allowed_by_patterns`），例如 `tools = ["text_*"]`。對外部伺服器來說，執行期的覆蓋層（使用 `action = "enable"` 的 `capability` 工具）還可以額外解鎖原本會被靜態過濾隱藏的工具。
+`tools = []` 表示開放這個伺服器的**所有**工具。如果陣列不是空的，就依完整名稱或結尾帶 `*` 的前綴樣式過濾（`is_tool_allowed_by_patterns`），例如 `tools = ["text_*"]`。在執行期啟用能力（使用 `action = "enable"` 的 `capability` 工具）可以解鎖被這個過濾器隱藏的工具。
 
 另一種做法是透過角色的 `server_refs` 和 `allowed_tools` 來綁定伺服器。請在設定目錄中另外建立 `roles.toml`，加入下面這個新角色：
 
@@ -415,6 +415,7 @@ crate::mcp::initialize_servers_for_role_with_callback(config, Some(&callback)).a
 | `git` | `workdir` 本身是否為 git 儲存庫的根目錄（位在上層儲存庫中不算） |
 | `shell` | 此時工作階段能否呼叫這個伺服器的 `shell` 工具（布林值）。如果角色對這個伺服器的工具過濾排除了 `shell`，就是 `false`。只有在值為 `true` 時，才應提供會執行指令的功能（例如 octofs 編輯工具的 `check` 參數）。舊式連線送出的是建立連線當時的值 |
 | `context_epoch` | 工作階段中模型脈絡的世代編號（無號整數，僅新式連線提供）。當模型失去先前收到的工具結果時，這個值就會改變，例如壓縮、原地修剪、`/run` 改寫歷史、取消呼叫而丟棄結果，以及工作階段（重新）初始化。同一個值不會重複出現 |
+| `script` | 由 code mode 腳本發出的工具呼叫上為 `true`（僅新式連線提供）。模型只看得到腳本印出的內容，因此不要把該結果當成模型已經看過 |
 
 伺服器開發者應遵守以下規則：
 
@@ -436,7 +437,7 @@ Octobrain（記憶範圍取自 `path_to_scope(workdir)`，並以私有工具清�
 - **使用 Streamable HTTP 的舊版伺服器**會把問題推送到該呼叫的回應串流上，rmcp 會用該呼叫的請求 ID 標記它（`InboundStreamOrigin::OutboundRequest`）。
 - **使用 stdio 的舊版伺服器**無法提供任何關聯資訊（SEP-2260 沒有定義傳輸欄位）。只有當這個伺服器上所有進行中的呼叫都屬於同一個工作階段時，才會分派問題，否則一律拒絕。
 
-在 `with_non_interactive` 內發出的呼叫（子代理和分離執行的 MCP 任務）永遠不會收到提問。問題尚未回答時，該呼叫的 `awaiting_user` 計數器會暫停閒置期限和絕對上限。回合結束時，它的 `ended` token 會撤回問題，即使伺服器從未取消。能力宣告也遵循同一條規則：逐請求的能力宣告，只有在發出呼叫的工作階段有回答者時才提供 `elicitation`；代表整條共用連線的舊式握手，則在行程呼叫過 `accept_elicitations`（互動式 CLI、`octomind server`、`octomind acp`）時提供。舊式伺服器提供的是 2025-11-25 版協定。
+在 `with_non_interactive` 內發出的呼叫（分離執行的 MCP 任務）永遠不會向任何人提問。問題尚未回答時，該呼叫的 `awaiting_user` 計數器會暫停閒置期限和絕對上限。回合結束時，它的 `ended` token 會撤回問題，即使伺服器從未取消。能力宣告也遵循同一條規則：逐請求的能力宣告，只有在發出呼叫的工作階段有回答者時才提供 `elicitation`；代表整條共用連線的舊式握手，則在行程呼叫過 `accept_elicitations`（互動式 CLI、`octomind server`、`octomind acp`）時提供。舊式伺服器提供的是 2025-11-25 版協定。
 
 ## 另請參閱
 

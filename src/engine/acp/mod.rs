@@ -49,8 +49,9 @@ use tokio::sync::{mpsc, oneshot};
 use tokio_util::compat::{TokioAsyncReadCompatExt, TokioAsyncWriteCompatExt};
 
 use super::tools::SERVER_NAME;
+use super::translate::LongOutput;
 use super::{
-	Background, Ended, Event, Events, Failure, FailureKind, Launch, Outcome, Prompt, Question, Request, Step,
+	Background, Ended, Event, EventSender, Failure, FailureKind, Launch, Outcome, Prompt, Question, Request, Step,
 	StepStatus, Tokens, START_TIMEOUT,
 };
 
@@ -85,6 +86,13 @@ pub(super) trait Dialect: Sync {
 		SignIn::Stored
 	}
 
+	/// What the program says about itself in front of its first answer. The answer to the
+	/// request that opens the conversation holds it in `_meta`. It is no part of the
+	/// conversation and is not shown.
+	fn startup_text(&self, _meta: &Meta) -> Option<String> {
+		None
+	}
+
 	/// Goes on with a conversation without sending all of it again.
 	fn can_resume(&self) -> bool {
 		true
@@ -115,13 +123,18 @@ pub(super) trait Dialect: Sync {
 		None
 	}
 
+	/// The step was stopped, though the program counts it as completed.
+	fn was_stopped(&self, _call: &Call) -> bool {
+		false
+	}
+
 	/// The kind of a failure that ACP itself has no code for. `continuing`: the request
 	/// was to go on with an older conversation.
 	fn failure_kind(&self, error: &Error, continuing: bool) -> Option<FailureKind>;
 
 	/// The failure a part of the answer tells of, for a program that ends such a turn
 	/// without an error.
-	fn told_failure(&self, _text: &str) -> Option<Failure> {
+	fn failure_in_text(&self, _text: &str) -> Option<Failure> {
 		None
 	}
 
@@ -147,7 +160,7 @@ pub(super) trait Dialect: Sync {
 	}
 
 	/// A message without an id is the adapter's own remark, not the model's answer.
-	fn marks_remarks(&self) -> bool {
+	fn unnamed_text_is_remark(&self) -> bool {
 		false
 	}
 }
@@ -168,23 +181,24 @@ pub(super) enum SignIn {
 	},
 }
 
-/// A step as far as the program has told it.
+/// A tool call as far as the program has told it. Clients see it as a [`Step`].
 pub(super) struct Call {
 	/// The title it was opened with; some programs put the tool's name there, and the
 	/// command in later ones.
 	pub opened_as: String,
-	pub call: ToolCall,
+	/// The call as last told.
+	pub latest: ToolCall,
 	/// Everything that came in `_meta`, the newest value of each entry.
 	pub meta: Meta,
 	/// Output that came in parts.
-	streamed: String,
+	streamed: LongOutput,
 	turn: u64,
 }
 
 impl Call {
 	fn text(&self) -> Option<String> {
 		let texts: Vec<&str> = self
-			.call
+			.latest
 			.content
 			.iter()
 			.filter_map(|content| match content {
@@ -206,26 +220,26 @@ pub(super) async fn converse(
 	stdin: ChildStdin,
 	stdout: ChildStdout,
 	requests: &mut mpsc::UnboundedReceiver<Request>,
-	events: &Events,
+	events: &EventSender,
 ) -> Result<(), Ended> {
-	let turns = Arc::new(Mutex::new(Turns::new(dialect, events.clone())));
+	let state = Arc::new(Mutex::new(ConversationState::new(dialect, events.clone())));
 	let connection = Client
 		.v1()
 		.name("octomind")
 		.on_receive_notification(
 			{
-				let turns = Arc::clone(&turns);
+				let state = Arc::clone(&state);
 				async move |notification: SessionNotification, cx: ConnectionTo<Agent>| {
 					let silence = {
-						let mut turns = turns.lock().unwrap();
-						turns.update(notification.update);
-						turns.awaited_silence()
+						let mut state = state.lock().unwrap();
+						state.update(notification.update);
+						state.awaited_silence()
 					};
 					if let Some((silence, heard)) = silence {
-						let turns = Arc::clone(&turns);
+						let state = Arc::clone(&state);
 						cx.spawn(async move {
 							tokio::time::sleep(silence).await;
-							turns.lock().unwrap().silent_since(heard);
+							state.lock().unwrap().silent_since(heard);
 							Ok(())
 						})?;
 					}
@@ -269,14 +283,14 @@ pub(super) async fn converse(
 			agent_client_protocol::on_receive_request!(),
 		)
 		.connect_with(ByteStreams::new(stdin.compat_write(), stdout.compat()), async |cx| {
-			let conversation = Conversation {
+			let program = ProgramConnection {
 				name,
 				dialect,
 				cx: &cx,
-				turns: &turns,
+				state: &state,
 			};
 			Ok(tokio::select! {
-				ended = conversation.run(launch, requests) => ended,
+				ended = program.run(launch, requests) => ended,
 				() = cx.incoming_closed() => Err(Ended::Silent),
 			})
 		})
@@ -287,14 +301,14 @@ pub(super) async fn converse(
 	})
 }
 
-struct Conversation<'a> {
+struct ProgramConnection<'a> {
 	name: &'static str,
 	dialect: &'static dyn Dialect,
 	cx: &'a ConnectionTo<Agent>,
-	turns: &'a Arc<Mutex<Turns>>,
+	state: &'a Arc<Mutex<ConversationState>>,
 }
 
-impl Conversation<'_> {
+impl ProgramConnection<'_> {
 	async fn run(&self, launch: &Launch, requests: &mut mpsc::UnboundedReceiver<Request>) -> Result<(), Ended> {
 		let session = tokio::time::timeout(START_TIMEOUT, self.open(launch))
 			.await
@@ -348,7 +362,7 @@ impl Conversation<'_> {
 			}
 		}
 
-		let session = match &launch.conversation {
+		let session = match &launch.conversation_id {
 			Some(id) => self.continue_conversation(id, launch).await?,
 			None => {
 				let mut request = NewSessionRequest::new(&launch.cwd)
@@ -358,14 +372,13 @@ impl Conversation<'_> {
 					request = request.system_prompt(system_prompt(launch));
 				}
 				let opened = self.request(request).await?;
-				self.turns
-					.lock()
-					.unwrap()
-					.learn_options(opened.config_options.unwrap_or_default());
+				let mut state = self.state.lock().unwrap();
+				state.learn_options(opened.config_options.unwrap_or_default());
+				state.startup_text = opened.meta.and_then(|meta| self.dialect.startup_text(&meta));
 				opened.session_id
 			}
 		};
-		self.turns.lock().unwrap().session = Some(session.to_string());
+		self.state.lock().unwrap().session = Some(session.to_string());
 
 		if let Some(mode) = self.dialect.full_access_mode() {
 			self.request(SetSessionModeRequest::new(session.clone(), mode)).await?;
@@ -392,16 +405,16 @@ impl Conversation<'_> {
 			sent.map(|resumed| resumed.config_options)
 		} else {
 			// The whole conversation comes again before the answer; the person has it.
-			self.turns.lock().unwrap().replaying = true;
+			self.state.lock().unwrap().replaying = true;
 			let request = LoadSessionRequest::new(session.clone(), &launch.cwd).mcp_servers(vec![tool_server(launch)]);
 			let sent = self.cx.send_request(request).block_task().await;
-			self.turns.lock().unwrap().replaying = false;
+			self.state.lock().unwrap().replaying = false;
 			sent.map(|loaded| loaded.config_options)
 		};
 		let options = continued.map_err(|error| failure(self.dialect, &error, true))?;
-		let mut turns = self.turns.lock().unwrap();
-		turns.learn_options(options.unwrap_or_default());
-		turns.on_record = true;
+		let mut state = self.state.lock().unwrap();
+		state.learn_options(options.unwrap_or_default());
+		state.on_record = true;
 		Ok(session)
 	}
 
@@ -415,15 +428,15 @@ impl Conversation<'_> {
 				.into_iter()
 				.map(|image| json!({ "type": "image", "mimeType": image.media_type, "data": image.data })),
 		);
-		self.turns.lock().unwrap().open_prompt();
-		let turns = Arc::clone(self.turns);
+		self.state.lock().unwrap().open_prompt();
+		let state = Arc::clone(self.state);
 		// Untyped, because the crate's answer leaves out the token counts.
 		UntypedMessage::new("session/prompt", json!({ "sessionId": session, "prompt": content }))
 			.and_then(|message| {
 				self.cx
 					.prepare_request(message)
 					.on_receiving_result(async move |answer| {
-						turns.lock().unwrap().answered(answer);
+						state.lock().unwrap().answered(answer);
 						Ok(())
 					})
 			})
@@ -431,14 +444,14 @@ impl Conversation<'_> {
 	}
 
 	async fn set_option(&self, session: &SessionId, option: &str, value: &str) -> Result<(), Failure> {
-		self.turns
+		self.state
 			.lock()
 			.unwrap()
 			.check_option(option, value)
 			.map_err(|words| Failure::failed(format!("{} {words}", self.name)))?;
 		let request = SetSessionConfigOptionRequest::new(session.clone(), option.to_string(), value);
 		let set = self.request(request).await?;
-		self.turns.lock().unwrap().learn_options(set.config_options);
+		self.state.lock().unwrap().learn_options(set.config_options);
 		Ok(())
 	}
 
@@ -492,13 +505,15 @@ fn failure(dialect: &dyn Dialect, error: &Error, continuing: bool) -> Failure {
 }
 
 /// What the program has told about the conversation, and what of it was passed on.
-struct Turns {
+struct ConversationState {
 	dialect: &'static dyn Dialect,
-	events: Events,
+	events: EventSender,
 	session: Option<String>,
 	/// The program holds the conversation, and we said so.
 	on_record: bool,
 	replaying: bool,
+	/// Still to come, and not to be shown.
+	startup_text: Option<String>,
 	prompted: bool,
 	/// The open turn is one the program started itself.
 	own_turn: bool,
@@ -515,19 +530,20 @@ struct Turns {
 	remarks: Vec<String>,
 	/// Message and text that tell of a failure, held back because a model may write the
 	/// same words: they are a failure only when the turn ends with them.
-	told_failure: Option<(String, String)>,
+	possible_failure: Option<(String, String)>,
 	/// Current value and choices of each setting.
 	options: HashMap<String, (String, Vec<String>)>,
 }
 
-impl Turns {
-	fn new(dialect: &'static dyn Dialect, events: Events) -> Self {
+impl ConversationState {
+	fn new(dialect: &'static dyn Dialect, events: EventSender) -> Self {
 		Self {
 			dialect,
 			events,
 			session: None,
 			on_record: false,
 			replaying: false,
+			startup_text: None,
 			prompted: false,
 			own_turn: false,
 			turn: 0,
@@ -535,7 +551,7 @@ impl Turns {
 			steps: 0,
 			calls: HashMap::new(),
 			remarks: Vec::new(),
-			told_failure: None,
+			possible_failure: None,
 			options: HashMap::new(),
 		}
 	}
@@ -550,16 +566,22 @@ impl Turns {
 				let ContentBlock::Text(text) = chunk.content else {
 					return;
 				};
+				if self.startup_text.as_ref() == Some(&text.text) {
+					self.startup_text = None;
+					return;
+				}
 				match chunk.message_id {
 					Some(id) => self.text(id.to_string(), text.text),
-					None if self.dialect.marks_remarks() => self.remarks.push(text.text),
+					None if self.dialect.unnamed_text_is_remark() => self.remarks.push(text.text),
 					None => self.text(format!("after-step-{}", self.steps), text.text),
 				}
 			}
 			SessionUpdate::AgentThoughtChunk(chunk) => {
 				if let ContentBlock::Text(text) = chunk.content {
 					self.model_goes_on();
-					self.events.send(Event::Thought(text.text));
+					if self.turn_is_open() {
+						self.events.send(Event::Thought(text.text));
+					}
 				}
 			}
 			SessionUpdate::ToolCall(call) => {
@@ -569,11 +591,11 @@ impl Turns {
 				let mut call = Call {
 					opened_as: call.title.clone(),
 					meta: Meta::new(),
-					streamed: String::new(),
+					streamed: LongOutput::default(),
 					turn: self.turn,
-					call,
+					latest: call,
 				};
-				if let Some(meta) = call.call.meta.take() {
+				if let Some(meta) = call.latest.meta.take() {
 					self.learn_meta(&mut call, meta);
 				}
 				self.step(id, call);
@@ -589,7 +611,7 @@ impl Turns {
 					crate::log_debug!("An update came for a step that is not open: {}", id);
 					return;
 				};
-				call.call.update(fields);
+				call.latest.update(fields);
 				if let Some(meta) = meta {
 					self.learn_meta(&mut call, meta);
 				}
@@ -598,7 +620,7 @@ impl Turns {
 			SessionUpdate::ConfigOptionUpdate(update) => self.learn_options(update.config_options),
 			SessionUpdate::SessionInfoUpdate(update) => {
 				match update.meta.and_then(|meta| self.dialect.turn_running(&meta)) {
-					Some(true) if !self.prompted && !self.own_turn => self.open_own_turn(),
+					Some(true) if !self.turn_is_open() => self.open_own_turn(),
 					Some(false) if self.own_turn => self.end(false, Outcome::Done, Tokens::default()),
 					_ => {}
 				}
@@ -609,34 +631,41 @@ impl Turns {
 
 	fn text(&mut self, message: String, delta: String) {
 		self.model_goes_on();
-		if self.dialect.told_failure(&delta).is_some() {
-			self.told_failure = Some((message, delta));
+		if !self.turn_is_open() {
+			// Nothing would end a turn that this opened.
+			crate::log_debug!("Text came outside of a turn: {}", delta);
+		} else if self.dialect.failure_in_text(&delta).is_some() {
+			self.possible_failure = Some((message, delta));
 		} else {
 			self.events.send(Event::Text { message, delta });
 		}
 	}
 
+	fn turn_is_open(&self) -> bool {
+		self.prompted || self.own_turn
+	}
+
 	/// The model says or does something. So what it wrote before was no failure, and
-	/// without an open turn this begins one.
+	/// without an open turn this begins one if the program does not announce its own.
 	fn model_goes_on(&mut self) {
 		self.put_on_record();
-		self.release_told_failure();
-		if !self.prompted && !self.own_turn && self.dialect.own_turn_silence().is_some() {
+		self.release_possible_failure();
+		if !self.turn_is_open() && self.dialect.own_turn_silence().is_some() {
 			self.open_own_turn();
 		}
 	}
 
-	fn release_told_failure(&mut self) {
-		if let Some((message, delta)) = self.told_failure.take() {
+	fn release_possible_failure(&mut self) {
+		if let Some((message, delta)) = self.possible_failure.take() {
 			self.events.send(Event::Text { message, delta });
 		}
 	}
 
 	/// How a turn went that the program ended without an error.
 	fn outcome(&mut self) -> Outcome {
-		self.told_failure
+		self.possible_failure
 			.take()
-			.and_then(|(_, text)| self.dialect.told_failure(&text))
+			.and_then(|(_, text)| self.dialect.failure_in_text(&text))
 			.map_or(Outcome::Done, Outcome::Failed)
 	}
 
@@ -670,15 +699,15 @@ impl Turns {
 			.and_then(|entry| meta.get(entry))
 			.and_then(|output| output["data"].as_str())
 		{
-			call.streamed.push_str(part);
+			call.streamed.push(part);
 		}
 		call.meta.extend(meta);
 	}
 
 	/// Tell the step as it stands now, unless it is a rest of an earlier turn.
 	fn step(&mut self, id: String, call: Call) {
-		let ended = matches!(call.call.status, ToolCallStatus::Completed | ToolCallStatus::Failed);
-		let of_this_turn = call.turn == self.turn && (self.prompted || self.own_turn);
+		let ended = matches!(call.latest.status, ToolCallStatus::Completed | ToolCallStatus::Failed);
+		let of_this_turn = call.turn == self.turn && self.turn_is_open();
 		if of_this_turn {
 			self.put_on_record();
 			self.events.send(Event::Step(self.as_step(&id, &call)));
@@ -692,15 +721,15 @@ impl Turns {
 
 	fn as_step(&self, id: &str, call: &Call) -> Step {
 		let exit_code = self.dialect.exit_code(call).filter(|code| *code != 0);
-		let status = match call.call.status {
+		let status = match call.latest.status {
 			ToolCallStatus::Pending => StepStatus::Pending,
-			ToolCallStatus::Completed if exit_code.is_none() => StepStatus::Done,
+			ToolCallStatus::Completed if exit_code.is_none() && !self.dialect.was_stopped(call) => StepStatus::Done,
 			ToolCallStatus::Completed | ToolCallStatus::Failed => StepStatus::Failed,
 			_ => StepStatus::Running,
 		};
 		let mut output = call
 			.text()
-			.or_else(|| (!call.streamed.is_empty()).then(|| call.streamed.clone()))
+			.or_else(|| (!call.streamed.is_empty()).then(|| call.streamed.to_string()))
 			.or_else(|| self.dialect.raw_output(call))
 			.unwrap_or_default();
 		if let Some(code) = exit_code.filter(|_| status == StepStatus::Failed) {
@@ -747,7 +776,7 @@ impl Turns {
 	}
 
 	fn end(&mut self, prompted: bool, outcome: Outcome, tokens: Tokens) {
-		self.release_told_failure();
+		self.release_possible_failure();
 		let remarks = std::mem::take(&mut self.remarks);
 		if !matches!(outcome, Outcome::Failed(_)) {
 			for (index, remark) in remarks.into_iter().enumerate() {
@@ -762,6 +791,16 @@ impl Turns {
 		}
 		// The answer to a prompt also ends a turn the program had begun before it.
 		self.own_turn = false;
+		// Programs forget to close the calls of an MCP server's tools. Any other open call is
+		// work that goes on.
+		self.calls.retain(|_, call| self.dialect.describe(call).1.is_none());
+		if outcome == Outcome::Done {
+			for (id, call) in self.calls.iter().filter(|(_, call)| call.turn == self.turn) {
+				let mut step = self.as_step(id, call);
+				step.status = StepStatus::OutlivesTurn;
+				self.events.send(Event::Step(step));
+			}
+		}
 		self.tell_background();
 		self.events.send(Event::TurnEnded {
 			prompted,
@@ -770,13 +809,11 @@ impl Turns {
 		});
 	}
 
-	/// Commands that outlive their turn go on in the background. An open tool of an MCP
-	/// server is no such work: programs forget to close it.
+	/// Between turns, every call that is still open goes on in the background.
 	fn tell_background(&self) {
-		let running = self.calls.values().any(|call| self.dialect.describe(call).1.is_none());
 		self.events.send(Event::Background(Background {
-			running,
-			reports: false,
+			running: !self.calls.is_empty(),
+			will_start_turn: false,
 		}));
 	}
 
@@ -838,7 +875,7 @@ impl Turns {
 }
 
 /// Put a request on the screen; `None` when it does not fit a form.
-fn ask(form: Value, step_id: Option<String>, events: &Events) -> Option<oneshot::Receiver<ElicitResult>> {
+fn ask(form: Value, step_id: Option<String>, events: &EventSender) -> Option<oneshot::Receiver<ElicitResult>> {
 	let form: ElicitRequestParams = match serde_json::from_value(form) {
 		Ok(form) => form,
 		Err(error) => {
@@ -852,7 +889,7 @@ fn ask(form: Value, step_id: Option<String>, events: &Events) -> Option<oneshot:
 }
 
 /// The protocols model the same forms, so the wire form is the bridge.
-fn ask_form(request: &CreateElicitationRequest, events: &Events) -> Option<oneshot::Receiver<ElicitResult>> {
+fn ask_form(request: &CreateElicitationRequest, events: &EventSender) -> Option<oneshot::Receiver<ElicitResult>> {
 	let form = serde_json::to_value(request).expect("an elicitation request serializes");
 	let step_id = form["toolCallId"].as_str().map(str::to_string);
 	ask(form, step_id, events)
@@ -860,7 +897,7 @@ fn ask_form(request: &CreateElicitationRequest, events: &Events) -> Option<onesh
 
 /// Full access is set at every start, so programs should not ask. One that does gets
 /// the person's answer.
-fn ask_permission(request: &RequestPermissionRequest, events: &Events) -> Option<oneshot::Receiver<ElicitResult>> {
+fn ask_permission(request: &RequestPermissionRequest, events: &EventSender) -> Option<oneshot::Receiver<ElicitResult>> {
 	let choices: Vec<Value> = request
 		.options
 		.iter()

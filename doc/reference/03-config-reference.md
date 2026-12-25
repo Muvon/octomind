@@ -67,7 +67,7 @@ octomind config --validate
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| `version` | u32 | `37` | Config version. Do not modify. Used for automatic upgrades. |
+| `version` | u32 | `41` | Config version. Do not modify. Used for automatic upgrades. |
 | `log_level` | string | `"info"` | Logging verbosity: `"none"`, `"info"`, `"debug"` |
 | `default` | string | `"assistant"` | Default agent for bare `run`, `acp`, and `server`. See note below. |
 | `sandbox` | bool | `false` | Restrict writes for `run`, `acp`, and `server`; those commands also accept `--sandbox`. |
@@ -77,7 +77,7 @@ octomind config --validate
 > **About the `default` value:** `"assistant"` is a **tap agent** shipped by the built-in default tap `muvon/tap` (which resolves to the GitHub repo `github.com/muvon/octomind-tap`) — *not* a role defined in this config file. It is the global assistant. A name resolves against your local `[[roles]]` first, so a local role with the same name as a tap agent takes priority; otherwise it starts the tap agent of that name. The value is a tag: `<namespace>` for the base agent of a namespace, or `<namespace>:<variant>` for a variant from a private tap; `<namespace>:default` is the base agent.
 
 ```toml
-version = 37
+version = 41
 log_level = "info"
 default = "assistant"
 sandbox = false
@@ -164,7 +164,8 @@ written as `[[plugins]]` tables, for example in a split-config file.
 | `install_key` | string | absent | Ed25519 public key (base64 of 32 bytes) the manifest must be signed with. Needs `install_manifest`; each is invalid without the other. |
 
 Unknown keys in an entry are rejected. When a plugin cannot be started or does not answer, octomind goes on without it
-and shows a notice; after 3 unanswered events in a row the plugin is paused for 30 seconds and then tried again (see
+and shows a notice. After 3 failed or unanswered events in a row, it pauses the plugin for 30 seconds and then tries
+again. Each failed try doubles the pause, up to 10 minutes (see
 [Failures](../integration/05-plugins.md#failures)). Besydr's own settings live in Besydr's config file, not here: see
 [Besydr's configuration](https://besydr.com/docs/configuration).
 
@@ -247,12 +248,11 @@ Define custom roles that override or extend tap-provided agents.
 | `system` | string | yes | System prompt. Supports template variables. |
 | `welcome` | string | yes | Welcome message shown on session start. Supports template variables; use `""` for no banner. |
 
-The shipped role entries are below; the full default `system` strings are in the linked template. None of these four
+The shipped role entries are below; the full default `system` strings are in the linked template. None of these three
 entries declares a model override. `system` and `welcome` are required strings, with no generic default for a new role.
 
 | Name | Default system purpose / welcome | Default `server_refs` | Default `allowed_tools` |
 |---|---|---|---|
-| `assistant` | Helpful assistant with working directory; `Hello! Ready to code. Working in {{CWD}} (Role: {{ROLE}})` | `["core", "orchestration", "runtime", "filesystem"]` | `["core:*", "orchestration:*", "runtime:*", "filesystem:*"]` |
 | `task_refiner` | Refine the real user request; `""` welcome. | `[]` | `[]` |
 | `task_researcher` | Gather focused context; `""` welcome. | `["filesystem"]` | `["view"]` |
 | `reduce` | Retain architectural history; `""` welcome. | `[]` | `[]` |
@@ -296,7 +296,7 @@ Global MCP (Model Context Protocol) configuration.
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| `allowed_tools` | string[] | `[]` | Global tool filter; role merging replaces it with that role’s `allowed_tools`, including an empty list. |
+| `allowed_tools` | string[] | `[]` | Outer limit on tools for every role and every server you activate during a session; a server with no allowed tool never starts. Empty = no limit. |
 | `code_mode` | bool | `true` | On: external MCP tools (stdio/http) are not sent to the model as tool definitions; the builtin `code` tool lists them by signature and the model calls them from scripts, in every session whatever the role grants. Off: every tool is sent as a tool definition and there is no `code` tool. |
 | `async_yield_seconds` | integer | `0` | How many seconds a call to an MCP server, a project tool or `code` may run before its round is answered without it. The call goes on as a job of the session and its result reaches the model when it ends. `0` = off: a call holds its turn until it returns, and a server task that a session's call returns runs as a background job either way. See [Long-running tool calls](../usage/07-mcp-tools.md#long-running-tool-calls). |
 | `async_max_wait_seconds` | integer | `600` | The longest one `wait` call holds for a running call's result, in seconds (1 to 86400). Read only when `async_yield_seconds` is not `0`. |
@@ -312,7 +312,7 @@ process):
 |--------|-------|-------------|
 | `core` | `recall` (when attention or governance is enabled) | Session-memory retrieval; governance defaults on |
 | `orchestration` | `tap`, `schedule`, `monitor` | Delegation, scheduled messages, and event-stream monitoring |
-| `runtime` | `mcp`, `skill`, `capability` | Harness and tool-surface reconfiguration |
+| `runtime` | `mcp`, `skill`, `capability` | Change servers, skills and capabilities during a session |
 
 > **`filesystem` is not declared here.** It is an external `stdio` server backed by octofs and provided through tap capabilities. Tool availability comes from the installed external server. `/mcp full` shows the installed server's authoritative schemas.
 
@@ -347,8 +347,7 @@ process):
 The template declares `core`, `runtime`, and `orchestration`, each with `type = "builtin"`, `timeout_seconds =
 30`, and `tools = []`. HTTP/stdio entries are commented examples, not active defaults. Timeouts must be 1–3600 seconds.
 Auto-bound servers also gain `server_refs` and, when restricted, a `server:*` allowance in the merged role. Executables
-in `.agents/tools/` form an additional dynamically registered local tool surface; they are not another template server
-entry.
+in `.agents/tools/` also become tools; you do not declare a server for them.
 
 ```toml
 [mcp]
@@ -489,6 +488,7 @@ Automatic skill activation and validation.
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | `auto_activation` | bool | `true` | Enable declarative rule-based activation (checks on every user message) |
+| `activation_advice` | bool | `true` | Suggest relevant skills when none activated and the model can use the `skill` tool |
 | `auto_validation` | bool | `false` | Enable validate script execution at end of assistant turns |
 | `activation_timeout` | u64 | `3` | Reserved. Rules evaluate in-process (no timeout needed) |
 | `validation_timeout` | u64 | `60` | Seconds per validate script. `0` = unlimited |
@@ -497,6 +497,7 @@ Automatic skill activation and validation.
 ```toml
 [skills]
 auto_activation = true
+activation_advice = true
 auto_validation = false
 activation_timeout = 3
 validation_timeout = 60
@@ -542,16 +543,18 @@ Automatic context compression system.
 | `knowledge_retention` | usize | `25` | Max critical knowledge entries retained across compressions |
 | `analysis_findings_max_tokens` | usize | `6000` | Hard token budget for retained analysis findings; `0` disables retention |
 | `threshold` | usize | `120000` | Baseline automatic compression trigger in tokens; `0` disables automatic checks, while `/done` can still force compression |
+| `idle` | bool | `true` | When you send a message after the provider's prompt cache has expired, compress first if the cost math says it saves money |
 | `plan` | bool | `true` | After a plugin confirms a task complete and another plan task remains, consider one early fold under the normal cost and safety checks |
 
-The automatic trigger adapts within a long turn: successive folds raise the baseline geometrically, capped under the
-usable ceiling; a real user turn resets it. Compression may therefore wait beyond `threshold`.
+The trigger adapts within a long turn: each compression raises it geometrically, capped under the usable ceiling, and
+your next message resets it. So compression may wait past `threshold`.
 
 > **Depth is computed, not configured.** When compression becomes eligible, how deep each compression goes is derived per cycle from the measured session growth rate and the context ceiling — the lower of `max_session_tokens_threshold` (see Performance & Limits) and the session model's usable window. The derived ratio always lands in [2.0, 16.0].
 
 ### `[compression.attention]`
 
-Optional PACT-style provenance and archive governance around compression.
+Optional PACT-style bookkeeping around compression: it records where each piece of evidence came from and protects the
+current task's state.
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
@@ -600,6 +603,7 @@ Model used for compression decisions and summary generation.
 knowledge_retention = 25
 analysis_findings_max_tokens = 6000
 threshold = 120000
+idle = true
 plan = true
 
 [compression.model]
@@ -613,8 +617,8 @@ request_timeout_seconds = 300
 
 ## Parsed fields absent from active template settings
 
-These are accepted configuration surfaces, not additional shipped defaults. Runtime-only `role_map`,
-`runtime_output_mode`, `working_directory`, and `config_path` are skipped by serde and cannot be set in TOML.
+Octomind also reads the fields below, although the template does not set them. It fills `role_map`,
+`runtime_output_mode`, `working_directory`, and `config_path` itself while running; you cannot set those in TOML.
 
 | Path | Type | Omitted behavior | Meaning |
 |---|---|---|---|
@@ -648,8 +652,8 @@ Controls caching of agent manifests fetched from taps. Registry sources themselv
 | `ref` | string | none; required, set by the config template | Branch, tag or commit of the built-in tap to serve. Taps you add yourself follow their default branch. Octomind has no built-in fallback for either key; the config upgrade writes them. |
 
 Fetched manifests are cached at `<data>/agents/<tag>.<source>.toml`, with the `:` of a variant tag written as `_`, where `<source>` is the tap, and for the built-in tap the `ref` as well. Within the TTL the cached manifest is served
-immediately; once stale, the cached copy is still served (stale-serve) while a background refresh fetches the latest
-version. See [Tap System](../integration/04-tap-system.md) for the registry behavior.
+immediately. Once it is older than the TTL, Octomind still uses the cached copy and fetches the latest version in the
+background. See [Tap System](../integration/04-tap-system.md) for the registry behavior.
 
 ```toml
 [registry]

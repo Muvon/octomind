@@ -213,7 +213,7 @@ octomind config --show
 - 使用你自己的 OpenAI 凭据时，先用 `test -n "$OPENAI_API_KEY"` 检查，再把 `openai:gpt-5.6-sol` 用作角色模型名或
   `"spend-brief"` 映射。按[提供商配置](../usage/04-providers.zh-cn.md)操作；比较实测的报告。
 - 对需要完成度检查的任务，去掉 `plugins` 覆盖以重新启用 Besydr 插件，并把它的模型调用计入花费对比。
-  见[监督器](../usage/14-supervisor.zh-cn.md)。
+  见[Besydr 插件](../usage/14-supervisor.zh-cn.md)。
 - 只有在需要受支持提供商的缓存刷新时才启用 `cache_keepalive_enabled = true`；ping 预算由模型定价推导，会自行停止。
   没有保活策略的提供商会跳过。
 

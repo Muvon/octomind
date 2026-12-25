@@ -6,10 +6,10 @@ mid-task. This guide is for users who want to decide which connections to keep f
 ## Get Started
 
 The `mcp` tool lives in the `runtime` builtin MCP server. Your role must include that server and allow `runtime:mcp` or
-`runtime:*`; the template's `assistant` role allows `runtime:*`.
+`runtime:*`. From the built-in tap, the `octomind` agent has it; the default `assistant` agent does not.
 
 ```bash
-octomind run assistant
+octomind run octomind
 ```
 
 Ask the AI to inspect its servers before adding one:
@@ -129,7 +129,8 @@ Pass the desired filter to `enable`, using actual names from the server's invent
 }
 ```
 
-A trailing `*` matches a name prefix; `tools: []` exposes the full inventory:
+A trailing `*` matches a name prefix; `tools: []` exposes the full inventory. Each `enable` adds to the tools already
+exposed, so to narrow the set, `disable` the server first:
 
 ```json
 {
@@ -197,7 +198,7 @@ If `OCTOMIND_DATA_DIR` is set, it is `$OCTOMIND_DATA_DIR/config`. `persist` alwa
 `OCTOMIND_CONFIG_PATH` makes startup load a different directory. Use the normal data directory when testing persistence:
 
 ```bash
-OCTOMIND_DATA_DIR="$PWD/.octomind-data" octomind run assistant
+OCTOMIND_DATA_DIR="$PWD/.octomind-data" octomind run octomind
 ```
 
 Persisted `mcp-*.toml` files load after regular config files and override same-named servers. Disabling a server only
@@ -245,7 +246,8 @@ only `info` (the default), `list`, `full`, `health`, `dump`, and `validate`:
 
 **Why did enabling fail or expose no tools?** Check the executable and arguments for stdio, or the real MCP endpoint and
 authentication for HTTP. Use `/mcp health` and `/mcp full`, and compare filter strings with the returned tool names. If
-`mcp` itself is missing, check the role's `server_refs` and `allowed_tools` for `runtime` access.
+`mcp` itself is missing, check the role's `server_refs` and `allowed_tools` for `runtime` access. A tap agent needs the
+`runtime` capability.
 
 **Why did the server return next session?** `disable` and `remove` do not change saved config. Remove the persisted
 override with `unpersist`, and check for other declarations or explicit role references.
@@ -262,8 +264,8 @@ override with `unpersist`, and check for other declarations or explicit role ref
 | `persist` | `name` | Save registered config, setting or clearing `auto_bind` |
 | `unpersist` | `name` | Delete the corresponding `mcp-<name>.toml` override |
 
-Dynamic agents have their own `agent` management tool; see [Multi-Agent Delegation](05-multi-agent-delegation.md) for
-agent setup and execution.
+To create agents during a session, use `tap` with `action="create"`; see
+[Multi-Agent Delegation](05-multi-agent-delegation.md) for agent setup and execution.
 
 Implementation: [runtime server management](../../src/mcp/runtime/dynamic.rs), [tool inventory and
 filtering](../../src/mcp/server.rs), and [role/server selection](../../src/config/mcp.rs).

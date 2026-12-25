@@ -16,9 +16,9 @@ octomind run --name project-monitor
 /schedule
 ```
 
-Interaktive CLI-Rollen bekommen immer die Tools `schedule` und `monitor` des Servers `orchestration`. Nicht interaktive, ACP- und
-WebSocket-Sitzungen nutzen ihre normalen Rollenrechte; die Rolle `assistant` der Vorlage enthält `orchestration:*`. `/schedule` geht direkt an den
-Planer, ohne dass die KI ein Tool aufrufen muss.
+In einer interaktiven CLI-Sitzung bekommt deine Rolle die Tools `schedule` und `monitor` des Servers `orchestration`, außer die
+Rolle wurde mit `tap create` angelegt oder dein globales `mcp.allowed_tools` schließt sie aus. Nicht interaktive, ACP- und WebSocket-Sitzungen geben nur, was die Rolle erlaubt; der
+Standard-Tap-Agent `assistant` enthält orchestration. `/schedule` geht direkt an den Planer, ohne dass die KI ein Tool aufrufen muss.
 
 Beim KI-Tool verlangt `command="add"` ein `message`. Fehlen `when` und `every`, ist es ein einmaliger Lauf beim nächsten Leerlauf. Ein zeitliches
 `every` wie `"10m"` verlangt zusätzlich `when` für das erste Auslösen.
@@ -26,13 +26,12 @@ Beim KI-Tool verlangt `command="add"` ein `message`. Fehlen `when` und `every`, 
 ## Folgearbeit planen
 
 Die folgenden Mitschnitte zeigen Prompts und Tool-Argumente der KI, keine wörtlichen Shell-Befehle. Eine geplante Nachricht geht in die
-Sitzungs-Inbox und wird verarbeitet, sobald die Antwortschleife sie nehmen kann; sie unterbricht keine laufende Modellantwort. Sie behält
+Sitzungs-Inbox (die Warteschlange der ausstehenden Nachrichten) und wird verarbeitet, sobald die Antwortschleife sie nehmen kann; sie unterbricht keine laufende Modellantwort. Sie behält
 Zeitplan-Quellmetadaten und ersetzt nicht die aktive Aufgabe des Menschen.
 
 ### Einfach: beim nächsten Leerlauf (Standard)
 
-Der einfachste Zeitplan hat gar keine Zeit — er feuert, sobald die Sitzung im Leerlauf ist (keine laufenden Taps, abgekoppelten Shell-Jobs oder
-Hintergrundagenten):
+Der einfachste Zeitplan hat gar keine Zeit — er feuert, sobald die Sitzung im Leerlauf ist (keine laufenden Taps oder abgekoppelten Shell-Jobs):
 
 ```text
 > When you're done with the current work, summarize everything we did today
@@ -193,8 +192,8 @@ Prozess steht, läuft keine Arbeit. Setze per Namen fort:
 octomind run --resume project-monitor
 ```
 
-**Warum endet ein gepipter Lauf nicht?** Ohne `--daemon` wartet ein nicht interaktiver Lauf, solange Zeitpläne, Monitore, Tap-Läufe,
-Hintergrundagenten oder abgekoppelte Shell-Jobs offen sind. Ein wiederkehrender Zeitplan kann ihn also unbegrenzt am Leben halten. Interaktive
+**Warum endet ein gepipter Lauf nicht?** Ohne `--daemon` wartet ein nicht interaktiver Lauf, solange Zeitpläne, Monitore, Tap-Läufe
+oder abgekoppelte Shell-Jobs offen sind. Ein wiederkehrender Zeitplan kann ihn also unbegrenzt am Leben halten. Interaktive
 Sitzungen und Daemon-Läufe leben unabhängig von der Warteschlange. Entferne ungewollte Wiederholungen mit der ID aus `/schedule` oder
 `schedule(command="list")`.
 
@@ -204,12 +203,12 @@ Sitzungen und Daemon-Läufe leben unabhängig von der Warteschlange. Entferne un
 **Warum fragt eine Leerlauf-Wiederholung immer weiter?** Sie kann nach Ablauf ihrer eigenen Antwort erneut feuern; das ist eine autonome Schleife,
 kein Timer. Entferne sie oder nutze `edit ... every="none"`, damit nur noch das nächste Leerlauf-Auslösen bleibt.
 
-**Kann ich einen Zeiteintrag in einen Leerlauf-Eintrag ändern?** Das heutige `edit` nimmt Uhrzeiten und Zahlenintervalle, ändert aber den
-Auslösermodus nicht und akzeptiert weder `when="idle"` noch `every="idle"`. Entferne den Eintrag und lege ihn neu an:
+**Kann ich einen Zeiteintrag in einen Leerlauf-Eintrag ändern?** Ja, `edit` akzeptiert `when="idle"`. Wiederholt sich der Eintrag
+zeitgesteuert, übergib zusätzlich `every="idle"` oder `every="none"`:
 
 ```text
-/schedule remove abc12345
-/schedule add when="idle" message="Summarize the completed work"
+/schedule edit abc12345 when="idle"
+/schedule edit def67890 when="idle" every="idle"
 ```
 
 **Welche Zeitzone gilt?** Die lokale Zeitzone des laufenden Prozesses. Eine vergangene Uhrzeit rückt auf morgen; ein absolutes Datum in der
@@ -222,7 +221,7 @@ Prozess am Leben; das ist kein externer Cron-Dienst.
 
 | Format | Beispiel | Beschreibung |
 |--------|---------|-------------|
-| Leerlauf | `idle` | Feuert, wenn die Sitzung das nächste Mal im Leerlauf ist (keine laufenden Taps, Shell-Jobs oder Agenten) |
+| Leerlauf | `idle` | Feuert, wenn die Sitzung das nächste Mal im Leerlauf ist (keine laufenden Taps oder Shell-Jobs) |
 | Sofort | `now` | Feuert beim nächsten Takt des Planers |
 | Relativ | `in 5m` | Minuten ab jetzt |
 | Relativ | `in 2h` | Stunden ab jetzt |

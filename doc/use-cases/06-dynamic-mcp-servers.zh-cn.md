@@ -4,10 +4,10 @@
 
 ## 开始使用
 
-`mcp` 工具位于内置 MCP 服务器 `runtime` 中。你的角色须包含该服务器并允许 `runtime:mcp` 或 `runtime:*`；模板的 `assistant` 角色允许 `runtime:*`。
+`mcp` 工具位于内置 MCP 服务器 `runtime` 中。你的角色须包含该服务器并允许 `runtime:mcp` 或 `runtime:*`。内置 tap 中，`octomind` 智能体带有它；默认的 `assistant` 智能体没有。
 
 ```bash
-octomind run assistant
+octomind run octomind
 ```
 
 添加服务器前先让 AI 查看现有服务器：
@@ -115,7 +115,7 @@ auto_bind = ["assistant"]
 }
 ```
 
-末尾 `*` 匹配名称前缀；`tools: []` 暴露全部清单：
+末尾 `*` 匹配名称前缀；`tools: []` 暴露全部清单。每次 `enable` 都在已暴露的工具上追加，所以要缩小集合，请先 `disable` 该服务器：
 
 ```json
 {
@@ -177,7 +177,7 @@ auto_bind = ["assistant"]
 配置目录在 macOS/Linux 为 `~/.local/share/octomind/config`，Windows 为 `%LOCALAPPDATA%/octomind/config`。设置了 `OCTOMIND_DATA_DIR` 时为 `$OCTOMIND_DATA_DIR/config`。`persist` 总写到那里，即使 `OCTOMIND_CONFIG_PATH` 让启动加载别的目录。测试持久化请用常规数据目录：
 
 ```bash
-OCTOMIND_DATA_DIR="$PWD/.octomind-data" octomind run assistant
+OCTOMIND_DATA_DIR="$PWD/.octomind-data" octomind run octomind
 ```
 
 持久化的 `mcp-*.toml` 文件在常规配置文件之后加载并覆盖同名服务器。停用服务器只影响实时工具面，不改写保存的配置：
@@ -220,7 +220,7 @@ OCTOMIND_DATA_DIR="$PWD/.octomind-data" octomind run assistant
 /mcp validate
 ```
 
-**为什么启用失败或没暴露工具？** stdio 检查可执行文件和参数，HTTP 检查真实 MCP 端点和认证。用 `/mcp health` 和 `/mcp full`，并把过滤字符串与返回的工具名对照。若缺少 `mcp` 本身，检查角色的 `server_refs` 和 `allowed_tools` 是否有 `runtime` 访问。
+**为什么启用失败或没暴露工具？** stdio 检查可执行文件和参数，HTTP 检查真实 MCP 端点和认证。用 `/mcp health` 和 `/mcp full`，并把过滤字符串与返回的工具名对照。若缺少 `mcp` 本身，检查角色的 `server_refs` 和 `allowed_tools` 是否有 `runtime` 访问。tap 智能体需要 `runtime` 能力。
 
 **为什么服务器下一会话又回来了？** `disable` 和 `remove` 不改保存的配置。用 `unpersist` 移除持久化覆盖，并检查其他声明或显式角色引用。
 
@@ -236,7 +236,7 @@ OCTOMIND_DATA_DIR="$PWD/.octomind-data" octomind run assistant
 | `persist` | `name` | 保存注册配置，设置或清空 `auto_bind` |
 | `unpersist` | `name` | 删除对应的 `mcp-<name>.toml` 覆盖 |
 
-动态智能体有自己的 `agent` 管理工具；智能体设置和执行见[多智能体委派](05-multi-agent-delegation.zh-cn.md)。
+要在会话中创建智能体，使用 `action="create"` 的 `tap`；智能体设置和执行见[多智能体委派](05-multi-agent-delegation.zh-cn.md)。
 
 实现：[运行时服务器管理](../../src/mcp/runtime/dynamic.rs)、[工具清单与过滤](../../src/mcp/server.rs)、[角色/服务器选择](../../src/config/mcp.rs)。
 

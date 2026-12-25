@@ -245,7 +245,7 @@ OCTOMIND_DATA_DIR="$PWD/target/octomind-dev-data" ./target/debug/octomind config
 - **macOS**: поддержка песочницы Seatbelt
 - **Windows**: каталог данных по умолчанию — `%LOCALAPPDATA%/octomind`
 
-Эти бэкенды песочницы выбираются, когда песочница включена, например:
+`--sandbox` включает песочницу в Linux или macOS, например:
 
 ```bash
 ./target/debug/octomind run --sandbox

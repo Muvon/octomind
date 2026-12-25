@@ -33,7 +33,7 @@ octomind login
 ```
 
 O exemplo usa `octohub:auto` nos dois ramos, então o seu login basta para começar. Ele compara perspectivas de revisão
-independentes, não dois modelos de base garantidamente distintos. Depois você pode atribuir modelos de provedores diferentes.
+independentes. Os dois ramos podem rodar no mesmo modelo de base, então você está comparando dois ângulos de revisão. Depois você pode atribuir modelos de provedores diferentes.
 
 ## Passos
 
@@ -157,7 +157,7 @@ octomind workflow compare.toml --dry-run
 
 ### 5. Rode e salve as três respostas
 
-Use `--format jsonl`: uma execução comum de workflow não tem eventos de resultado no stdout. O progresso vai para o stderr; o arquivo abaixo
+Use `--format jsonl`: sem ele, um workflow não escreve nada no stdout. O progresso vai para o stderr; o arquivo abaixo
 recebe as respostas dos ramos concluídos, a resposta do juiz e um evento de custo no fim, em caso de sucesso.
 
 ```bash

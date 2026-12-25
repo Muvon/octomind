@@ -5,7 +5,7 @@ l’exécution séquentielle, parallèle, en boucle, conditionnelle et en graphe
 
 ## Pour commencer
 
-Enregistrez ceci dans `myflow.toml`. Le rôle `assistant` fait partie de la configuration par défaut :
+Enregistrez ceci dans `myflow.toml`. `assistant` est l’agent par défaut, et il est fourni avec le tap intégré :
 
 ```toml
 name = "summarize"
@@ -40,8 +40,8 @@ stdin ─► octomind workflow NAME|file.toml
         stdout: empty by default · --format jsonl → per-step + cost events · --dry-run → plan
 ```
 
-Un fichier de workflow est un document TOML portable : aucune définition de workflow n’est ajoutée à la configuration principale. Ses rôles et les outils requis doivent déjà se résoudre. Chaque étape
-appelle `octomind run --format jsonl`, lit le journal d’événements JSONL en flux, cumule le texte de l’assistant et les totaux de coût et de tokens,
+Un fichier de workflow est un document TOML portable. Vous n’ajoutez rien à son sujet dans la configuration principale. Ses rôles et les outils requis
+doivent déjà se résoudre. Chaque étape appelle `octomind run --format jsonl`, lit le journal d’événements JSONL en flux, cumule le texte de l’assistant et les totaux de coût et de tokens,
 puis transmet la sortie capturée à l’étape suivante.
 
 ## Choisir un workflow
@@ -212,8 +212,8 @@ from = "fix"
 to   = "review"
 ```
 
-Les arêtes d’un nœud sont testées dans l’ordre de déclaration. Une arête conditionnelle utilise la sortie canonique du nœud terminé sauf si
-`when.output` nomme une autre sortie disponible. Chaque nœud doit finir par exactement une arête inconditionnelle ; `$end` est la
+Les arêtes d’un nœud sont testées dans l’ordre de déclaration. Une arête conditionnelle teste la sortie du nœud qui vient de se terminer, sauf si
+`when.output` nomme une autre sortie disponible. Chaque nœud a besoin d’exactement une arête inconditionnelle, déclarée en dernier ; `$end` est la
 cible terminale réservée. Les cycles sont autorisés, et `max_transitions` borne strictement le nombre total d’exécutions de nœuds.
 
 Tous les types d’étapes existants sont des nœuds de graphe, la composition n’exige donc aucune syntaxe récursive : un bloc parallèle peut router
@@ -223,7 +223,7 @@ le comportement par ordre de déclaration ne change pas. Un cycle revue parallè
 
 ## Substitution de variables
 
-Chaque prompt d’étape est résolu en **trois passes** ; les deux dernières réutilisent les fonctions du chat :
+Chaque prompt d’étape est développé en **trois passes** :
 
 **Passe 1 : variables du workflow.** Partout dans un prompt, `{{name}}` est remplacé par :
 
@@ -235,7 +235,7 @@ Chaque prompt d’étape est résolu en **trois passes** ; les deux dernières r
 
 Un `{{var}}` inconnu est laissé **tel quel** dans cette passe pour que la suivante le prenne comme variable intégrée.
 
-**Passe 2 : espaces réservés intégrés.** La même fonction canonique du chat développe ensuite ces variables intégrées (sans guillemets, écrites nues dans
+**Passe 2 : espaces réservés intégrés.** Ensuite, ces variables intégrées sont développées, comme dans le chat (sans guillemets, écrites nues dans
 le prompt) :
 
 | Espace réservé      | Se développe en                                              |
@@ -252,10 +252,10 @@ le prompt) :
 | `{{GIT_TREE}}`   | Arborescence des fichiers suivis par Git                                   |
 | `{{README}}`     | Contenu du README du projet                                 |
 
-> Les espaces réservés intégrés sont reconnus par la validation préalable (`src/workflow/validate.rs`) et passent à cette passe d’expansion. Seules les références `{{var}}` réellement inconnues (ni `{{input}}`, ni un nom d’étape déclaré, ni une variable intégrée ci-dessus) sont refusées comme *unknown variable* avant l’exécution de l’étape.
+> Les contrôles lancés avant la première étape acceptent les variables intégrées ci-dessus. Un `{{var}}` qui n’est ni `{{input}}`, ni un nom d’étape déclaré, ni l’une de ces variables intégrées est refusé comme *unknown variable* avant l’exécution de la moindre étape.
 
 **Passe 3 : inclusion de fichiers de contexte.** Tout bloc `<context>path</context>` ou `<context>path:start:end</context>` est
-remplacé par le contenu du fichier nommé rendu en XML (la même voie de contexte de fichier que le chat). Utilisez `path:start:end` pour
+remplacé par le contenu du fichier nommé rendu en XML (comme le fait le chat). Utilisez `path:start:end` pour
 n’inclure qu’une plage de lignes. Comme cela s’applique à chaque prompt d’étape, une étape peut aussi émettre un bloc `<context>src/main.rs</context>`
 dans *sa propre* réponse, et l’étape suivante qui interpole `{{that_step}}` recevra le fichier inclus.
 
@@ -400,7 +400,7 @@ prompt = "Synthesize all findings:\n\n{{researcher}}"         # {{researcher}} =
 `(?s)` permet au corps d’une tâche de s’étendre sur plusieurs lignes ; `(.*?)` est non gourmand, chaque `<task>…</task>` est donc son propre élément. Les deux noms jouent
 des rôles distincts pendant le déploiement : `{{research}}` (le bloc) est la variable de boucle (une tâche par branche), tandis que
 `{{researcher}}` (la sous-étape) accumule la sortie de chaque branche. Une fois le bloc terminé, `{{researcher}}` et
-la sortie canonique du bloc `{{research}}` contiennent le résultat joint. Une copie prête à l’emploi se trouve à
+la sortie propre au bloc `{{research}}` contiennent le résultat joint. Une copie prête à l’emploi se trouve à
 [`config-templates/workflow-research.toml`](../../config-templates/workflow-research.toml).
 
 ### Boucle (`loop = true`)
@@ -427,12 +427,12 @@ Omettre `output` dans la `condition` teste la dernière étape terminée. Si **a
 | Mode                          | Comportement                                                              |
 |-------------------------------|------------------------------------------------------------------------|
 | `session = "fresh"` (défaut) | Nouvelle session à chaque appel ; l’historique antérieur n’est pas réutilisé. Les fichiers de session et les effets des outils peuvent persister.                 |
-| `session = "continue"`        | Première exécution : nouvelle session, l’ID est retenu. Exécutions suivantes (itération 2 et plus, ou nouvelle tentative) : le même nom de session est réutilisé ; après une exécution réussie, un `/done` est envoyé au mieux avant la reprise. La réutilisation automatique se limite à cet appel du workflow. |
+| `session = "continue"`        | Première exécution : nouvelle session, l’ID est retenu. Les exécutions suivantes (itération 2 et plus, ou nouvelle tentative) après une exécution réussie réutilisent la même session, après une tentative d’envoi d’un `/done`. Une nouvelle tentative avant toute exécution réussie démarre une nouvelle session. La réutilisation automatique se limite à cet appel du workflow. |
 
 **Règle de prompt d’une session continue :** à la *première* exécution, le prompt du modèle est envoyé. Après un
 appel réussi, aux exécutions suivantes, ce prompt est **remplacé** par la sortie brute de l’étape la plus récente : la
-session détient déjà tout le contexte et n’a besoin que du dernier signal pour réagir. C’est ce qui
-fait fonctionner le schéma GAN générateur↔testeur sans renvoyer toute la spécification à chaque itération.
+session détient déjà tout le contexte et n’a besoin que du dernier signal pour réagir. Cela permet à
+une boucle générateur/testeur de tourner sans renvoyer toute la spécification à chaque itération.
 
 Chaque étape possède son ID de session. Dans une boucle, `developer` et `tester` accumulent des historiques indépendants. Le nom de session
 généré a la forme `wf-<sanitized-workflow-name>-<step-name>-runN` (noms du workflow et de l’étape réduits à l’ASCII
@@ -593,10 +593,10 @@ Toute la progression va sur **stderr**. Le rendu exact dépend de la nature de s
 - **Interactif (stderr est un TTY) :** chaque étape ouvre un cadre `╭ <name>` et, pendant son exécution, un indicateur en direct montre le
   dernier événement du flux plus un cumul estompé (durée · coût · ⚒outils). À la fin de l’étape, l’indicateur
   disparaît et le cadre se ferme par `╰ ✓ <name>  …stats`.
-- **Par pipe ou redirigé :** pas d’indicateur : chaque événement JSONL est diffusé sur une ligne sous un rail `│ `. Les événements montrés
-  sont `ToolUse` (`▸ tool · server` avec les paramètres), `Skill`, `Status`, `McpNotification` et `Error`. Le texte de l’assistant,
-  la réflexion et les événements de coût ne sont pas rendus en lignes de rail ; les appels d’outils en échec sont signalés à part par le
-  compte `⚒N ✗F` des statistiques par étape et totales.
+- **Par pipe ou redirigé :** pas d’indicateur : les événements sont affichés à mesure de leur arrivée, derrière un rail `│ `. Vous voyez
+  `ToolUse` (`▸ tool · server` avec les paramètres), `Skill`, `Status`, `McpNotification`, `Retry` et `Error`. Le texte de l’assistant,
+  la réflexion et les événements de coût n’y sont pas affichés ; les appels d’outils en échec apparaissent dans le compte `⚒N ✗F` des statistiques
+  par étape et totales.
 
 Une exécution abrégée ressemble à ceci, sans couleur ni colonne comptable :
 
@@ -620,6 +620,7 @@ workflow · my-workflow
 total · 15.5s  · 6788 tok  · ⚒17
 ```
 
+- Les sous-étapes parallèles n’affichent aucun événement en direct ; chacune imprime une ligne de résultat quand le bloc se termine.
 - L’en-tête est `workflow · <name>` ; le pied réel comprend la durée, la comptabilité agrégée, les tokens et les comptes d’outils.
 - Dans une boucle, le titre du cadre porte un suffixe `[i/max] <loop-name>`.
 - Une tentative en échec se ferme par `╰ ✗ <name>  <reason>` au lieu de `╰ ✓ …`.
@@ -632,7 +633,7 @@ l’événement `cost`, et le **total de tokens montré est `session_tokens`** (
 `ToolResult` en échec. La durée est le temps réel du sous-processus. Le pied additionne la durée, le coût, les tokens et les comptes
 d’outils de toutes les étapes.
 
-> **Les étapes à session continue rapportent des écarts par appel.** Le sous-processus d’une étape `session = "continue"` rapporte des coûts et tokens *cumulés* de session à chaque reprise (itération de boucle ou nouvelle tentative). L’orchestrateur retranche la base courante de chaque étape pour que la ligne par étape, le total du pied et `max_cost` évitent de recompter une dépense déjà rapportée ; sans cela, une boucle de N itérations surcompterait le coût d’environ N fois (de façon cumulative). Les étapes à session neuve et les étapes parallèles ouvrent une nouvelle session à chaque appel et sont rapportées telles quelles.
+> **Les étapes à session continue rapportent des écarts par appel.** Le sous-processus d’une étape `session = "continue"` rapporte des coûts et tokens *cumulés* de session à chaque reprise (itération de boucle ou nouvelle tentative). Octomind retranche ce que la session de l’étape avait déjà rapporté, pour que la ligne par étape, le total du pied et `max_cost` évitent de recompter une dépense déjà rapportée ; sans cela, une boucle de N itérations surcompterait le coût d’environ N fois (de façon cumulative). Les étapes à session neuve et les étapes parallèles ouvrent une nouvelle session à chaque appel et sont rapportées telles quelles.
 
 ## Sortie lisible par machine : format JSONL
 
@@ -656,16 +657,15 @@ stdout transporte alors du JSON délimité par des sauts de ligne :
   session unique pouvant être reprise.
 
 La progression par étape va toujours sur stderr dans les deux modes. Pour une vraie exécution, seul `jsonl` produit des événements de résultat sur
-stdout. Les autres chaînes de `--format` sont acceptées mais suivent la voie simple du workflow.
+stdout. `--format` n’accepte que `plain` (par défaut) et `jsonl`.
 
 ## Lancer depuis une session
 
-Deux points d’entrée côté session partagent le lanceur de la CLI (`src/workflow/spawn.rs`) : chacun lance
-`octomind workflow <name> --format jsonl` avec la saisie sur stdin, hérite de l’environnement et renvoie le texte `assistant` de la dernière
-étape.
+Vous pouvez lancer un workflow de tap depuis une session de deux façons. Les deux exécutent `octomind workflow <name> --format jsonl` avec votre
+saisie sur stdin et l’environnement de la session, et renvoient le texte `assistant` de la dernière étape.
 
-- `/workflow` liste les workflows de taps installés ; `/workflow <name> <input…>` en lance un et bloque la voie de la commande slash jusqu’à
-  sa fin. Tout ce qui suit le nom est la saisie, telle quelle.
+- `/workflow` liste les workflows de taps installés, et `/workflow <name>` affiche la définition de l’un d’eux. `/workflow <name> <input…>`
+  le lance, et la commande ne rend la main qu’à la fin. Tout ce qui suit le nom est la saisie, telle quelle.
 - L’outil `tap` : `tap(action="workflow", name="<name>", input="…")` le lance en exécution de tap en arrière-plan et injecte le
   résultat dans la boîte de réception de la session comme une réponse d’agent ; `tap(action="workflow")` sans nom les liste ;
   `tap(action="stop", session=<id>)` en tue un en cours. Voir [Outils MCP](07-mcp-tools.fr.md#outil-tap--lancer-des-agents-depuis-des-taps).
@@ -687,14 +687,14 @@ octomind workflow myflow.toml --dry-run
 ## Bonnes pratiques
 
 1. **Gardez des prompts ciblés.** Chaque étape a sa propre session : n’entassez pas une tâche à plusieurs phases dans une étape.
-2. **Utilisez `session = "continue"` pour les boucles d’affinage.** Le remplacement automatique du prompt par la sortie de l’étape précédente est
-   tout l’intérêt du schéma GAN.
+2. **Utilisez `session = "continue"` pour les boucles d’affinage.** Le remplacement du prompt par la sortie de l’étape précédente est ce qui fait
+   fonctionner une boucle générateur/testeur.
 3. **Réglez `max_iterations`** pour borner les itérations ; utilisez `max_cost` et les délais par étape en contrôles supplémentaires.
 4. **Réglez `timeout`** quand une étape peut se bloquer sur une dépendance externe.
 5. **`--dry-run` avant chaque changement** pour attraper les variables non résolues et les fautes de frappe.
 6. **Choisissez les modèles d’étapes à dessein** en ne réglant `model` que là où une étape doit remplacer son rôle résolu.
-7. **Surveillez les totaux.** Les statistiques sont sur stderr : si un workflow chauffe, la ventilation par étape montre exactement
-   où.
+7. **Surveillez les totaux.** Si un workflow coûte plus que prévu, les statistiques par étape sur
+   stderr montrent laquelle.
 8. **Gardez les nœuds de graphe au premier niveau.** Composez les blocs parallèles, boucles et conditionnels existants avec des arêtes au lieu d’imbriquer
    profondément la syntaxe.
 

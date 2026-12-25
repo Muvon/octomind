@@ -202,7 +202,7 @@ to = "reviews"
 
 ### 5. Die Wege validieren und den Tool-Zugriff ansehen
 
-Kanten eines Knotens werden in Dateireihenfolge getestet. Der erste Treffer hat Vorrang; die letzte bedingungslose Kante ist der erforderliche Fallback.
+Kanten (die Wege zwischen den Schritten), die von einem Schritt ausgehen, werden in Dateireihenfolge getestet. Der erste Treffer hat Vorrang; die letzte bedingungslose Kante ist der erforderliche Fallback.
 Ohne `when.output` wird der gerade fertige Knoten geprüft, hier `verdict`.
 
 Die `(?m)^PASS\s*$` der Vorlage passt auf eine alleinstehende Zeile `PASS` irgendwo in der Antwort, auch in einer längeren Ablehnung. Sie beachtet

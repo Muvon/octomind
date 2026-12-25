@@ -26,13 +26,14 @@ bash --version
 command -v mkdir cat chmod test printf
 ```
 
-Comprueba tu inicio de sesión de Octomind. Si caducó, completa el inicio en el navegador que abre este comando:
+Inicia sesión en el hub de Octomind, el servicio de modelos que usa la configuración predeterminada. Si no tienes la sesión iniciada, este comando
+arranca un inicio de sesión en el navegador; si no, informa de que ya la tienes:
 
 ```bash
 octomind login
 ```
 
-Usarás el rol `assistant` incluido y su modelo configurado. Comprueba la configuración antes de crear archivos:
+Usarás el agente predeterminado `assistant` del tap integrado y tu modelo configurado. Comprueba la configuración antes de crear archivos:
 
 ```bash
 octomind config --validate
@@ -193,8 +194,8 @@ Busca `project_check`, sus dos parámetros y un resultado de herramienta correct
 
 **Falta la herramienta en `/mcp list`.** Comprueba el directorio de trabajo de la sesión, el bit ejecutable y el nombre del archivo.
 La cabecera necesita un `@description` no vacío. Mantén juntas todas las etiquetas de cabecera antes de la primera línea en blanco tras el inicio de la cabecera
-o de la primera sentencia ejecutable. Solo se analizan las primeras 80 líneas. El rol `assistant` incluido tiene servidores MCP
-configurados; un rol propio sin servidores activos puede caer en el retorno anticipado de la lista de herramientas antes del descubrimiento local.
+o de la primera sentencia ejecutable. Solo se analizan las primeras 80 líneas. El agente predeterminado `assistant` tiene servidores MCP;
+un rol propio sin servidores MCP no recibe herramientas locales.
 
 **El script ve un argumento vacío.** Usa `OCTOMIND_PARAM_SUITE`, no `SUITE`. Los parámetros opcionales pueden faltar, así que
 da sus valores predeterminados en el envoltorio. Conserva la comprobación del argumento obligatorio aunque la cabecera marque `suite` como requerido.

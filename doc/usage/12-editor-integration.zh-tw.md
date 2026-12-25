@@ -63,7 +63,7 @@ octomind acp assistant --model octohub:auto --sandbox
 
 `--name`、`--resume` 和 `--resume-recent` 會由第一個 `session/new` 請求用掉。模型選項則適用於這個 ACP 行程存續期間建立或載入的所有工作階段。請在專案目錄中啟動這個行程；`session/new` 也會提供工作階段的工作目錄。
 
-本儲存庫並沒有實作各編輯器外掛的設定格式。請在用戶端的外部代理設定中使用上述執行檔和引數清單；下面的協定範例說明連線中 Octomind 這一端的行為。
+你的編輯器外掛會定義自己的設定格式。請在它的外部代理設定中使用上述執行檔和引數清單；下面的協定範例說明 Octomind 預期收到什麼、回傳什麼。
 
 ## Neovim
 
@@ -209,17 +209,16 @@ ACP 接受文字區塊、內嵌的文字資源（用 @ 提及的檔案）、本�
 
 ## 可用的斜線指令
 
-ACP 代理目前會在工作階段中宣告 **26 個指令名稱**。這些名稱傳送時**不帶開頭的 `/`**，由用戶端在顯示時補上：
+ACP 代理會在工作階段中宣告 **30 個指令名稱**，後面接上已連接外掛的指令。這些名稱傳送時**不帶開頭的 `/`**，由用戶端在顯示時補上：
 
-`help`、`role`、`model`、`done`、`info`、`clear`、`copy`、`context`、`list`、`session`、`run`、`workflow`、`mcp`、`plan`、`prompt`、`image`、`video`、`loglevel`、`report`、`skill`、`effort`、`schedule`、`agents`、`usage`、`login`、`exit`
+`help`、`role`、`model`、`done`、`info`、`clear`、`copy`、`context`、`list`、`new`、`rename`、`reply`、`run`、`workflow`、`mcp`、`plan`、`prompt`、`image`、`video`、`loglevel`、`report`、`skill`、`effort`、`schedule`、`status`、`share`、`analyze`、`usage`、`login`、`exit`
 
 注意事項：
 
-- 選單沒有列出全部已註冊的指令，還包含了兩個不支援的名稱。`/share`、`/analyze`、`/rename`、`/reply` 和 `/status` 等指令不會透過 ACP 宣告。手動輸入 `/reply` 仍然會執行，但它是以 JSON 文字回傳引用內容，而不是填入編輯器的輸入框。
+- `/reply` 以 JSON 文字回傳引用內容，而不是填入編輯器的輸入框。
 - `/done` 在 ACP 中有特別處理：它會壓縮對話並回報結果。如果後面附了指示（`/done <instructions>`），代理會先壓縮，送出壓縮狀態，然後把這段指示當作一般提示詞處理。
-- 有兩個已宣告的名稱並沒有接到共用的斜線指令分派器：`session` 和 `agents`。呼叫它們時，ACP 會回報不支援。用戶端的工作階段管理請使用 ACP 的 `session/new`／`session/load`，查看活動狀態請使用 `/status agents`。
 - `/workflow` 依名稱執行 tap 工作流程：只輸入 `/workflow` 會列出所有工作流程，`/workflow <name>` 顯示某個工作流程的定義但不執行，`/workflow <name> <input>` 則會執行它，並在完成後回傳輸出和費用。磁碟上的工作流程檔案仍然要用 `octomind workflow` CLI 執行。
-- `/effort` 接受 `low`、`medium`、`high`、`xhigh` 或 `max`（宣告的輸入提示只顯示前三個）。
+- `/effort` 接受 `none`、`low`、`medium`、`high`、`xhigh` 或 `max`。
 - 如果編輯器允許輸入任意斜線指令，即使選單中沒有，也可以送出其他已註冊的指令；不認得的斜線指令會收到「不支援」的回應，而不會送到模型。
 
 如果用戶端接受任意斜線指令輸入，可以這樣用：
@@ -232,7 +231,7 @@ ACP 代理目前會在工作階段中宣告 **26 個指令名稱**。這些名�
 /done Review the next requirement.
 ```
 
-宣告的 `/done` 說明提到自動提交（auto-commit），但它的處理程式做的是壓縮對話（如果搭配能從工作階段學習的外掛，還會開始萃取經驗）；它並不會提交任何變更。只有透過提示詞路徑時，附帶指示的 `/done` 才有特別處理。
+`/done` 會壓縮對話（如果搭配能從工作階段學習的外掛，還會開始萃取經驗）；它並不會提交任何變更。只有透過提示詞路徑時，附帶指示的 `/done` 才有特別處理。
 
 ### 以程式方式執行指令
 
@@ -246,7 +245,7 @@ ACP 代理目前會在工作階段中宣告 **26 個指令名稱**。這些名�
 
 ## 費用與用量回報
 
-工作階段執行時，代理會發出 `SessionInfoUpdate` 通知，並在工作階段通知上附帶 `_meta["octomind.usage"]` 資料，內容包括 `session_tokens`、`session_cost`、`input_tokens`、`output_tokens`、`cache_read_tokens`、`cache_write_tokens` 和 `reasoning_tokens`。會把 `_meta` 傳遞下去的用戶端，就能即時顯示費用和 token 用量。用量區塊的格式如下（數值僅供示意）：
+工作階段執行時，代理會發出 `SessionInfoUpdate` 通知，並在工作階段通知上附帶 `_meta["octomind.usage"]` 資料，內容包括 `session_tokens`、`session_cost`、`input_tokens`、`output_tokens`、`cache_read_tokens`、`cache_write_tokens` 和 `reasoning_tokens`。會把 `_meta` 傳遞下去的用戶端，就能即時顯示費用和 token 用量。用量區塊的格式如下（數值僅供示意；其中的 `model` 和 `supervisor_accounting` 欄位省略）：
 
 ```json
 {"octomind.usage":{"session_tokens":1200,"session_cost":0.01,"input_tokens":1000,"output_tokens":200,"cache_read_tokens":0,"cache_write_tokens":0,"reasoning_tokens":0}}
@@ -267,7 +266,7 @@ octomind acp --help
 
 **沒有回應或卡住：**
 
-- 如果使用隨附的 `octohub:auto` 設定檔，請執行 `octomind login`；如果直接使用供應商的模型，請確認它的憑證變數有傳到編輯器行程中
+- 如果使用預設模型 `octohub:auto`（由 Octomind hub 提供），請執行 `octomind login`；如果直接使用供應商的模型，請確認它的憑證變數有傳到編輯器行程中
 - 編輯器可能需要繼承 shell 的環境變數
 - 查看 `~/.local/share/octomind/logs/acp-debug.log` 中是否有執行階段錯誤
 

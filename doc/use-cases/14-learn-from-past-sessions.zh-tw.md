@@ -45,7 +45,7 @@ Octomind 不再自己學習，學習由 Besydr 外掛負責。新的設定會列
 grep besydr .octomind-config/config.toml
 ```
 
-未安裝 `besydr` 程式時，Octomind 會在第一次使用時下載。Besydr 讀取 `octomind login` 儲存的 OctoHub 金鑰。學習在 Besydr 自己的設定中預設開啟（`[learning] enabled = true`），而它產生的規則（`[learning.evolution]`）預設關閉；參見 [Besydr 的設定](https://besydr.com/docs/configuration)。本練習中，經驗不會編譯成產生的技能或防護規則。
+未安裝 `besydr` 程式時，Octomind 會在第一次使用時下載。Besydr 讀取 `octomind login` 儲存的 Octomind hub 金鑰。學習在 Besydr 自己的設定中預設開啟（`[learning] enabled = true`），它產生的規則（`[learning.evolution]`，會把經驗轉成技能和防護規則）也是預設開啟；參見 [Besydr 的設定](https://besydr.com/docs/configuration)。如果要讓本練習只處理經驗，請在那裡設定 `[learning.evolution] enabled = false`。
 
 儲存 `.octomind-config/90-learning.toml`。這些完整的覆寫表格會與產生的設定合併。
 
@@ -80,7 +80,7 @@ Apply that rule to a proposed cleanup of customer_label. Explain the constraint 
 
 ### 4. 完成任務並檢查萃取結果
 
-回覆之後輸入 `/done`。Octomind 會壓縮對話，並在摺掉任何內容之前通知 Besydr 外掛；Besydr 接著在背景開始萃取經驗。
+回覆之後輸入 `/done`。Octomind 會壓縮對話，並在移除任何內容之前通知 Besydr 外掛；Besydr 接著在背景開始萃取經驗。
 
 背景工作完成後再用一次 `/learning list`。可能沒有新紀錄：萃取會拒絕沒有依據或無法重複使用的內容。不要因為指令有回傳就認定經驗已經存下。
 
@@ -140,7 +140,7 @@ I want to tidy customer_label and its callers. What constraint from our previous
 
 ### 7. 區分已儲存的紀錄與已回想的紀錄
 
-`/learning list` 顯示的是儲存內容。回想是另一回事：在你的每個請求之前，Besydr 會挑選經驗加進代理的脈絡。工作階段的第一個請求依關鍵字和語意為經驗排序；之後的請求只依語意。每一組新的內容會取代前一組。
+`/learning list` 顯示的是儲存內容。回想是另一回事：在你的每個請求之前，Besydr 會挑選經驗加進代理的脈絡。經驗依與你請求的語意相似度排序。當嵌入模型尚未載入，或相關性檢查關閉時，工作階段的第一個請求也可能使用搜尋關鍵字。每一組新的內容會取代前一組。
 
 整組最多約 2,000 token，其中全域經驗最多使用 512。經驗只會整則納入、絕不裁切，所以一則相關的已存經驗仍可能因排序或空間不足而未納入。
 
@@ -168,7 +168,7 @@ Which remembered project rule governs renaming customer_label during cleanup?
 
 - 若是全使用者通用的偏好，請明說它適用於所有專案。萃取器判定範圍很保守；請檢查 `scope`，不要假設規則已變成全域。
 - 實際工作請使用現有的開發角色。`developer` 代理以 `developer` 作為經驗資料夾；從 `memory_demo` 切換過去，不會把本練習的限定範圍經驗帶進那個資料夾。
-- 在較長的工作階段中，讓代理自行選擇的壓縮觸發萃取。Besydr 在摺疊成功後萃取；沒有任何設定能強迫每段對話都變成經驗。
+- 在較長的工作階段中，Octomind 自行壓縮時也可能啟動萃取。Besydr 在壓縮成功後萃取；沒有任何設定能強迫每段對話都變成經驗。
 
 ## 疑難排解
 
@@ -183,6 +183,6 @@ Which remembered project rule governs renaming customer_label during cleanup?
 ## 另請參閱
 
 - [跨工作階段學習](../usage/13-learning.zh-tw.md)
-- [監督器](../usage/14-supervisor.zh-tw.md)
+- [Besydr 外掛](../usage/14-supervisor.zh-tw.md)
 - [工作階段指令](../reference/02-session-commands.zh-tw.md)
 - [設定](../usage/03-configuration.zh-tw.md)

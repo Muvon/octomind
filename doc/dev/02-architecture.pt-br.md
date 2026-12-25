@@ -1,6 +1,6 @@
 # Arquitetura do runtime de agentes de IA Octomind
 
-Este guia para contribuidores rastreia uma requisição da configuração da CLI por sessões, ferramentas MCP e supervisão
+Este guia para contribuidores rastreia uma requisição da configuração da CLI por sessões, ferramentas MCP e plugins
 no runtime do Octomind. Ele mapeia as fronteiras do runtime que você precisa preservar ao mudar o código.
 
 ## Pontos de entrada e preparação da sessão
@@ -125,7 +125,7 @@ O runtime roteia estes servidores embutidos:
 
 | Servidor | Conjunto de ferramentas |
 |--------|--------------|
-| `core` | Code mode (`code` e busca no catálogo); `recall` quando a atenção ou a governança de atenção está ativada |
+| `core` | Code mode (`code` e busca no catálogo); `recall` quando a atenção ou a governança de atenção está ativada; `context` em uma sessão delegada |
 | `orchestration` | `tap`, `schedule`, `monitor` |
 | `runtime` | gerenciamento de `mcp`, `skill`, `capability` |
 | `local` | Ferramentas executáveis do projeto em `<workdir>/.agents/tools/` |
@@ -138,8 +138,9 @@ encaminhadas por `mcp::server::execute_tool_call`.
 Existem dois inventários. `get_available_functions` devolve toda ferramenta chamável e serve ao roteamento e à exibição.
 `get_model_functions` devolve o que é enviado ao modelo. Com `[mcp] code_mode` ativado (o padrão), são as ferramentas embutidas
 e, quando a sessão tem ferramentas externas, `code`. Os nomes das ferramentas externas formam um catálogo na descrição de `code`.
-Quando o índice passa do limite positivo de tokens de resposta MCP, `src/mcp/code/mod.rs` envia um índice de servidores no lugar
-e expõe `search_tools`; scripts também podem consultar um servidor com `help("server")`. As chamadas de ferramenta de um script voltam a passar por
+Quando esse catálogo passa de `mcp_response_tokens_threshold` tokens (20000 por padrão; `0` remove o limite),
+`src/mcp/code/mod.rs` envia no lugar uma lista de servidores e adiciona a ferramenta `search_tools`; scripts também podem
+consultar um servidor com `help("server")`. As chamadas de ferramenta de um script voltam a passar por
 `execute_tool_call`, então guardrails e a checagem `tool.before` valem para cada uma.
 
 Servidores MCP dinâmicos atualizam o mapa de ferramentas em execução. Os registros deles são indexados por sessão quando há um contexto de sessão
@@ -181,7 +182,8 @@ guardrails, pipe, workflows e camadas. Mantenha `run_activation` nos dois loops 
 Comece em `src/session/chat/session/api_executor.rs` para requisições ao modelo e em `src/session/chat/response.rs` para o
 processamento de resposta, o loop de ferramentas e `run_validators`.
 
-Chamadas de ferramenta elegíveis que passem de `mcp.async_yield_seconds` podem continuar como jobs em segundo plano.
+Chamadas de ferramenta elegíveis que passem de `mcp.async_yield_seconds` podem continuar como jobs em segundo plano (`0`,
+o padrão, desativa isso).
 `src/session/chat/response/async_calls.rs` é dono da lógica de ceder, repassar, recibo de execução e `wait`.
 Os resultados ficam em `src/session/background_jobs.rs` e voltam à transcrição por
 `add_late_tool_results` em `src/session/chat/response/tool_execution.rs`. `project_async_results` em
@@ -206,13 +208,17 @@ Cada sessão usa um log JSONL compactado com zstd, somente de acréscimo, resolv
 retido. Os módulos de plano e de agendamento restauram os próprios snapshots do mesmo log.
 
 O orquestrador de compressão é `check_and_compress_conversation` em `src/session/chat/conversation_compression/`.
-Chamadas automáticas respeitam a linha de disparo adaptativa e os cooldowns; `/done` usa o mesmo motor com
-`CompressionTrigger::Done`. Uma compactação bem-sucedida grava um `COMPRESSION_POINT`, guarda o estado pós-compressão, retém
-conhecimento crítico limitado e normalmente mantém um arquivamento sem perdas para detalhes omitidos do resumo ativo. Em
-`conversation_compression/apply.rs`, a compressão PACT opcional aborta se a verificação do arquivamento falhar; a compressão forçada
-pode continuar sem recuperação exata naquele ciclo após uma falha de armazenamento.
+Execuções automáticas normalmente esperam o contexto passar de um nível de tokens que o Octomind adapta (a linha de disparo).
+Uma tarefa de plano concluída, ou um cache de prompt expirado quando você envia uma mensagem nova, pode iniciar uma antes.
+Um cooldown pode adiar uma execução, mas não além do limite de contexto. `/done` usa o mesmo motor com
+`CompressionTrigger::Done`. Uma compressão bem-sucedida grava um `COMPRESSION_POINT`, guarda o novo estado, mantém uma
+quantidade limitada de conhecimento crítico e normalmente mantém um arquivamento sem perdas do que o resumo deixa de fora.
+PACT é o modo de compressão que `compression.attention.enabled` ou `compression.attention.governance.enabled` ativa (o
+segundo vem ativado por padrão). Em `conversation_compression/apply.rs`, uma compressão PACT opcional aborta se a
+verificação do arquivamento falhar; uma forçada pode continuar após uma falha de armazenamento, sem recuperação exata
+naquele ciclo.
 
-Na sessão interativa `architecture-notes` acima, termine a tarefa, peça uma compactação e saia:
+Na sessão interativa `architecture-notes` acima, termine a tarefa, comprima a conversa e saia:
 
 ```text
 /done
@@ -239,8 +245,8 @@ manteve do antigo supervisor embutido são `src/session/accounting/`, `src/sessi
 O Octomind mantém a parada rígida `max_identical_rounds`, guardrails, compressão e estado do plano (mostrado por `/plan`).
 Não deduza o conteúdo de um destino de observabilidade a partir de outro:
 
-- **Contabilidade:** `src/session/accounting/` acompanha o gasto feito em nome de uma sessão por plugins e compactações em segundo
-  plano, mostrado em `/info` e na seção `supervisor_accounting` do registro de custo.
+- **Contabilidade:** `src/session/accounting/` acompanha o gasto feito em nome de uma sessão por plugins e pela compressão
+  em segundo plano, mostrado em `/info` e na seção `supervisor_accounting` do registro de custo.
 - **Persistência:** `SessionInfo` em `src/session/mod.rs` é o registro persistido da sessão. Só adicione uma métrica ali
   se ela precisar sobreviver a um reinício; use `#[serde(default)]` e cubra a retomada. Estado efêmero pode ficar indexado por sessão.
 - **Telemetria:** `Event` em `src/telemetry.rs` define o schema anônimo de transmissão. Use `record_count` com uma variante fixa de
@@ -338,6 +344,7 @@ Os testes geralmente ficam em arquivos `*_tests.rs` vizinhos e são anexados com
 
 - [Compilar do código-fonte](01-building-from-source.pt-br.md)
 - [Desenvolvimento de servidores MCP](03-mcp-server-development.pt-br.md)
+- [Adicionar um motor](06-adding-an-engine.pt-br.md)
 - [Referência de configuração](../reference/03-config-reference.pt-br.md)
 - [Integração ACP](../integration/02-acp-protocol.pt-br.md)
 - [Servidor WebSocket](../integration/01-websocket-server.pt-br.md)

@@ -1,7 +1,7 @@
 # Give your team a reusable release-review agent
 
-Package a release-review agent as a tap your whole team installs, so every release review runs one checklist, rollout
-and rollback details included.
+Package a release-review agent as a tap (a folder or Git repository of agents) your whole team installs, so every
+release review runs one checklist, rollout and rollback details included.
 
 ## The problem
 
@@ -62,9 +62,11 @@ octomind tap init "$TAP_OWNER/release-kit" --agent release-reviewer
 
 ### 2. Locate where the agent goes
 
-The starter agent is `agents/release-reviewer/default.toml` inside the tap. The directory `release-reviewer` is the agent's namespace, and the file `default.toml` is its base agent, so the tag is `release-reviewer`. Add any release-review skills under `agents/release-reviewer/skills/`. Capabilities, dependency installers, workflows,
-and Agent Plugins have their own top-level directories. This agent needs only its manifest because you will supply the
-release note in the conversation.
+The starter agent is `agents/release-reviewer/default.toml` inside the tap. The directory `release-reviewer` is the
+agent's namespace (the name its skills and variants share). The file `default.toml` is its base agent, so the tag you
+run is `release-reviewer`. Add any release-review skills under `agents/release-reviewer/skills/`. Capabilities,
+dependency installers, workflows, and Agent Plugins have their own top-level directories. This agent needs only its
+manifest because you will supply the release note in the conversation.
 
 Inspect the generated starter before replacing it:
 
@@ -77,8 +79,8 @@ cat octomind-release-kit/agents/release-reviewer/default.toml
 Replace `octomind-release-kit/agents/release-reviewer/default.toml` with this complete manifest. Save it before running the
 agent for the first time so the initial cached copy contains your instructions.
 
-The title and description headers describe the agent for discovery. The namespace directory supplies the runtime tag, which
-Octomind injects into the first role's `name`. Keep the explicit name consistent with the path.
+The `Title` and `Description` comment lines describe the agent when people search for one. Octomind sets the first
+role's `name` to the tag from the directory, so keep the name you write consistent with the path.
 
 `TEAM_PRODUCT` is a non-secret input. Substitution puts its value directly into the prompt; do not use this field for
 credentials. Omit a model profile so each installer can choose their own model.
@@ -114,7 +116,7 @@ allowed_tools = []
 Use the example product value for the first run. Each teammate can export a different value without editing the tap.
 The same input appears in the welcome message, giving you a visible substitution check before sending a request.
 
-If the variable is missing, manifest resolution can prompt and save a fallback in the current directory's `.env`.
+If the variable is not set, Octomind can ask you for a value and save it in the current directory's `.env`.
 Exporting it first also avoids input prompts during piped runs. Use simple text without TOML delimiter characters.
 
 ```bash
@@ -198,7 +200,7 @@ through the interactive welcome message. Compare the same input on the second ma
 
 An agent covers a whole field of work and does the work itself. A specialty inside the field (a procedure, a format, a
 jurisdiction, a platform) is a skill of the agent's namespace. This is the default, and it is how the community tap is
-built: 34 base agents, hundreds of namespace-owned skills, no variants.
+built: 36 base agents, hundreds of namespace-owned skills, no variants.
 
 A variant (`<namespace>:<variant>`) is the exception. It is for a private tap, and only when a skill cannot do the job.
 Choose by asking, in this order:

@@ -37,7 +37,7 @@ octomind run developer             # Tap agent developer
 octomind run task_refiner          # Plain config role
 ```
 
-Los agentes de tap no son selectores con comodines: pasa un nombre de agente exacto. Tras el arranque, inspecciona las herramientas realmente expuestas:
+Pasa el nombre exacto del agente; los comodines no funcionan. Tras el arranque, comprueba qué herramientas tiene la sesión:
 
 ```text
 /role
@@ -83,8 +83,7 @@ octomind run helper
 
 `[roles.model]` acepta todos los campos de la tabla principal `[model]`.
 
-**Prioridad de resolución del modelo.** Cuando varias fuentes definen un modelo, el efectivo se elige en este orden
-(de mayor a menor):
+**Prioridad de resolución del modelo.** Cuando varias fuentes definen un modelo, Octomind usa la primera en este orden:
 
 ```text
 runtime override  >  role model profile  >  tap name mapping  >  [model]
@@ -155,7 +154,7 @@ ningún patrón coincidente descarta un servidor referenciado explícitamente. E
 
 ### Permisos efectivos
 
-No hay lista global de permitidos como respaldo al fusionar roles. Si incluyes `[roles.mcp]`, indica los dos campos:
+Un rol no recurre a una lista global de permitidos. Si incluyes `[roles.mcp]`, indica los dos campos:
 
 ```toml
 [roles.mcp]
@@ -318,8 +317,9 @@ Después mira el estado de la conexión y los esquemas:
 **¿Por qué hay herramientas con `server_refs` vacío?** Revisa el enlace automático, el añadido interactivo de `schedule`/`monitor`,
 las capacidades automáticas y las herramientas locales del proyecto. Unas concesiones explícitas vacías no describen toda la ejecución.
 
-**¿Por qué editar un rol borra ajustes antiguos?** La fusión en varios archivos conserva entera la última entrada de rol con el mismo nombre.
-Repite sus campos obligatorios; la fusión de taps conserva en cambio las entradas base. Valida tras editar:
+**¿Por qué editar un rol borra ajustes antiguos?** Cuando varios archivos de configuración definen un rol con el mismo nombre, la última
+entrada sustituye entera a las anteriores. Repite sus campos obligatorios. Con los manifiestos de tap ocurre al revés: se conserva el rol o
+servidor MCP que tu configuración ya tenga con el mismo nombre. Valida tras editar:
 
 ```bash
 octomind config --validate

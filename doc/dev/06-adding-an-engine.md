@@ -49,7 +49,7 @@ The driver sends `Event::Conversation` once the program has the conversation on 
 the program at any time and continue later by that id.
 
 The tools reach every program the same way. The program starts `octomind engine-tools` as a local MCP server. That
-command only passes bytes to the running server, which makes the call. Its address and a one-time token are in its
+command only passes bytes to the running server, which makes the call. Its address and a secret token are in its
 environment.
 
 ## What a program must be able to do
@@ -78,7 +78,7 @@ Create `src/engine/acp/<id>.rs` with a type that implements `Dialect`, and decla
 
 | Method | What to return |
 |--------|----------------|
-| `prepare` | Adds arguments, environment and files to the command. If the program needs a file while it runs, write it with `private_file` and return it: it is deleted when the program ends |
+| `prepare` | Adds arguments, environment and files to the command. If the program needs a file while it runs, return its `TempPath`: the file is deleted when the program ends. `instructions_file` in `src/engine/mod.rs` writes our instructions to one |
 | `effort_option` | The id of the program's setting for reasoning effort |
 | `describe` | Name, MCP server and arguments of a step. Return `octo` (`SERVER_NAME`) as the server for our own tools, so that clients see the real one |
 | `failure_kind` | `SignIn`, `Limit` or `SessionLost` for an error the program reports, or `None` |
@@ -93,16 +93,18 @@ Override the others only where a recording shows that the default is wrong:
 | `takes_system_prompt` | accepts instructions in the request that opens the conversation |
 | `session_meta` | wants something of its own in `_meta` of that request |
 | `sign_in` | has to be told to use a key from the environment |
+| `startup_text` | greets with a text about itself before its first answer |
 | `can_resume` | has `session/load` but no `session/resume` |
 | `full_access_mode` | gets full access by a session mode |
 | `output_meta`, `raw_output` | puts the output of a step somewhere other than its content |
 | `exit_code` | reports a failed command as completed |
-| `told_failure` | reports an error as part of the answer |
+| `was_stopped` | reports a stopped command as completed |
+| `failure_in_text` | reports an error as part of the answer |
 | `output_includes_thought` | counts thoughts as output tokens |
 | `turn_running` | says when a turn it started by itself begins and ends |
 | `own_turn_silence` | starts such turns without saying so |
 | `outlives_turn` | ends its turn while a step goes on |
-| `marks_remarks` | sends remarks of its adapter as text without a message id |
+| `unnamed_text_is_remark` | sends remarks of its adapter as text without a message id |
 
 Say why in a comment at each override. The next version of the program may make it unnecessary.
 

@@ -38,8 +38,8 @@ stderr (each step's response + per-step stats + totals)
 ## Den Workflow konfigurieren
 
 Speichere dies als `dev.toml` in deinem Checkout. Sein Kontextblock liest `AGENTS.md`; ändere den Pfad auf die Anweisungsdatei deines Projekts, falls
-nötig. Die Rollen-Tags werden über konfigurierte Taps aufgelöst, mit `muvon/tap` als eingebautem Fallback (beim ersten Gebrauch geklont, bei späterer
-Auflösung Updates versucht). Du kannst installierte Tags oder ausdrücklich definierte lokale `[[roles]]` einsetzen. Der Ausführungsschritt zeigt eine
+nötig. Die Rollen-Tags werden über konfigurierte Taps aufgelöst, mit `muvon/tap` als eingebautem Fallback (beim ersten Gebrauch geklont und
+danach im Hintergrund aufgefrischt). Du kannst installierte Tags oder ausdrücklich definierte lokale `[[roles]]` einsetzen. Der Ausführungsschritt zeigt eine
 Modellüberschreibung auf Anthropic und verlangt `ANTHROPIC_API_KEY` samt Zugriff auf das Modell; lasse seine Zeile `model` weg, um das Modell der
 aufgelösten Rolle zu nutzen.
 
@@ -211,17 +211,18 @@ von einem Urteil abhängen muss.
 
 ## Modellzweck und Überschreibungen
 
-Octomind kennt zwei Modellzwecke: **main** und **compression**. Workflow-Schritte sind gewöhnliche Unterprozesse `octomind run`, das optionale
-`model` eines Schritts ändert also nur das Hauptmodell dieses Unterprozesses; es schafft keinen dritten Zweck. Der ausgelieferte Standard nutzt
-OctoHub über `octomind login`, mit `octohub:auto` für beide Zwecke; der Workflow oben zeigt bewusst stattdessen eine konkrete Überschreibung des
-Hauptmodells.
+Octomind nutzt zwei Modelle: **main**, das die Arbeit macht, und **compression**, das das Gespräch verkleinert. Workflow-Schritte sind
+gewöhnliche Unterprozesse `octomind run`, das optionale `model` eines Schritts ändert also nur das Hauptmodell dieses Unterprozesses,
+nicht das Komprimierungsmodell. Standardmäßig sind beide `octohub:auto`, nach `octomind login` vom Octomind-Hub bedient. Der
+Workflow oben überschreibt bei einem Schritt das Hauptmodell, um zu zeigen, wie das geht.
 
-Der Name des Hauptmodells eines Schritts wird in dieser Rangfolge gewählt (die höchste hat Vorrang):
+Octomind wählt das Hauptmodell eines Workflow-Schritts in dieser Reihenfolge (das höchste gewinnt):
 
-1. **`model = "provider:model"` je Schritt** — der einfachste und direkteste Hebel, oben gezeigt. Er überschreibt nur den Namen und bewahrt alle aufgelösten Parameter.
+1. **`model = "provider:model"` je Schritt** — oben gezeigt. Es überschreibt nur den Modellnamen und behält alle anderen
+   aufgelösten Parameter.
 2. Das Modell, das die Definition der Rolle bzw. des Tap-Agenten deklariert (ein `[[roles]]`-Eintrag oder die Rolle im Manifest eines Tap-Agenten).
-3. Eine skalare Modellnamen-Zuordnung in `[taps]` nach dem Agent-Tag.
-4. Die erforderliche Grundlage `[model]`.
+3. Ein Eintrag in `[taps]`, der dem Agent-Tag einen Modellnamen zuordnet.
+4. Der Abschnitt `[model]`, den deine Konfiguration haben muss.
 
 ## Siehe auch
 

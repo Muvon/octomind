@@ -56,9 +56,9 @@ grep besydr .octomind-config/config.toml
 ```
 
 `besydr` 프로그램이 설치되어 있지 않으면 Octomind가 처음 사용할 때 내려받습니다. Besydr는 `octomind login`이 저장한
-OctoHub 키를 읽습니다. 학습은 Besydr 자체 설정에서 기본으로 켜져 있고(`[learning] enabled = true`), 생성 규칙
-(`[learning.evolution]`)은 기본으로 꺼져 있습니다. [Besydr 설정 문서](https://besydr.com/docs/configuration)를
-참고합니다. 이 실습에서는 교훈을 생성 스킬이나 가드레일로 컴파일하지 않습니다.
+Octomind 허브 키를 읽습니다. 학습은 Besydr 자체 설정에서 기본으로 켜져 있고(`[learning] enabled = true`), 교훈을 스킬과
+가드레일로 바꾸는 생성 규칙(`[learning.evolution]`)도 기본으로 켜져 있습니다. [Besydr 설정 문서](https://besydr.com/docs/configuration)를
+참고합니다. 이 실습을 교훈에만 한정하려면 거기서 `[learning.evolution] enabled = false`를 설정하십시오.
 
 `.octomind-config/90-learning.toml`을 저장합니다. 이 완전한 재정의 테이블은 생성된 설정과 병합됩니다.
 
@@ -95,7 +95,7 @@ Apply that rule to a proposed cleanup of customer_label. Explain the constraint 
 
 ### 4. 작업을 마치고 추출 확인하기
 
-답변을 받은 뒤 `/done`을 입력합니다. Octomind는 대화를 압축하며, 내용을 줄이기 전에 Besydr 플러그인에 알리고,
+답변을 받은 뒤 `/done`을 입력합니다. Octomind는 대화를 압축하며, 무엇이든 제거하기 전에 Besydr 플러그인에 알리고,
 그러면 Besydr가 백그라운드에서 교훈 추출을 시작합니다.
 
 백그라운드 작업이 끝난 뒤 `/learning list`를 다시 실행합니다. 새 기록이 없을 수도 있습니다. 추출기는 뒷받침되지 않거나
@@ -167,8 +167,8 @@ I want to tidy customer_label and its callers. What constraint from our previous
 ### 7. 저장된 기록과 불러온 기록 구분하기
 
 `/learning list`는 저장 상태를 보여 줍니다. 불러오기는 별개입니다. Besydr는 요청마다 그 전에 교훈을 골라 에이전트의
-컨텍스트에 추가합니다. 세션의 첫 요청은 키워드와 의미로 교훈의 순위를 매기고, 이후 요청은 의미만 사용합니다.
-새 묶음은 이전 묶음을 대체합니다.
+컨텍스트에 추가합니다. 교훈은 요청과의 의미 유사도로 순위를 매깁니다. 세션의 첫 요청은 임베딩 모델이 아직 로드되지
+않았거나 관련성 검사가 꺼져 있으면 검색 키워드도 사용할 수 있습니다. 새 묶음은 이전 묶음을 대체합니다.
 
 묶음은 추정 토큰 최대 2,000개이며, 그중 전역 교훈은 최대 512개까지 쓸 수 있습니다. 교훈은 자르지 않고 통째로만
 넣으므로, 관련 있는 교훈이 저장되어 있어도 순위나 공간 때문에 빠질 수 있습니다.
@@ -201,7 +201,7 @@ Which remembered project rule governs renaming customer_label during cleanup?
   규칙이 전역이 되었다고 가정하지 말고 `scope`를 확인합니다.
 - 실제 작업에는 기존 개발 역할을 사용합니다. `developer` 에이전트는 `developer`를 교훈 폴더로 사용합니다.
   `memory_demo`에서 전환해도 이 실습의 범위 지정 교훈은 해당 폴더로 옮겨지지 않습니다.
-- 긴 세션에서는 에이전트가 선택한 압축이 추출을 시작하게 두십시오. Besydr는 압축이 성공한 뒤에 추출합니다.
+- 긴 세션에서는 Octomind가 스스로 압축할 때도 추출이 시작될 수 있습니다. Besydr는 압축이 성공한 뒤에 추출합니다.
   모든 대화를 강제로 교훈으로 만드는 설정은 없습니다.
 
 ## 문제 해결
@@ -224,6 +224,6 @@ Cold 기록은 디스크에 보존되며 제한된 어휘 검색으로 고려됩
 ## 함께 보기
 
 - [세션 간 학습](../usage/13-learning.ko.md)
-- [Supervisor](../usage/14-supervisor.ko.md)
+- [Besydr 플러그인](../usage/14-supervisor.ko.md)
 - [세션 명령](../reference/02-session-commands.ko.md)
 - [설정](../usage/03-configuration.ko.md)

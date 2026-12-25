@@ -25,9 +25,6 @@ use crate::engine::{FailureKind, Launch};
 /// OpenCode ends a tool call after 60 seconds, and some of ours take minutes.
 const TOOL_TIMEOUT_MS: u32 = 900_000;
 
-/// What Codex reports for a command that was stopped.
-const STOPPED: i64 = -1;
-
 pub(in crate::engine) struct OpenCode;
 
 impl Dialect for OpenCode {
@@ -56,23 +53,28 @@ impl Dialect for OpenCode {
 
 	/// The first title is the tool's name. Tools of an MCP server have the server's in
 	/// front.
-	fn describe(&self, step: &Call) -> (String, Option<String>, Value) {
-		let input = step.call.raw_input.clone().unwrap_or_else(|| json!({}));
-		let ours = step
+	fn describe(&self, call: &Call) -> (String, Option<String>, Value) {
+		let input = call.latest.raw_input.clone().unwrap_or_else(|| json!({}));
+		let ours = call
 			.opened_as
 			.strip_prefix(SERVER_NAME)
 			.and_then(|name| name.strip_prefix('_'));
 		match ours {
 			Some(tool) => (tool.to_string(), Some(SERVER_NAME.to_string()), input),
-			None => (step.opened_as.clone(), None, input),
+			None => (call.opened_as.clone(), None, input),
 		}
 	}
 
-	/// A failed command counts as completed, and one that was stopped too: it has no
-	/// exit code.
-	fn exit_code(&self, step: &Call) -> Option<i64> {
-		let code = step.call.raw_output.as_ref()?["metadata"].get("exit")?;
-		Some(code.as_i64().unwrap_or(STOPPED))
+	/// A failed command counts as completed.
+	fn exit_code(&self, call: &Call) -> Option<i64> {
+		call.latest.raw_output.as_ref()?["metadata"]["exit"].as_i64()
+	}
+
+	/// A stopped command counts as completed too, with `null` as its exit code. Its output
+	/// says that it was stopped.
+	fn was_stopped(&self, call: &Call) -> bool {
+		let output = call.latest.raw_output.as_ref();
+		output.is_some_and(|output| output["metadata"].get("exit").is_some_and(Value::is_null))
 	}
 
 	/// OpenCode gives a refused key and a used-up account no code of their own, only

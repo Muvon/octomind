@@ -150,9 +150,10 @@ On an established connection, send a bare command name without `/`. For a sessio
 ```
 
 Wait for a `status` carrying `data` to complete a command such as `info`; commands do not generally emit `cost`. A
-normal successful foreground message ends with `cost`; on failure handle `error` without waiting for cost. `request_id`
-appears on acknowledgements and some errors, but not on assistant, cost, or command-status events. Track one outstanding
-operation per connection and do not assume every error has a correlation ID.
+message turn ends with `cost`, after an `error` if it failed; a message refused before its turn gets only `error`.
+`request_id` appears on acknowledgements, some errors and the `cost` frame that ends your turn, not on `assistant` or
+command `status` events. Track one outstanding operation per connection and do not assume every error has a correlation
+ID.
 
 ## Send media references
 
@@ -160,7 +161,7 @@ A `session` acknowledgement advertises `message_attachments_v1`. Upload media th
 one atomic `message` containing text and attachment references; this server has no upload endpoint. The media root is
 `OCTOMIND_MEDIA_ROOT` (default `/home/octo/.octomind/media`), independent of `OCTOMIND_DATA_DIR`.
 
-For a local image fixture, use an existing `screenshot.png` (at most 5 MiB). Stop the earlier server and restart it with
+To test with a local image, use an existing `screenshot.png` (at most 5 MiB). Stop the earlier server and restart it with
 the same media root:
 
 ```bash
@@ -196,8 +197,8 @@ payload details.
 
 ## Operate multiple sessions
 
-Use separate connections for concurrent foreground work; the connection loop awaits each request before reading the
-next. The helper above opens one connection per call and omits the session name to get distinct sessions:
+Use separate connections for concurrent foreground work, because one connection handles one request at a time. The
+helper above opens one connection per call and omits the session name to get distinct sessions:
 
 ```javascript
 Promise.all([
@@ -217,8 +218,8 @@ process's credentials, filesystem access, and configured tools.
   clients without an `Origin` header bypass this check; an allowlist does not authenticate them.
 - **Why did an ack arrive before a failure?** Ack means a parsed, validated input was received, not that its session
   exists, it acquired a lock, or execution succeeded. Invalid JSON or semantic validation errors get no ack.
-- **Why is a reply incomplete?** Handle `error`, early socket close, and a client timeout. Assistant events contain
-  response blocks, not guaranteed token deltas. Keep consuming events for sessions with background producers.
+- **Why is a reply incomplete?** Handle `error`, early socket close, and a client timeout. An `assistant` event
+  holds a block of the reply, not necessarily one token. Keep reading events for sessions that run background work.
 - **Why did a large payload disconnect?** Both frame/message limits and content validation use 10 MiB. The serialized
   envelope counts toward the transport limit; oversized frames can close the connection without an application error.
 
@@ -234,13 +235,13 @@ process's credentials, filesystem access, and configured tools.
 | Server -> Client | `thinking` | Extended thinking (`content`, if the model supports it) |
 | Server -> Client | `tool_use` | Tool being called (`tool`, `tool_id`, `server`, `params`) |
 | Server -> Client | `tool_result` | Tool execution result (`tool`, `tool_id`, `server`, `content`, `success`) |
-| Server -> Client | `cost` | Cumulative session usage/cost; completes a successful foreground message, also emitted by background processing |
-| Server -> Client | `status` | Free-form status text in `message` (e.g. the connection welcome, `Session created: <id>` / `Session resumed: <id>`, command-executed notices, `Session ended`, `Conversation compressed`). Command completion statuses carry `data`; successful foreground messages end with `cost`. May carry an optional `session_id`. |
+| Server -> Client | `cost` | Cumulative session usage/cost; ends a message turn (also a failed or cancelled one), and each turn the session starts by itself |
+| Server -> Client | `status` | Free-form status text in `message` (e.g. the connection welcome, `Session created: <id>` / `Session resumed: <id>`, command-executed notices, `Session ended`, `Conversation compressed`). Command completion statuses carry `data`; message turns end with `cost`. May carry an optional `session_id`. |
 | Server -> Client | `error` | Error text in `message`, with `request_id` on some failure paths; it is not guaranteed |
 | Server -> Client | `mcp_notification` | Notification forwarded from an MCP server (`server`, `method`, `params`, optional `tool_id`) |
 | Server -> Client | `skill` | Skill lifecycle event (`action` = activate/use/forget, `name`, optional `trigger`) |
-| Server -> Client | `evolution` | Grounded behavior lifecycle event (`action`, `id`, `name`, `kind`, `state`, `scope`) |
-| Server -> Client | `injected` | Inbox input being added to the conversation (`source_kind` = schedule/monitor/background_agent/background_job/tap_run/skill/skill_validator/inject/webhook/guardrail_hook/guardrail_validator, `source_label`, `content`); emitted just before the AI responds so the UI can show what triggered it |
+| Server -> Client | `evolution` | Grounded behavior lifecycle event (`action`, `id`, `name`, `kind`, `state`, `scope`); defined, but not currently sent |
+| Server -> Client | `injected` | Inbox input being added to the conversation (`source_kind` = schedule/monitor/background_job/tap_run/skill/skill_validator/inject/webhook/guardrail_hook/guardrail_validator, `source_label`, `content`); emitted just before the AI responds so the UI can show what triggered it |
 
 Every frame a session produces also carries `stream_seq` (1, 2, 3 … per stream), so a dashboard that reconnects can
 bind with `resume` and render only what it missed.

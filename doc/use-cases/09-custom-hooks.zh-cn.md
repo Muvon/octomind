@@ -78,7 +78,7 @@ Your Script (any language, any logic)
 AI Agent Session (processes message with its configured role and tool grants)
 ```
 
-HTTP 请求和 AI 看到的内容之间的一切都由你控制。
+你的脚本决定 AI 从每个请求中看到什么。
 
 **监听器只接受 POST**。GET、PUT 或其他方法返回 `405 Method Not Allowed`，脚本不会运行。脚本无法设置响应正文：
 stdout 进入会话收件箱。如果事件源要求质询响应，在把事件转发给 Octomind 之前由适配器或代理处理。
@@ -370,7 +370,7 @@ printf '%s\n' 'Standby for adapter events.' | \
   --hook slack
 ```
 
-这样，一个 AI 智能体就接入了四个事件源，每个事件源都有用各自语言编写的脚本。每个钩子绑定不同端口（`bind` 地址必须唯一）。
+这样运行一个智能体、接入四个事件源，每个事件源由一种不同语言的脚本处理。每个钩子绑定不同端口（`bind` 地址必须唯一）。
 事件进入同一对话，受其正常的上下文和压缩限制。脚本可能并发运行；不要依赖 HTTP 到达顺序来串行化副作用。
 
 ### 测试每个适配器
@@ -505,7 +505,7 @@ timeout = 120
 ```
 
 替换原来的 `deploy` 条目；不要追加重复条目。超时涵盖写入脚本 stdin 和等待输出，不含 AI 的回复，也不含此前的 HTTP 请求体上传。
-超时后监听器返回 `504` 并杀掉直接子进程；不保证清理脚本启动的后代进程。
+超时后监听器返回 `504`，并杀掉脚本及其启动的进程。
 
 ## 常见问题
 

@@ -1,6 +1,6 @@
 # Architecture of the Octomind AI Agent Runtime
 
-Use this contributor guide to trace a request from CLI configuration through sessions, MCP tools, and supervision in the
+Use this contributor guide to trace a request from CLI configuration through sessions, MCP tools, and plugins in the
 Octomind runtime. It maps the runtime boundaries you need to preserve when changing code.
 
 ## Entry Points and Session Setup
@@ -125,7 +125,7 @@ The runtime routes these builtin servers:
 
 | Server | Tool surface |
 |--------|--------------|
-| `core` | Code mode (`code` and catalog search); `recall` when attention or attention governance is enabled |
+| `core` | Code mode (`code` and catalog search); `recall` when attention or attention governance is enabled; `context` in a delegated session |
 | `orchestration` | `tap`, `schedule`, `monitor` |
 | `runtime` | `mcp`, `skill`, `capability` management |
 | `local` | Executable project tools under `<workdir>/.agents/tools/` |
@@ -138,8 +138,9 @@ forwarded through `mcp::server::execute_tool_call`.
 Two inventories exist. `get_available_functions` returns every callable tool and serves routing and display.
 `get_model_functions` returns what the model is sent. With `[mcp] code_mode` on (the default) that is the builtin tools
 and, when the session has external tools, `code`. External tool names form a catalog in the `code` description.
-When the index exceeds the positive MCP response token threshold, `src/mcp/code/mod.rs` sends a server index instead
-and exposes `search_tools`; scripts can also look up a server with `help("server")`. A script's tool calls go back through
+When that catalog is longer than `mcp_response_tokens_threshold` tokens (20000 by default, `0` removes the limit),
+`src/mcp/code/mod.rs` sends a list of servers instead and adds the `search_tools` tool; scripts can also look up a
+server with `help("server")`. A script's tool calls go back through
 `execute_tool_call`, so guardrails and the `tool.before` check apply to each of them.
 
 Dynamic MCP servers update the tool map at runtime. Their registries are session-keyed when a session
@@ -181,7 +182,8 @@ guardrails, pipe, workflows and layers. Keep `run_activation` in both CLI loops,
 Start at `src/session/chat/session/api_executor.rs` for model requests and `src/session/chat/response.rs` for
 response processing, the tool loop and `run_validators`.
 
-Eligible tool calls that outlast `mcp.async_yield_seconds` may continue as background jobs.
+Eligible tool calls that outlast `mcp.async_yield_seconds` may continue as background jobs (`0`, the default, turns
+this off).
 `src/session/chat/response/async_calls.rs` owns the yield, hand-off, running receipt and `wait` logic.
 Results are stored in `src/session/background_jobs.rs` and rejoin the transcript through
 `add_late_tool_results` in `src/session/chat/response/tool_execution.rs`. `project_async_results` in
@@ -206,13 +208,15 @@ Each session uses an append-only zstd-compressed JSONL log resolved by `src/sess
 knowledge. Plan and schedule modules separately restore their snapshots from the same log.
 
 The compression orchestrator is `check_and_compress_conversation` in `src/session/chat/conversation_compression/`.
-Automatic calls respect the adaptive fire line and cooldowns; `/done` uses the same engine with
-`CompressionTrigger::Done`. A successful fold writes a `COMPRESSION_POINT`, stores the post-compression state, retains
-bounded critical knowledge, and normally keeps a lossless archive for details omitted from the active summary. In
-`conversation_compression/apply.rs`, optional PACT compression aborts if archive verification fails; forced compression
-can continue without exact recall for that cycle after a storage failure.
+Automatic runs normally wait until the context passes a token level that Octomind adapts (the fire line). A finished
+plan task, or an expired prompt cache when you send a new message, can start one earlier. A cooldown can delay a run,
+though not past the context limit. `/done` uses the same engine with `CompressionTrigger::Done`. A
+successful compression writes a `COMPRESSION_POINT`, stores the new state, keeps a limited amount of critical knowledge,
+and normally keeps a lossless archive of what the summary leaves out. PACT is the compression mode that
+`compression.attention.enabled` or `compression.attention.governance.enabled` turns on (the second is on by default). In `conversation_compression/apply.rs`, an optional PACT compression aborts
+if archive verification fails; a forced one can continue after a storage failure, without exact recall for that cycle.
 
-In the interactive `architecture-notes` session above, finish the task and request a fold, then exit:
+In the interactive `architecture-notes` session above, finish the task and compress the conversation, then exit:
 
 ```text
 /done
@@ -240,7 +244,7 @@ Octomind keeps the `max_identical_rounds` hard stop, guardrails, compression and
 Do not infer one observability sink's contents from another:
 
 - **Accounting:** `src/session/accounting/` tracks spending on a session's behalf by plugins and background
-  folds, shown in `/info` and in the cost record's `supervisor_accounting` section.
+  compression, shown in `/info` and in the cost record's `supervisor_accounting` section.
 - **Persistence:** `SessionInfo` in `src/session/mod.rs` is the persisted session record. Add a metric there only
   if it must survive restart; use `#[serde(default)]` and cover resume. Ephemeral state can stay session-keyed.
 - **Telemetry:** `Event` in `src/telemetry.rs` defines the anonymous wire schema. Use `record_count` with a fixed

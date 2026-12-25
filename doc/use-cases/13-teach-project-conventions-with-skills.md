@@ -12,7 +12,8 @@ leaves gaps. You need standing project instructions, a skill that activates for 
 
 - [Project `AGENTS.md` instructions](../usage/03-configuration.md) loaded at session startup.
 - A [namespace-owned skill with content activation rules](../usage/15-skills.md).
-- A [local tap](../integration/04-tap-system.md) containing the skill and its executable validator.
+- A [local tap](../integration/04-tap-system.md) (a folder of agents and skills that Octomind loads) holding the skill
+  and its validator, a script that checks the result.
 - [`/skill` inspection and toggling](../reference/02-session-commands.md).
 - An explicitly configured [MCP server](../usage/07-mcp-tools.md) for reading files and running commands.
 
@@ -140,8 +141,8 @@ test -s project-tap/agents/conventions/skills/customer-domain/SKILL.md
 Save the script with the command below. Skill validators receive `assistant` as their first argument and the final
 assistant text on stdin. This validator consumes that text, then checks the actual project.
 
-Its nonzero exit plus nonempty stderr produces repair feedback. On success, it returns 0 and resets the skill's
-failure counter. The saved `skill-validation.json` lets you observe which check actually ran.
+When it exits nonzero and prints an error to stderr (or to stdout, if stderr is empty), Octomind sends that text back to
+the agent to fix. Exit 0 resets the skill's failure counter. `skill-validation.json` shows which check ran.
 
 ```bash
 cat > project-tap/agents/conventions/skills/customer-domain/validate <<'EOF'
@@ -199,8 +200,8 @@ timeout_seconds = 300
 tools = []
 ```
 
-Register the skill directory as a local tap. `tutorial/conventions` is the local registration you create here.
-The validator runner currently searches taps; placing this same validator only under `.agents/skills` would not run it.
+Register `project-tap` as a local tap under the name `tutorial/conventions`. Octomind currently runs validators only for
+skills in taps. The same script under `.agents/skills` would not run.
 
 ```bash
 octomind tap tutorial/conventions ./project-tap
@@ -210,8 +211,8 @@ octomind run conventions
 
 ### 6. Check automatic activation and make the repair
 
-Send the request as one message. It contains more than eight non-whitespace characters and the keyword `customer`,
-so it can pass the intent gate and match the skill rule. The active skill's body joins the model context.
+Send the request as one message. Automatic activation needs at least eight non-whitespace characters, and this rule
+needs the word `customer`. When the skill activates, its instructions are added to the model context.
 
 After the response, `/skill` should show `customer-domain` as active. Look for the convention-check tool output,
 then inspect the saved validator result under “Verify it works.”
@@ -264,7 +265,8 @@ python3 -c 'import json; r=json.load(open("skill-validation.json")); print(r["ex
 ## Troubleshooting
 
 **The skill is listed but never activates.** Check its owner directory, the rule, and the directory/frontmatter name match.
-Restart after adding the skill. Short acknowledgments such as “ok” do not pass automatic activation's intent gate.
+Restart after adding the skill. Automatic activation skips messages with fewer than eight non-whitespace characters,
+such as “ok”.
 
 **The validator never runs.** Keep `validate` inside the registered tap, enable `auto_validation`, and make the script
 executable. `/loglevel debug` shows spawn and timeout errors; those errors do not themselves generate repair feedback.

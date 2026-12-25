@@ -42,13 +42,13 @@ uname -m
 
 ### 預設的 OctoHub 登入
 
-出廠設定的主模型和壓縮模型設定檔，預設都是 `octohub:auto`。請用裝置授權流程完成驗證：
+出廠設定的主模型和壓縮模型設定檔，預設都是 Octomind hub 的模型 `octohub:auto`。請登入它：
 
 ```bash
 octomind login
 ```
 
-登入成功後，系統會把核發的模型閘道憑證以 `OCTOHUB_API_KEY` 的名稱，存進 Octomind 使用者層級的 `.env`。如果要取代既有的登入，請用 `octomind login --force`。在沒有瀏覽器的機器上，可以讓它印出確認用的網址：
+登入成功後，系統會把你的 Octomind hub 金鑰以 `OCTOHUB_API_KEY` 的名稱，存進 Octomind 使用者層級的 `.env`。如果要取代既有的登入，請用 `octomind login --force`。在沒有瀏覽器的機器上，可以讓它印出確認用的網址：
 
 ```bash
 octomind login --force --no-browser
@@ -140,7 +140,7 @@ OCTOMIND_CONFIG_PATH="$HOME/.local/share/octomind/config/config.toml" octomind c
 
 ### 找不到工具
 
-靜態伺服器是透過 `server_refs` 或完全相符的 `auto_bind` 名稱選用的。互動式 CLI 工作階段另外會取得 `schedule` 和 `monitor`，但這項隱含授權不包含 `tap`。執行期的 MCP 工具和能力可以在工作階段進行中加入工具。出廠設定宣告了四個內建伺服器：`core`、`orchestration`、`runtime` 和 `agent`。`filesystem` 是外部的配套伺服器，並非內建；只在角色中引用它，並不會完成它的設定。請用下面的指令檢查實際解析出的工具：
+靜態伺服器是透過 `server_refs` 或完全相符的 `auto_bind` 名稱選用的。互動式 CLI 工作階段另外會取得 `schedule` 和 `monitor`，但這項隱含授權不包含 `tap`。執行期的 MCP 工具和能力可以在工作階段進行中加入工具。出廠設定宣告了三個內建伺服器：`core`、`orchestration` 和 `runtime`。`filesystem` 是外部的配套伺服器，並非內建；只在角色中引用它，並不會完成它的設定。請用下面的指令檢查實際解析出的工具：
 
 ```text
 /mcp list
@@ -314,7 +314,7 @@ printf '%s\n' 'Explain the project structure.' | octomind run --format plain
 threshold = 120000
 ```
 
-設為 `0` 會停用自動壓縮；`/done` 仍然不受門檻和冷卻限制。自動檢查發生在 API 呼叫和工具結果的邊界上，即使符合條件，也不保證會立刻摺疊內容。完整的運作方式請見[壓縮](../usage/08-compression.zh-tw.md)。
+設為 `0` 會停用自動壓縮；`/done` 仍然不受門檻和冷卻限制。自動檢查發生在 API 呼叫和工具結果的邊界上，即使達到觸發點，也不保證會立刻執行壓縮。完整的運作方式請見[壓縮](../usage/08-compression.zh-tw.md)。
 
 ### 無法傳送到執行中的工作階段
 
@@ -386,7 +386,7 @@ Landlock 需要 5.13 以上版本的核心：
 uname -r  # Check kernel version
 ```
 
-在較舊的核心上，沙箱會以盡力而為的模式運作並記錄警告，而不是直接失敗。
+在較舊的核心上，Octomind 不會失敗。它會以部分限制執行；如果核心不強制執行 Landlock，則完全沒有限制。info 層級的記錄會說明是哪一種。
 
 ### macOS：沙箱權限
 

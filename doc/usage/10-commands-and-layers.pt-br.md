@@ -24,11 +24,10 @@ Veja a [Referência de configuração](../reference/03-config-reference.pt-br.md
 ## Tipos de extensão
 
 - **Comandos** — etapas apoiadas em ACP acionadas de forma interativa com `/run <name>` (`[[commands]]`).
-- **Agentes** — papéis de tap instalados ou privados da sessão, delegados via `orchestration:tap`.
+- **Agentes** — papéis de tap instalados ou privados da sessão, aos quais o modelo passa trabalho com `orchestration:tap`.
 - **Prompts** — templates de prompt reutilizáveis enfileirados com `/prompt <name>` (`[[prompts]]`).
 
-Todos são definidos pelo usuário (ou fornecidos por um tap). A configuração padrão traz um comando (`reduce`) e um agente
-(`context_gatherer`).
+Você define todos eles por conta própria ou os obtém de um tap. A configuração padrão traz um comando (`reduce`).
 
 ## Comandos personalizados
 
@@ -54,8 +53,8 @@ output_mode = "append"
 output_role = "assistant"
 ```
 
-`input_mode`, `output_mode` e `output_role` são **todos obrigatórios** — não têm padrão no serde, então omitir qualquer
-um é erro de leitura do TOML. Só `workdir` tem padrão (`"."`).
+`input_mode`, `output_mode` e `output_role` são **todos obrigatórios**: não têm padrão, então deixar qualquer um de fora é um
+erro de leitura do TOML. Só `workdir` tem padrão (`"."`).
 
 ### Modos de entrada
 
@@ -63,8 +62,8 @@ Como o comando recebe a entrada da conversa:
 
 | Modo | Descrição |
 |------|-------------|
-| `"last"` | Entrada explícita mais a última resposta do assistente; com entrada vazia, a última resposta do assistente ou a última tarefa genuína do usuário |
-| `"all"` | Transcrição cronológica sem mensagens de sistema, seguida da tarefa atual |
+| `"last"` | A última resposta do assistente mais a sua entrada; sem entrada, o `/run` usa a sua última mensagem como entrada |
+| `"all"` | Todas as mensagens exceto as de sistema, da mais antiga à mais nova, seguidas da tarefa atual |
 | `"summary"` | Texto do assistente concatenado, truncado em 2000 caracteres, mais a entrada atual e um pedido de resumo |
 
 ### Modos de saída
@@ -117,10 +116,10 @@ allowed_tools = []
 /run analysis Check the assumptions in this design
 ```
 
-`/run` resolve comandos por `Config::get_role_config`; o merge de configuração atual fornece o conjunto global de `[[commands]]`
-aos papéis. O pai usa o conjunto de comandos resolvido do papel atual; o executável em `command` escolhe o papel filho.
-Palavras adicionais depois do nome viram a entrada explícita. Sem elas, `/run` fornece a última tarefa genuína do usuário.
-Verificações de gasto de sessão e de requisição podem recusar a execução antes de o filho iniciar.
+Todo papel vê a mesma lista `[[commands]]`; o valor `command` escolhe o papel que faz o trabalho.
+As palavras depois do nome do comando viram a entrada dele. Sem elas, o `/run` envia a última mensagem que você digitou.
+No limite de gasto por requisição, o comando não inicia. No limite da sessão, uma sessão no terminal pergunta y/N antes; uma
+não interativa não o inicia.
 
 ## Agentes
 
@@ -128,10 +127,9 @@ Veja [Delegar trabalho a papéis de tap](../use-cases/05-multi-agent-delegation.
 
 ## Templates de prompt
 
-Prompts reutilizáveis enviados à sessão com `/prompt <name>`. O texto do prompt entra no inbox da sessão e é pego
-pelo loop principal como uma **mensagem de usuário** comum no turno seguinte — então a IA responde a ele como um turno novo de usuário; não é
-acrescentado em silêncio. O template é enviado literalmente: a substituição de variáveis de template de prompt (`{role}`, `{model}` etc.)
-não está implementada hoje.
+Prompts reutilizáveis que você envia com `/prompt <name>`. O texto entra na fila e chega como uma **mensagem de usuário**
+comum no turno seguinte, então o modelo responde a ele. Ele é enviado exatamente como está escrito: variáveis como `{role}`
+ou `{model}` não são substituídas.
 
 O campo `description` é opcional; os exemplos abaixo o definem, mas pode ser omitido.
 

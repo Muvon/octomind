@@ -230,7 +230,7 @@ OCTOMIND_DATA_DIR="$PWD/target/octomind-dev-data" ./target/debug/octomind config
 - **macOS**：支援 Seatbelt 沙箱
 - **Windows**：`%LOCALAPPDATA%/octomind` 是預設資料目錄
 
-啟用沙箱時選用這些沙箱後端，例如：
+`--sandbox` 會啟用 Linux 或 macOS 沙箱，例如：
 
 ```bash
 ./target/debug/octomind run --sandbox

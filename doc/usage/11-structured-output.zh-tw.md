@@ -2,7 +2,7 @@
 
 本指南說明如何以 JSONL 格式取用 Octomind 的工作階段活動，以及如何要求模型以符合 JSON Schema 結構、程式可讀的形式回答。適用對象是腳本和用戶端程式。
 
-活動串流和模型回答是兩個不同的層面：`--format jsonl` 決定工作階段事件的結構，`--schema` 則是把 JSON Schema 附加到送給模型的請求上。WebSocket 和 ACP 透過各自的協定提供活動資料。
+這兩個選項做的是不同的事：`--format jsonl` 把工作階段的動作印成 JSON 事件；`--schema` 要求模型按照你的 JSON Schema 結構回答。WebSocket 和 ACP 透過各自的協定提供活動資料。
 
 ## 開始使用 JSONL
 
@@ -33,7 +33,7 @@ echo "Summarize recent changes" | octomind run --format jsonl
 
 ## JSONL 串流的內容
 
-每一行都是一個 JSON 物件，並以 `"type"` 欄位標示事件種類。這些就是 WebSocket 伺服器送出的同一組 `ServerMessage` 變體，每個事件序列化成一行。各種類型如下：
+每一行都是一個 JSON 物件，並以 `"type"` 欄位標示事件種類。WebSocket 伺服器送出的是同一組事件。類型如下：
 
 | `type` | 意義 | 主要欄位 |
 |--------|---------|-----------|
@@ -44,6 +44,7 @@ echo "Summarize recent changes" | octomind run --format jsonl
 | `cost` | token 與費用統計 | `session_tokens`、`session_cost`、`input_tokens`、`output_tokens`、`cache_read_tokens`、`cache_write_tokens`、`reasoning_tokens`、`session_id` |
 | `status` | 不影響執行的狀態或資訊（指令結果也放在 `data` 裡） | `message`、`session_id?`、`data?` |
 | `error` | 錯誤訊息 | `message`、`request_id?` |
+| `retry` | 一次失敗的模型呼叫即將重試；回合尚未結束 | `purpose`、`provider`、`model`、`attempt`、`max_retries`、`delay_ms`、`reason`、`message`、`session_id?` |
 | `mcp_notification` | 從 MCP 伺服器轉送的通知 | `server`、`method`、`params`、`tool_id?` |
 | `skill` | 技能生命週期事件（`activate` / `use` / `forget`） | `action`、`name`、`trigger?`、`session_id` |
 | `evolution` | 自動產生之行為的生命週期事件 | `action`、`id`、`name`、`kind`、`state`、`scope`、`session_id` |
@@ -99,7 +100,7 @@ printf '%s\n' 'List three follow-up tasks for a completed deployment' | octomind
 ```
 
 - 在整個行程執行期間，每一個模型請求都會附上這份結構定義，包括工具呼叫之後的後續請求和常駐模式的各個回合。活動事件仍維持原本的外層格式，模型的回答則放在 `assistant.content` 字串中。
-- 啟動時，解析出來的供應商必須回報 `supports_structured_output(model)`，否則執行會失敗。這項能力資訊由已安裝的供應商函式庫提供，並不代表每一條路由都會嚴格強制套用結構定義。
+- 你的模型供應商必須回報支援結構化輸出，否則啟動時就會失敗。這項回報來自建置 Octomind 時使用的供應商函式庫，並不保證每一條路由都會強制套用結構定義。
 - 結構定義和 `--model` 一樣屬於**執行期覆寫**：它不會隨工作階段儲存，所以接續工作階段時必須再傳一次。
 - 這個檔案必須能解析為 JSON，而且最外層是物件；Octomind 載入時不會編譯整份結構定義。可直接使用的範例附在 [`config-templates/todos.schema.json`](../../config-templates/todos.schema.json)。
 - 只有 `octomind run` 有 `--schema` 選項；WebSocket 和 ACP 的工作階段初始化訊息不接受結構定義。
@@ -123,9 +124,9 @@ printf '%s\n' 'List deployment follow-up tasks' | octomind run --format jsonl --
 printf '%s\n' 'List remaining tasks' | octomind run --name deployment --format jsonl --schema todos.schema.json
 ```
 
-呼叫端的應用程式應該用你的結構定義驗證收到的回答。CLI 的能力檢查和 JSON 解析，並不能單獨保證每一個回傳的回答都符合結構定義。
+請在你自己的應用程式中用你的結構定義驗證回答。啟動檢查和 JSON 解析並不保證每個回答都符合結構定義。
 
-壓縮功能使用的是另一項能力檢查 `enforces_response_schema(model)`：如果模型宣告可以保證這一點，就送出嚴格的 JSON 結構定義；否則改用 XML 提示詞，並在本機解析結構。設定方式請見[脈絡壓縮](08-compression.zh-tw.md)。
+壓縮會另外檢查這一點：如果供應商表示它會對該模型強制套用結構定義，壓縮就送出嚴格的 JSON 結構定義；否則改為要求 XML，並在本機解析。設定方式請見[脈絡壓縮](08-compression.zh-tw.md)。
 
 ## 雙向用戶端
 

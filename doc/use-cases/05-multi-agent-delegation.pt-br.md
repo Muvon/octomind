@@ -9,13 +9,13 @@ Para iniciar um papel instalado, chame `tap`:
 {"action": "run", "prompt": "Audit src/auth/ for security bugs. Do not edit files. Return file:line evidence and concrete failure scenarios."}
 ```
 
-O runtime escolhe o agente instalado que melhor corresponde ao prompt e o inicia; a resposta nomeia o `role` e o
+O Octomind escolhe o agente instalado que melhor corresponde ao prompt e o inicia; a resposta nomeia o `role` e o
 `title` escolhidos. Se nenhum agente servir, `run` não inicia nada e retorna um erro que lista os mais próximos. Se o usuário ou as suas
 instruções especificarem um papel, passe esse nome exato direto em `role`. Ele não precisa aparecer nas sugestões; o Tap
 inicia o papel pedido ou informa por que não consegue.
 
-`run` inicia em segundo plano e retorna o ID. Ao concluir, o inbox recebe um resultado de execução de tap rotulado com o
-ID e o papel. Use estes argumentos para inspecionar, enviar mensagens, retomar ou parar:
+`run` inicia em segundo plano e retorna o ID. Quando termina, o resultado chega à sua sessão como uma mensagem nova
+rotulada com o ID e o papel. Use estes argumentos para inspecionar, enviar mensagens, retomar ou parar:
 
 ```json
 {"action": "list"}
@@ -43,9 +43,9 @@ Um agente que declara a capacidade `orchestration` pode iniciar cópias de si me
 `list` lista as execuções da sessão atual, não o catálogo de papéis instalados. Omitir `session` num acompanhamento inicia um
 agente novo. Retomar um tap ainda em execução retorna um erro de ocupado.
 
-A correspondência exige embeddings inicializados. Um prompt vago pode não corresponder a nenhum agente. A ação separada de capacidade do `tap`
-tenta a ativação automática de capacidades e pode retornar uma lista de ativação vazia; ela não compartilha o contrato explícito de
-erro de embeddings da correspondência:
+A correspondência precisa que o modelo de embeddings local esteja pronto, e `run` retorna um erro se ele falhar. Um prompt
+vago pode não corresponder a nenhum agente. A ação `capability` é diferente: ela ativa as ferramentas de que o seu prompt
+precisa e nunca inicia um agente. Se nada corresponder, retorna uma lista vazia em vez de um erro:
 
 ```json
 {"action": "capability", "prompt": "I need to search the project's source code."}

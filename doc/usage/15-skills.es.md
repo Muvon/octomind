@@ -50,11 +50,11 @@ Para nombres sin prefijo, Octomind descubre las habilidades en este orden, con d
 2. **Directorio universal del proyecto**: `<workdir>/.agents/skills/<name>/SKILL.md`
 3. **Directorio universal global**: `~/.agents/skills/<name>/SKILL.md`
 4. **Plugins de agente**: habilidades bajo las raíces de plugins descubiertas (`plugins/<plugin>/skills/<name>/SKILL.md`)
-5. **Habilidades generadas por evolución**: artefactos de prueba o activos elegibles y locales de la máquina, siempre con la menor autoridad
+5. **Habilidades que registra un plugin**: por ejemplo, las que el plugin Besydr genera a partir de sesiones pasadas; siempre con la menor prioridad
 
-La primera vez que arranca, Octomind mueve las habilidades de `~/.config/agents/skills/` a `~/.agents/skills/`; deja en la carpeta antigua las que ya existan por nombre y registra el conflicto.
+Al arrancar, Octomind mueve las habilidades que queden en `~/.config/agents/skills/` a `~/.agents/skills/`; deja en la carpeta antigua las que ya existan por nombre y registra el conflicto.
 
-Una especialidad de un agente es una habilidad, no un agente nuevo; una variante es la excepción (ver [Habilidad o variante](../integration/04-tap-system.es.md#habilidad-o-variante)).
+Para dar una especialidad a un agente, añade una habilidad, no un agente nuevo; una variante es la excepción (ver [Habilidad o variante](../integration/04-tap-system.es.md#habilidad-o-variante)).
 Un espacio de nombres es un directorio `agents/<namespace>/` de un tap. Su agente base tiene la etiqueta `<namespace>` y sus variantes
 `<namespace>:<variant>`; ver [Sistema de taps](../integration/04-tap-system.es.md#estructura-de-un-tap). Las listas manuales muestran habilidades de taps
 de todos los espacios de nombres de agentes instalados. Usa un nombre sin prefijo para una del espacio actual y
@@ -64,18 +64,19 @@ si la tarea requiere sus herramientas. Las cargas entre espacios se limpian al c
 `<tap>/skills/` no se busca; mueve esas habilidades bajo su espacio propietario y quita `domains:`.
 
 Un paquete de habilidades en cualquiera de los directorios universales funciona sin tap. Las habilidades de plugin permiten listado y carga manual o por entorno,
-pero el grupo de activación automática solo recorre hoy taps, directorios universales y enlaces generados.
+pero el grupo de activación automática solo mira hoy en los taps, los directorios universales y las habilidades que registra un plugin.
 [Las habilidades por MCP](07-mcp-tools.es.md#skill-gestión-de-habilidades-de-taps) las descubre aparte la herramienta `skill`
 y requieren aprobación interactiva para cargarse. La propiedad de espacios de tap no se aplica a habilidades locales, de plugin o MCP.
 
 ## Configuración
 
-La plantilla incluida aporta esta sección `[skills]` obligatoria. Los cinco campos son obligatorios en la configuración
-resuelta; edita la sección existente en lugar de sustituir toda la configuración por un fragmento parcial:
+La plantilla incluida tiene esta sección `[skills]`. Todos los campos salvo `activation_advice` son obligatorios. Edita la
+sección existente en lugar de sustituir tu configuración por un fragmento parcial:
 
 ```toml
 [skills]
 auto_activation = true       # enable/disable auto-activation via declarative rules
+activation_advice = true     # suggest relevant skills when none activated and the model can use the skill tool
 auto_validation = false      # enable/disable auto-validation via validate scripts (default: false)
 activation_timeout = 3       # reserved (rules are in-process, no timeout needed)
 validation_timeout = 60      # seconds per script; 0 uses a one-hour timeout
@@ -214,7 +215,7 @@ rules:
 
 ### Condiciones de activación
 
-La activación automática no se ejecuta con cada mensaje: tiene condiciones para evitar cargas de servidores MCP por falsos positivos, que son caras:
+La activación automática se salta algunos mensajes, para que una palabra suelta no arranque servidores MCP que no necesitas:
 
 - **Filtro de intención**: el mensaje del usuario debe tener **al menos 8 caracteres que no sean espacios** (tras quitar XML). Los asentimientos
   cortos como `try`, `ok`, `do it` o `fix bug` nunca activan habilidades (ni capacidades).

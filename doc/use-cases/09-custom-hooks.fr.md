@@ -81,7 +81,7 @@ Your Script (any language, any logic)
 AI Agent Session (processes message with its configured role and tool grants)
 ```
 
-Vous maîtrisez tout ce qui se passe entre la requête HTTP et ce que voit l’IA.
+Votre script décide de ce que l’IA voit de chaque requête.
 
 **L’écouteur n’accepte que POST.** Un GET, un PUT ou toute autre méthode renvoie `405 Method Not Allowed` et votre script n’est
 jamais lancé. Le script ne peut pas définir le corps de réponse : stdout va dans la boîte de réception de la session. Si votre source d’événements exige une
@@ -380,7 +380,7 @@ printf '%s\n' 'Standby for adapter events.' | \
   --hook slack
 ```
 
-Un agent IA, quatre sources d’événements, chacune avec son script dans son langage. Chaque hook écoute sur un port distinct (les
+Cela fait tourner un agent avec quatre sources d’événements, chacune traitée par un script dans un langage différent. Chaque hook écoute sur un port distinct (les
 adresses `bind` doivent être uniques). Les événements entrent dans la même conversation, soumise à ses limites habituelles de contexte et de
 compression. Les scripts peuvent tourner en parallèle ; ne comptez pas sur l’ordre d’arrivée HTTP pour sérialiser les effets de bord.
 
@@ -521,7 +521,7 @@ timeout = 120
 
 Remplacez l’entrée `deploy` précédente ; n’ajoutez pas de doublon. Le délai couvre l’écriture du stdin du script et l’attente de sa
 sortie, pas la réponse de l’IA ni le téléversement préalable du corps HTTP. À expiration, l’écouteur renvoie `504` et tue le
-processus enfant direct ; il ne garantit pas le nettoyage des descendants lancés par le script.
+script ainsi que les processus qu’il a démarrés.
 
 ## Questions fréquentes
 

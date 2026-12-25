@@ -882,10 +882,7 @@ fn build_available_commands() -> Vec<AvailableCommand> {
 		AvailableCommand::new("help", "Show available commands"),
 		AvailableCommand::new("role", "View or change current role").input(unstructured("<role_name>")),
 		AvailableCommand::new("model", "View or change current AI model").input(unstructured("<provider:model>")),
-		AvailableCommand::new(
-			"done",
-			"Finalize task with memorization, summarization, and auto-commit",
-		),
+		AvailableCommand::new("done", "Compress the conversation now to free up context"),
 		AvailableCommand::new("info", "Display token and cost breakdown for this session"),
 		AvailableCommand::new("clear", "Clear the screen"),
 		AvailableCommand::new("copy", "Copy last response to clipboard").input(unstructured(&copy_hint)),

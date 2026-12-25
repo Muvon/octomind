@@ -45,7 +45,7 @@ Octomind 不再自己学习；由 Besydr 插件完成。新配置会列出它，
 grep besydr .octomind-config/config.toml
 ```
 
-如果没有安装 `besydr` 程序，Octomind 会在首次使用时下载它。Besydr 读取 `octomind login` 存下的 OctoHub 密钥。Besydr 自身配置默认开启学习（`[learning] enabled = true`），其生成规则（`[learning.evolution]`）默认关闭；参见 [Besydr 的配置](https://besydr.com/docs/configuration)。本练习中经验不会被编译成生成的技能或护栏。
+如果没有安装 `besydr` 程序，Octomind 会在首次使用时下载它。Besydr 读取 `octomind login` 存下的 Octomind hub 密钥。Besydr 自身配置默认开启学习（`[learning] enabled = true`），其生成规则（`[learning.evolution]`）也默认开启，它们把经验变成技能和护栏；参见 [Besydr 的配置](https://besydr.com/docs/configuration)。要让本练习只涉及经验，在那里设置 `[learning.evolution] enabled = false`。
 
 保存 `.octomind-config/90-learning.toml`。这些完整的覆盖表会与生成的配置合并。
 
@@ -80,7 +80,7 @@ Apply that rule to a proposed cleanup of customer_label. Explain the constraint 
 
 ### 4. 完成任务并检查提取结果
 
-收到回复后输入 `/done`。Octomind 压缩对话，并在压缩任何内容之前通知 Besydr 插件；随后 Besydr 开始在后台提取经验。
+收到回复后输入 `/done`。Octomind 压缩对话，并在移除任何内容之前通知 Besydr 插件；随后 Besydr 开始在后台提取经验。
 
 后台工作完成后再次使用 `/learning list`。也可能没有新记录：提取会拒绝缺乏依据或不可复用的内容。不要把命令返回当作经验已存储的证明。
 
@@ -140,7 +140,7 @@ I want to tidy customer_label and its callers. What constraint from our previous
 
 ### 7. 区分已存记录与被召回记录
 
-`/learning list` 显示的是存储。召回是另一回事：在你的每个请求之前，Besydr 挑选经验并加入智能体的上下文。会话的第一个请求按关键词和语义对经验排序；之后的请求只按语义。每个新集合会替换前一个。
+`/learning list` 显示的是存储。召回是另一回事：在你的每个请求之前，Besydr 挑选经验并加入智能体的上下文。经验按与你请求的语义相似度排序。当嵌入模型尚未加载或相关性检查关闭时，会话的第一个请求也可能使用搜索关键词。每个新集合会替换前一个。
 
 该集合估计最多 2,000 token，其中全局经验最多可用 512。经验整条纳入，从不截断，因此相关的已存经验仍可能因排序或空间不足而落选。
 
@@ -168,7 +168,7 @@ Which remembered project rule governs renaming customer_label during cleanup?
 
 - 对用户级全局偏好，请明确说明它适用于所有项目。提取器对范围的判断很保守；请检查 `scope`，不要假定规则已变为全局。
 - 实际工作请使用现有的开发角色。`developer` 智能体用 `developer` 作为经验文件夹；从 `memory_demo` 切换过去不会把本练习的限定范围经验带进该文件夹。
-- 在较长会话中让智能体自行选择的压缩触发提取。Besydr 在压缩成功后提取；没有任何设置能强制每个对话都生成经验。
+- 在较长会话中，Octomind 自行压缩时也可能启动提取。Besydr 在压缩成功后提取；没有任何设置能强制每个对话都生成经验。
 
 ## 故障排查
 
@@ -183,6 +183,6 @@ Which remembered project rule governs renaming customer_label during cleanup?
 ## 另请参阅
 
 - [跨会话学习](../usage/13-learning.zh-cn.md)
-- [监督器](../usage/14-supervisor.zh-cn.md)
+- [Besydr 插件](../usage/14-supervisor.zh-cn.md)
 - [会话命令](../reference/02-session-commands.zh-cn.md)
 - [配置](../usage/03-configuration.zh-cn.md)

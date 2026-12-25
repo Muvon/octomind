@@ -47,28 +47,29 @@ octomind run developer
 2. **项目通用目录** — `<workdir>/.agents/skills/<name>/SKILL.md`
 3. **全局通用目录** — `~/.agents/skills/<name>/SKILL.md`
 4. **Agent Plugin** — 已发现插件根目录下的技能（`plugins/<plugin>/skills/<name>/SKILL.md`）
-5. **生成的演化技能** — 本机上符合条件的试用/生效产物，权威性总是最低
+5. **插件注册的技能** — 例如 Besydr 插件从过往会话生成的技能；优先级总是最低
 
-Octomind 首次启动时把 `~/.config/agents/skills/` 中的技能移到 `~/.agents/skills/`；如果新目录中已经存在同名技能，该技能会保留在旧目录中，并记录这一冲突。
+Octomind 启动时会把仍在 `~/.config/agents/skills/` 中的技能移到 `~/.agents/skills/`；如果新目录中已经存在同名技能，该技能会保留在旧目录中，并记录这一冲突。
 
-智能体的专长是技能，而不是新智能体；变体是例外（见[技能还是变体](../integration/04-tap-system.zh-cn.md#技能还是变体)）。
+要给智能体增加专长，请添加技能，而不是新智能体；变体是例外（见[技能还是变体](../integration/04-tap-system.zh-cn.md#技能还是变体)）。
 命名空间是 tap 中的目录 `agents/<namespace>/`。其基础智能体标签为 `<namespace>`，变体为 `<namespace>:<variant>`；见
 [Tap 系统](../integration/04-tap-system.zh-cn.md#tap-布局)。手动列表显示所有已安装智能体命名空间的 tap 技能。
 当前命名空间的技能用裸名称，其他命名空间的用 `namespace/name`。跨命名空间加载只注入指令：不会激活该技能的能力，
 也不会暴露打包资源或运行其验证器。如果任务需要它的工具，请运行或委派给所属智能体。切换命名空间时清除跨命名空间加载。
 旧的顶层 `<tap>/skills/` 目录不再搜索；把这些技能移到所属命名空间下并删除 `domains:`。
 
-任一通用目录中的技能包无需 tap 即可使用。插件技能支持列出和手动/环境变量加载，但自动激活池目前只扫描 tap、通用目录和生成的绑定。
+任一通用目录中的技能包无需 tap 即可使用。插件技能支持列出和手动/环境变量加载，但自动激活目前只查找 tap、通用目录和插件注册的技能。
 [MCP 上的技能](07-mcp-tools.zh-cn.md#skill--来自-tap-的技能管理)由 `skill` 工具单独发现，加载时需要交互确认。
 tap 命名空间归属不适用于本地、插件或 MCP 技能。
 
 ## 配置
 
-出厂模板提供这个必需的 `[skills]` 段。解析后的配置必须包含全部五个字段，因此请编辑现有的段，而不要用不完整的片段替换整个配置：
+出厂模板带有这个 `[skills]` 段。除 `activation_advice` 外每个字段都是必需的。请编辑现有的段，而不要用不完整的片段替换你的配置：
 
 ```toml
 [skills]
 auto_activation = true       # enable/disable auto-activation via declarative rules
+activation_advice = true     # suggest relevant skills when none activated and the model can use the skill tool
 auto_validation = false      # enable/disable auto-validation via validate scripts (default: false)
 activation_timeout = 3       # reserved (rules are in-process, no timeout needed)
 validation_timeout = 60      # seconds per script; 0 uses a one-hour timeout
@@ -200,7 +201,7 @@ rules:
 
 ### 激活门槛
 
-自动激活并非每条消息都运行——它有门槛，避免代价高的误判 MCP 服务器加载：
+自动激活会跳过一些消息，这样一个无意间出现的词不会启动你并不需要的 MCP 服务器：
 
 - **意图门槛** — 用户消息（去除 XML 后）必须有**至少 8 个非空白字符**。像 `try`、`ok`、`do it`、`fix bug`
   这样的简短应答永远不会触发任何技能（或能力）自动激活。

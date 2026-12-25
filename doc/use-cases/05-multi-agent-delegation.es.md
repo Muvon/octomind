@@ -9,13 +9,13 @@ Para arrancar un rol instalado, llama a `tap`:
 {"action": "run", "prompt": "Audit src/auth/ for security bugs. Do not edit files. Return file:line evidence and concrete failure scenarios."}
 ```
 
-El runtime empareja el prompt con el mejor agente instalado y lo arranca; la respuesta nombra el `role` y el
+Octomind empareja el prompt con el mejor agente instalado y lo arranca; la respuesta nombra el `role` y el
 `title` coincidentes. Si ninguno encaja, `run` no arranca nada y devuelve un error que lista los más cercanos. Si el usuario o tus
 instrucciones especifican un rol, pasa ese nombre exacto directamente en `role`. No hace falta que aparezca en las sugerencias; Tap
 arranca el rol pedido o informa por qué no puede.
 
-`run` arranca en segundo plano y devuelve su ID. Al terminar, la bandeja recibe el resultado etiquetado con el
-ID y el rol. Usa estos argumentos para inspeccionarlo, enviarle mensajes, reanudarlo o detenerlo:
+`run` arranca en segundo plano y devuelve su ID. Al terminar, su resultado llega a tu sesión como un mensaje nuevo etiquetado
+con el ID y el rol. Usa estos argumentos para inspeccionarlo, enviarle mensajes, reanudarlo o detenerlo:
 
 ```json
 {"action": "list"}
@@ -43,9 +43,9 @@ Un agente que declara la capacidad `orchestration` puede arrancar copias de sí 
 `list` lista las ejecuciones de la sesión actual, no el catálogo de roles instalados. Omitir `session` en un seguimiento arranca un
 agente nuevo. Reanudar un tap aún en marcha devuelve un error de ocupado.
 
-El emparejado requiere embeddings inicializados. Un prompt vago puede no coincidir con ningún agente. La acción aparte `capability` de `tap`
-intenta la autoactivación de capacidades y puede devolver una lista de activación vacía; no comparte el contrato de error explícito de
-embeddings del emparejado:
+El emparejado necesita que el modelo local de embeddings esté listo, y `run` devuelve un error si falla. Un prompt vago puede no
+coincidir con ningún agente. La acción `capability` es distinta: activa las herramientas que necesita tu prompt y nunca arranca
+un agente. Si nada coincide, devuelve una lista vacía en vez de un error:
 
 ```json
 {"action": "capability", "prompt": "I need to search the project's source code."}

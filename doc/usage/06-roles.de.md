@@ -33,7 +33,7 @@ octomind run developer             # Tap agent developer
 octomind run task_refiner          # Plain config role
 ```
 
-Tap-Agenten lassen sich nicht per Platzhalter auswählen: übergib den exakten Namen. Sieh nach dem Start die tatsächlich angebotenen Tools an:
+Übergib den exakten Agentennamen; Platzhalter funktionieren nicht. Sieh nach dem Start nach, welche Tools die Sitzung hat:
 
 ```text
 /role
@@ -78,7 +78,7 @@ octomind run helper
 
 `[roles.model]` akzeptiert jedes Feld der Haupttabelle `[model]`.
 
-**Rangfolge der Modellauflösung.** Setzen mehrere Quellen ein Modell, wird das wirksame in dieser Reihenfolge gewählt (höchste zuerst):
+**Rangfolge der Modellauflösung.** Setzen mehrere Quellen ein Modell, nutzt Octomind das erste in dieser Reihenfolge:
 
 ```text
 runtime override  >  role model profile  >  tap name mapping  >  [model]
@@ -144,7 +144,7 @@ des Servers, `server:*` zeigt also alle seine Tools, auch wenn der Registry-Eint
 
 ### Wirksame Berechtigungen
 
-Beim Zusammenführen von Rollen gibt es keinen Fallback auf eine globale Erlaubnisliste. Gibst du `[roles.mcp]` an, setze beide Felder:
+Eine Rolle greift nicht auf eine globale Erlaubnisliste zurück. Gibst du `[roles.mcp]` an, setze beide Felder:
 
 ```toml
 [roles.mcp]
@@ -298,8 +298,9 @@ Sieh dann Verbindungsstatus und Schemata an:
 **Warum gibt es Tools bei leerem `server_refs`?** Prüfe auto-bind, die interaktive Ergänzung `schedule`/`monitor`, automatische Fähigkeiten und
 projektlokale Tools. Leere ausdrückliche Freigaben beschreiben nicht die ganze Laufzeit.
 
-**Warum entfernt eine Rollenänderung alte Einstellungen?** Die Zusammenführung mehrerer Dateien behält den letzten ganzen gleichnamigen
-Rolleneintrag. Wiederhole seine Pflichtfelder; die Tap-Zusammenführung bewahrt dagegen die Basiseinträge. Prüfe nach der Änderung:
+**Warum entfernt eine Rollenänderung alte Einstellungen?** Definieren mehrere Konfigurationsdateien eine Rolle mit demselben Namen,
+ersetzt der letzte Eintrag die früheren vollständig. Wiederhole seine Pflichtfelder. Tap-Manifeste funktionieren umgekehrt: eine Rolle oder ein
+MCP-Server, den deine Konfiguration schon unter demselben Namen hat, bleibt erhalten. Prüfe nach der Änderung:
 
 ```bash
 octomind config --validate

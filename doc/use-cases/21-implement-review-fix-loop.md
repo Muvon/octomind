@@ -204,7 +204,8 @@ to = "reviews"
 
 ### 5. Validate the routes and inspect tool access
 
-Edges from a node are tested in file order. The first match wins; the final unconditional edge is its required fallback.
+Edges (the routes between steps) from one step are tested in file order. The first match wins; the final unconditional
+edge is its required fallback.
 Without `when.output`, matching examines the node that just completed, here `verdict`.
 
 The template's `(?m)^PASS\s*$` matches a standalone `PASS` line anywhere in the answer, including in a longer rejection.

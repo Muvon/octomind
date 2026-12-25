@@ -48,12 +48,13 @@ Für Namen ohne Präfix findet Octomind Skills in dieser Reihenfolge, mit Entdop
 2. **Universelles Projektverzeichnis** — `<workdir>/.agents/skills/<name>/SKILL.md`
 3. **Universelles globales Verzeichnis** — `~/.agents/skills/<name>/SKILL.md`
 4. **Agent-Plugins** — Skills unter entdeckten Plugin-Wurzeln (`plugins/<plugin>/skills/<name>/SKILL.md`)
-5. **Erzeugte Evolution-Skills** — zulässige rechnerlokale Test- bzw. aktive Artefakte, immer niedrigste Autorität
+5. **Skills, die ein Plugin registriert** — zum Beispiel Skills, die das Plugin Besydr aus früheren Sitzungen erzeugt; immer
+   niedrigste Priorität
 
-Beim ersten Start verschiebt Octomind Skills von `~/.config/agents/skills/` nach `~/.agents/skills/`, lässt Skills, deren Name dort schon existiert, im
+Beim Start verschiebt Octomind alle Skills, die noch in `~/.config/agents/skills/` liegen, nach `~/.agents/skills/`, lässt Skills, deren Name dort schon existiert, im
 alten Ordner und protokolliert den Konflikt.
 
-Ein Spezialgebiet eines Agenten ist ein Skill, kein neuer Agent; eine Variante ist die Ausnahme (siehe
+Um einem Agenten ein Spezialgebiet zu geben, füge einen Skill hinzu, keinen neuen Agenten; eine Variante ist die Ausnahme (siehe
 [Skill oder Variante](../integration/04-tap-system.de.md#skill-oder-variante)). Ein Namensraum ist ein Verzeichnis `agents/<namespace>/` eines Taps. Sein
 Basis-Agent hat das Tag `<namespace>`, seine Varianten `<namespace>:<variant>`; siehe [Tap-System](../integration/04-tap-system.de.md#aufbau-eines-taps).
 Manuelle Listen zeigen Tap-Skills aller installierten Namensräume. Nutze einen Namen ohne Präfix für einen Skill des aktuellen Namensraums und
@@ -63,18 +64,20 @@ braucht. Solche Ladungen werden beim Namensraumwechsel entfernt. Das alte oberst
 diese Skills unter ihren Besitzer-Namensraum und entferne `domains:`.
 
 Ein Skill-Paket in einem der universellen Verzeichnisse funktioniert ohne Tap. Plugin-Skills unterstützen Listen und manuelles bzw.
-Umgebungs-Laden, der automatische Pool durchsucht derzeit aber nur Taps, universelle Verzeichnisse und erzeugte Bindungen.
+Umgebungs-Laden, die automatische Aktivierung sucht derzeit aber nur in Taps, den universellen Verzeichnissen und den Skills, die ein Plugin
+registriert.
 [Skills über MCP](07-mcp-tools.de.md#skill--skills-aus-taps-verwalten) werden getrennt vom Tool `skill` entdeckt und brauchen zum Laden eine
 interaktive Genehmigung. Die Namensraum-Besitzregel der Taps gilt nicht für lokale, Plugin- oder MCP-Skills.
 
 ## Konfiguration
 
-Die ausgelieferte Vorlage enthält den erforderlichen Abschnitt `[skills]`. Alle fünf Felder sind in der aufgelösten Konfiguration Pflicht; ändere den
-vorhandenen Abschnitt, statt die ganze Konfiguration durch ein Teilstück zu ersetzen:
+Die ausgelieferte Vorlage enthält diesen Abschnitt `[skills]`. Jedes Feld außer `activation_advice` ist Pflicht. Ändere den
+vorhandenen Abschnitt, statt deine Konfiguration durch ein Teilstück zu ersetzen:
 
 ```toml
 [skills]
 auto_activation = true       # enable/disable auto-activation via declarative rules
+activation_advice = true     # suggest relevant skills when none activated and the model can use the skill tool
 auto_validation = false      # enable/disable auto-validation via validate scripts (default: false)
 activation_timeout = 3       # reserved (rules are in-process, no timeout needed)
 validation_timeout = 60      # seconds per script; 0 uses a one-hour timeout
@@ -208,7 +211,8 @@ rules:
 
 ### Aktivierungsschranken
 
-Die automatische Aktivierung läuft nicht bei jeder Nachricht — sie ist beschränkt, um teure falsch-positive Ladungen von MCP-Servern zu vermeiden:
+Die automatische Aktivierung überspringt manche Nachrichten, damit ein verirrtes Wort keine MCP-Server startet, die du nicht
+brauchst:
 
 - **Absichtsschranke** — die Nutzernachricht braucht **mindestens 8 Nicht-Leerzeichen** (nach Entfernen von XML). Kurze Bestätigungen wie `try`, `ok`, `do it` oder `fix bug` lösen nie eine automatische Aktivierung von Skill oder Fähigkeit aus.
 - **Entfernen von XML-Blöcken** — Blöcke `<tag>...</tag>` (eingefügter `<skill>`-Inhalt, `<validation>`-Feedback, eingefügte Logs, System-Tags) werden vor jeder `content`/`match`/`semantic`-Auswertung aus der Nachricht entfernt, eingefügter Kontext kann also keine Fehltreffer auslösen.

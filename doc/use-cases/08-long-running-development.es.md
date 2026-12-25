@@ -5,7 +5,7 @@ guía explica además qué puede reconstruir una sesión reanudada.
 
 ## Iniciar y reanudar una tarea
 
-Las sesiones con nombre guardan en disco un estado de conversación reconstruible. Reanuda la misma sesión para seguir su tarea; inicia
+Octomind guarda en disco las sesiones con nombre. Reanuda la misma sesión para seguir su tarea; inicia
 otra cuando necesites una conversación independiente.
 
 ### Día 1: empezar la tarea
@@ -53,9 +53,9 @@ explícita restaura el rol guardado; aportar una etiqueta elige ese otro rol a p
 octomind run --resume-recent
 ```
 
-Elige la sesión modificada más recientemente cuyo nombre contenga el nombre del directorio actual como un
-**segmento delimitado por guiones**, como `-myproject-`. Un nombre propio como `auth-refactor` puede no coincidir; usa
-`--resume auth-refactor` para él. Directorios con el mismo nombre base pueden coincidir con las mismas sesiones guardadas.
+Elige la sesión modificada más recientemente que Octomind haya nombrado a partir de un directorio con el mismo nombre base,
+como `<date>-myproject-<time>-<id>`. Un nombre propio como `auth-refactor` no coincide; usa
+`--resume auth-refactor` para él. Los directorios con el mismo nombre base comparten estas coincidencias.
 
 Para un selector interactivo de sesiones guardadas, usa `--resume` sin más (requiere una terminal):
 
@@ -103,7 +103,7 @@ y se espera. Si el contexto restante aún supera el techo utilizable, la petici�
 prompt demasiado grande.
 
 La compresión automática conserva el intercambio vivo y la guía de las habilidades activas. `/done` usa la misma maquinaria
-como límite de tarea explícito: puede plegar toda la tarea y no conserva las habilidades inyectadas. Ninguna ruta garantiza que
+como límite de tarea explícito: puede comprimir toda la tarea y no conserva las habilidades inyectadas. Ninguna ruta garantiza que
 todos los detalles sobrevivan al resumen. El modelo de compresión se configura aparte en `[compression.model]`; consulta
 [Compresión del contexto](../usage/08-compression.es.md) para la mecánica completa.
 
@@ -181,11 +181,11 @@ Cada sesión tiene un estado de conversación independiente. No crea una rama de
 
 ### Combinar con agentes
 
-En tareas grandes, delega investigaciones concretas manteniendo la sesión principal como registro de la tarea. Con el agente
-`context_gatherer` de la plantilla predeterminada configurado, pide:
+En tareas grandes, delega investigaciones concretas manteniendo la sesión principal como registro de la tarea. Si tu rol tiene la
+herramienta `tap`, como el agente predeterminado `assistant`, pide:
 
 ```text
-Use context_gatherer to inspect the authentication tests. Report what their assertions cover and identify
+Delegate this to another agent: inspect the authentication tests. Report what their assertions cover and identify
 missing cases before we change the implementation.
 ```
 
@@ -198,7 +198,7 @@ fundamentadas para recuperarlas en sesiones futuras, incluidos registros de proy
 Octomind no lo hace por sí mismo: sin el plugin no hay aprendizaje, y sus ajustes están en la configuración de Besydr,
 no en `config.toml`.
 
-`/done` avisa al plugin de la conversación antes de plegarla, así que la extracción de lecciones puede partir de los mensajes
+`/done` avisa al plugin de la conversación antes de comprimirla, así que la extracción de lecciones puede partir de los mensajes
 originales. Besydr extrae también cuando una sesión termina con normalidad; cerrar la terminal de golpe puede acabar con el cliente antes de que
 informe el fin de su sesión, y entonces no se extrae nada de ella.
 
@@ -218,7 +218,7 @@ Usa un índice que devuelva `/learning`. Consulta [Aprendizaje entre sesiones](.
 
 **¿Por qué `/done` dice que no hay nada que comprimir?** Su rango candidato necesita al menos tres mensajes de usuario o asistente
 (la compresión ordinaria, cinco). Son tamaños mínimos de rango, no mensajes retenidos al final. Una conversación corta o un segundo
-`/done` después de que la tarea ya se plegara puede no tener rango elegible.
+`/done` después de que la tarea ya se comprimiera puede no tener rango elegible.
 
 **¿Por qué no se encontró mi sesión?** `--resume NAME` requiere una sesión existente y legible. Usa el ID exacto de `/list`
 o del selector, el mismo `OCTOMIND_DATA_DIR` y `--resume` explícito para nombres propios. Para datos aislados:

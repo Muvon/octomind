@@ -5,7 +5,7 @@ growth. This guide also covers understanding what a resumed session can reconstr
 
 ## Start and Resume a Task
 
-Named sessions persist reconstructable conversation state to disk. Resume the same session to continue its task; start a
+Octomind saves a named session to disk. Resume the same session to continue its task; start a
 different session when you need an independent conversation.
 
 ### Day 1: Start the Task
@@ -53,9 +53,9 @@ Don't remember the exact session name? Use `--resume-recent`:
 octomind run --resume-recent
 ```
 
-This selects the most recently modified session whose name contains the current directory's basename as a
-**dash-delimited segment**, such as `-myproject-`. A custom name like `auth-refactor` may not match at all; use
-`--resume auth-refactor` for it. Directories with the same basename can match the same saved sessions.
+This picks the most recently modified session that Octomind named after a directory with the same basename, such
+as `<date>-myproject-<time>-<id>`. A custom name like `auth-refactor` does not match; use
+`--resume auth-refactor` for it. Directories with the same basename share these matches.
 
 For an interactive picker of saved sessions, use bare `--resume` (a terminal is required):
 
@@ -103,7 +103,7 @@ and awaited. If the remaining context still exceeds the usable ceiling, the requ
 oversized prompt.
 
 Automatic compression preserves the live exchange and active skill guidance. `/done` uses the same compression machinery
-as an explicit task boundary: it can fold the whole task and does not preserve injected skills. Neither path guarantees
+as an explicit task boundary: it can compress the whole task and does not preserve injected skills. Neither path guarantees
 every detail will survive summarization. The compression model is configured separately at `[compression.model]`; see
 [Context Compression](../usage/08-compression.md) for the full mechanics.
 
@@ -181,11 +181,11 @@ Each session has independent conversation state. It does not create a Git branch
 
 ### Combining with Agents
 
-For large tasks, delegate focused research while keeping the main session as the task record. With the default
-template's `context_gatherer` agent configured, ask:
+For large tasks, delegate focused research while keeping the main session as the task record. If your role has the
+`tap` tool, as the default `assistant` agent does, ask:
 
 ```text
-Use context_gatherer to inspect the authentication tests. Report what their assertions cover and identify
+Delegate this to another agent: inspect the authentication tests. Report what their assertions cover and identify
 missing cases before we change the implementation.
 ```
 
@@ -198,7 +198,7 @@ grounded lessons for later retrieval across sessions, including project and role
 Octomind does not do this itself: without the plugin there is no learning, and its settings are in Besydr's
 configuration, not in `config.toml`.
 
-`/done` tells the plugin about the conversation before it is folded, so lesson extraction can start from the original
+`/done` tells the plugin about the conversation before it is compressed, so lesson extraction can start from the original
 messages. Besydr also extracts when a session ends normally; closing the terminal abruptly can end the client before it
 reports the end of its session, and then nothing is extracted from that session.
 
@@ -218,7 +218,7 @@ Use an index returned by `/learning`. See [Cross-session learning](../usage/13-l
 
 **Why does `/done` say there is nothing to compress?** Its candidate range needs at least three user/assistant messages
 (ordinary compression needs five). These are minimum range sizes, not messages retained at the tail. A short
-conversation or a second `/done` after the task has already been folded can have no eligible range.
+conversation or a second `/done` after the task has already been compressed can have no eligible range.
 
 **Why was my session not found?** `--resume NAME` requires an existing readable session. Use the exact ID from `/list`
 or the picker, the same `OCTOMIND_DATA_DIR`, and explicit `--resume` for custom names. For isolated data:

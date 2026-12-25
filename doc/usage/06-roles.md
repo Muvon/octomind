@@ -37,7 +37,7 @@ octomind run developer             # Tap agent developer
 octomind run task_refiner          # Plain config role
 ```
 
-Tap agents are not wildcard selectors: pass an exact agent name. After startup, inspect the tools actually exposed:
+Pass the exact agent name; wildcards do not work. After startup, check which tools the session has:
 
 ```text
 /role
@@ -83,8 +83,7 @@ octomind run helper
 
 `[roles.model]` accepts every field from the main `[model]` table.
 
-**Model resolution priority.** When more than one source sets a model, the effective model is chosen in this order
-(highest first):
+**Model resolution priority.** When more than one source sets a model, Octomind uses the first one in this order:
 
 ```text
 runtime override  >  role model profile  >  tap name mapping  >  [model]
@@ -155,7 +154,7 @@ no matching pattern drops an explicitly referenced server. A role filter replace
 
 ### Effective Permissions
 
-There is no global allowlist fallback during role merging. When you include `[roles.mcp]`, specify both fields:
+A role does not fall back to a global allowlist. When you include `[roles.mcp]`, specify both fields:
 
 ```toml
 [roles.mcp]
@@ -318,8 +317,9 @@ Then inspect connection status and schemas:
 **Why are tools present with empty `server_refs`?** Check auto-bind, the interactive `schedule`/`monitor` addition,
 automatic capabilities, and project-local tools. Empty explicit grants do not describe the entire runtime.
 
-**Why does a role edit remove old settings?** Multi-file config merging keeps the last whole same-named role entry.
-Repeat its required fields; tap merging instead preserves base entries. Validate after editing:
+**Why does a role edit remove old settings?** When several config files define a role with the same name, the last
+entry replaces the earlier ones whole. Repeat its required fields. Tap manifests work the other way: a role or
+MCP server that your config already has under the same name is kept. Validate after editing:
 
 ```bash
 octomind config --validate

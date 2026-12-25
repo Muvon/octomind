@@ -2,6 +2,9 @@
 
 Agent Client Protocol（ACP）让 Octomind 能够作为通过 stdio 通信的 JSON-RPC 子智能体运行，用于编辑器集成和智能体之间的委派。
 
+在本页中，Octomind 是由另一个程序运行的智能体。反过来的方向，即由 Octomind 为你的应用运行 Claude Code、Codex 等程序，
+请参阅[外部引擎](06-outside-engines.zh-cn.md)。
+
 ACP 提供：
 
 - 基于 stdio 的 JSON-RPC 通信
@@ -25,7 +28,8 @@ octomind acp --name editor-session
 | `--resume`、`-r` | 在 `new_session` 时按名称恢复特定会话 |
 | `--resume-recent` | 在 `new_session` 时恢复 CWD 最近的会话 |
 | `--model`、`-m` | 覆盖所有会话的模型 |
-| `--sandbox` | 把文件系统写入限制在 CWD |
+| `--effort` | 覆盖所有会话的推理强度：`none`、`low`、`medium`、`high`、`xhigh` 或 `max` |
+| `--sandbox` | 把文件系统写入限制在当前工作目录和少数其他路径内，例如 `~/.local/share`、`~/.npm` 和临时文件夹 |
 
 智能体从 stdin 读 JSON-RPC 消息，把响应写到 stdout。初始化后的 ACP 运行时把诊断信息写到数据目录下的文件：
 
@@ -46,8 +50,8 @@ RUST_LOG=debug octomind acp --name editor-session 2>acp-startup.log
 保存配置后向 ACP 进程发 `kill -HUP <pid>`。stdio 连接保持打开，进行中的工作继续。新会话和下一回合使用已接受的改动。
 现有会话应用[重载](../usage/03-configuration.zh-cn.md#重新加载正在运行的进程unix)时收到一条智能体思考更新；被拒绝的重载请查 ACP 日志。
 
-> ACP 输出复用与 WebSocket 服务器相同的内部 `ServerMessage` 流水线——`ToolCall`/`ToolCallUpdate` 转换与 WebSocket 消息类型对应。
-> 共享消息形状见 [WebSocket 服务器](01-websocket-server.zh-cn.md)。
+> WebSocket 服务器和 ACP 智能体从同一套内部事件出发，所以工具调用携带的信息相同。ACP 把它们作为 `session/update` 通知发送。
+> 事件见 [WebSocket 服务器](01-websocket-server.zh-cn.md)。
 
 例如，恢复一个具名会话并覆盖其模型：
 
@@ -70,7 +74,7 @@ octomind acp --resume-recent --sandbox
 
 - **传输**：接受 `Stdio` 和 `HTTP` 服务器（超时固定为 30 秒，单个服务器的工具过滤器为空；角色的工具过滤器仍然适用）。`SSE` 和未知的传输方式会被静默跳过，只记录一行日志。
 
-- **配置快照**：注入不修改基础配置。MCP 进程/工具注册在智能体进程内仍是共享的；这不是单独的凭据或进程边界。
+- **按会话生效**：注入不会修改你的配置文件或基础配置。智能体进程内的 MCP 进程和工具注册表仍是共享的，所以这并不隔离凭据或进程。
 
 - **按名去重**：名称已存在的服务器不会重复添加。
 - **忽略的字段**：注入的 Stdio `env` 和 HTTP `headers` 不会复制进 Octomind 的服务器配置。请改在智能体环境或配置的 MCP 服务器中安排凭据。
@@ -281,7 +285,7 @@ ACP 会话自动启动后台任务，监视定时任务和会话收件箱中内�
 
 提示词路径也在新用户提示词前把排队的收件箱工作呈现为带来源标签的用户块。
 
-监视器是事件驱动而非轮询：每轮把到期/空闲定时条目刷入收件箱，然后在 `tokio::select!` 上等待下一个定时器（`next_schedule_sleep`）或收件箱通知。会话销毁时退出。
+监视器不轮询。它把到期和空闲定时条目排入队列，然后等待下一个定时器或新的收件箱消息。会话销毁时退出。
 
 ## MCP Elicitation
 
@@ -291,7 +295,7 @@ ACP 会话自动启动后台任务，监视定时任务和会话收件箱中内�
 
 除作为提示词发送的斜杠命令外，宿主可经 `octomind/command` ACP 扩展方法以编程方式调用会话命令。
 
-> ACP 库在路由前剥掉方法名开头的 `_`，所以智能体匹配不带下划线前缀的方法名。
+> 开头的 `_` 是传输中方法名的一部分。智能体匹配的是 `_octomind/command`。
 
 传输上，方法名带开头下划线，命令带开头斜杠（不同于 WebSocket 命令）：
 
@@ -327,10 +331,10 @@ ACP 会话自动启动后台任务，监视定时任务和会话收件箱中内�
 |----------------|----------|
 | Handled | `success: true`、`output: null`、`error: null` |
 | Handled with output | `success: true`、`output` = 命令的 JSON |
-| Exit | `success: true`、`output` = `{ "action": "exit" }` |
+| Exit，或 `/new` 这类会话切换 | `success: true`、`output` = `{ "action": "exit" }` |
 | 当作用户输入（未知命令） | `success: false`、`error` = `"Unknown command: <command>"` |
 
-经扩展方法的 `/done` 只压缩：尾部 `args` 不成为后续提示词。想让尾部指令被处理时，在 `session/prompt` 中用 `/done`。依赖会话上下文的命令（如 `/status`）也应用 `session/prompt`：扩展分派器不建立这些处理器所需的任务本地会话上下文。
+经扩展方法的 `/done` 只做压缩：它忽略尾部 `args`。想让尾部指令被处理时，在 `session/prompt` 中发送 `/done`。其他会话命令（如 `/status`）走哪条通道都可以：
 
 ```json
 {"jsonrpc":"2.0","id":10,"method":"session/prompt","params":{"sessionId":"editor-session","prompt":[{"type":"text","text":"/status agents"}]}}
@@ -338,7 +342,7 @@ ACP 会话自动启动后台任务，监视定时任务和会话收件箱中内�
 
 ## 取消
 
-`session/cancel` 通知会为目标会话触发 `SessionCancellation::shutdown()`，向正在进行的操作发出停止信号。成功的进行中 API 调用随后返回 `StopReason::Cancelled` 而不是 `StopReason::EndTurn`。由于智能体在 `LocalSet` 内单线程运行，取消要等到提示词执行到下一个 await 点时才会生效。
+`session/cancel` 通知让目标会话停止正在进行的操作。待处理的提示词随后返回 `StopReason::Cancelled` 而不是 `StopReason::EndTurn`。智能体在单线程上运行，所以只有当正在执行的操作下一次进入等待（例如等网络）时，停止才会生效。
 
 提示词运行时发送不带 JSON-RPC 请求 ID 的取消：
 
@@ -352,7 +356,7 @@ ACP 会话自动启动后台任务，监视定时任务和会话收件箱中内�
 
 | 现象 | 检查内容 |
 |---------|---------------|
-| 命令出现在编辑器但失败 | 公布的 `session`、`workflow` 和 `agents` 条目没有处理器。 |
+| 命令出现在编辑器里，但在那里什么也没发生 | `/clear` 和 `/copy` 作用在智能体所在的机器上。`/new` 只报告一个退出请求。 |
 | `/exit` 后宿主永远等待 | `/exit` 只报告意图；关闭子进程 stdin 结束 ACP。 |
 | webhook 收不到请求 | ACP 没有 `--hook` 标志，也不启动 HTTP 监听器；请改用 `run` 守护进程。 |
 | 找不到扩展方法 | 传输上发送 `_octomind/command`，命令带斜杠前缀如 `/info`。 |
@@ -387,12 +391,14 @@ ACP 会话自动启动后台任务，监视定时任务和会话收件箱中内�
 | `done` | — | 强制压缩对话上下文；有从会话学习的插件时还在后台启动经验提取 |
 | `info` | — | 显示本会话 token 和成本明细 |
 | `clear` | — | 清屏 |
-| `copy` | — | 复制最后一条回复到剪贴板 |
+| `copy` | `[last\|assistant\|user\|all]` | 复制最后一条回复到剪贴板 |
 | `context` | `[all\|assistant\|user\|tool\|large]` | 显示会话上下文 |
 | `list` | `[page]` | 列出所有可用会话 |
-| `session` | `[session_name]` | 为客户端兼容而公布，但会话命令分派器未实现 |
-| `run` | `<command_name>` | 执行命令 |
-| `workflow` | `<workflow_name> [input]` | 为客户端兼容而公布，但未实现；请改用 `octomind workflow <name-or-file>` 运行工作流 |
+| `new` | `[title]` | 只报告一个退出请求；创建会话请用 `session/new` |
+| `rename` | `[title]` | 设置会话的显示标题（不给标题则清除） |
+| `reply` | `[N\|words]` | 把之前的某条回复作为引用文本返回 |
+| `run` | `<command_name>` | 运行一个命令层 |
+| `workflow` | `<workflow_name> [input]` | 列出 tap 工作流或运行其中一个 |
 | `mcp` | `[info\|list\|full\|health\|dump\|validate]` | MCP 服务器管理 |
 | `plan` | — | 显示当前计划 |
 | `prompt` | `[template_name]` | 管理提示词模板 |
@@ -401,9 +407,11 @@ ACP 会话自动启动后台任务，监视定时任务和会话收件箱中内�
 | `loglevel` | `[none\|info\|debug]` | 设置日志级别 |
 | `report` | `[day\|week\|month] [here]` | 生成本会话详细用量报告；`day`、`week` 和 `month` 按天和项目涵盖交互 CLI 会话，`here` 仅当前项目 |
 | `skill` | `[name\|pattern\|page]` | 列出、过滤或开关技能 |
-| `effort` | `[low\|medium\|high]` | 查看或更改推理强度级别 |
+| `effort` | `[none\|low\|medium\|high\|xhigh\|max]` | 查看或更改推理强度级别 |
 | `schedule` | `[list\|add\|remove\|edit] [<id>] [when=...] [message=...] [every=...]` | 安排将来注入的消息 |
-| `agents` | `[session]` | 已公布但共享分派不支持；异步工作请用 `/status` |
+| `status` | `[agents\|monitors\|jobs]` | 显示活动中的智能体、MCP 任务和命令监视器 |
+| `share` | — | 上传会话并打印可分享的 URL |
+| `analyze` | — | 打印该会话的网页查看器 URL；它只在智能体所在的机器上有效 |
 | `usage` | — | 显示已登录 Octomind 账户的花费和配额 |
 | `login` | — | 启动 Octomind 账户登录流程 |
 | `exit` | — | 报告请求退出；宿主仍负责关闭子进程 |
@@ -416,7 +424,7 @@ ACP 会话自动启动后台任务，监视定时任务和会话收件箱中内�
 {"jsonrpc":"2.0","id":5,"method":"session/prompt","params":{"sessionId":"editor-session","prompt":[{"type":"text","text":"/mcp list"}]}}
 ```
 
-参数示例见[会话命令](../reference/02-session-commands.zh-cn.md)参考。公布列表不保证分派：`session`、`workflow` 和 `agents` 不受支持。`/done` 做压缩，插件提供时可能启动经验提取；尽管公布描述如此，该处理器不自动提交。远程的 `clear`/`copy` 在智能体主机上运行，不清你的编辑器、也不复制到它的剪贴板。未公布的 `/reply` 以 JSON 文本返回引用回复；它无法填充编辑器输入框。
+参数示例见[会话命令](../reference/02-session-commands.zh-cn.md)参考。插件可以向列表添加自己的命令。`/done` 压缩对话，从会话学习的插件还会启动经验提取。`clear` 和 `copy` 在智能体所在的机器上运行：它们不会清你的编辑器，也不会复制到编辑器的剪贴板。`/reply` 以 JSON 文本返回引用回复；它无法填充编辑器输入框。
 
 ## 传给下游 MCP 服务器的会话上下文
 

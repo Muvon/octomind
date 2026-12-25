@@ -33,7 +33,7 @@ fn the_limit_leaves_half_of_the_memory_and_allows_one_engine_always() {
 fn a_record_from_an_older_version_is_read() {
 	let record: Record = serde_json::from_value(json!({ "engine": "claude", "role": "r", "cwd": "/w" })).unwrap();
 	assert_eq!(record.tokens, Tokens::default());
-	assert_eq!(record.conversation, None);
+	assert_eq!(record.conversation_id, None);
 }
 
 // The stand-in programs are scripts found by their first line.
@@ -81,7 +81,7 @@ mod with_a_program {
 
 		/// As if the process had been started again: only files are left.
 		async fn restart(&mut self, session_id: &str) {
-			self.server.state.engines.shut_down().await;
+			self.server.state.engine_sessions.programs.shut_down().await;
 			crate::session::context::cleanup_session(&session_id.to_string());
 			self.server = LoopbackServer::start(Arc::new(ws_fake_config())).await;
 		}
@@ -301,6 +301,8 @@ mod with_a_program {
 			"the open step is closed: {frames:?}"
 		);
 		assert_eq!(frames[1]["cancelled"], true);
+		// Its subagent ends with it, so no turn follows.
+		assert!(frames[1].get("pending_work").is_none(), "got: {}", frames[1]);
 		say(&mut ws, "engine-stuck", "hi").await;
 		assert_eq!(text(&turn(&mut ws).await), "Hello, prompt 2.");
 		let starts = bench.starts();
@@ -420,6 +422,60 @@ mod with_a_program {
 
 	#[tokio::test]
 	#[serial_test::serial]
+	async fn a_turn_that_was_announced_and_cannot_come_is_an_error() {
+		let bench = Bench::new().await;
+		let (mut ws, _) = bench.bind("engine-orphan", "claude").await;
+		say(&mut ws, "engine-orphan", "orphan").await;
+		assert_eq!(turn(&mut ws).await.last().unwrap()["pending_work"], true);
+		read_until(&mut ws, |frame| frame["type"] == "status").await;
+		let frames = turn(&mut ws).await;
+		assert_eq!(types(&frames), ["injected", "error", "cost"], "got: {frames:?}");
+		assert!(frames[2].get("pending_work").is_none(), "got: {}", frames[2]);
+		crate::session::context::cleanup_session(&"engine-orphan".to_string());
+	}
+
+	#[tokio::test]
+	#[serial_test::serial]
+	async fn a_stop_during_the_engines_own_turn_also_stops_the_message_behind_it() {
+		let bench = Bench::new().await;
+		let server = &bench.server.state;
+		let session_id = "engine-watch";
+		let (mut ws, _) = bench.bind(session_id, "claude").await;
+		say(&mut ws, session_id, "watch").await;
+		turn(&mut ws).await;
+		// As a message that comes before the server has seen the turn.
+		let lock = get_or_create_session_lock(session_id, &server.session_locks).await;
+		let _guard = lock.lock().await;
+		let mut session = server.engine_sessions.take(session_id).await.unwrap();
+		while !session.live.as_ref().unwrap().program.has_events() {
+			tokio::time::sleep(Duration::from_millis(20)).await;
+		}
+		let stream = server.streams.open(session_id);
+		let cancellation = SessionCancellation::new();
+		cancellation.handle().cancel();
+		session.catch_up(server, &stream, &cancellation).await.unwrap();
+		let turn = Turn {
+			stream,
+			request_id: Some("r1".to_string()),
+			prompted: true,
+		};
+		let prompt = Prompt {
+			text: "hi".to_string(),
+			images: Vec::new(),
+		};
+		session
+			.answer(prompt, &turn, server, cancellation.operation_receiver())
+			.await
+			.unwrap();
+		let cost = read_until(&mut ws, |frame| frame["request_id"] == "r1").await;
+		assert_eq!(cost["cancelled"], true, "got: {cost}");
+		assert!(session.live.is_some(), "the program goes on");
+		session.end_program().await;
+		crate::session::context::cleanup_session(&session_id.to_string());
+	}
+
+	#[tokio::test]
+	#[serial_test::serial]
 	async fn a_failure_is_an_error_with_its_code_and_then_a_cost() {
 		let bench = Bench::new().await;
 		for engine in ["claude", "codex"] {
@@ -481,6 +537,9 @@ mod with_a_program {
 
 			bench.restart(&session).await;
 			let mut ws = bench.client().await;
+			// Refused by a program that was started for it: the choice before it stays.
+			let wrong = command(&mut ws, &session, "model", json!(["gpt-1"])).await;
+			assert_eq!(wrong["type"], "error", "got: {wrong}");
 			say(&mut ws, &session, "hi").await;
 			turn(&mut ws).await;
 			let status = read_json(&mut ws).await;
@@ -492,7 +551,7 @@ mod with_a_program {
 	#[tokio::test]
 	#[serial_test::serial]
 	async fn the_effort_is_checked_and_other_commands_are_refused_by_name() {
-		let bench = Bench::new().await;
+		let mut bench = Bench::new().await;
 		let (mut ws, _) = bench.bind("engine-effort", "claude").await;
 		let set = command(&mut ws, "engine-effort", "effort", json!(["high"])).await;
 		assert_eq!(set["data"]["command_type"], "effort", "got: {set}");
@@ -502,6 +561,16 @@ mod with_a_program {
 			wrong["message"].as_str().unwrap().contains("It offers: low, high"),
 			"got: {wrong}"
 		);
+		bench.restart("engine-effort").await;
+		let mut ws = bench.client().await;
+		let wrong = command(&mut ws, "engine-effort", "effort", json!(["max"])).await;
+		assert_eq!(wrong["type"], "error", "got: {wrong}");
+		say(&mut ws, "engine-effort", "hi").await;
+		turn(&mut ws).await;
+		let args = bench.starts().last().unwrap()["args"].clone();
+		let effort = args.as_array().unwrap().iter().position(|arg| arg == "--effort");
+		assert_eq!(args[effort.expect("the choice before it stays") + 1], "high");
+		read_until(&mut ws, |frame| frame["type"] == "status").await;
 		// The small model has no "high", so the choice ends with the old model.
 		command(&mut ws, "engine-effort", "model", json!(["small"])).await;
 		let effort = command(&mut ws, "engine-effort", "effort", json!([])).await;
@@ -576,11 +645,11 @@ mod with_a_program {
 		let (mut ws, _) = bench.bind("engine-close", "claude").await;
 		say(&mut ws, "engine-close", "hi").await;
 		turn(&mut ws).await;
-		assert_eq!(bench.server.state.engines.programs.count(), 1);
+		assert_eq!(bench.server.state.engine_sessions.programs.count(), 1);
 		send_json(&mut ws, json!({ "type": "close", "session_id": "engine-close" })).await;
 		let closed = read_until(&mut ws, |frame| frame["data"]["command_type"] == "close").await;
 		assert_eq!(closed["data"]["was_loaded"], true, "got: {closed}");
-		assert_eq!(bench.server.state.engines.programs.count(), 0);
+		assert_eq!(bench.server.state.engine_sessions.programs.count(), 0);
 		let (mut ws, _) = bench.bind("engine-close", "claude").await;
 		say(&mut ws, "engine-close", "hi").await;
 		assert_eq!(text(&turn(&mut ws).await), "Hello, prompt 2.");
@@ -591,7 +660,7 @@ mod with_a_program {
 	#[serial_test::serial]
 	async fn the_longest_idle_engine_makes_room_and_a_busy_one_stays() {
 		let bench = Bench::new().await;
-		let engines = &bench.server.state.engines;
+		let engine_sessions = &bench.server.state.engine_sessions;
 		let mut clients = Vec::new();
 		for (session, word) in [
 			("engine-idle-1", "background"),
@@ -604,24 +673,38 @@ mod with_a_program {
 			clients.push(ws);
 		}
 		// As if its background command never ended.
-		if let Some(first) = engines.conversations.lock().await.get_mut("engine-idle-1") {
+		if let Some(first) = engine_sessions.sessions.lock().await.get_mut("engine-idle-1") {
 			first.live.as_mut().unwrap().background.running = true;
 		}
-		assert_eq!(engines.programs.count(), 3);
-		engines.make_room(3).await;
-		let running = |conversations: &HashMap<String, Conversation>| {
-			let mut running: Vec<String> = conversations
+		assert_eq!(engine_sessions.programs.count(), 3);
+		engine_sessions.make_room(3).await;
+		let running = |sessions: &HashMap<String, EngineSession>| {
+			let mut running: Vec<String> = sessions
 				.values()
-				.filter(|conversation| conversation.live.is_some())
-				.map(|conversation| conversation.session_id.clone())
+				.filter(|session| session.live.is_some())
+				.map(|session| session.session_id.clone())
 				.collect();
 			running.sort();
 			running
 		};
 		assert_eq!(
-			running(&*engines.conversations.lock().await),
+			running(&*engine_sessions.sessions.lock().await),
 			["engine-idle-1", "engine-idle-3"]
 		);
+		// A person may still answer it.
+		let mut third = engine_sessions.take("engine-idle-3").await.unwrap();
+		assert!(third.is_idle());
+		let answered = Arc::new(tokio::sync::Notify::new());
+		third.live.as_mut().unwrap().questions.spawn({
+			let answered = Arc::clone(&answered);
+			async move { answered.notified().await }
+		});
+		assert!(!third.is_idle());
+		answered.notify_one();
+		while !third.is_idle() {
+			tokio::task::yield_now().await;
+		}
+		engine_sessions.put_back("engine-idle-3", third).await;
 		// Ended or not, the conversation goes on.
 		say(&mut clients[1], "engine-idle-2", "hi").await;
 		assert_eq!(text(&turn(&mut clients[1]).await), "Hello, prompt 2.");

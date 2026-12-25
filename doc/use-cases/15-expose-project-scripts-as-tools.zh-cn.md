@@ -24,13 +24,13 @@ bash --version
 command -v mkdir cat chmod test printf
 ```
 
-检查你现有的 Octomind 登录。如果已过期，完成此命令启动的浏览器登录：
+登录 Octomind hub，即默认设置使用的模型服务。如果你尚未登录，此命令会启动浏览器登录；否则它会报告你已经登录：
 
 ```bash
 octomind login
 ```
 
-你将使用随发行版提供的 `assistant` 角色及其配置的模型。创建文件之前先检查配置：
+你将使用内置 tap 中默认的 `assistant` 智能体和你配置的模型。创建文件之前先检查配置：
 
 ```bash
 octomind config --validate
@@ -184,8 +184,8 @@ Call project_check with suite "docs" and verbose false.
 ## 故障排查
 
 **`/mcp list` 中没有列出该工具**。检查会话工作目录、可执行位和文件名。头部需要非空的 `@description`。
-所有头部标签要放在一起，位于头部开始后的第一个空行或可执行语句之前。只扫描前 80 行。随发行版提供的 `assistant`
-角色配置了 MCP 服务器；没有任何活动服务器的自定义角色，可能在本地发现之前就命中工具列表的提前返回。
+所有头部标签要放在一起，位于头部开始后的第一个空行或可执行语句之前。只扫描前 80 行。默认的 `assistant`
+智能体带有 MCP 服务器；没有 MCP 服务器的自定义角色不会得到本地工具。
 
 **脚本拿到空参数**。用 `OCTOMIND_PARAM_SUITE`，不是 `SUITE`。可选参数可能缺失，应在包装脚本中给默认值。
 即使头部把 `suite` 标为必填，也保留必填参数检查。

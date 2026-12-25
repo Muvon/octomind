@@ -31,6 +31,11 @@ const WITHHELD_VARIABLES: [&str; 3] = ["OCTOHUB_API_KEY", "OCTOHUB_API_URL", "OC
 /// two seconds, the others end at once unless a turn runs.
 const EXIT_GRACE: Duration = Duration::from_secs(3);
 
+/// What a program that works on gets after it was asked to exit. Time enough to end its
+/// commands, which may be in process groups of their own.
+#[cfg(unix)]
+const EXIT_REQUEST_GRACE: Duration = Duration::from_secs(1);
+
 /// Longest part of a stderr line quoted to the person.
 const MAX_LAST_WORDS: usize = 500;
 
@@ -70,6 +75,12 @@ impl Program {
 	pub async fn end(mut self) -> Option<String> {
 		if tokio::time::timeout(EXIT_GRACE, self.child.wait()).await.is_err() {
 			crate::log_debug!("An engine did not exit on its own and is ended");
+			#[cfg(unix)]
+			{
+				self.tree.request_exit();
+				// It is killed below if this did not help either.
+				let _ = tokio::time::timeout(EXIT_REQUEST_GRACE, self.child.wait()).await;
+			}
 		}
 		// Ends the rest of its process group. A process that left the group may still
 		// hold stderr open, so the last line is not waited for without end.

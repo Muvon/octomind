@@ -53,11 +53,11 @@ impl Dialect for Antigravity {
 	/// Our tools are named to the model from the start; it would have to look them up
 	/// otherwise.
 	fn session_meta(&self, launch: &Launch) -> Option<Meta> {
-		let ours = json!({
+		let settings = json!({
 			"systemPrompt": { "append": launch.instructions },
 			"eagerMcpServers": [SERVER_NAME],
 		});
-		Some(Meta::from_iter([("antigravity".to_string(), ours)]))
+		Some(Meta::from_iter([("antigravity".to_string(), settings)]))
 	}
 
 	/// The variable alone does nothing until the program was told once to use it. It
@@ -74,14 +74,14 @@ impl Dialect for Antigravity {
 		"thought_level"
 	}
 
-	fn describe(&self, step: &Call) -> (String, Option<String>, Value) {
-		let call = &step.call;
-		let mut input = call.raw_input.clone().unwrap_or_else(|| json!({}));
-		let name = call.name.as_deref().unwrap_or(&call.title);
+	fn describe(&self, call: &Call) -> (String, Option<String>, Value) {
+		let latest = &call.latest;
+		let mut input = latest.raw_input.clone().unwrap_or_else(|| json!({}));
+		let name = latest.name.as_deref().unwrap_or(&latest.title);
 		if name == MCP_CALLER {
 			let entry = |entry: &str| input[entry].as_str().map(str::to_string);
 			return (
-				entry("ToolName").unwrap_or_else(|| call.title.clone()),
+				entry("ToolName").unwrap_or_else(|| latest.title.clone()),
 				entry("ServerName"),
 				input["Arguments"].clone(),
 			);
@@ -116,8 +116,8 @@ impl Dialect for Antigravity {
 	}
 
 	/// A command that failed counts as completed.
-	fn exit_code(&self, step: &Call) -> Option<i64> {
-		step.call.raw_output.as_ref()?["exit_code"].as_i64()
+	fn exit_code(&self, call: &Call) -> Option<i64> {
+		call.latest.raw_output.as_ref()?["exit_code"].as_i64()
 	}
 
 	/// A lost conversation has a code of its own everywhere but in the answer to
@@ -130,7 +130,7 @@ impl Dialect for Antigravity {
 
 	/// A refused key and a used-up account end the turn like an answer. The words of the
 	/// model's maker stand in the middle of the text.
-	fn told_failure(&self, text: &str) -> Option<Failure> {
+	fn failure_in_text(&self, text: &str) -> Option<Failure> {
 		let told = text.trim_start().strip_prefix(FAILURE_MARK)?.trim();
 		let kind = if told.contains("reason:API_KEY_INVALID") || told.contains("Status: UNAUTHENTICATED") {
 			FailureKind::SignIn
@@ -159,8 +159,8 @@ impl Dialect for Antigravity {
 		Some(Duration::from_secs(3))
 	}
 
-	fn outlives_turn(&self, step: &Call) -> bool {
-		step.call
+	fn outlives_turn(&self, call: &Call) -> bool {
+		call.latest
 			.raw_input
 			.as_ref()
 			.is_some_and(|input| input["IsDaemon"] == true)

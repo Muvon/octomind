@@ -30,11 +30,9 @@ nom qu’un agent de tap a la priorité. Un tag est `<namespace>`, l’agent de 
 
 ## Sessions en lecture seule
 
-`octomind run <name> --readonly` (et `octomind acp <name> --readonly`) démarre une session où seuls les outils dont l’annotation MCP `readOnlyHint` est vraie sont proposés et peuvent tourner. Un outil sans indice compte comme modifiant, et les exécuteurs de shell déclarent `readOnlyHint: false`, la session n’a donc pas de shell. Elle ne peut pas déléguer, et `/run` et `/workflow` sont refusés. Les scripts que vous avez configurés tournent toujours : hooks, validateurs et pipes de garde-fous, et plugins. Le mode limite les outils que le modèle peut appeler, pas ces scripts. En mode code, seuls les outils en lecture seule sont au catalogue.
+`octomind run <name> --readonly` (et `octomind acp <name> --readonly`) démarre une session où seuls les outils dont l’annotation MCP `readOnlyHint` est vraie sont proposés et peuvent tourner. Un outil sans indice compte comme modifiant, et les exécuteurs de shell déclarent `readOnlyHint: false`, la session n’a donc pas de shell. Elle ne peut pas déléguer, et `/run` et `/workflow` sont refusés. Les scripts que vous avez configurés tournent toujours : hooks, validateurs et pipes de garde-fous, scripts `validate` de compétences, et plugins. Le mode limite les outils que le modèle peut appeler, pas ces scripts. En mode code, seuls les outils en lecture seule sont au catalogue.
 
 Le mode est fixé pour toute la session et restauré quand vous la reprenez, avec ou sans l’option. Passer `--readonly` en reprenant une session en écriture la rend en lecture seule à partir de là.
-
-Cela restreint les outils que le modèle peut appeler ; les scripts que vous avez configurés (scripts `validate` de compétences, scripts de garde-fous, hooks) tournent toujours.
 
 ## Reprendre des sessions
 
@@ -122,9 +120,9 @@ Voir [Démon et hooks](../integration/03-daemon-and-hooks.fr.md) pour l’intég
 
 ## Commandes de session
 
-Les commandes slash reconnues sont distribuées aux gestionnaires de session. Certaines, comme `/done`, `/run` et `/prompt`, peuvent appeler des modèles.
-Les commandes inconnues sont traitées comme une saisie ordinaire. Voir la [Référence des commandes de
-session](../reference/02-session-commands.fr.md) pour le détail des arguments.
+Octomind exécute les commandes slash qu’il connaît. Certaines, comme `/done`, `/run` et `/prompt`, peuvent appeler un modèle.
+Dans la CLI, une commande inconnue part au modèle comme une saisie ordinaire. Voir la [Référence des commandes de
+session](../reference/02-session-commands.fr.md) pour les arguments de chaque commande.
 
 | Surface | Commandes et exemples concrets |
 |---------|--------------------------------|
@@ -153,9 +151,9 @@ Par exemple, pour examiner les outils disponibles, le plan courant et l’activi
 /status jobs
 ```
 
-`/run`, `/prompt`, `/skill` et `/schedule` sans argument listent leurs entrées disponibles. `/plan` examine le plan ;
-un plugin est responsable des mises à jour du plan. `/share` envoie le journal pour consultation. `/analyze` démarre un pont localhost pour la
-visionneuse du navigateur sans envoyer le journal au point d’accès de partage.
+`/run`, `/prompt`, `/skill` et `/schedule` sans argument listent leurs entrées disponibles. `/plan` affiche le plan ;
+seul un plugin peut le modifier. `/share` envoie le journal pour que vous puissiez le consulter via un lien. `/analyze` sert le journal depuis
+localhost à la visionneuse du navigateur, rien n’est donc envoyé.
 
 `/workflow` liste les workflows de taps ; `/workflow <name> <input>` en lance un : il appelle `octomind workflow <name> --format jsonl` avec la saisie sur stdin et renvoie la sortie de la dernière étape. Voir [Workflows](09-workflows.fr.md) pour le format de fichier et des exemples en CLI.
 
@@ -363,7 +361,7 @@ Quelques commandes changent les réglages à l’exécution sans toucher à votr
 
 - `/model <provider:model>` change le modèle actif et **l’enregistre dans le fichier de session**, la reprise le restaure donc.
   Cela ne change pas votre configuration globale.
-- `/effort <level>` règle l’effort de raisonnement de la session (`low`, `medium`, `high`, `xhigh`, `max`) et l’enregistre aussi
+- `/effort <level>` règle l’effort de raisonnement de la session (`none`, `low`, `medium`, `high`, `xhigh`, `max`) et l’enregistre aussi
   dans le fichier de session. Il reflète le champ de configuration `reasoning_effort` et est ignoré par les modèles sans raisonnement. Voir
   [Configuration](03-configuration.fr.md).
 - `/loglevel <none|info|debug>` change la verbosité des journaux pour la seule session en cours. Il n’est **jamais** enregistré dans le

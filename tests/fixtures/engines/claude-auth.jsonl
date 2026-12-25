@@ -1,0 +1,12 @@
+> {"type":"user","uuid":"d5eb403d-b216-4603-b108-86297db0c2da","message":{"role":"user","content":"SCENARIO:auth"},"parent_tool_use_id":null,"origin":{"kind":"human"}}
+< {"type":"command_lifecycle","command_uuid":"d5eb403d-b216-4603-b108-86297db0c2da","state":"queued","session_id":"801d2a4c-6a64-4f21-978a-0b72781d1daf"}
+< {"type":"command_lifecycle","command_uuid":"d5eb403d-b216-4603-b108-86297db0c2da","state":"started","session_id":"801d2a4c-6a64-4f21-978a-0b72781d1daf"}
+< {"type":"system","subtype":"init","cwd":"/home/octo/work/claude-auth","session_id":"801d2a4c-6a64-4f21-978a-0b72781d1daf","model":"claude-sonnet-5-6","permissionMode":"bypassPermissions","terminal_slash_commands":["doctor","color","focus","reload-plugins"],"analytics_disabled":true,"product_feedback_disabled":true,"served_by_anthropic":false,"sandbox_enabled":false,"original_cwd":"/home/octo/work/claude-auth","additional_directories":[],"messaging_socket_path":"/tmp/cc-socks/3639.sock","per_turn_effort_active":true,"ultrathink_available":false,"ultrathink_typed_raises":false,"view_mode":"default"}
+< {"type":"system","subtype":"status","status":"requesting","session_id":"801d2a4c-6a64-4f21-978a-0b72781d1daf"}
+< {"type":"system","subtype":"api_retry","attempt":1,"max_retries":10,"retry_delay_ms":520,"error_status":401,"error":"authentication_failed","session_id":"801d2a4c-6a64-4f21-978a-0b72781d1daf"}
+< {"type":"system","subtype":"api_retry","attempt":2,"max_retries":10,"retry_delay_ms":1136,"error_status":401,"error":"authentication_failed","session_id":"801d2a4c-6a64-4f21-978a-0b72781d1daf"}
+< {"type":"system","subtype":"api_retry","attempt":3,"max_retries":10,"retry_delay_ms":2272,"error_status":401,"error":"authentication_failed","session_id":"801d2a4c-6a64-4f21-978a-0b72781d1daf"}
+< {"type":"system","subtype":"api_retry","attempt":4,"max_retries":10,"retry_delay_ms":4873,"error_status":401,"error":"authentication_failed","session_id":"801d2a4c-6a64-4f21-978a-0b72781d1daf"}
+< {"type":"system","subtype":"api_retry","attempt":5,"max_retries":10,"retry_delay_ms":8107,"error_status":401,"error":"authentication_failed","session_id":"801d2a4c-6a64-4f21-978a-0b72781d1daf"}
+< {"type":"system","subtype":"api_retry","attempt":6,"max_retries":10,"retry_delay_ms":16929,"error_status":401,"error":"authentication_failed","session_id":"801d2a4c-6a64-4f21-978a-0b72781d1daf"}
+< {"type":"system","subtype":"api_retry","attempt":7,"max_retries":10,"retry_delay_ms":36320,"error_status":401,"error":"authentication_failed","session_id":"801d2a4c-6a64-4f21-978a-0b72781d1daf"}

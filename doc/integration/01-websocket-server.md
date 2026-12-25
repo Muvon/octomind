@@ -164,6 +164,9 @@ role. The tag is resolved (and its MCP servers started) for this session only, a
 it. A resumed session keeps the role it already runs under whatever the bind says; switch it with the `role` command.
 A role that fails to resolve returns an `error` and creates nothing.
 
+`engine` is optional: another coding program on the server's machine that runs a session **created** by this bind, such as
+`claude`. See [Outside engines](#outside-engines).
+
 `resume` is optional: `{"stream": "<id>", "after": <stream_seq>}` from a client that was reading this session's output
 and lost its connection. See [Stream position and resume](#stream-position-and-resume).
 
@@ -367,6 +370,8 @@ The `ack` for a `session` frame additionally carries `capabilities`, omitted on 
   session runs under, so read it from every bind's ack. Without the capability the ack has no `commands`.
 - `observe_v1` — the server accepts an `observe` frame and turns that connection into a read-only observer (see
   [Observer connections](#observer-connections)). It is listed in the `observing` frame too.
+- `engine_<id>_v1` — one per [outside engine](#outside-engines) installed on this machine, such as `engine_claude_v1`. It is
+  listed in the `observing` frame too.
 
 ```json
 {"type":"ack","message_type":"session","session_id":"my-session","status":"received","capabilities":["…","commands_v1"],"commands":[{"name":"help","description":"Show this help message"},{"name":"model","description":"View or change current AI model","hint":"[provider:model]"}],"stream":"3f9a0c6e2b7d41e8a5c09d6f1b2e7a34","stream_seq":0}
@@ -754,6 +759,52 @@ valid token exists already, only the result comes. If a request for the same ser
 again under its own `id` instead. The session's next turn finds the server's tools. An `error` with code
 `oauth_unavailable` and your `id` as `request_id` means the sign-in cannot start here: the frame is invalid, the session
 is not loaded, or this connection did not bind it with `oauth_v1`.
+
+#### Outside engines
+
+A session can be run by another coding program instead of by octomind itself. The program works with its own sign-in, its
+own models and its own tools. Name it in `engine` when you create the session:
+
+```json
+{"type":"session","session_id":"my-session","engine":"claude","cwd":"/home/me/projects/app","role":"developer"}
+```
+
+| `engine` | Program | Commands that must be on `PATH` |
+|----------|---------|--------------------------------|
+| `octomind` (also when absent) | octomind itself | none |
+| `claude` | Claude Code | `claude` |
+| `codex` | Codex | `codex-acp` |
+| `opencode` | OpenCode | `opencode` |
+| `pi` | Pi, not on Windows | `pi-acp` and `pi` |
+
+A session keeps its engine and its `cwd` for good. Send the same `engine` on every bind: a bind that leaves it out or names
+another one is refused. The program gets full access to the machine and never asks for permission. octomind adds the
+`system` text of the role to its instructions and offers it the tools of the role's MCP servers, but none of octomind's own
+tools.
+
+The frames are the ones described above, with these differences:
+
+- `cost` carries the tokens the program reports. `session_cost` is always `0`, because the person pays the program's maker.
+- When the program starts a turn by itself, for example after a command in the background ended, an `injected` frame with
+  `source_kind` `background_job` opens it.
+- While a turn runs, a `status` without `data` arrives every minute, also when the program is silent.
+- A program's question to the person is an `elicitation` frame.
+- The only commands are `model` and `effort`. `new_model` in the answer is the program's own model id, and empty while the
+  program uses its default. After the `cost` of a turn, a `model` status tells which model answered when that is news.
+
+The program starts with the first message. The server ends the one that has been idle longest when the machine's memory
+allows no more, and ends a program that does not react to `cancel` within five seconds. The next message continues the
+conversation from the program's own files.
+
+Errors of such a session carry a `code`. An error during a turn is followed by its `cost` as usual.
+
+| `code` | Meaning |
+|--------|---------|
+| `engine_unavailable` | octomind does not know this engine, or its program is not installed |
+| `engine_sign_in` | The person has to sign in to the program or give it a key |
+| `engine_limit` | The person's own account with the program's maker ran out |
+| `engine_session_lost` | The program no longer has this conversation |
+| `engine_failed` | Anything else, in the program's own words |
 
 #### Observer connections
 

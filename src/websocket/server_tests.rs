@@ -583,7 +583,7 @@ fn corrupt_image_file_reports_a_load_failure() {
 
 // ---- full connection lifecycle over a real loopback socket ----
 
-async fn read_json<S>(ws: &mut S) -> serde_json::Value
+pub(in crate::websocket) async fn read_json<S>(ws: &mut S) -> serde_json::Value
 where
 	S: futures_util::Stream<Item = Result<Message, tokio_tungstenite::tungstenite::Error>> + Unpin,
 {
@@ -741,7 +741,7 @@ impl Drop for StubEnv {
 
 /// Fake-provider config with the compression decision model also routed to
 /// the scripted stub, so `/done` never reaches a real provider.
-fn ws_fake_config() -> Config {
+pub(in crate::websocket) fn ws_fake_config() -> Config {
 	let mut config = fake_provider_config();
 	config.compression.model.model = Some("ollama:fake-model".to_string());
 	config.compression.model.max_retries = Some(0);
@@ -789,15 +789,15 @@ fn xml_summary_body() -> String {
 
 /// A loopback WebSocket server accepting any number of connections, sharing
 /// its state with the test so it can stage sessions, locks and turns.
-struct LoopbackServer {
-	addr: std::net::SocketAddr,
+pub(in crate::websocket) struct LoopbackServer {
+	pub(in crate::websocket) addr: std::net::SocketAddr,
 	sessions: Arc<Mutex<HashMap<String, ChatSession>>>,
 	session_locks: SessionLocks,
-	state: ServerState,
+	pub(in crate::websocket) state: ServerState,
 }
 
 impl LoopbackServer {
-	async fn start(config: Arc<Config>) -> Self {
+	pub(in crate::websocket) async fn start(config: Arc<Config>) -> Self {
 		let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
 			.await
 			.expect("bind loopback listener");
@@ -823,16 +823,17 @@ impl LoopbackServer {
 	}
 }
 
-type ClientWs = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+pub(in crate::websocket) type ClientWs =
+	tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
 
-async fn connect_ws(addr: std::net::SocketAddr) -> ClientWs {
+pub(in crate::websocket) async fn connect_ws(addr: std::net::SocketAddr) -> ClientWs {
 	let (ws, _response) = tokio_tungstenite::connect_async(format!("ws://{addr}/"))
 		.await
 		.expect("client connects over loopback");
 	ws
 }
 
-async fn send_json(ws: &mut ClientWs, value: serde_json::Value) {
+pub(in crate::websocket) async fn send_json(ws: &mut ClientWs, value: serde_json::Value) {
 	ws.send(Message::text(value.to_string())).await.expect("send frame");
 }
 
@@ -847,7 +848,10 @@ async fn read_frame(ws: &mut ClientWs) -> Message {
 /// Reads frames until one satisfies the predicate, skipping unrelated
 /// streaming frames (thinking, tool use, …). Bounded so a missing frame
 /// fails instead of hanging.
-async fn read_until(ws: &mut ClientWs, predicate: impl Fn(&serde_json::Value) -> bool) -> serde_json::Value {
+pub(in crate::websocket) async fn read_until(
+	ws: &mut ClientWs,
+	predicate: impl Fn(&serde_json::Value) -> bool,
+) -> serde_json::Value {
 	for _ in 0..100 {
 		let value = read_json(ws).await;
 		if predicate(&value) {

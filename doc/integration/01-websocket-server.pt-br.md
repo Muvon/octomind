@@ -164,6 +164,9 @@ servidor. A tag é resolvida (e seus servidores MCP iniciados) só para esta ses
 mantém. Uma sessão retomada mantém o papel em que já roda, diga o bind o que disser; troque-o com o comando `role`.
 Um papel que não resolve retorna um `error` e não cria nada.
 
+`engine` é opcional: outro programa de programação instalado na máquina do servidor que executa uma sessão **criada** por este
+bind, como `claude`. Veja [Motores externos](#motores-externos).
+
 `resume` é opcional: `{"stream": "<id>", "after": <stream_seq>}` de um cliente que estava lendo a saída desta sessão
 e perdeu a conexão. Veja [Posição e retomada do stream](#posição-e-retomada-do-stream).
 
@@ -367,6 +370,8 @@ O `ack` de um quadro `session` leva também `capabilities`, omitido em outros ac
   qual a sessão roda, então leia-a no ack de todo bind. Sem a capacidade, o ack não tem `commands`.
 - `observe_v1` — o servidor aceita um quadro `observe` e transforma essa conexão em um observador somente leitura (veja
   [Conexões observadoras](#conexões-observadoras)). Também aparece no quadro `observing`.
+- `engine_<id>_v1` — uma para cada [motor externo](#motores-externos) instalado nesta máquina, como `engine_claude_v1`. Também
+  aparece no quadro `observing`.
 
 ```json
 {"type":"ack","message_type":"session","session_id":"my-session","status":"received","capabilities":["…","commands_v1"],"commands":[{"name":"help","description":"Show this help message"},{"name":"model","description":"View or change current AI model","hint":"[provider:model]"}],"stream":"3f9a0c6e2b7d41e8a5c09d6f1b2e7a34","stream_seq":0}
@@ -752,6 +757,51 @@ token válido, só o resultado chega. Se uma requisição para o mesmo servidor 
 `id`. O próximo turno da sessão encontra as ferramentas do servidor. Um `error` com código `oauth_unavailable` e o seu `id`
 como `request_id` significa que o login não pode começar aqui: o quadro é inválido, a sessão não está carregada, ou esta
 conexão não a vinculou com `oauth_v1`.
+
+#### Motores externos
+
+Uma sessão pode ser executada por outro programa de programação em vez do próprio octomind. O programa trabalha com seu próprio
+login, seus próprios modelos e suas próprias ferramentas. Informe-o em `engine` ao criar a sessão:
+
+```json
+{"type":"session","session_id":"my-session","engine":"claude","cwd":"/home/me/projects/app","role":"developer"}
+```
+
+| `engine` | Programa | Comandos que precisam estar no `PATH` |
+|----------|---------|--------------------------------|
+| `octomind` (também quando ausente) | o próprio octomind | nenhum |
+| `claude` | Claude Code | `claude` |
+| `codex` | Codex | `codex-acp` |
+| `opencode` | OpenCode | `opencode` |
+| `pi` | Pi, não no Windows | `pi-acp` e `pi` |
+
+Uma sessão mantém para sempre seu motor e seu `cwd`. Envie o mesmo `engine` em todo bind: um bind que o omite ou informa outro é
+recusado. O programa tem acesso total à máquina e nunca pede permissão. O octomind acrescenta às instruções dele o texto `system`
+do papel e oferece as ferramentas dos servidores MCP do papel, mas nenhuma das ferramentas do próprio octomind.
+
+Os quadros são os descritos acima, com estas diferenças:
+
+- `cost` traz os tokens que o programa informa. `session_cost` é sempre `0`, porque a pessoa paga ao fabricante do programa.
+- Quando o programa começa um turno por conta própria, por exemplo depois que um comando em segundo plano termina, um quadro
+  `injected` com `source_kind` `background_job` o abre.
+- Enquanto um turno roda, um `status` sem `data` chega a cada minuto, mesmo com o programa em silêncio.
+- Uma pergunta do programa à pessoa é um quadro `elicitation`.
+- Os únicos comandos são `model` e `effort`. Na resposta, `new_model` é o id de modelo do próprio programa, e fica vazio enquanto
+  o programa usa o padrão dele. Depois do `cost` de um turno, um status `model` diz qual modelo respondeu, se isso for novidade.
+
+O programa começa com a primeira mensagem. O servidor encerra o que está ocioso há mais tempo quando a memória da máquina não
+permite mais, e encerra também um programa que não reage a `cancel` em cinco segundos. A mensagem seguinte continua a conversa a
+partir dos arquivos do próprio programa.
+
+Os erros de uma sessão assim trazem um `code`. Um erro durante um turno é seguido do `cost` dele, como sempre.
+
+| `code` | Significado |
+|--------|---------|
+| `engine_unavailable` | O octomind não conhece este motor, ou o programa dele não está instalado |
+| `engine_sign_in` | A pessoa precisa entrar na conta do programa ou dar uma chave a ele |
+| `engine_limit` | A conta da pessoa com o fabricante do programa se esgotou |
+| `engine_session_lost` | O programa não tem mais esta conversa |
+| `engine_failed` | Qualquer outra coisa, nas palavras do programa |
 
 #### Conexões observadoras
 

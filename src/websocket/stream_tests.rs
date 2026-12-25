@@ -30,6 +30,7 @@ fn bind_ack() -> AckPayload {
 		session_id: Some("s1".to_string()),
 		cwd: None,
 		role: None,
+		engine: None,
 		resume: None,
 		capabilities: Vec::new(),
 		oauth_redirect_uri: None,

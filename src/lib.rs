@@ -83,6 +83,8 @@ pub mod branding;
 pub mod config;
 pub mod directories;
 pub mod embeddings;
+#[cfg(feature = "server")]
+pub mod engine;
 mod local_inference;
 pub mod logging;
 pub mod mcp;

@@ -48,6 +48,7 @@ fn test_session_roundtrip() {
 		session_id: Some("my-session".to_string()),
 		cwd: None,
 		role: None,
+		engine: None,
 		resume: None,
 		capabilities: Vec::new(),
 		oauth_redirect_uri: None,
@@ -70,6 +71,27 @@ fn test_session_with_absolute_cwd_valid() {
 		ClientMessage::Session(SessionMessage { cwd: Some(c), .. }) if c == &cwd
 	));
 	assert!(msg.validate().is_ok());
+}
+
+#[test]
+fn test_session_with_engine() {
+	let json = r#"{"type":"session","session_id":"s1","engine":"claude"}"#;
+	let msg: ClientMessage = serde_json::from_str(json).unwrap();
+	assert!(matches!(
+		&msg,
+		ClientMessage::Session(SessionMessage { engine: Some(engine), .. }) if engine == "claude"
+	));
+	assert!(msg.validate().is_ok());
+	assert_eq!(serde_json::to_string(&msg).unwrap(), json);
+}
+
+#[test]
+fn test_coded_error() {
+	let error = ServerMessage::coded_error("ran out".to_string(), Some("r1".to_string()), ENGINE_LIMIT_ERROR);
+	assert_eq!(
+		serde_json::to_value(&error).unwrap(),
+		serde_json::json!({ "type": "error", "message": "ran out", "request_id": "r1", "code": "engine_limit" })
+	);
 }
 
 #[test]
@@ -314,8 +336,15 @@ fn test_session_ack_advertises_message_attachments() {
 		serde_json::from_str(r#"{"type":"session","request_id":"bind-1","session_id":"sess_123"}"#).unwrap();
 	let ack = ServerMessage::ack(&msg);
 	let json = serde_json::to_value(&ack).unwrap();
+	let capabilities = json["capabilities"].as_array().unwrap();
+	// The rest names the engines this machine has.
+	let (engines, own): (Vec<&str>, Vec<&str>) = capabilities
+		.iter()
+		.map(|capability| capability.as_str().unwrap())
+		.partition(|capability| capability.starts_with("engine_"));
+	assert!(engines.iter().all(|engine| engine.ends_with("_v1")), "got: {engines:?}");
 	assert_eq!(
-		json["capabilities"],
+		serde_json::json!(own),
 		serde_json::json!([
 			"message_attachments_v1",
 			"session_control_v1",

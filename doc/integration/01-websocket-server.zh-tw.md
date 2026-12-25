@@ -133,6 +133,8 @@ log_level = "debug"
 
 `role` 是選填欄位，可以填代理標籤或角色名稱；由這次綁定**建立**的工作階段會使用它，而不是伺服器的角色。這個標籤只為該工作階段解析（並啟動它的 MCP 伺服器），之後就固定在該工作階段上，往後續接時仍然沿用。續接既有工作階段時，不論綁定內容怎麼寫，它都保留原本使用的角色；如果要切換，請使用 `role` 指令。如果角色無法解析，伺服器會回傳 `error`，而且不會建立任何東西。
 
+`engine` 是選填欄位，用來指定伺服器所在機器上的另一個程式開發工具（例如 `claude`），由它執行這次綁定**建立**的工作階段。請參閱[外部引擎](#外部引擎)。
+
 `resume` 是選填欄位，格式是 `{"stream": "<id>", "after": <stream_seq>}`，供原本正在讀取這個工作階段輸出、後來斷線的用戶端使用。請參閱[串流位置與續接](#串流位置與續接)。
 
 `capabilities` 是選填欄位，用來告訴伺服器這個用戶端實作了哪些功能。每次綁定都要送出。
@@ -282,6 +284,7 @@ OCTOMIND_MEDIA_ROOT="$HOME/.octomind-media" octomind server
 - `elicitation_v1`：MCP 伺服器可以在工具呼叫進行中向使用者索取輸入（說明見下文）。用戶端要在 `session` 綁定中列出 `"capabilities": ["elicitation_v1"]` 才會啟用；沒有列出時，工作階段會拒絕所有詢問。
 - `commands_v1`：在 `session` 綁定中列出它的用戶端，會在該次綁定的 ack 收到 `commands`，也就是工作階段可以執行的斜線指令清單。清單依照 `/help` 的順序排列，每一項的格式是 `{"name", "description", "hint"?}`。`name` 開頭不含 `/`，正是 `command` 框架要帶的值（自訂指令以 `run <name>` 列出）。`hint` 說明引數的格式，例如 `[provider:model]`，只有當指令不接受任何引數時才省略。只作用於 CLI 自身終端機的指令（`copy`、`reply`、`clear`、`new`、`image`、`video`、`analyze`、`exit`）不會列入。清單內容取決於工作階段所使用的設定，因此請在每次綁定的 ack 中重新讀取。沒有宣告這項能力時，ack 就不會有 `commands`。
 - `observe_v1`：伺服器接受 `observe` 框架，並把該連線變成唯讀觀察者（見[觀察者連線](#觀察者連線)）。這項能力也會列在 `observing` 框架中。
+- `engine_<id>_v1`：這台機器上每安裝一個[外部引擎](#外部引擎)就有一項，例如 `engine_claude_v1`。這項能力也會列在 `observing` 框架中。
 
 ```json
 {"type":"ack","message_type":"session","session_id":"my-session","status":"received","capabilities":["…","commands_v1"],"commands":[{"name":"help","description":"Show this help message"},{"name":"model","description":"View or change current AI model","hint":"[provider:model]"}],"stream":"3f9a0c6e2b7d41e8a5c09d6f1b2e7a34","stream_seq":0}
@@ -573,6 +576,44 @@ OCTOMIND_MEDIA_ROOT="$HOME/.octomind-media" octomind server
 ```
 
 這個過程不會呼叫模型。伺服器會先以你的 `id` 回傳 `oauth_request`，再回傳 `oauth_result`；如果已經有有效的權杖，就只會收到結果。如果同一個伺服器還有請求在等待，則會改以它自己的 `id` 重新送出那個請求。工作階段的下一個回合就能使用該伺服器的工具。如果收到 code 為 `oauth_unavailable`、`request_id` 為你的 `id` 的 `error`，表示無法在這裡開始登入：框架無效、工作階段沒有載入，或者這個連線沒有以 `oauth_v1` 綁定該工作階段。
+
+#### 外部引擎
+
+工作階段可以交給另一個程式開發工具執行，而不是由 octomind 自己執行。這個工具使用它自己的登入、自己的模型和自己的工具。建立工作階段時，請在 `engine` 中指定它：
+
+```json
+{"type":"session","session_id":"my-session","engine":"claude","cwd":"/home/me/projects/app","role":"developer"}
+```
+
+| `engine` | 程式 | `PATH` 中必須有的指令 |
+|----------|---------|--------------------------------|
+| `octomind`（沒有填寫時也是它） | octomind 自己 | 無 |
+| `claude` | Claude Code | `claude` |
+| `codex` | Codex | `codex-acp` |
+| `opencode` | OpenCode | `opencode` |
+| `pi` | Pi，不支援 Windows | `pi-acp` 和 `pi` |
+
+工作階段的引擎和 `cwd` 在建立之後就不再改變。每次綁定都要送出相同的 `engine`：省略它或指定另一個引擎的綁定會被拒絕。這個程式對機器有完整的存取權，而且從不要求許可。octomind 會把角色的 `system` 文字加進它的指示，並提供該角色的 MCP 伺服器的工具給它，但不提供 octomind 自己的工具。
+
+框架與上面說明的相同，差別如下：
+
+- `cost` 帶有程式回報的權杖數。`session_cost` 一律是 `0`，因為使用者是付費給程式的廠商。
+- 當程式自己開始一個回合時（例如某個背景指令結束之後），會由一個 `source_kind` 為 `background_job` 的 `injected` 框架開啟。
+- 回合執行期間，即使程式沒有任何輸出，每分鐘也會收到一個不帶 `data` 的 `status`。
+- 程式向使用者提出的問題是一個 `elicitation` 框架。
+- 可用的指令只有 `model` 和 `effort`。回應中的 `new_model` 是程式自己的模型 id，在程式使用預設模型時為空。在回合的 `cost` 之後，如果作答的模型與先前不同，會有一個 `model` 狀態說明是哪個模型。
+
+程式會隨第一則訊息啟動。當機器的記憶體容不下更多程式時，伺服器會結束閒置最久的那一個；對 `cancel` 在五秒內沒有反應的程式也會被結束。下一則訊息會從程式自己的檔案繼續這段對話。
+
+這類工作階段的錯誤帶有 `code`。回合期間發生錯誤之後，會照常收到該回合的 `cost`。
+
+| `code` | 意義 |
+|--------|---------|
+| `engine_unavailable` | octomind 不認識這個引擎，或它的程式沒有安裝 |
+| `engine_sign_in` | 使用者需要登入這個程式，或給它一組金鑰 |
+| `engine_limit` | 使用者自己在程式廠商的帳戶額度已用完 |
+| `engine_session_lost` | 程式裡已經沒有這段對話 |
+| `engine_failed` | 其他任何情況，以程式自己的話說明 |
 
 #### 觀察者連線
 

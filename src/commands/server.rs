@@ -77,6 +77,7 @@ pub async fn execute(args: &ServerArgs, config: &octomind::Config) -> Result<(),
 				std::process::exit(EXIT_STOPPED_TWICE);
 			});
 			server.record_open_sessions().await;
+			server.end_engines().await;
 		}
 	}
 

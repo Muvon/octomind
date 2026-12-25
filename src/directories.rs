@@ -289,6 +289,14 @@ pub fn get_guardrail_scripts_dir() -> Result<PathBuf> {
 	Ok(dir)
 }
 
+/// Files octomind writes for the outside coding programs it runs.
+#[cfg(feature = "server")]
+pub fn get_engines_dir() -> Result<PathBuf> {
+	let dir = get_octomind_data_dir()?.join("engines");
+	ensure_private_dir(&dir)?;
+	Ok(dir)
+}
+
 /// Get the default configuration file path
 pub fn get_config_file_path() -> Result<PathBuf> {
 	let config_dir = get_config_dir()?;

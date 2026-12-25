@@ -81,6 +81,13 @@ pub struct SessionMessage {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub role: Option<String>,
 
+	/// Who answers in a session CREATED by this bind: `octomind` (also when absent) or
+	/// an outside coding program installed on this machine — `claude`, `codex`,
+	/// `opencode`, `pi` (see the ack's `engine_<id>_v1` capabilities). A session keeps
+	/// its engine; a bind that names another one is refused.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub engine: Option<String>,
+
 	/// Continue reading a stream this client already read up to `after`: the
 	/// frames it missed follow the ack when the server still holds them all
 	/// (the ack says `resumed`). Either way the bind takes the session's output
@@ -663,6 +670,18 @@ pub struct ErrorPayload {
 /// no longer pending (answered already, or its tool call ended).
 pub const ELICITATION_GONE_ERROR: &str = "elicitation_gone";
 
+/// `code` of an error about a session's engine: it is not installed here, or the server
+/// does not know it.
+pub const ENGINE_UNAVAILABLE_ERROR: &str = "engine_unavailable";
+/// The person has to sign in to the engine or add a key.
+pub const ENGINE_SIGN_IN_ERROR: &str = "engine_sign_in";
+/// The person's own account with the engine ran out.
+pub const ENGINE_LIMIT_ERROR: &str = "engine_limit";
+/// The engine no longer has this conversation.
+pub const ENGINE_SESSION_LOST_ERROR: &str = "engine_session_lost";
+/// Anything else that ended the engine's turn; the message is in its own words.
+pub const ENGINE_FAILED_ERROR: &str = "engine_failed";
+
 /// Acknowledges a valid client frame. Sent at once for every frame but a
 /// `session` bind, whose ack is sent once the session is bound — so it can say
 /// where the session's output stands — or once the bind failed.
@@ -896,7 +915,7 @@ pub(crate) fn observed_frame(session_id: &str, stream: &str, frame: &str) -> Str
 
 /// What a bind ack and the `observing` frame advertise.
 pub(crate) fn server_capabilities() -> Vec<String> {
-	[
+	let capabilities = [
 		MESSAGE_ATTACHMENTS_CAPABILITY,
 		SESSION_CONTROL_CAPABILITY,
 		RUN_EVENTS_CAPABILITY,
@@ -908,7 +927,10 @@ pub(crate) fn server_capabilities() -> Vec<String> {
 		OBSERVE_CAPABILITY,
 	]
 	.map(str::to_string)
-	.to_vec()
+	.into_iter();
+	#[cfg(feature = "server")]
+	let capabilities = capabilities.chain(crate::engine::capabilities());
+	capabilities.collect()
 }
 
 impl AckPayload {
@@ -949,6 +971,15 @@ impl ServerMessage {
 			message,
 			request_id,
 			code: None,
+		})
+	}
+
+	/// An error a client can tell by its `code`.
+	pub fn coded_error(message: String, request_id: Option<String>, code: &str) -> Self {
+		ServerMessage::Error(ErrorPayload {
+			message,
+			request_id,
+			code: Some(code.to_string()),
 		})
 	}
 

@@ -267,6 +267,7 @@ src/
   agent/                          tap registry, manifests, capabilities, dependencies
   acp/                            ACP stdio agent and extension commands
   websocket/                      WebSocket protocol and server
+  engine/                         outside coding programs that can run a WebSocket session
   workflow/                       external workflow schema, validation, execution
   mcp/
     mod.rs                        initialization and builtin/external tool routing

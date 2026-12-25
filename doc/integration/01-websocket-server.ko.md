@@ -164,6 +164,9 @@ AI 호출을 하지 않습니다).
 내용과 관계없이 원래 역할을 유지합니다. `role` 명령으로 바꾸십시오. 해석에 실패한 역할은 `error`를 반환하고 아무것도
 만들지 않습니다.
 
+`engine`은 선택 사항입니다. 이 바인드로 **만드는** 세션을 실행할, 서버 컴퓨터에 있는 다른 코딩 프로그램을 `claude`처럼
+지정합니다. [외부 엔진](#외부-엔진)을 참고하세요.
+
 `resume`은 선택 사항입니다. 이 세션의 출력을 읽다가 연결이 끊긴 클라이언트가 보내는
 `{"stream": "<id>", "after": <stream_seq>}`입니다. [스트림 위치와 재개](#스트림-위치와-재개)를 참고하십시오.
 
@@ -364,6 +367,8 @@ busy 오류는 거부한 프레임의 `request_id`를 돌려줍니다(프레임�
   따르므로 바인드의 ack마다 읽으십시오. capability가 없으면 ack에 `commands`가 없습니다.
 - `observe_v1` — 서버가 `observe` 프레임을 받아 그 연결을 읽기 전용 관찰자로 바꿉니다([관찰자
   연결](#관찰자-연결) 참고). `observing` 프레임에도 나열됩니다.
+- `engine_<id>_v1` — 이 컴퓨터에 설치된 [외부 엔진](#외부-엔진)마다 하나씩 나열됩니다. 예: `engine_claude_v1`.
+  `observing` 프레임에도 나열됩니다.
 
 ```json
 {"type":"ack","message_type":"session","session_id":"my-session","status":"received","capabilities":["…","commands_v1"],"commands":[{"name":"help","description":"Show this help message"},{"name":"model","description":"View or change current AI model","hint":"[provider:model]"}],"stream":"3f9a0c6e2b7d41e8a5c09d6f1b2e7a34","stream_seq":0}
@@ -744,6 +749,51 @@ MCP 서버가 `elicitation/create`를 보내면 `elicitation_v1`로 바인드한
 턴부터 쓸 수 있습니다. 코드가 `oauth_unavailable`이고 `request_id`가 보낸 `id`인 `error`는 여기서 로그인을 시작할 수 없다는
 뜻입니다. 프레임이 잘못되었거나, 세션이 로드되지 않았거나, 이 연결이 세션을 `oauth_v1`로 바인드하지 않은
 경우입니다.
+
+#### 외부 엔진
+
+세션은 octomind 자신 대신 다른 코딩 프로그램이 실행할 수 있습니다. 그 프로그램은 자체 로그인, 자체 모델, 자체 도구로
+작업합니다. 세션을 만들 때 `engine`에 지정하세요.
+
+```json
+{"type":"session","session_id":"my-session","engine":"claude","cwd":"/home/me/projects/app","role":"developer"}
+```
+
+| `engine` | 프로그램 | `PATH`에 있어야 하는 명령 |
+|----------|---------|--------------------------------|
+| `octomind` (생략해도 같음) | octomind 자신 | 없음 |
+| `claude` | Claude Code | `claude` |
+| `codex` | Codex | `codex-acp` |
+| `opencode` | OpenCode | `opencode` |
+| `pi` | Pi, Windows 제외 | `pi-acp`와 `pi` |
+
+세션의 엔진과 `cwd`는 만든 뒤에 바뀌지 않습니다. 바인드할 때마다 같은 `engine`을 보내세요. 이를 빼거나 다른 엔진을 지정한
+바인드는 거부됩니다. 프로그램은 컴퓨터 전체에 접근할 수 있고 허락을 묻지 않습니다. octomind는 프로그램의 지침에 역할의
+`system` 텍스트를 더하고 역할의 MCP 서버 도구를 제공하지만, octomind 자체 도구는 제공하지 않습니다.
+
+프레임은 위에서 설명한 것과 같고, 다음 점이 다릅니다.
+
+- `cost`에는 프로그램이 보고한 토큰 수가 담깁니다. 사용자는 프로그램 제작사에 비용을 내므로 `session_cost`는 항상
+  `0`입니다.
+- 백그라운드 명령이 끝난 뒤처럼 프로그램이 스스로 턴을 시작하면, `source_kind`가 `background_job`인 `injected` 프레임이 그 턴을
+  엽니다.
+- 턴이 실행되는 동안에는 프로그램이 조용해도 `data` 없는 `status`가 1분마다 옵니다.
+- 프로그램이 사용자에게 하는 질문은 `elicitation` 프레임입니다.
+- 쓸 수 있는 명령은 `model`과 `effort`뿐입니다. 응답의 `new_model`은 프로그램 자체의 모델 ID이고, 프로그램이 기본 모델을 쓰는
+  동안에는 비어 있습니다. 턴의 `cost` 다음에, 응답한 모델이 이전과 다르면 `model` status가 알려 줍니다.
+
+프로그램은 첫 메시지와 함께 시작됩니다. 컴퓨터 메모리에 더 여유가 없으면 서버는 가장 오래 쉬고 있는 프로그램을 끝냅니다.
+`cancel`에 5초 안에 반응하지 않는 프로그램도 끝냅니다. 다음 메시지는 프로그램 자체의 파일에서 대화를 이어 갑니다.
+
+이런 세션의 오류에는 `code`가 있습니다. 턴 도중의 오류 다음에는 평소처럼 그 턴의 `cost`가 옵니다.
+
+| `code` | 의미 |
+|--------|---------|
+| `engine_unavailable` | octomind가 이 엔진을 모르거나 프로그램이 설치되어 있지 않음 |
+| `engine_sign_in` | 사용자가 프로그램에 로그인하거나 키를 넣어야 함 |
+| `engine_limit` | 프로그램 제작사에 있는 사용자 계정의 한도를 다 씀 |
+| `engine_session_lost` | 프로그램에 이 대화가 더 이상 없음 |
+| `engine_failed` | 그 밖의 모든 것, 프로그램 자체의 말로 전달 |
 
 #### 관찰자 연결
 

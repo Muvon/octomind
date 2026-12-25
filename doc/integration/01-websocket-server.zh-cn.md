@@ -133,6 +133,8 @@ log_level = "debug"
 
 `role` 是可选的：它是一个智能体标签或角色名，让**由这次绑定创建**的会话以它来运行，而不使用服务器的角色。这个标签只为这个会话解析（并启动它的 MCP 服务器），并且固定在该会话上，之后恢复时仍然保留。对于恢复出来的会话，无论绑定时写了什么，它都保留原来运行所用的角色；要切换请使用 `role` 命令。如果某个角色解析失败，会返回一个 `error`，并且什么都不会创建。
 
+`engine` 是可选的：它指定服务器所在机器上的另一个编程程序（例如 `claude`），由它来运行**由这次绑定创建**的会话。参见[外部引擎](#外部引擎)。
+
 `resume` 是可选的：当一个客户端原本在读取这个会话的输出、后来丢失了连接时，可以发送 `{"stream": "<id>", "after": <stream_seq>}`。参见[流位置与恢复](#流位置与恢复)。
 
 `capabilities` 是可选的：它列出这个客户端实现了哪些功能。每次绑定都要发送。
@@ -282,6 +284,7 @@ OCTOMIND_MEDIA_ROOT="$HOME/.octomind-media" octomind server
 - `elicitation_v1`：MCP 服务器可以在工具调用进行中向用户要求输入（见下文）。客户端通过在 `session` 绑定里列出 `"capabilities": ["elicitation_v1"]` 来选择启用；没有它时，会话会拒绝每一个征询。
 - `commands_v1`：在 `session` 绑定里列出它的客户端，会在该绑定的确认帧上得到 `commands`，也就是这个会话能运行的斜杠命令，按 `/help` 的顺序排列，每一项是 `{"name", "description", "hint"?}`。`name` 不带开头的 `/`，它就是 `command` 帧里要填的内容（自定义命令列为 `run <name>`）。`hint` 说明参数的形式，例如 `[provider:model]`，只有当命令不接受任何参数时才没有这一项。作用于命令行界面自身终端的命令（`copy`、`reply`、`clear`、`new`、`image`、`video`、`analyze`、`exit`）不会列出。这个列表取决于会话运行所用的配置，所以请从每一次绑定的确认帧里读取它。没有这项能力时，确认帧里没有 `commands`。
 - `observe_v1`：服务器接受 `observe` 帧，并把那个连接变成只读观察者（见[观察者连接](#观察者连接)）。它在 `observing` 帧里同样会列出。
+- `engine_<id>_v1`：这台机器上每安装一个[外部引擎](#外部引擎)就有一项，例如 `engine_claude_v1`。它在 `observing` 帧里同样会列出。
 
 ```json
 {"type":"ack","message_type":"session","session_id":"my-session","status":"received","capabilities":["…","commands_v1"],"commands":[{"name":"help","description":"Show this help message"},{"name":"model","description":"View or change current AI model","hint":"[provider:model]"}],"stream":"3f9a0c6e2b7d41e8a5c09d6f1b2e7a34","stream_seq":0}
@@ -573,6 +576,44 @@ OCTOMIND_MEDIA_ROOT="$HOME/.octomind-media" octomind server
 ```
 
 这个过程不会调用模型。服务器会先用你的 `id` 返回 `oauth_request`，再返回 `oauth_result`；如果已经有有效的令牌，就只会收到结果。如果同一个服务器还有请求在等待，则会改为用它自己的 `id` 重新发送那个请求。会话的下一个回合就能使用该服务器的工具。如果收到代码为 `oauth_unavailable`、`request_id` 为你的 `id` 的 `error`，说明无法在这里开始登录：帧无效、会话没有加载，或者这个连接没有以 `oauth_v1` 绑定该会话。
+
+#### 外部引擎
+
+会话可以由另一个编程程序来运行，而不是由 octomind 自己运行。这个程序使用它自己的登录、自己的模型和自己的工具。创建会话时在 `engine` 里写明它：
+
+```json
+{"type":"session","session_id":"my-session","engine":"claude","cwd":"/home/me/projects/app","role":"developer"}
+```
+
+| `engine` | 程序 | `PATH` 里必须有的命令 |
+|----------|---------|--------------------------------|
+| `octomind`（不写时也是它） | octomind 自己 | 无 |
+| `claude` | Claude Code | `claude` |
+| `codex` | Codex | `codex-acp` |
+| `opencode` | OpenCode | `opencode` |
+| `pi` | Pi，不支持 Windows | `pi-acp` 和 `pi` |
+
+会话的引擎和 `cwd` 在创建之后不再改变。每次绑定都要发送相同的 `engine`：省略它或写了另一个引擎的绑定会被拒绝。这个程序对机器有完全的访问权限，从不请求许可。octomind 会把角色的 `system` 文本加进它的指令，并向它提供该角色的 MCP 服务器的工具，但不提供 octomind 自己的工具。
+
+帧与上文描述的相同，区别如下：
+
+- `cost` 带有程序报告的令牌数。`session_cost` 始终是 `0`，因为用户向程序的厂商付费。
+- 当程序自己开始一个回合时（例如某条后台命令结束之后），由一个 `source_kind` 为 `background_job` 的 `injected` 帧开启。
+- 回合运行期间，即使程序没有任何输出，每分钟也会收到一个不带 `data` 的 `status`。
+- 程序向用户提出的问题是一个 `elicitation` 帧。
+- 可用的命令只有 `model` 和 `effort`。应答里的 `new_model` 是程序自己的模型 id，在程序使用默认模型时为空。在回合的 `cost` 之后，如果作答的模型与之前不同，会有一个 `model` 状态说明是哪个模型。
+
+程序随第一条消息启动。当机器的内存容不下更多程序时，服务器会结束空闲最久的那一个；对 `cancel` 在五秒内没有反应的程序也会被结束。下一条消息会从程序自己的文件里继续这段对话。
+
+这类会话的错误带有 `code`。回合期间出错之后，照常会收到该回合的 `cost`。
+
+| `code` | 含义 |
+|--------|---------|
+| `engine_unavailable` | octomind 不认识这个引擎，或者它的程序没有安装 |
+| `engine_sign_in` | 用户需要登录这个程序，或者给它一个密钥 |
+| `engine_limit` | 用户自己在程序厂商那里的账户额度已用完 |
+| `engine_session_lost` | 程序里已经没有这段对话 |
+| `engine_failed` | 其他任何情况，用程序自己的话说明 |
 
 #### 观察者连接
 

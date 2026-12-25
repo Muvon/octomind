@@ -46,8 +46,8 @@ pub use assistant_output::print_assistant_response;
 pub use command_executor::{command_exists, execute_command_layer, get_command_help, list_available_commands};
 pub(crate) use commands::{context_filters, plugin_command_names};
 pub use commands::{
-	Reach, BUILTIN_COMMANDS, CLEAR_COMMAND, COMMANDS, COPY_COMMAND, DONE_COMMAND, EXIT_COMMAND, HELP_COMMAND,
-	QUIT_COMMAND, RUN_COMMAND,
+	Reach, BUILTIN_COMMANDS, CLEAR_COMMAND, COMMANDS, COPY_COMMAND, DONE_COMMAND, EFFORT_COMMAND, EXIT_COMMAND,
+	HELP_COMMAND, MODEL_COMMAND, QUIT_COMMAND, RUN_COMMAND,
 };
 pub use conversation_compression::detached::run_detached_fold;
 pub use cost_tracker::CostTracker;

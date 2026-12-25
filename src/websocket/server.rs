@@ -14,6 +14,7 @@
 
 // WebSocket server implementation
 
+use super::engine_session::{self, Engines};
 use super::stream::{SessionStream, StreamSink, Streams};
 use crate::config::Config;
 use crate::mcp::oauth::browser;
@@ -94,14 +95,14 @@ type ActiveTurns = Arc<std::sync::Mutex<HashMap<String, CancelHandle>>>;
 /// `cancel` frame from any connection reaches it, and deregisters it however
 /// the turn ends. Turns of one session never overlap (the session lock), but
 /// the removal still checks identity so a late drop never unhooks a newer turn.
-struct TurnGuard {
+pub(super) struct TurnGuard {
 	turns: ActiveTurns,
 	session_id: String,
 	handle: CancelHandle,
 }
 
 impl TurnGuard {
-	fn register(server: &ServerState, session_id: &str, cancellation: &SessionCancellation) -> Self {
+	pub(super) fn register(server: &ServerState, session_id: &str, cancellation: &SessionCancellation) -> Self {
 		let handle = cancellation.handle();
 		server
 			.turns
@@ -130,14 +131,14 @@ impl Drop for TurnGuard {
 }
 
 /// Keeps background ownership and the session lock atomic to client admission.
-struct BackgroundTurnGuard<'a> {
+pub(super) struct BackgroundTurnGuard<'a> {
 	turns: Arc<std::sync::Mutex<HashSet<String>>>,
 	session_id: String,
 	guard: Option<tokio::sync::MutexGuard<'a, ()>>,
 }
 
 impl<'a> BackgroundTurnGuard<'a> {
-	fn try_lock(server: &ServerState, session_id: &str, lock: &'a Mutex<()>) -> Option<Self> {
+	pub(super) fn try_lock(server: &ServerState, session_id: &str, lock: &'a Mutex<()>) -> Option<Self> {
 		let mut turns = server.background_turns.lock().unwrap();
 		let guard = lock.try_lock().ok()?;
 		turns.insert(session_id.to_string());
@@ -160,15 +161,17 @@ impl Drop for BackgroundTurnGuard<'_> {
 /// Server-wide state every connection shares, cloned into each connection as one
 /// value instead of a parameter per field.
 #[derive(Clone)]
-struct ServerState {
-	config: Arc<Config>,
-	role: String,
+pub(super) struct ServerState {
+	pub(super) config: Arc<Config>,
+	pub(super) role: String,
 	/// Active sessions (session_id -> ChatSession).
 	sessions: Arc<Mutex<HashMap<String, ChatSession>>>,
+	/// Active sessions an outside engine answers.
+	pub(super) engines: Engines,
 	/// Held for a message's entire processing, so different connections never
 	/// drive the same session concurrently.
-	session_locks: SessionLocks,
-	role_configs: RoleConfigs,
+	pub(super) session_locks: SessionLocks,
+	pub(super) role_configs: RoleConfigs,
 	turns: ActiveTurns,
 	background_turns: Arc<std::sync::Mutex<HashSet<String>>>,
 	/// Fired as a turn registers: a bind waiting on the session's lock learns the
@@ -176,7 +179,7 @@ struct ServerState {
 	turn_started: Arc<tokio::sync::Notify>,
 	/// Output streams of the loaded sessions: what each session sends, and to
 	/// which connection.
-	streams: Streams,
+	pub(super) streams: Streams,
 	/// Includes loads and turns while their ChatSession is outside `sessions`.
 	residents: Arc<std::sync::Mutex<HashSet<String>>>,
 	/// Sessions whose background monitor runs: one each, from the session's
@@ -200,6 +203,7 @@ impl ServerState {
 			config,
 			role,
 			sessions: Arc::default(),
+			engines: Engines::default(),
 			session_locks: Arc::default(),
 			role_configs: Arc::default(),
 			turns: Arc::default(),
@@ -214,7 +218,12 @@ impl ServerState {
 		}
 	}
 
-	fn reserve_session(&self, session_id: &str) -> Result<SessionReservation> {
+	/// A session of either kind is loaded, and nobody drives it right now.
+	async fn is_loaded(&self, session_id: &str) -> bool {
+		self.sessions.lock().await.contains_key(session_id) || self.engines.is_loaded(session_id).await
+	}
+
+	pub(super) fn reserve_session(&self, session_id: &str) -> Result<SessionReservation> {
 		let mut residents = self.residents.lock().unwrap();
 		let existing = residents.contains(session_id);
 		anyhow::ensure!(
@@ -279,10 +288,10 @@ impl ServerState {
 
 /// A failed load releases its admission slot; a loaded session keeps it until
 /// an explicit close, so reconnects never discard pending handbacks or state.
-struct SessionReservation {
+pub(super) struct SessionReservation {
 	residents: Arc<std::sync::Mutex<HashSet<String>>>,
 	session_id: String,
-	committed: bool,
+	pub(super) committed: bool,
 }
 
 impl Drop for SessionReservation {
@@ -295,8 +304,8 @@ impl Drop for SessionReservation {
 
 /// Per-connection context passed to the message handlers.
 #[derive(Clone)]
-struct ConnCtx {
-	server: ServerState,
+pub(super) struct ConnCtx {
+	pub(super) server: ServerState,
 	/// Cancelled once the client is gone; a turn the client left keeps running.
 	closed: CancellationToken,
 }
@@ -371,6 +380,12 @@ impl WebSocketServer {
 			}
 			record_session_end(&self.state, session_id, chat_session);
 		}
+	}
+
+	/// End the programs of all outside engines, for the moment the server is asked to
+	/// stop. Their conversations stay in the engines' own files.
+	pub async fn end_engines(&self) {
+		self.state.engines.shut_down().await;
 	}
 
 	/// Start the WebSocket server
@@ -1091,14 +1106,19 @@ async fn process_client_message(
 			};
 
 			let result = crate::session::context::with_session_id(session_id.clone(), async {
-				handle_user_message(msg, ws_sender, &ctx.server).await
+				if engine_session::is_engine_session(&session_id) {
+					engine_session::handle_message(msg, ws_sender, &ctx.server).await
+				} else {
+					handle_user_message(msg, ws_sender, &ctx.server).await
+				}
 			})
 			.await;
-			if ctx.server.sessions.lock().await.contains_key(&session_id) {
+			if ctx.server.is_loaded(&session_id).await {
 				active_session_ids.insert(session_id.clone());
 			}
 
 			drop(guard);
+			ctx.server.engines.wake(&session_id).await;
 			wake_inbox_monitor(session_id).await;
 			result
 		}
@@ -1123,16 +1143,21 @@ async fn process_client_message(
 			};
 
 			let result = crate::session::context::with_session_id(session_id.clone(), async {
-				handle_command_message(msg, ws_sender, &ctx.server).await
+				if engine_session::is_engine_session(&session_id) {
+					engine_session::handle_command(msg, ws_sender, &ctx.server).await
+				} else {
+					handle_command_message(msg, ws_sender, &ctx.server).await
+				}
 			})
 			.await;
-			if ctx.server.sessions.lock().await.contains_key(&session_id) {
+			if ctx.server.is_loaded(&session_id).await {
 				active_session_ids.insert(session_id.clone());
 			} else {
 				active_session_ids.remove(&session_id);
 			}
 
 			drop(guard);
+			ctx.server.engines.wake(&session_id).await;
 			wake_inbox_monitor(session_id).await;
 			result
 		}
@@ -1179,7 +1204,7 @@ async fn handle_close_message(
 	};
 
 	let unloaded = server.sessions.lock().await.remove(&session_id);
-	let was_loaded = unloaded.is_some();
+	let was_loaded = unloaded.is_some() || server.engines.close(&session_id).await;
 	if let Some(mut chat_session) = unloaded {
 		// The session is dropped below: save the pings' cost, which no later turn will carry.
 		if server.finish_keepalive(&mut chat_session, false).await > 0 {
@@ -1266,7 +1291,10 @@ async fn release_ownerless_keepalive(server: ServerState, session_id: String) {
 }
 
 /// Get or create a per-session processing lock.
-async fn get_or_create_session_lock(session_id: &str, session_locks: &SessionLocks) -> Arc<tokio::sync::Mutex<()>> {
+pub(super) async fn get_or_create_session_lock(
+	session_id: &str,
+	session_locks: &SessionLocks,
+) -> Arc<tokio::sync::Mutex<()>> {
 	let mut locks = session_locks.lock().await;
 	locks.retain(|_, lock| lock.strong_count() > 0);
 	if let Some(lock) = locks.get(session_id).and_then(Weak::upgrade) {
@@ -1670,6 +1698,13 @@ async fn handle_session_message(
 			return refuse_bind(ws_sender, ack, &error).await;
 		}
 	}
+	let engine = match engine_session::requested(&msg, &session_id) {
+		Ok(engine) => engine,
+		Err(failure) => {
+			let error = ServerMessage::coded_error(failure.words, ack.request_id.clone(), failure.kind.code());
+			return refuse_bind(ws_sender, ack, &error).await;
+		}
+	};
 	let Some(guard) = guard else {
 		return attach_to_running_turn(&msg, session_id, ack, ws_sender, ctx, active_session_ids).await;
 	};
@@ -1684,8 +1719,15 @@ async fn handle_session_message(
 			pending_work: false,
 		},
 	);
-	let bound = bind_session(&msg, cwd, session_id.clone(), ack, ws_sender, ctx, active_session_ids).await;
-	if ctx.server.sessions.lock().await.contains_key(&session_id) {
+	let bound = match engine {
+		Some(engine) => engine_session::bind(engine, &msg, cwd, &session_id, ack, ws_sender, ctx)
+			.await
+			.inspect(|()| {
+				active_session_ids.insert(session_id.clone());
+			}),
+		None => bind_session(&msg, cwd, session_id.clone(), ack, ws_sender, ctx, active_session_ids).await,
+	};
+	if ctx.server.is_loaded(&session_id).await {
 		reservation.committed = true;
 	} else if !reservation.committed {
 		ctx.server.role_configs.lock().await.remove(&session_id);
@@ -1695,6 +1737,7 @@ async fn handle_session_message(
 	// Bound or refused, nothing sets the session up any more: a frame that drove it
 	// meanwhile was answered busy, and an inbox monitor that tried waits to be woken.
 	drop(guard);
+	ctx.server.engines.wake(&session_id).await;
 	wake_inbox_monitor(session_id).await;
 	bound
 }
@@ -2021,7 +2064,7 @@ async fn finish_running_bind(
 	Ok(false)
 }
 
-fn bind_stream(
+pub(super) fn bind_stream(
 	msg: &SessionMessage,
 	session_id: &str,
 	ack: AckPayload,
@@ -2052,7 +2095,11 @@ fn attach_stream(
 ) -> Result<()> {
 	let answers_elicitation = msg.capabilities.iter().any(|c| c == ELICITATION_CAPABILITY);
 	if msg.capabilities.iter().any(|c| c == COMMANDS_CAPABILITY) {
-		ack.commands = Some(session_commands(config_for_role, session_id));
+		ack.commands = Some(if engine_session::is_engine_session(session_id) {
+			engine_session::commands()
+		} else {
+			session_commands(config_for_role, session_id)
+		});
 	}
 	ack.session_id = Some(session_id.to_string());
 	stream.attach(ws_sender, ack, msg.resume.as_ref(), greeting, answers_elicitation)
@@ -2090,7 +2137,7 @@ fn session_commands(config: &Config, session_id: &str) -> Vec<CommandInfo> {
 
 /// A bind that fails is acknowledged like any frame — without a stream, as
 /// none was bound — and then answered with why.
-async fn refuse_bind(ws_sender: &WsSender, ack: AckPayload, error: &ServerMessage) -> Result<()> {
+pub(super) async fn refuse_bind(ws_sender: &WsSender, ack: AckPayload, error: &ServerMessage) -> Result<()> {
 	send_message(ws_sender, &ServerMessage::Ack(ack)).await?;
 	send_message(ws_sender, error).await
 }
@@ -2105,7 +2152,12 @@ async fn session_config(base: &Config, role_configs: &RoleConfigs, session: &Cha
 }
 
 /// [`session_config`] for a session known by id and role, when it is out of reach.
-async fn role_config(base: &Config, role_configs: &RoleConfigs, session_id: &SessionId, role: &str) -> Config {
+pub(super) async fn role_config(
+	base: &Config,
+	role_configs: &RoleConfigs,
+	session_id: &SessionId,
+	role: &str,
+) -> Config {
 	let pinned = role_configs.lock().await.get(session_id).cloned();
 	let config = pinned.as_deref().unwrap_or(base);
 	let refreshed = config.reloaded(role);
@@ -2152,7 +2204,7 @@ async fn resume_role_config(
 /// The server role itself is not pinned: its config is already loaded. Neither is an old name of
 /// it (an alias its tap keeps as a symlink, or a retired community tag), which a session saved
 /// before a rename records.
-async fn pin_role_config(
+pub(super) async fn pin_role_config(
 	session_id: &str,
 	role: &str,
 	server: &ServerState,
@@ -2260,7 +2312,7 @@ async fn lookup_session(session_id: &str, server: &ServerState) -> std::result::
 
 /// The stream a client frame's turn emits on, as that turn begins. The client
 /// that sent the frame reads its turn.
-fn turn_stream(server: &ServerState, session_id: &str, ws_sender: &WsSender) -> Arc<SessionStream> {
+pub(super) fn turn_stream(server: &ServerState, session_id: &str, ws_sender: &WsSender) -> Arc<SessionStream> {
 	let stream = server.streams.open(session_id);
 	stream.own(ws_sender);
 	stream
@@ -2514,19 +2566,19 @@ async fn handle_command_message(msg: CommandMessage, ws_sender: &WsSender, serve
 }
 
 #[derive(Debug)]
-struct LoadedMessageAttachments {
-	images: Vec<crate::session::image::ImageAttachment>,
-	videos: Vec<crate::session::video::VideoAttachment>,
+pub(super) struct LoadedMessageAttachments {
+	pub(super) images: Vec<crate::session::image::ImageAttachment>,
+	pub(super) videos: Vec<crate::session::video::VideoAttachment>,
 }
 
-fn media_root() -> PathBuf {
+pub(super) fn media_root() -> PathBuf {
 	std::env::var_os("OCTOMIND_MEDIA_ROOT")
 		.map(PathBuf::from)
 		.unwrap_or_else(|| PathBuf::from("/home/octo/.octomind/media"))
 }
 
 /// Validate modality support for the whole turn before resolving or opening a
-/// file, then load each attachment from its opaque-ID location.
+/// file, then load the attachments.
 fn load_message_attachments(
 	chat_session: &ChatSession,
 	attachments: &[Attachment],
@@ -2544,7 +2596,11 @@ fn load_message_attachments(
 	{
 		chat_session.ensure_model_supports_video()?;
 	}
+	load_attachments(attachments, root)
+}
 
+/// Load each attachment from its opaque-ID location.
+pub(super) fn load_attachments(attachments: &[Attachment], root: &Path) -> Result<LoadedMessageAttachments> {
 	let mut loaded = LoadedMessageAttachments {
 		images: Vec::new(),
 		videos: Vec::new(),
@@ -3019,7 +3075,7 @@ fn close_unanswered_turn(
 }
 
 /// Send a server message through WebSocket
-async fn send_message(ws_sender: &WsSender, msg: &ServerMessage) -> Result<()> {
+pub(super) async fn send_message(ws_sender: &WsSender, msg: &ServerMessage) -> Result<()> {
 	let json = serde_json::to_string(msg)?;
 	log_debug!(
 		"Sending message: type={:?}, size={} bytes",
@@ -3032,4 +3088,4 @@ async fn send_message(ws_sender: &WsSender, msg: &ServerMessage) -> Result<()> {
 
 #[cfg(test)]
 #[path = "server_tests.rs"]
-mod tests;
+pub(super) mod tests;

@@ -14,6 +14,7 @@
 
 // WebSocket module for server functionality
 
+mod engine_session;
 pub(crate) mod run_events;
 pub mod server;
 pub(crate) mod stream;

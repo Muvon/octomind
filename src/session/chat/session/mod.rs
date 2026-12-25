@@ -42,6 +42,8 @@ pub use layer_processor::run_pipe_if_enabled;
 pub use main_loop::run_interactive_session_with_input;
 pub use params::GenericSessionArgs;
 pub use prompt_setup::setup_system_prompt_and_cache;
+#[cfg(feature = "server")]
+pub(crate) use prompt_setup::total_memory_kib;
 pub use setup::setup_and_initialize_session;
 #[cfg(unix)]
 pub(crate) use setup::validate_provider_credentials;

@@ -98,6 +98,12 @@ enum Commands {
 	/// Spawned detached by an exiting one-shot run; not meant to be run by hand.
 	#[command(hide = true)]
 	Compact(commands::CompactArgs),
+
+	/// Started by an outside engine to reach the tools of its session; not meant to be
+	/// run by hand.
+	#[cfg(feature = "server")]
+	#[command(hide = true)]
+	EngineTools,
 }
 
 #[tokio::main]
@@ -106,6 +112,12 @@ async fn main() -> Result<(), anyhow::Error> {
 	// anonymous clients); must run before the first request builds the client.
 	octolib::set_user_agent(concat!("Octomind/", env!("CARGO_PKG_VERSION")));
 	let args = CliArgs::parse();
+	// Before anything is loaded or printed: its stdout carries MCP messages, and all it
+	// needs is in its environment.
+	#[cfg(feature = "server")]
+	if matches!(&args.command, Some(Commands::EngineTools)) {
+		return octomind::engine::tools::pipe().await;
+	}
 	// Initialize environment tracker before loading .env
 	let _tracker = octomind::config::get_env_tracker();
 
@@ -262,6 +274,8 @@ fn command_name(command: &Commands) -> &'static str {
 		Commands::Completion { .. } => "completion",
 		Commands::Complete(_) => "complete",
 		Commands::Compact(_) => "compact",
+		#[cfg(feature = "server")]
+		Commands::EngineTools => octomind::engine::tools::COMMAND,
 	}
 }
 
@@ -334,6 +348,8 @@ async fn run_with_cleanup(command: Commands, config: Config) -> Result<(), anyho
 		}
 		Commands::Complete(complete_args) => commands::complete::execute(&complete_args, &config)?,
 		Commands::Compact(compact_args) => commands::compact::execute(&compact_args, &config).await?,
+		#[cfg(feature = "server")]
+		Commands::EngineTools => unreachable!("main runs it before it loads a config"),
 	}
 
 	Ok(())

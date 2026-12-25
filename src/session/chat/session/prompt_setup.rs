@@ -60,7 +60,7 @@ async fn environment_block() -> String {
 /// with `--memory`), else physical memory. `/proc/meminfo` ignores cgroup limits, so a
 /// capped container would otherwise report the host's total.
 #[cfg(target_os = "linux")]
-async fn total_memory_kib() -> Option<u64> {
+pub(crate) async fn total_memory_kib() -> Option<u64> {
 	const CGROUP_MEMORY_MAX: &str = "/sys/fs/cgroup/memory.max";
 	let meminfo = tokio::fs::read_to_string("/proc/meminfo")
 		.await
@@ -99,7 +99,7 @@ fn cgroup_memory_limit_kib(memory_max: &str) -> Option<u64> {
 }
 
 #[cfg(not(target_os = "linux"))]
-async fn total_memory_kib() -> Option<u64> {
+pub(crate) async fn total_memory_kib() -> Option<u64> {
 	None
 }
 

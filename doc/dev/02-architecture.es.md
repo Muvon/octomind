@@ -288,6 +288,7 @@ src/
   acp/                            ACP stdio agent and extension commands
   protocol.rs                     shared JSONL, WebSocket and ACP event frames
   websocket/                      WebSocket transport and server
+  engine/                         outside coding programs that can run a WebSocket session
   workflow/                       external workflow schema, validation, execution
   mcp/
     mod.rs                        initialization and builtin/external tool routing

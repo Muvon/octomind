@@ -164,6 +164,9 @@ del servidor. La etiqueta se resuelve (y se arrancan sus servidores MCP) solo pa
 conserva. Una sesión reanudada mantiene el rol con el que ya corre diga lo que diga el enlace; cámbialo con el comando `role`.
 Un rol que no se resuelve devuelve un `error` y no crea nada.
 
+`engine` es opcional: otro programa para escribir código, instalado en la máquina del servidor, que ejecuta una sesión
+**creada** por este enlace, como `claude`. Consulta [Motores externos](#motores-externos).
+
 `resume` es opcional: `{"stream": "<id>", "after": <stream_seq>}` de un cliente que leía la salida de esta sesión
 y perdió la conexión. Consulta [Posición del flujo y reanudación](#posición-del-flujo-y-reanudación).
 
@@ -367,6 +370,8 @@ El `ack` de una trama `session` lleva además `capabilities`, omitido en los dem
   la sesión, así que léela en el ack de cada enlace. Sin la capacidad el ack no lleva `commands`.
 - `observe_v1`: el servidor acepta una trama `observe` y convierte esa conexión en observadora de solo lectura (ver
   [Conexiones observadoras](#conexiones-observadoras)). También se lista en la trama `observing`.
+- `engine_<id>_v1`: una por cada [motor externo](#motores-externos) instalado en esta máquina, como `engine_claude_v1`.
+  También se lista en la trama `observing`.
 
 ```json
 {"type":"ack","message_type":"session","session_id":"my-session","status":"received","capabilities":["…","commands_v1"],"commands":[{"name":"help","description":"Show this help message"},{"name":"model","description":"View or change current AI model","hint":"[provider:model]"}],"stream":"3f9a0c6e2b7d41e8a5c09d6f1b2e7a34","stream_seq":0}
@@ -753,6 +758,53 @@ un token válido, solo llega el resultado. Si aún espera una petición para el 
 `id`. El siguiente turno de la sesión encuentra las herramientas del servidor. Un `error` con código `oauth_unavailable` y tu
 `id` como `request_id` significa que el inicio de sesión no puede empezar aquí: la trama no es válida, la sesión no está
 cargada, o esta conexión no la enlazó con `oauth_v1`.
+
+#### Motores externos
+
+Una sesión puede ejecutarla otro programa para escribir código en lugar del propio octomind. El programa trabaja con su propio
+inicio de sesión, sus propios modelos y sus propias herramientas. Indícalo en `engine` al crear la sesión:
+
+```json
+{"type":"session","session_id":"my-session","engine":"claude","cwd":"/home/me/projects/app","role":"developer"}
+```
+
+| `engine` | Programa | Comandos que deben estar en `PATH` |
+|----------|---------|--------------------------------|
+| `octomind` (también si falta) | el propio octomind | ninguno |
+| `claude` | Claude Code | `claude` |
+| `codex` | Codex | `codex-acp` |
+| `opencode` | OpenCode | `opencode` |
+| `pi` | Pi, no en Windows | `pi-acp` y `pi` |
+
+Una sesión conserva para siempre su motor y su `cwd`. Envía el mismo `engine` en cada enlace: se rechaza un enlace que lo omite
+o que nombra otro. El programa tiene acceso completo a la máquina y nunca pide permiso. octomind añade a sus instrucciones el
+texto `system` del rol y le ofrece las herramientas de los servidores MCP del rol, pero ninguna de las propias de octomind.
+
+Las tramas son las descritas arriba, con estas diferencias:
+
+- `cost` lleva los tokens que informa el programa. `session_cost` es siempre `0`, porque la persona paga al fabricante del
+  programa.
+- Cuando el programa empieza un turno por sí solo, por ejemplo al terminar un comando en segundo plano, lo abre una trama
+  `injected` con `source_kind` `background_job`.
+- Mientras corre un turno, cada minuto llega un `status` sin `data`, también si el programa calla.
+- Una pregunta del programa a la persona es una trama `elicitation`.
+- Los únicos comandos son `model` y `effort`. En la respuesta, `new_model` es el id de modelo del propio programa, y está vacío
+  mientras el programa usa el que trae por defecto. Tras el `cost` de un turno, un estado `model` dice qué modelo respondió, si
+  eso es nuevo.
+
+El programa arranca con el primer mensaje. El servidor termina el que lleva más tiempo inactivo cuando la memoria de la máquina
+no permite más, y termina también un programa que no reacciona a `cancel` en cinco segundos. El mensaje siguiente continúa la
+conversación desde los archivos del propio programa.
+
+Los errores de una sesión así llevan un `code`. Tras un error durante un turno llega su `cost`, como siempre.
+
+| `code` | Significado |
+|--------|---------|
+| `engine_unavailable` | octomind no conoce este motor, o su programa no está instalado |
+| `engine_sign_in` | La persona tiene que iniciar sesión en el programa o darle una clave |
+| `engine_limit` | Se agotó la cuenta de la persona con el fabricante del programa |
+| `engine_session_lost` | El programa ya no tiene esta conversación |
+| `engine_failed` | Cualquier otra cosa, con las palabras del programa |
 
 #### Conexiones observadoras
 

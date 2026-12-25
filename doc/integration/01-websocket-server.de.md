@@ -165,6 +165,9 @@ des Servers. Das Tag wird nur für diese Sitzung aufgelöst (und seine MCP-Serve
 Fortsetzen behält es. Eine fortgesetzte Sitzung behält die Rolle, unter der sie schon läuft, egal was der Bind sagt; wechsle sie mit
 dem Befehl `role`. Eine nicht auflösbare Rolle liefert `error` und legt nichts an.
 
+`engine` ist optional: ein anderes Programmierprogramm auf dem Rechner des Servers, das eine durch diesen Bind
+**angelegte** Sitzung ausführt, zum Beispiel `claude`. Siehe [Fremde Engines](#fremde-engines).
+
 `resume` ist optional: `{"stream": "<id>", "after": <stream_seq>}` von einem Client, der die Ausgabe dieser Sitzung gelesen und
 die Verbindung verloren hat. Siehe [Stream-Position und Fortsetzen](#stream-position-und-fortsetzen).
 
@@ -365,6 +368,8 @@ Das `ack` eines `session`-Frames trägt zusätzlich `capabilities`, was bei ande
   die Sitzung läuft, lies sie also aus jedem Bind-Ack. Ohne die Fähigkeit hat das Ack keine `commands`.
 - `observe_v1` — der Server akzeptiert ein `observe`-Frame und macht die Verbindung zum Nur-Lese-Beobachter (siehe
   [Beobachter-Verbindungen](#beobachter-verbindungen)). Es steht auch im `observing`-Frame.
+- `engine_<id>_v1` — eine je [fremder Engine](#fremde-engines), die auf diesem Rechner installiert ist, zum Beispiel
+  `engine_claude_v1`. Sie steht auch im `observing`-Frame.
 
 ```json
 {"type":"ack","message_type":"session","session_id":"my-session","status":"received","capabilities":["…","commands_v1"],"commands":[{"name":"help","description":"Show this help message"},{"name":"model","description":"View or change current AI model","hint":"[provider:model]"}],"stream":"3f9a0c6e2b7d41e8a5c09d6f1b2e7a34","stream_seq":0}
@@ -748,6 +753,54 @@ Dabei wird kein Modell aufgerufen. Der Server antwortet mit einem `oauth_request
 stattdessen diese unter ihrer eigenen `id` erneut gesendet. Der nächste Zug der Sitzung findet die Tools des Servers. Ein `error` mit
 Code `oauth_unavailable` und deiner `id` als `request_id` heißt, dass die Anmeldung hier nicht beginnen kann: Das Frame ist ungültig,
 die Sitzung ist nicht geladen, oder diese Verbindung hat sie nicht mit `oauth_v1` gebunden.
+
+#### Fremde Engines
+
+Statt octomind selbst kann ein anderes Programmierprogramm eine Sitzung ausführen. Es arbeitet mit seiner eigenen Anmeldung,
+seinen eigenen Modellen und seinen eigenen Tools. Nenne es in `engine`, wenn du die Sitzung anlegst:
+
+```json
+{"type":"session","session_id":"my-session","engine":"claude","cwd":"/home/me/projects/app","role":"developer"}
+```
+
+| `engine` | Programm | Befehle, die im `PATH` liegen müssen |
+|----------|---------|--------------------------------|
+| `octomind` (auch ohne Angabe) | octomind selbst | keine |
+| `claude` | Claude Code | `claude` |
+| `codex` | Codex | `codex-acp` |
+| `opencode` | OpenCode | `opencode` |
+| `pi` | Pi, nicht unter Windows | `pi-acp` und `pi` |
+
+Eine Sitzung behält ihre Engine und ihr `cwd` für immer. Sende bei jedem Bind dieselbe `engine`: Ein Bind, der sie weglässt oder
+eine andere nennt, wird abgelehnt. Das Programm hat vollen Zugriff auf den Rechner und fragt nie um Erlaubnis. octomind fügt
+seinen Anweisungen den `system`-Text der Rolle hinzu und bietet ihm die Tools der MCP-Server der Rolle an, aber keine von
+octominds eigenen Tools.
+
+Die Frames sind die oben beschriebenen, mit diesen Unterschieden:
+
+- `cost` enthält die Tokens, die das Programm meldet. `session_cost` ist immer `0`, denn die Person bezahlt den Hersteller des
+  Programms.
+- Beginnt das Programm selbst einen Zug, etwa nachdem ein Befehl im Hintergrund zu Ende ist, eröffnet ihn ein
+  `injected`-Frame mit `source_kind` `background_job`.
+- Während ein Zug läuft, kommt jede Minute ein `status` ohne `data`, auch wenn das Programm schweigt.
+- Eine Frage des Programms an die Person ist ein `elicitation`-Frame.
+- Die einzigen Befehle sind `model` und `effort`. `new_model` in der Antwort ist die Modell-ID des Programms und leer, solange
+  das Programm seine Voreinstellung nutzt. Nach dem `cost` eines Zugs sagt ein `model`-Status, welches Modell geantwortet hat,
+  wenn das neu ist.
+
+Das Programm startet mit der ersten Nachricht. Der Server beendet das am längsten untätige, wenn der Speicher des Rechners
+nicht mehr zulässt, und auch ein Programm, das auf `cancel` nicht innerhalb von fünf Sekunden reagiert. Die nächste Nachricht
+setzt das Gespräch aus den eigenen Dateien des Programms fort.
+
+Fehler einer solchen Sitzung tragen einen `code`. Auf einen Fehler während eines Zugs folgt wie üblich dessen `cost`.
+
+| `code` | Bedeutung |
+|--------|---------|
+| `engine_unavailable` | octomind kennt diese Engine nicht, oder ihr Programm ist nicht installiert |
+| `engine_sign_in` | Die Person muss sich im Programm anmelden oder ihm einen Schlüssel geben |
+| `engine_limit` | Das eigene Konto der Person beim Hersteller des Programms ist aufgebraucht |
+| `engine_session_lost` | Das Programm hat dieses Gespräch nicht mehr |
+| `engine_failed` | Alles andere, in den Worten des Programms |
 
 #### Beobachter-Verbindungen
 

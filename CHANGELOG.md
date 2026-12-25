@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.86.0] - 2026-12-25
+
+Octomind now supports the Antigravity ACP engine and external engines in WebSocket sessions.
+
+### ✨ New Features & Enhancements
+
+- **acp**: support the Antigravity ACP engine `3fca8eb9`
+- **engine**: support external engines in websocket sessions `f0c3120b`
+
+### 🔧 Improvements & Optimizations
+
+- **engine**: disconnect MCP clients during test cleanup `4c9c90fe`
+- **release**: delegate releases to the reusable Rust workflow `a9425db4`
+
+### 📚 Documentation & Examples
+
+- **docs**: refresh guides and validate translated pages `4391064d`
+
+### 🔄 Other Changes
+
+1 maintenance, dependency, and tooling update not listed individually.
+
 ## [0.85.0] - 2026-12-25
 
 OAuth requests now route to capable connections, with support for out-of-turn sign-in.

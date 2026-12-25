@@ -590,6 +590,7 @@ OCTOMIND_MEDIA_ROOT="$HOME/.octomind-media" octomind server
 | `octomind`（沒有填寫時也是它） | octomind 自己 | 無 |
 | `claude` | Claude Code | `claude` |
 | `codex` | Codex | `codex-acp` |
+| `antigravity` | Antigravity | `agy` |
 | `opencode` | OpenCode | `opencode` |
 | `pi` | Pi，不支援 Windows | `pi-acp` 和 `pi` |
 

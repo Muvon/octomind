@@ -3,6 +3,9 @@
 The Agent Client Protocol (ACP) lets Octomind run as a JSON-RPC sub-agent over stdio for editor integration and
 agent-to-agent delegation.
 
+On this page Octomind is the agent that another program runs. For the other direction, where Octomind runs Claude Code,
+Codex and other programs for your app, see [Outside Engines](06-outside-engines.md).
+
 ACP provides:
 
 - JSON-RPC over stdio communication

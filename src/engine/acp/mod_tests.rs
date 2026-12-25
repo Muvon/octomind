@@ -12,22 +12,30 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+use super::antigravity::Antigravity;
 use super::codex::Codex;
 use super::opencode::OpenCode;
 use super::*;
 use crate::engine::tests::{event_channel, told, transcript};
 
 /// Feed a recorded conversation to the turns of one program, the way the connection
-/// does: updates, and the answers to our prompts.
+/// does: updates, and the answers to our prompts. The recordings are silent before each
+/// prompt and at the end.
 fn replay(dialect: &'static dyn Dialect, name: &str) -> Vec<String> {
 	let (events, mut receiver) = event_channel();
 	let mut turns = Turns::new(dialect, events.clone());
 	turns.session = Some("s1".to_string());
 	let mut prompt = Value::Null;
+	let silence = |turns: &mut Turns| {
+		if let Some((_, heard)) = turns.awaited_silence() {
+			turns.silent_since(heard);
+		}
+	};
 	for (sent, message) in transcript(name) {
 		if sent {
 			if message["method"] == "session/prompt" {
 				prompt = message["id"].clone();
+				silence(&mut turns);
 				turns.open_prompt();
 			}
 		} else if message["method"] == "session/update" {
@@ -45,6 +53,7 @@ fn replay(dialect: &'static dyn Dialect, name: &str) -> Vec<String> {
 			});
 		}
 	}
+	silence(&mut turns);
 	told(&mut receiver)
 }
 
@@ -65,6 +74,7 @@ fn steps(told: &[String]) -> Vec<&str> {
 
 const PROGRAMS: &[(&str, &dyn Dialect)] = &[
 	("codex", &Codex),
+	("antigravity", &Antigravity),
 	("opencode", &OpenCode),
 	#[cfg(unix)]
 	("pi", &super::pi::Pi),
@@ -170,10 +180,70 @@ fn a_used_up_account_is_a_limit() {
 
 #[test]
 fn a_refused_key_asks_for_a_sign_in() {
-	let told = replay(&OpenCode, "opencode-auth");
-	assert!(told.last().unwrap().contains("SignIn"), "{told:?}");
+	for (program, dialect) in [("opencode", &OpenCode as &dyn Dialect), ("antigravity", &Antigravity)] {
+		let told = replay(dialect, &format!("{program}-auth"));
+		assert!(told.last().unwrap().contains("SignIn"), "{program}: {told:?}");
+	}
 	let refused = Error::new(AUTH_REQUIRED, "Authentication required");
 	assert_eq!(failure(&Codex, &refused, false).kind, FailureKind::SignIn);
+}
+
+#[test]
+fn a_failure_told_as_an_answer_is_one() {
+	let told = replay(&Antigravity, "antigravity-lateauth");
+	assert!(told.contains(&"First a command.".to_string()), "{told:?}");
+	assert!(
+		!told.iter().any(|line| line.contains("agent executor error")),
+		"{told:?}"
+	);
+	// What the turn used before it failed still counts.
+	assert_eq!(
+		*told.last().unwrap(),
+		"ended ours Failed(Failure { kind: SignIn, words: \"API key not valid. Please pass a valid API key.\" }) 35"
+	);
+
+	let failure = |text: &str| Antigravity.told_failure(text).unwrap();
+	let overloaded = failure(
+		"\n⚠ agent executor error: generating and executing: Error 503, Message: The model is overloaded., Status: UNAVAILABLE, Details: []\n",
+	);
+	assert_eq!(overloaded.kind, FailureKind::Failed);
+	assert_eq!(overloaded.words, "The model is overloaded.");
+	assert_eq!(failure("\n⚠ agent executor error: no reason\n").words, "no reason");
+	assert!(Antigravity.told_failure("It said: ⚠ agent executor error: x").is_none());
+}
+
+#[test]
+fn the_words_of_a_failure_are_text_when_the_model_goes_on_or_is_stopped() {
+	let words = "⚠ agent executor error: x";
+	let chunk = |id: &str, text: &str| -> SessionUpdate {
+		serde_json::from_value(json!({
+			"sessionUpdate": "agent_message_chunk", "messageId": id, "content": { "type": "text", "text": text }
+		}))
+		.unwrap()
+	};
+	let (events, mut receiver) = event_channel();
+	let mut turns = Turns::new(&Antigravity, events);
+	turns.open_prompt();
+	turns.update(chunk("step-1", words));
+	turns.update(chunk("step-2", "That is how it looks."));
+	turns.answered(Ok(json!({ "stopReason": "end_turn" })));
+	assert_eq!(
+		told(&mut receiver),
+		[
+			words,
+			"That is how it looks.",
+			"background false false",
+			"ended ours Done 0"
+		]
+	);
+
+	turns.open_prompt();
+	turns.update(chunk("step-3", words));
+	turns.answered(Ok(json!({ "stopReason": "cancelled" })));
+	assert_eq!(
+		told(&mut receiver),
+		[words, "background false false", "ended ours Stopped 0"]
+	);
 }
 
 #[test]
@@ -218,6 +288,16 @@ fn a_lost_conversation_is_told_apart() {
 	};
 	let codex = error(-32002, "Session not found: x", Value::Null);
 	assert_eq!(failure(&Codex, &codex, true).kind, FailureKind::SessionLost);
+	assert_eq!(failure(&Antigravity, &codex, false).kind, FailureKind::SessionLost);
+	// The same code as for any other error.
+	let antigravity = error(
+		-32603,
+		"Failed to read session x; retry, or load it with session/load",
+		Value::Null,
+	);
+	assert_eq!(failure(&Antigravity, &antigravity, true).kind, FailureKind::SessionLost);
+	let other = error(-32603, "Internal error", Value::Null);
+	assert_eq!(failure(&Antigravity, &other, true).kind, FailureKind::Failed);
 	let opencode = error(
 		-32603,
 		"Internal error: OpenCode service failure",
@@ -236,16 +316,18 @@ fn a_lost_conversation_is_told_apart() {
 
 #[test]
 fn a_stopped_turn_is_no_failure_and_the_next_one_works() {
-	let told = replay(&Codex, "codex-interrupt");
-	let stopped = told
-		.iter()
-		.position(|line| line.starts_with("ended ours Stopped"))
-		.unwrap();
-	assert!(
-		steps(&told[..stopped]).last().unwrap().starts_with("Failed shell"),
-		"{told:?}"
-	);
-	assert_eq!(told[stopped + 1..].first().unwrap(), "Hello from the mock model.");
+	for (program, dialect) in [("codex", &Codex as &dyn Dialect), ("antigravity", &Antigravity)] {
+		let told = replay(dialect, &format!("{program}-interrupt"));
+		let stopped = told
+			.iter()
+			.position(|line| line.starts_with("ended ours Stopped"))
+			.unwrap();
+		assert!(
+			steps(&told[..stopped]).last().unwrap().starts_with("Failed shell"),
+			"{program}: {told:?}"
+		);
+		assert_eq!(told[stopped + 1..].first().unwrap(), "Hello from the mock model.");
+	}
 }
 
 #[test]
@@ -264,6 +346,114 @@ fn a_command_that_outlives_its_turn_is_background_work() {
 }
 
 #[test]
+fn what_follows_a_server_that_ended_is_a_turn_of_its_own() {
+	let told = replay(&Antigravity, "antigravity-daemon");
+	let ended = told.iter().position(|line| line.starts_with("ended ours")).unwrap();
+	assert_eq!(told[ended - 1], "background true false", "{told:?}");
+	assert_eq!(
+		told[ended + 1..],
+		[
+			"background false false",
+			"started: ",
+			"\n\nThe server runs.",
+			"background false false",
+			"ended its own Done 0",
+			"Hello from the mock model.",
+			"background false false",
+			"ended ours Done 35"
+		],
+		"{told:?}"
+	);
+}
+
+#[test]
+fn a_turn_nobody_marks_ends_with_a_silence_without_open_steps() {
+	let (events, mut receiver) = event_channel();
+	let mut turns = Turns::new(&Antigravity, events);
+	let command = |update: &str, id: &str, status: &str, daemon: bool| -> SessionUpdate {
+		serde_json::from_value(json!({
+			"sessionUpdate": update, "toolCallId": id, "name": "run_command", "title": "make", "status": status,
+			"rawInput": { "CommandLine": "make", "IsDaemon": daemon },
+		}))
+		.unwrap()
+	};
+	let mut silence = |turns: &mut Turns| {
+		let (_, heard) = turns.awaited_silence().unwrap();
+		turns.silent_since(heard);
+		told(&mut receiver).last().unwrap().clone()
+	};
+	turns.update(command("tool_call", "c1", "in_progress", false));
+	let (_, early) = turns.awaited_silence().unwrap();
+	assert!(silence(&mut turns).starts_with("Running shell"));
+	turns.update(command("tool_call_update", "c1", "completed", false));
+	turns.update(command("tool_call", "c2", "in_progress", true));
+	// Something came since.
+	turns.silent_since(early);
+	assert!(turns.own_turn);
+	// A server may run for good, so nothing waits for it.
+	assert_eq!(silence(&mut turns), "ended its own Done 0");
+	assert!(turns.awaited_silence().is_none());
+}
+
+#[test]
+fn antigravity_names_our_tools_in_two_ways() {
+	let step = |name: &str, input: Value| {
+		let (events, mut receiver) = event_channel();
+		let mut turns = Turns::new(&Antigravity, events);
+		turns.open_prompt();
+		turns.update(
+			serde_json::from_value(json!({
+				"sessionUpdate": "tool_call", "toolCallId": "c1", "name": name, "title": "Run it",
+				"status": "in_progress", "rawInput": input,
+			}))
+			.unwrap(),
+		);
+		told(&mut receiver).pop().unwrap()
+	};
+	assert_eq!(
+		step(
+			"mcp_octo_generate_media",
+			json!({ "prompt": "a cat", "toolSummary": "Drawing" })
+		),
+		"Running octo/generate_media {\"prompt\":\"a cat\"} -> \"\""
+	);
+	assert_eq!(
+		step(
+			"call_mcp_tool",
+			json!({ "ServerName": "octo", "ToolName": "generate_media", "Arguments": { "prompt": "a cat" } })
+		),
+		"Running octo/generate_media {\"prompt\":\"a cat\"} -> \"\""
+	);
+	assert_eq!(step("mcp_other_ls", json!({})), "Running mcp_other_ls {} -> \"\"");
+}
+
+#[test]
+fn antigravity_gets_full_access_our_tools_and_our_instructions() {
+	let launch = Launch {
+		cwd: "/work".into(),
+		instructions: "Be kind.".to_string(),
+		tools: crate::engine::tools::Endpoint {
+			command: String::new(),
+			args: Vec::new(),
+			env: Vec::new(),
+		},
+		conversation: None,
+		model: None,
+		effort: None,
+	};
+	let mut command = Command::new("agy");
+	Antigravity.prepare(&mut command, &launch).unwrap();
+	assert!(command
+		.as_std()
+		.get_args()
+		.any(|arg| arg == "--dangerously-skip-permissions"));
+	assert_eq!(
+		Value::Object(Antigravity.session_meta(&launch).unwrap()),
+		json!({ "antigravity": { "systemPrompt": { "append": "Be kind." }, "eagerMcpServers": ["octo"] } })
+	);
+}
+
+#[test]
 fn a_subagent_is_an_agent_step_and_its_late_end_is_left_out() {
 	let told = replay(&Codex, "codex-agent");
 	assert_eq!(
@@ -275,9 +465,31 @@ fn a_subagent_is_an_agent_step_and_its_late_end_is_left_out() {
 }
 
 #[test]
+fn antigravitys_subagent_and_step_list_have_the_names_clients_know() {
+	let told = replay(&Antigravity, "antigravity-agent");
+	assert!(
+		steps(&told)
+			.last()
+			.unwrap()
+			.starts_with("Done agent {\"description\":\"Test Helper\""),
+		"{told:?}"
+	);
+	let told = replay(&Antigravity, "antigravity-todo");
+	assert!(
+		steps(&told).last().unwrap().starts_with("Done update_plan "),
+		"{told:?}"
+	);
+}
+
+#[test]
 fn a_question_is_asked_as_the_program_wrote_it() {
 	let told = replay(&Codex, "codex-ask");
 	assert!(told.contains(&"asks \"Which colour?\"".to_string()), "{told:?}");
+	let told = replay(&Antigravity, "antigravity-ask");
+	assert!(
+		told.contains(&"asks \"The agent has a question.\"".to_string()),
+		"{told:?}"
+	);
 }
 
 #[test]

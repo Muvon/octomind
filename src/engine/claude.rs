@@ -35,23 +35,35 @@ const QUESTION_TOOL: &str = "AskUserQuestion";
 const UNAUTHORIZED: u64 = 401;
 const TOO_MANY_REQUESTS: u64 = 429;
 
-pub(super) fn arguments(command: &mut Command, launch: &Launch) {
-	let tools: Map<String, Value> = launch
+/// Our tool server as a file for `--mcp-config`. Every user of the computer can read a
+/// command line, and this holds the tools' token. Gone with the returned value.
+fn tools_file(launch: &Launch) -> anyhow::Result<tempfile::TempPath> {
+	let env: Map<String, Value> = launch
 		.tools
 		.env
 		.iter()
 		.map(|(name, value)| (name.clone(), value.as_str().into()))
 		.collect();
 	let servers = json!({ "mcpServers": {
-		SERVER_NAME: { "command": launch.tools.command, "args": launch.tools.args, "env": tools }
+		SERVER_NAME: { "command": launch.tools.command, "args": launch.tools.args, "env": env }
 	} });
+	let mut file = tempfile::Builder::new()
+		.suffix(".json")
+		.tempfile_in(crate::directories::get_engines_dir()?)?;
+	std::io::Write::write_all(&mut file, servers.to_string().as_bytes())?;
+	Ok(file.into_temp_path())
+}
+
+pub(super) fn prepare(command: &mut Command, launch: &Launch) -> anyhow::Result<tempfile::TempPath> {
+	let tools = tools_file(launch)?;
 	command
 		.args(["-p", "--input-format", "stream-json", "--output-format", "stream-json"])
 		.args(["--verbose", "--include-partial-messages"])
 		.args(["--permission-mode", "bypassPermissions"])
 		// Without it the question tool is switched off.
 		.args(["--permission-prompt-tool", "stdio"])
-		.args(["--strict-mcp-config", "--mcp-config", &servers.to_string()])
+		.args(["--strict-mcp-config", "--mcp-config"])
+		.arg(&*tools)
 		.args(["--append-system-prompt", &launch.instructions]);
 	if let Some(model) = &launch.model {
 		command.args(["--model", model]);
@@ -67,6 +79,7 @@ pub(super) fn arguments(command: &mut Command, launch: &Launch) {
 		.env("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1")
 		// A tool of ours may take minutes; the turn has to wait for it.
 		.env("CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS", "0");
+	Ok(tools)
 }
 
 pub(super) async fn converse(
@@ -314,7 +327,8 @@ fn question_form(input: &Value) -> Option<ElicitRequestParams> {
 		} else {
 			json!({ "type": "string", "oneOf": choices })
 		};
-		field["title"] = text.into();
+		// The question itself is in the message; this is Claude's short name for it.
+		field["title"] = question["header"].as_str().unwrap_or(text).into();
 		fields.insert(question_id(index), field);
 		fields.insert(
 			note_id(index),

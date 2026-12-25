@@ -39,7 +39,14 @@ impl Dialect for OpenCode {
 			"permission": "allow",
 			"experimental": { "mcp_timeout": TOOL_TIMEOUT_MS },
 		});
-		command.arg("acp").env("OPENCODE_CONFIG_CONTENT", config.to_string());
+		command
+			.arg("acp")
+			.env("OPENCODE_CONFIG_CONTENT", config.to_string())
+			// On its first start OpenCode 1 installs a package with npm's library and then checks
+			// it for known security holes. For its own packages, with their thousands of versions,
+			// that check blocks the whole program for minutes. Commands of the octo inherit the
+			// setting: `npm install` leaves the check out, `npm audit` still makes it.
+			.env("npm_config_audit", "false");
 		Ok(Some(instructions))
 	}
 

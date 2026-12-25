@@ -98,6 +98,7 @@ runs.
 | [Daemon & Hooks](integration/03-daemon-and-hooks.md) | Long-running sessions and webhook listeners |
 | [Tap System](integration/04-tap-system.md) | Agent, skill, capability, and workflow registries |
 | [Plugins](integration/05-plugins.md) | Reference for writing a plugin: events, effects, and configuration |
+| [Outside Engines](integration/06-outside-engines.md) | One client for Claude Code, Codex, Antigravity, OpenCode, and Pi |
 
 ## Use Cases
 
@@ -134,6 +135,7 @@ runs.
 | [Architecture](dev/02-architecture.md) | Source modules and internal flows |
 | [MCP Server Development](dev/03-mcp-server-development.md) | Building MCP servers for Octomind |
 | [Learning Benchmark](dev/05-learning-benchmark.md) | Retrieval and consolidation contract benchmark |
+| [Adding an Engine](dev/06-adding-an-engine.md) | Connecting another coding program that can run a session |
 
 ## Common Questions
 

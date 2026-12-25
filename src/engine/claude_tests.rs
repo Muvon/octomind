@@ -174,6 +174,7 @@ fn a_question_becomes_a_form_and_its_answer_goes_back_by_question() {
 	let form = serde_json::to_value(question_form(&input).unwrap()).unwrap();
 	assert_eq!(form["message"], "Which colour?");
 	let fields = &form["requestedSchema"]["properties"];
+	assert_eq!(fields["question_0"]["title"], "Colour");
 	assert_eq!(fields["question_0"]["oneOf"][1]["const"], "Blue");
 	assert_eq!(fields["question_0"]["oneOf"][1]["title"], "Blue: A cold one");
 
@@ -254,7 +255,7 @@ fn the_start_gives_full_access_our_tools_and_our_instructions() {
 		effort: None,
 	};
 	let mut command = Command::new("claude");
-	arguments(&mut command, &launch);
+	let tools = prepare(&mut command, &launch).unwrap();
 	let args: Vec<&str> = command.as_std().get_args().map(|arg| arg.to_str().unwrap()).collect();
 	let after = |flag: &str| {
 		let at = args
@@ -269,6 +270,8 @@ fn the_start_gives_full_access_our_tools_and_our_instructions() {
 	assert_eq!(after("--model"), "opus");
 	assert!(!args.contains(&"--effort"));
 	assert!(!args.contains(&"--session-id"));
-	let servers: Value = serde_json::from_str(after("--mcp-config")).unwrap();
+	// The token is in a file, not among the arguments.
+	assert_eq!(after("--mcp-config"), tools.to_str().unwrap());
+	let servers: Value = serde_json::from_str(&std::fs::read_to_string(&tools).unwrap()).unwrap();
 	assert_eq!(servers["mcpServers"]["octo"]["env"]["TOKEN"], "t");
 }

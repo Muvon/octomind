@@ -763,7 +763,8 @@ is not loaded, or this connection did not bind it with `oauth_v1`.
 #### Outside engines
 
 A session can be run by another coding program instead of by octomind itself. The program works with its own sign-in, its
-own models and its own tools. Name it in `engine` when you create the session:
+own models and its own tools. [Outside Engines](06-outside-engines.md) has a complete client, the sign-in of each program
+and the differences between them. Name the program in `engine` when you create the session:
 
 ```json
 {"type":"session","session_id":"my-session","engine":"claude","cwd":"/home/me/projects/app","role":"developer"}
@@ -774,6 +775,7 @@ own models and its own tools. Name it in `engine` when you create the session:
 | `octomind` (also when absent) | octomind itself | none |
 | `claude` | Claude Code | `claude` |
 | `codex` | Codex | `codex-acp` |
+| `antigravity` | Antigravity | `agy` |
 | `opencode` | OpenCode | `opencode` |
 | `pi` | Pi, not on Windows | `pi-acp` and `pi` |
 

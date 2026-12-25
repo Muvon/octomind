@@ -798,6 +798,7 @@ JSON-результат команды (например, `mcp list`, `info`). �
 | `octomind` (и если поля нет) | сам octomind | нет |
 | `claude` | Claude Code | `claude` |
 | `codex` | Codex | `codex-acp` |
+| `antigravity` | Antigravity | `agy` |
 | `opencode` | OpenCode | `opencode` |
 | `pi` | Pi, кроме Windows | `pi-acp` и `pi` |
 

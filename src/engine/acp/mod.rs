@@ -18,6 +18,7 @@
 //! requests and keeps their order. This file is what all programs share; each one's
 //! peculiarities are its [`Dialect`], in a file of its own.
 
+pub(super) mod antigravity;
 pub(super) mod codex;
 pub(super) mod opencode;
 #[cfg(unix)]
@@ -26,6 +27,7 @@ pub(super) mod pi;
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use agent_client_protocol::schema::ProtocolVersion;
 use agent_client_protocol::v1::schema::{
@@ -72,6 +74,12 @@ pub(super) trait Dialect: Sync {
 		false
 	}
 
+	/// What the request that opens or continues a conversation carries for this program
+	/// alone, in `_meta`.
+	fn session_meta(&self, _launch: &Launch) -> Option<Meta> {
+		None
+	}
+
 	/// What has to be done about the sign-in before a conversation opens.
 	fn sign_in(&self) -> SignIn {
 		SignIn::Stored
@@ -111,6 +119,12 @@ pub(super) trait Dialect: Sync {
 	/// was to go on with an older conversation.
 	fn failure_kind(&self, error: &Error, continuing: bool) -> Option<FailureKind>;
 
+	/// The failure a part of the answer tells of, for a program that ends such a turn
+	/// without an error.
+	fn told_failure(&self, _text: &str) -> Option<Failure> {
+		None
+	}
+
 	/// Its count of output tokens includes the thought.
 	fn output_includes_thought(&self) -> bool {
 		false
@@ -119,6 +133,17 @@ pub(super) trait Dialect: Sync {
 	/// Whether the update says that a turn runs or that none does.
 	fn turn_running(&self, _meta: &Meta) -> Option<bool> {
 		None
+	}
+
+	/// How long a program is silent when a turn of its own is over, if no message says
+	/// when such a turn begins and ends.
+	fn own_turn_silence(&self) -> Option<Duration> {
+		None
+	}
+
+	/// The program ends its turn without waiting for this step.
+	fn outlives_turn(&self, _call: &Call) -> bool {
+		false
 	}
 
 	/// A message without an id is the adapter's own remark, not the model's answer.
@@ -190,8 +215,20 @@ pub(super) async fn converse(
 		.on_receive_notification(
 			{
 				let turns = Arc::clone(&turns);
-				async move |notification: SessionNotification, _: ConnectionTo<Agent>| {
-					turns.lock().unwrap().update(notification.update);
+				async move |notification: SessionNotification, cx: ConnectionTo<Agent>| {
+					let silence = {
+						let mut turns = turns.lock().unwrap();
+						turns.update(notification.update);
+						turns.awaited_silence()
+					};
+					if let Some((silence, heard)) = silence {
+						let turns = Arc::clone(&turns);
+						cx.spawn(async move {
+							tokio::time::sleep(silence).await;
+							turns.lock().unwrap().silent_since(heard);
+							Ok(())
+						})?;
+					}
 					Ok(())
 				}
 			},
@@ -314,7 +351,9 @@ impl Conversation<'_> {
 		let session = match &launch.conversation {
 			Some(id) => self.continue_conversation(id, launch).await?,
 			None => {
-				let mut request = NewSessionRequest::new(&launch.cwd).mcp_servers(vec![tool_server(launch)]);
+				let mut request = NewSessionRequest::new(&launch.cwd)
+					.mcp_servers(vec![tool_server(launch)])
+					.meta(self.dialect.session_meta(launch));
 				if self.dialect.takes_system_prompt() {
 					request = request.system_prompt(system_prompt(launch));
 				}
@@ -343,8 +382,9 @@ impl Conversation<'_> {
 	async fn continue_conversation(&self, id: &str, launch: &Launch) -> Result<SessionId, Failure> {
 		let session = SessionId::new(id);
 		let continued = if self.dialect.can_resume() {
-			let mut request =
-				ResumeSessionRequest::new(session.clone(), &launch.cwd).mcp_servers(vec![tool_server(launch)]);
+			let mut request = ResumeSessionRequest::new(session.clone(), &launch.cwd)
+				.mcp_servers(vec![tool_server(launch)])
+				.meta(self.dialect.session_meta(launch));
 			if self.dialect.takes_system_prompt() {
 				request = request.system_prompt(system_prompt(launch));
 			}
@@ -464,6 +504,8 @@ struct Turns {
 	own_turn: bool,
 	/// Counts turns, so steps left over from an earlier one are told apart.
 	turn: u64,
+	/// Counts the updates, which shows whether the program was silent for a while.
+	heard: u64,
 	/// Counts the steps, which part one unnamed message from the next.
 	steps: u64,
 	/// Steps that have not ended.
@@ -471,6 +513,9 @@ struct Turns {
 	/// Remarks of the adapter. They repeat the words of a failure, so they wait until
 	/// it is known that there is none.
 	remarks: Vec<String>,
+	/// Message and text that tell of a failure, held back because a model may write the
+	/// same words: they are a failure only when the turn ends with them.
+	told_failure: Option<(String, String)>,
 	/// Current value and choices of each setting.
 	options: HashMap<String, (String, Vec<String>)>,
 }
@@ -486,9 +531,11 @@ impl Turns {
 			prompted: false,
 			own_turn: false,
 			turn: 0,
+			heard: 0,
 			steps: 0,
 			calls: HashMap::new(),
 			remarks: Vec::new(),
+			told_failure: None,
 			options: HashMap::new(),
 		}
 	}
@@ -497,6 +544,7 @@ impl Turns {
 		if self.replaying {
 			return;
 		}
+		self.heard += 1;
 		match update {
 			SessionUpdate::AgentMessageChunk(chunk) => {
 				let ContentBlock::Text(text) = chunk.content else {
@@ -510,11 +558,12 @@ impl Turns {
 			}
 			SessionUpdate::AgentThoughtChunk(chunk) => {
 				if let ContentBlock::Text(text) = chunk.content {
-					self.put_on_record();
+					self.model_goes_on();
 					self.events.send(Event::Thought(text.text));
 				}
 			}
 			SessionUpdate::ToolCall(call) => {
+				self.model_goes_on();
 				self.steps += 1;
 				let id = call.tool_call_id.to_string();
 				let mut call = Call {
@@ -549,11 +598,7 @@ impl Turns {
 			SessionUpdate::ConfigOptionUpdate(update) => self.learn_options(update.config_options),
 			SessionUpdate::SessionInfoUpdate(update) => {
 				match update.meta.and_then(|meta| self.dialect.turn_running(&meta)) {
-					Some(true) if !self.prompted && !self.own_turn => {
-						self.own_turn = true;
-						self.turn += 1;
-						self.events.send(Event::TurnStarted { reason: String::new() });
-					}
+					Some(true) if !self.prompted && !self.own_turn => self.open_own_turn(),
 					Some(false) if self.own_turn => self.end(false, Outcome::Done, Tokens::default()),
 					_ => {}
 				}
@@ -563,8 +608,59 @@ impl Turns {
 	}
 
 	fn text(&mut self, message: String, delta: String) {
+		self.model_goes_on();
+		if self.dialect.told_failure(&delta).is_some() {
+			self.told_failure = Some((message, delta));
+		} else {
+			self.events.send(Event::Text { message, delta });
+		}
+	}
+
+	/// The model says or does something. So what it wrote before was no failure, and
+	/// without an open turn this begins one.
+	fn model_goes_on(&mut self) {
 		self.put_on_record();
-		self.events.send(Event::Text { message, delta });
+		self.release_told_failure();
+		if !self.prompted && !self.own_turn && self.dialect.own_turn_silence().is_some() {
+			self.open_own_turn();
+		}
+	}
+
+	fn release_told_failure(&mut self) {
+		if let Some((message, delta)) = self.told_failure.take() {
+			self.events.send(Event::Text { message, delta });
+		}
+	}
+
+	/// How a turn went that the program ended without an error.
+	fn outcome(&mut self) -> Outcome {
+		self.told_failure
+			.take()
+			.and_then(|(_, text)| self.dialect.told_failure(&text))
+			.map_or(Outcome::Done, Outcome::Failed)
+	}
+
+	fn open_own_turn(&mut self) {
+		self.own_turn = true;
+		self.turn += 1;
+		self.events.send(Event::TurnStarted { reason: String::new() });
+	}
+
+	/// The silence that ends the program's own turn, and the update it is counted from.
+	fn awaited_silence(&self) -> Option<(Duration, u64)> {
+		let silence = self.dialect.own_turn_silence().filter(|_| self.own_turn)?;
+		Some((silence, self.heard))
+	}
+
+	fn silent_since(&mut self, heard: u64) {
+		let works = self
+			.calls
+			.values()
+			.any(|call| call.turn == self.turn && !self.dialect.outlives_turn(call));
+		if self.own_turn && !self.prompted && self.heard == heard && !works {
+			let outcome = self.outcome();
+			self.end(false, outcome, Tokens::default());
+		}
 	}
 
 	fn learn_meta(&self, call: &mut Call, meta: Meta) {
@@ -641,7 +737,7 @@ impl Turns {
 				let outcome = if answer["stopReason"] == "cancelled" {
 					Outcome::Stopped
 				} else {
-					Outcome::Done
+					self.outcome()
 				};
 				(outcome, self.tokens(&answer["usage"]))
 			}
@@ -651,6 +747,7 @@ impl Turns {
 	}
 
 	fn end(&mut self, prompted: bool, outcome: Outcome, tokens: Tokens) {
+		self.release_told_failure();
 		let remarks = std::mem::take(&mut self.remarks);
 		if !matches!(outcome, Outcome::Failed(_)) {
 			for (index, remark) in remarks.into_iter().enumerate() {

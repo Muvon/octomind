@@ -764,6 +764,7 @@ MCP 서버가 `elicitation/create`를 보내면 `elicitation_v1`로 바인드한
 | `octomind` (생략해도 같음) | octomind 자신 | 없음 |
 | `claude` | Claude Code | `claude` |
 | `codex` | Codex | `codex-acp` |
+| `antigravity` | Antigravity | `agy` |
 | `opencode` | OpenCode | `opencode` |
 | `pi` | Pi, Windows 제외 | `pi-acp`와 `pi` |
 

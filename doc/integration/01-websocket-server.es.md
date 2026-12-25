@@ -773,6 +773,7 @@ inicio de sesión, sus propios modelos y sus propias herramientas. Indícalo en 
 | `octomind` (también si falta) | el propio octomind | ninguno |
 | `claude` | Claude Code | `claude` |
 | `codex` | Codex | `codex-acp` |
+| `antigravity` | Antigravity | `agy` |
 | `opencode` | OpenCode | `opencode` |
 | `pi` | Pi, no en Windows | `pi-acp` y `pi` |
 

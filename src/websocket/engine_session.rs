@@ -62,8 +62,8 @@ const STOP_TIMEOUT: Duration = Duration::from_secs(5);
 const SIGN_OF_LIFE_INTERVAL: Duration = Duration::from_secs(60);
 
 /// Memory set aside for one running engine. Measured after a turn: Pi takes 120 MB,
-/// Claude Code 145, Codex 250 to 300, OpenCode 420 to 620. The largest one counts,
-/// because any of them may be the next.
+/// Claude Code 145, Antigravity 270, Codex 250 to 300, OpenCode 420 to 620. The
+/// largest one counts, because any of them may be the next.
 const ENGINE_MEMORY_KIB: u64 = 640 * 1024;
 
 /// The part of the machine's memory engines may fill, as a divisor. The other half is

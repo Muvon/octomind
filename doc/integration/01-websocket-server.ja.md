@@ -604,6 +604,7 @@ MCPサーバーが`elicitation/create`を送ると、`elicitation_v1`でバイ�
 | `octomind`(省略時も同じ) | octomind自身 | なし |
 | `claude` | Claude Code | `claude` |
 | `codex` | Codex | `codex-acp` |
+| `antigravity` | Antigravity | `agy` |
 | `opencode` | OpenCode | `opencode` |
 | `pi` | Pi(Windowsを除く) | `pi-acp`と`pi` |
 

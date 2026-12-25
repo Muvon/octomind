@@ -83,8 +83,8 @@ pub struct SessionMessage {
 
 	/// Who answers in a session CREATED by this bind: `octomind` (also when absent) or
 	/// an outside coding program installed on this machine — `claude`, `codex`,
-	/// `opencode`, `pi` (see the ack's `engine_<id>_v1` capabilities). A session keeps
-	/// its engine; a bind that names another one is refused.
+	/// `antigravity`, `opencode`, `pi` (see the ack's `engine_<id>_v1` capabilities). A
+	/// session keeps its engine; a bind that names another one is refused.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub engine: Option<String>,
 

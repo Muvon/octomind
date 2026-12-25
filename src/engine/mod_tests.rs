@@ -90,9 +90,9 @@ pub(super) fn told(events: &mut mpsc::UnboundedReceiver<Event>) -> Vec<String> {
 fn every_engine_has_its_capability_name_and_octomind_is_none() {
 	let ids: Vec<&str> = ENGINES.iter().map(|engine| engine.id).collect();
 	#[cfg(unix)]
-	assert_eq!(ids, ["claude", "codex", "opencode", "pi"]);
+	assert_eq!(ids, ["claude", "codex", "antigravity", "opencode", "pi"]);
 	#[cfg(not(unix))]
-	assert_eq!(ids, ["claude", "codex", "opencode"]);
+	assert_eq!(ids, ["claude", "codex", "antigravity", "opencode"]);
 	assert!(Engine::by_id(OCTOMIND).is_none());
 	assert!(Engine::by_id("gemini").is_none());
 	assert_eq!(Engine::by_id("codex").unwrap().name, "Codex");

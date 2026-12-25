@@ -772,6 +772,7 @@ propre connexion, ses propres modèles et ses propres outils. Nommez-le dans `en
 | `octomind` (aussi en son absence) | octomind lui-même | aucune |
 | `claude` | Claude Code | `claude` |
 | `codex` | Codex | `codex-acp` |
+| `antigravity` | Antigravity | `agy` |
 | `opencode` | OpenCode | `opencode` |
 | `pi` | Pi, pas sous Windows | `pi-acp` et `pi` |
 

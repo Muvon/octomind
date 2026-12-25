@@ -13,7 +13,7 @@
 // limitations under the License.
 
 //! Outside coding programs that can answer a session in place of octomind's own
-//! model loop: Claude Code, Codex, OpenCode and Pi.
+//! model loop: Claude Code, Codex, Antigravity, OpenCode and Pi.
 //!
 //! A driver starts one program per conversation, speaks its protocol and reports
 //! what happens as [`Event`]s. Nothing in the events names a program, so the rest
@@ -73,6 +73,12 @@ static ENGINES: &[Engine] = &[
 		name: "Codex",
 		programs: &["codex-acp"],
 		driver: Driver::Acp(&acp::codex::Codex),
+	},
+	Engine {
+		id: "antigravity",
+		name: "Antigravity",
+		programs: &["agy"],
+		driver: Driver::Acp(&acp::antigravity::Antigravity),
 	},
 	Engine {
 		id: "opencode",
@@ -137,16 +143,12 @@ impl Engine {
 		let path = which::which(self.programs[0]).map_err(|_| self.unavailable())?;
 		let mut command = tokio::process::Command::new(path);
 		command.current_dir(&launch.cwd);
-		// Files the program reads while it runs; removed with this value.
-		let _files = match &self.driver {
-			Driver::Claude => {
-				claude::arguments(&mut command, launch);
-				None
-			}
-			Driver::Acp(dialect) => dialect
-				.prepare(&mut command, launch)
-				.map_err(|error| Failure::failed(format!("{} could not be started: {error:#}", self.name)))?,
-		};
+		// A file the program reads while it runs; removed with this value.
+		let _file = match &self.driver {
+			Driver::Claude => claude::prepare(&mut command, launch).map(Some),
+			Driver::Acp(dialect) => dialect.prepare(&mut command, launch),
+		}
+		.map_err(|error| Failure::failed(format!("{} could not be started: {error:#}", self.name)))?;
 		let (program, stdin, stdout) = process::Program::spawn(self.name, command)
 			.map_err(|error| Failure::failed(format!("{} could not be started: {error}", self.name)))?;
 		// Ending the conversation drops the program's stdin, which asks it to exit.

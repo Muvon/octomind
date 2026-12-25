@@ -338,6 +338,7 @@ declaration.
 
 - [Building from Source](01-building-from-source.md)
 - [MCP Server Development](03-mcp-server-development.md)
+- [Adding an Engine](06-adding-an-engine.md)
 - [Configuration Reference](../reference/03-config-reference.md)
 - [ACP Integration](../integration/02-acp-protocol.md)
 - [WebSocket Server](../integration/01-websocket-server.md)

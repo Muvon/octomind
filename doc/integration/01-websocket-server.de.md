@@ -768,6 +768,7 @@ seinen eigenen Modellen und seinen eigenen Tools. Nenne es in `engine`, wenn du 
 | `octomind` (auch ohne Angabe) | octomind selbst | keine |
 | `claude` | Claude Code | `claude` |
 | `codex` | Codex | `codex-acp` |
+| `antigravity` | Antigravity | `agy` |
 | `opencode` | OpenCode | `opencode` |
 | `pi` | Pi, nicht unter Windows | `pi-acp` und `pi` |
 

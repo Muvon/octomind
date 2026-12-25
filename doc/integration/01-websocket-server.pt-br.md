@@ -772,6 +772,7 @@ login, seus próprios modelos e suas próprias ferramentas. Informe-o em `engine
 | `octomind` (também quando ausente) | o próprio octomind | nenhum |
 | `claude` | Claude Code | `claude` |
 | `codex` | Codex | `codex-acp` |
+| `antigravity` | Antigravity | `agy` |
 | `opencode` | OpenCode | `opencode` |
 | `pi` | Pi, não no Windows | `pi-acp` e `pi` |
 

@@ -1,6 +1,6 @@
 # 外部エンジン：Claude CodeやCodexなどを1つのクライアントで使う
 
-クライアントを1つ書けば、アプリやボットから6つのコーディングプログラムと会話できます。`octomind server`は、セッションをOctomind自身か、Claude Code、Codex、Antigravity、OpenCode、Piのいずれかで動かし、どの場合も同じJSONメッセージをクライアントに送ります。
+クライアントを1つ書けば、アプリやボットがClaude CodeやCodexからOctomind自身まで、6つのコーディングプログラムと同じJSONメッセージで会話できます。`octomind server`は、セッションをOctomindか、Claude Code、Codex、Antigravity、OpenCode、Piのいずれかで動かし、クライアントは違いを知る必要がありません。
 
 **エンジン**とは、セッションで考えて作業をするプログラムです。**外部エンジン**とは、Octomind以外の5つを指します。このページはクライアントを作る人向けです。メッセージそのものは[WebSocketサーバー](01-websocket-server.ja.md#outside-engines)にあります。別のプログラムを追加するには、[エンジンの追加](../dev/06-adding-an-engine.ja.md)を読んでください。
 

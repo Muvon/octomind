@@ -1,6 +1,6 @@
 # Instalar Octomind: CLI de agente de programación con IA de código abierto
 
-Instala Octomind, agente de programación con IA de código abierto, inicia sesión en el hub de Octomind (el servicio de modelos predeterminado) y activa el autocompletado.
+Instala Octomind, agente de programación con IA de código abierto para la terminal, e inicia sesión en su hub, el servicio de modelos predeterminado. Después, activa el autocompletado del shell.
 
 ## Primeros pasos
 

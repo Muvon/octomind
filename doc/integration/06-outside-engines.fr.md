@@ -1,6 +1,6 @@
 # Moteurs externes : un seul client pour Claude Code, Codex et d’autres
 
-Écrivez un seul client et laissez votre application ou votre bot parler à six programmes de développement. `octomind server` exécute une session sur Octomind lui-même ou sur Claude Code, Codex, Antigravity, OpenCode ou Pi, et envoie à votre client les mêmes messages JSON dans tous les cas.
+Un seul client permet à votre application ou bot de parler à six programmes de développement, de Claude Code et Codex à Octomind, avec le même JSON. `octomind server` exécute une session sur Octomind ou sur Claude Code, Codex, Antigravity, OpenCode ou Pi, et votre client n’a pas à connaître les différences.
 
 Un **moteur** est le programme qui réfléchit et fait le travail dans une session. Un **moteur externe** est l’un des cinq qui ne sont pas Octomind. Cette page s’adresse à ceux qui construisent un client. Les messages eux-mêmes se trouvent dans [Serveur WebSocket](01-websocket-server.fr.md#outside-engines) ; pour ajouter un autre programme, lisez [Ajouter un moteur](../dev/06-adding-an-engine.fr.md).
 

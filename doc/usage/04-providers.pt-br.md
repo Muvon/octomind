@@ -1,7 +1,7 @@
 # Provedores de IA: roteamento multi-LLM e modelos locais
 
-Escolha e autentique modelos usando `provider:model`. Este guia é para quem configura o hub do Octomind, provedores diretos,
-endpoints locais ou um modelo via CLI.
+Escolha e autentique modelos usando `provider:model`. Este guia aborda o hub do Octomind, provedores diretos, endpoints
+locais e modelos via CLI.
 
 ## Comece com o OctoHub
 

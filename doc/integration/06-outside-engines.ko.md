@@ -1,6 +1,6 @@
 # 외부 엔진: Claude Code, Codex 등을 하나의 클라이언트로
 
-클라이언트 하나만 작성하면 앱이나 봇이 여섯 가지 코딩 프로그램과 대화할 수 있습니다. `octomind server`는 세션을 Octomind 자체 또는 Claude Code, Codex, Antigravity, OpenCode, Pi에서 실행하며, 어느 경우든 클라이언트에 같은 JSON 메시지를 보냅니다.
+클라이언트 하나만 작성하면 앱이나 봇이 Claude Code와 Codex부터 Octomind 자체까지 여섯 가지 코딩 프로그램과 같은 JSON 메시지로 대화합니다. `octomind server`는 세션을 Octomind 또는 Claude Code, Codex, Antigravity, OpenCode, Pi에서 실행하며, 클라이언트는 차이를 알 필요가 없습니다.
 
 **엔진**이란 세션에서 생각하고 작업을 하는 프로그램입니다. **외부 엔진**은 Octomind가 아닌 다섯 가지를 말합니다. 이 페이지는 클라이언트를 만드는 사람을 위한 것입니다. 메시지 자체는 [WebSocket 서버](01-websocket-server.ko.md#outside-engines)에 있고, 다른 프로그램을 추가하려면 [엔진 추가](../dev/06-adding-an-engine.ko.md)를 읽으세요.
 

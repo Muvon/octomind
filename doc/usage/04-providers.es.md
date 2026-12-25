@@ -1,7 +1,7 @@
 # Proveedores de IA: enrutado multimodelo y modelos locales
 
-Elige y autentica modelos con `provider:model`. Guía para quien configura el hub de Octomind, proveedores directos,
-endpoints locales o modelos tras una CLI.
+Elige y autentica modelos con `provider:model`. Esta guía cubre el hub de Octomind, proveedores directos, endpoints
+locales y modelos tras una CLI.
 
 ## Empieza con OctoHub
 

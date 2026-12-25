@@ -1,7 +1,8 @@
 # 外部引擎：一個用戶端同時支援 Claude Code、Codex 等
 
-只要寫一個用戶端，就能讓你的應用程式或聊天機器人和六個程式開發工具溝通。`octomind server` 可以用 Octomind 本身執行工作階段，
-也可以用 Claude Code、Codex、Antigravity、OpenCode 或 Pi，不論是哪一種，送給你用戶端的 JSON 訊息都相同。
+只要寫一個用戶端，你的應用程式或聊天機器人就能用相同的 JSON 訊息，和六個程式開發工具溝通，從 Claude Code、Codex 到 Octomind
+本身。`octomind server` 可以用 Octomind 或 Claude Code、Codex、Antigravity、OpenCode、Pi
+執行工作階段，你的用戶端不需要知道其中的差異。
 
 **引擎**是在工作階段中負責思考和做事的程式。**外部引擎**是其中不屬於 Octomind 的五個。本頁是寫給開發用戶端的人。
 訊息本身的說明在 [WebSocket 伺服器](01-websocket-server.zh-tw.md#outside-engines)；要接上另一個程式，請閱讀

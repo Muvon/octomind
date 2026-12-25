@@ -1,7 +1,8 @@
 # 外部引擎：一个客户端同时支持 Claude Code、Codex 等
 
-只写一个客户端，就能让你的应用或机器人与六个编程程序对话。`octomind server` 可以在 Octomind 自身上运行会话，
-也可以在 Claude Code、Codex、Antigravity、OpenCode 或 Pi 上运行，无论哪一种，发给你客户端的 JSON 消息都相同。
+只写一个客户端，你的应用或机器人就能用同样的 JSON 消息与六个编程程序对话，从 Claude Code、Codex 到 Octomind
+自身。`octomind server` 可以在 Octomind 或 Claude Code、Codex、Antigravity、OpenCode、Pi
+上运行会话，你的客户端无需了解它们之间的差异。
 
 **引擎**是在会话中负责思考和干活的那个程序。**外部引擎**是其中不属于 Octomind 的五个。本页面向编写客户端的人。
 消息本身的说明见 [WebSocket 服务器](01-websocket-server.zh-cn.md#outside-engines)；要接入另一个程序，请阅读

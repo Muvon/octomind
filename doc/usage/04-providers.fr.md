@@ -1,6 +1,6 @@
 # Fournisseurs d’IA : routage multi-LLM et modèles locaux
 
-Choisissez et authentifiez des modèles sous la forme `provider:model`, avec le hub Octomind, un fournisseur direct, un point d’accès local ou une CLI.
+Choisissez et authentifiez des modèles avec `provider:model` : hub Octomind, fournisseurs directs, points d’accès locaux et modèles via CLI.
 
 ## Commencer avec OctoHub
 

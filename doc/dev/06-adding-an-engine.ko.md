@@ -1,6 +1,6 @@
 # 엔진 추가: 다른 코딩 프로그램을 Octomind에 연결하기
 
-코딩 프로그램을 연결하면 `octomind server`의 모든 클라이언트가 그 프로그램에서 세션을 실행할 수 있습니다. Agent Client Protocol을 지원하는 프로그램은 Rust 파일 하나, 표의 한 행, 기록한 대화, 테스트만 필요하며 클라이언트는 바꿀 필요가 없습니다.
+Agent Client Protocol을 지원하는 코딩 프로그램을 연결하면 `octomind server`의 모든 클라이언트가 그 프로그램에서 세션을 실행할 수 있습니다. Rust 파일 하나, 표의 한 행, 기록한 대화, 테스트만 있으면 되며 클라이언트는 바꿀 필요가 없습니다.
 
 **엔진**이란 세션에 응답하는 프로그램입니다. Octomind도 하나의 엔진이며, Claude Code, Codex, Antigravity, OpenCode, Pi 다섯 가지 외부 엔진을 구동합니다. 클라이언트가 이들에게서 보는 것은 [외부 엔진](../integration/06-outside-engines.ko.md)에 있습니다.
 

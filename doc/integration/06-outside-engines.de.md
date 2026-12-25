@@ -1,7 +1,8 @@
 # Fremde Engines: ein Client für Claude Code, Codex und mehr
 
-Schreibe einen Client, und deine App oder dein Bot spricht mit sechs Programmierprogrammen. `octomind server` führt eine Sitzung mit Octomind
-selbst oder mit Claude Code, Codex, Antigravity, OpenCode oder Pi aus und schickt deinem Client in jedem Fall dieselben JSON-Nachrichten.
+Schreibe einen Client, und App oder Bot sprechen mit sechs Programmierprogrammen, von Claude Code und Codex bis Octomind, in denselben
+JSON-Nachrichten. `octomind server` führt eine Sitzung mit Octomind oder mit Claude Code, Codex, Antigravity, OpenCode oder Pi aus, und dein
+Client muss die Unterschiede nicht kennen.
 
 Eine **Engine** ist das Programm, das in einer Sitzung denkt und arbeitet. Eine **fremde Engine** ist eine der fünf,
 die nicht Octomind sind. Diese Seite ist für Leute, die einen Client bauen. Die Nachrichten selbst stehen unter

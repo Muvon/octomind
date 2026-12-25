@@ -1,7 +1,7 @@
 # AI Providers: Multi-LLM Model Routing and Local Models
 
-Choose and authenticate models using `provider:model`. This guide is for users configuring the Octomind hub, direct
-providers, local endpoints, or a CLI-backed model.
+Choose and authenticate models using `provider:model`. This guide covers the Octomind hub, direct providers, local
+endpoints and CLI-backed models.
 
 ## Start with OctoHub
 

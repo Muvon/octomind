@@ -1,8 +1,8 @@
 # Octomind Documentation: Open-Source AI Coding Agent CLI
 
-Octomind is an open-source AI coding agent and agent runtime for the terminal. It is one Rust binary, works with the
-model you choose and gets its tools from MCP servers. These guides show how to install, configure and run it, and how to
-work on its Rust code. Start with a terminal session, then move on to automation, integrations and development.
+Octomind is an open-source AI coding agent and agent runtime for the terminal: one Rust binary that works with the model
+you choose. It gets its tools from MCP servers. These guides show how to install, configure and run it, and how to work
+on its Rust code. Start with a terminal session, then move on to automation, integrations and development.
 
 ## Start Here
 

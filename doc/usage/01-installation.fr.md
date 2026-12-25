@@ -1,7 +1,7 @@
 # Installer Octomind : agent de code IA open source en CLI
 
-Installez Octomind, agent de code IA open source pour le terminal, connectez-vous au hub Octomind (le service de modèles par
-défaut) et activez les complétions shell.
+Installez Octomind, agent de code IA open source pour le terminal, et connectez-vous au hub Octomind, le service de modèles
+par défaut. Activez aussi les complétions shell.
 
 ## Pour commencer
 

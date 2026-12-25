@@ -1,7 +1,8 @@
 # Outside Engines: One Client for Claude Code, Codex and More
 
-Write one client and let your app or bot talk to six coding programs. `octomind server` runs a session on Octomind
-itself or on Claude Code, Codex, Antigravity, OpenCode or Pi, and sends your client the same JSON messages in every case.
+Write one client and let your app or bot talk to six coding programs, from Claude Code and Codex to Octomind itself, in
+the same JSON messages. `octomind server` runs a session on Octomind or on Claude Code, Codex, Antigravity, OpenCode or
+Pi, and your client does not have to know the differences.
 
 An **engine** is the program that does the thinking and the work in a session. An **outside engine** is one of the five
 that are not Octomind. This page is for people who build a client. The messages themselves are in

@@ -1,6 +1,6 @@
 # AI 供應商：多 LLM 模型路由與本機模型
 
-用 `provider:model` 這種寫法來選擇模型並完成認證。本指南適合要設定 Octomind hub、直接連接供應商、本機端點，或以 CLI 為後端的模型的使用者。
+用 `provider:model` 這種寫法來選擇模型並完成認證。本指南涵蓋 Octomind hub、直接連接的供應商、本機端點，以及以 CLI 為後端的模型。
 
 ## 從 OctoHub 開始
 

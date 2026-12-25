@@ -1,7 +1,7 @@
 # Eine Engine hinzufügen: ein weiteres Programmierprogramm an Octomind anbinden
 
-Binde ein Programmierprogramm an, damit jeder Client von `octomind server` Sitzungen damit ausführen kann. Ein Programm, das das
-Agent Client Protocol spricht, braucht eine Rust-Datei, eine Tabellenzeile, aufgezeichnete Gespräche und Tests; die Clients ändern sich nicht.
+Binde ein Programmierprogramm mit Agent Client Protocol an, damit jeder Client von `octomind server` Sitzungen damit ausführen kann. Dafür
+braucht es eine Rust-Datei, eine Tabellenzeile, aufgezeichnete Gespräche und Tests; die Clients ändern sich nicht.
 
 Eine **Engine** ist das Programm, das eine Sitzung beantwortet. Octomind ist eine und steuert fünf fremde Engines: Claude Code,
 Codex, Antigravity, OpenCode und Pi. Was ein Client davon sieht, steht unter

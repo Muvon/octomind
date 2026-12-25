@@ -1,7 +1,7 @@
 # Adding an Engine: Connect Another Coding Program to Octomind
 
-Connect a coding program so that every client of `octomind server` can run sessions on it. A program that speaks the
-Agent Client Protocol needs one Rust file, one table row, recorded conversations and tests; no client changes.
+Connect a coding program that speaks the Agent Client Protocol, so that every client of `octomind server` can run
+sessions on it. It takes one Rust file, one table row, recorded conversations and tests; no client changes.
 
 An **engine** is the program that answers a session. Octomind is one, and drives five outside engines: Claude Code,
 Codex, Antigravity, OpenCode and Pi. What a client sees of them is in

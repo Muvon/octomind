@@ -1,7 +1,7 @@
 # Octomind installieren: die Open-Source-CLI für den KI-Coding-Agenten
 
-Installiere den Open-Source-KI-Coding-Agenten Octomind fürs Terminal, melde dich beim Octomind-Hub (dem Standard-Modelldienst) an
-und richte Shell-Vervollständigung ein.
+Installiere Octomind, den Open-Source-KI-Coding-Agenten fürs Terminal, und melde dich beim Octomind-Hub an, dem
+Standard-Modelldienst. Richte außerdem die Shell-Vervollständigung ein.
 
 ## Loslegen
 

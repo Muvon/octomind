@@ -1,7 +1,7 @@
 # Adicionar um motor: conecte outro programa de programação ao Octomind
 
-Conecte um programa de programação para que todo cliente do `octomind server` possa executar sessões nele. Um programa que fala o
-Agent Client Protocol precisa de um arquivo Rust, uma linha de tabela, conversas gravadas e testes; nenhum cliente muda.
+Conecte um programa de programação que fale o Agent Client Protocol para que todo cliente do `octomind server` possa executar
+sessões nele. Bastam um arquivo Rust, uma linha de tabela, conversas gravadas e testes; nenhum cliente muda.
 
 Um **motor** é o programa que responde uma sessão. O Octomind é um e comanda cinco motores externos: Claude Code,
 Codex, Antigravity, OpenCode e Pi. O que um cliente vê deles está em

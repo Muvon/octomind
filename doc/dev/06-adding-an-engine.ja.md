@@ -1,6 +1,6 @@
 # エンジンの追加：別のコーディングプログラムをOctomindに接続する
 
-コーディングプログラムを接続すると、`octomind server`のすべてのクライアントがそのプログラムでセッションを実行できます。Agent Client Protocolに対応したプログラムに必要なのは、Rustファイル1つ、表の1行、記録した会話、テストだけです。クライアントの変更は要りません。
+Agent Client Protocolに対応したコーディングプログラムを接続すると、`octomind server`のすべてのクライアントがそのプログラムでセッションを実行できます。必要なのは、Rustファイル1つ、表の1行、記録した会話、テストだけで、クライアントの変更は要りません。
 
 **エンジン**とは、セッションに応答するプログラムです。Octomindもその1つで、Claude Code、Codex、Antigravity、OpenCode、Piの5つの外部エンジンを動かします。クライアントから何が見えるかは[外部エンジン](../integration/06-outside-engines.ja.md)にあります。
 

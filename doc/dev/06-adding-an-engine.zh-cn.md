@@ -1,7 +1,7 @@
 # 添加引擎：把另一个编程程序接入 Octomind
 
-接入一个编程程序，让 `octomind server` 的所有客户端都能在它上面运行会话。支持 Agent Client Protocol 的程序
-只需要一个 Rust 文件、表中的一行、录制的对话和测试；客户端无需任何改动。
+接入一个支持 Agent Client Protocol 的编程程序，让 `octomind server` 的所有客户端都能在它上面运行会话。只需要一个 Rust
+文件、表中的一行、录制的对话和测试；客户端无需任何改动。
 
 **引擎**是在会话中作答的程序。Octomind 本身是一个引擎，它还驱动五个外部引擎：Claude Code、Codex、Antigravity、
 OpenCode 和 Pi。客户端看到的内容见[外部引擎](../integration/06-outside-engines.zh-cn.md)。

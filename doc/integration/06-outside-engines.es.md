@@ -1,7 +1,8 @@
 # Motores externos: un solo cliente para Claude Code, Codex y otros
 
-Escribe un solo cliente y deja que tu app o tu bot hable con seis programas para escribir código. `octomind server` ejecuta una sesión en el propio Octomind
-o en Claude Code, Codex, Antigravity, OpenCode o Pi, y envía a tu cliente los mismos mensajes JSON en todos los casos.
+Escribe un solo cliente y tu app o bot hablará con seis programas para escribir código, de Claude Code y Codex a Octomind, con los mismos
+mensajes JSON. `octomind server` ejecuta una sesión en Octomind o en Claude Code, Codex, Antigravity, OpenCode o Pi, y tu cliente no
+necesita conocer las diferencias.
 
 Un **motor** es el programa que piensa y hace el trabajo en una sesión. Un **motor externo** es uno de los cinco
 que no son Octomind. Esta página es para quienes construyen un cliente. Los mensajes en sí están en

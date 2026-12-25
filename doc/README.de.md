@@ -1,9 +1,9 @@
 # Octomind-Dokumentation: Open-Source-CLI für KI-Coding-Agenten
 
-Octomind ist ein Open-Source-KI-Coding-Agent und eine Agenten-Laufzeit für das Terminal. Es ist eine einzige Rust-Binary,
-arbeitet mit dem Modell deiner Wahl und bezieht seine Tools von MCP-Servern. Diese Anleitungen zeigen, wie du es installierst,
-konfigurierst und betreibst und wie du an seinem Rust-Code arbeitest. Beginne mit einer Terminalsitzung und mach dann mit
-Automatisierung, Integrationen und Entwicklung weiter.
+Octomind ist ein Open-Source-KI-Coding-Agent und eine Agenten-Laufzeit für das Terminal: eine Rust-Binary, die mit dem Modell
+deiner Wahl arbeitet. Seine Tools bezieht er von MCP-Servern. Diese Anleitungen zeigen, wie du ihn installierst, konfigurierst
+und betreibst und wie du an seinem Rust-Code arbeitest. Beginne mit einer Terminalsitzung und mach dann mit Automatisierung,
+Integrationen und Entwicklung weiter.
 
 ## Hier anfangen
 

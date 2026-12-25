@@ -1,7 +1,7 @@
 # Dê à sua equipe um agente de revisão de release reutilizável
 
-Empacote um agente de revisão de release como um tap (uma pasta ou repositório Git de agentes) que toda a equipe instala,
-para cada revisão de release seguir uma só lista, com rollout e rollback incluídos.
+Empacote um agente de revisão de release como um tap (pasta ou repositório Git de agentes) para cada revisão de release
+da equipe seguir a mesma lista. Toda a equipe o instala, e a lista inclui o rollout e o rollback.
 
 ## O problema
 

@@ -1,6 +1,6 @@
 # Deinem Team einen wiederverwendbaren Release-Review-Agenten geben
 
-Verpacke einen Release-Review-Agenten als Tap (ein Ordner oder Git-Repository mit Agenten) für dein ganzes Team, damit jedes Review dieselbe Checkliste samt Rollout und Rollback abarbeitet.
+Verpacke einen Release-Review-Agenten als Tap (Ordner oder Git-Repository mit Agenten), damit jedes Release-Review im Team dieselbe Checkliste nutzt. Das ganze Team installiert ihn, und die Checkliste enthält die Details zu Rollout und Rollback.
 
 ## Das Problem
 

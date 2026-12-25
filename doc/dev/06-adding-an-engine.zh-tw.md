@@ -1,7 +1,7 @@
 # 新增引擎：把另一個程式開發工具接上 Octomind
 
-接上一個程式開發工具，讓 `octomind server` 的所有用戶端都能用它執行工作階段。支援 Agent Client Protocol 的程式
-只需要一個 Rust 檔案、表格中的一列、錄製的對話和測試；用戶端不需要任何改動。
+接上一個支援 Agent Client Protocol 的程式開發工具，讓 `octomind server` 的所有用戶端都能用它執行工作階段。只需要一個
+Rust 檔案、表格中的一列、錄製的對話和測試；用戶端不需要任何改動。
 
 **引擎**是在工作階段中負責回答的程式。Octomind 本身是一個引擎，它另外驅動五個外部引擎：Claude Code、Codex、
 Antigravity、OpenCode 和 Pi。用戶端看到的內容請參閱[外部引擎](../integration/06-outside-engines.zh-tw.md)。

@@ -1,6 +1,6 @@
 # Donner à votre équipe un agent de revue de version réutilisable
 
-Empaquetez un agent de revue de version dans un tap (un dossier ou un dépôt Git d’agents) que toute l’équipe installe : chaque revue suit la même liste, déploiement et retour arrière compris.
+Empaquetez un agent de revue de version dans un tap (dossier ou dépôt Git d’agents) pour que chaque revue de l’équipe suive la même liste. Toute l’équipe l’installe, et la liste couvre le déploiement et le retour arrière.
 
 ## Le problème
 

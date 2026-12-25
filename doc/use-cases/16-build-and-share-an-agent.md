@@ -1,7 +1,7 @@
 # Give your team a reusable release-review agent
 
-Package a release-review agent as a tap (a folder or Git repository of agents) your whole team installs, so every
-release review runs one checklist, rollout and rollback details included.
+Package a release-review agent as a tap (a folder or Git repository of agents), so that every release review in your team
+runs the same checklist. Your whole team installs it, and the checklist includes the rollout and rollback details.
 
 ## The problem
 

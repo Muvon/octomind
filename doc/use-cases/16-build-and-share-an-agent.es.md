@@ -1,7 +1,7 @@
 # Dar a tu equipo un agente reutilizable de revisión de publicaciones
 
-Empaqueta un agente de revisión de publicaciones como un tap (una carpeta o un repositorio Git de agentes) que instala todo tu
-equipo: cada revisión sigue una lista, con despliegue y reversión.
+Empaqueta un agente de revisión de publicaciones como un tap (carpeta o repositorio Git de agentes) para que cada revisión del
+equipo siga la misma lista. Todo el equipo lo instala, y la lista incluye el despliegue y la reversión.
 
 ## El problema
 

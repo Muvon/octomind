@@ -1267,8 +1267,8 @@ async fn oauth_startup(startup: OAuthStartup) {
 		return;
 	}
 
-	send_json(&mut original, reply.clone()).await;
-	let error = read_until(&mut original, |v| v["type"] == "error").await;
+	send_json(&mut refused, reply.clone()).await;
+	let error = read_until(&mut refused, |v| v["type"] == "error").await;
 	assert_eq!(error["code"], "oauth_gone");
 	assert_eq!(error["request_id"], request["id"]);
 	reply["state"] = serde_json::json!("wrong-state");
@@ -1286,6 +1286,8 @@ async fn oauth_startup(startup: OAuthStartup) {
 	let error = read_until(&mut owner, |v| v["type"] == "error").await;
 	assert_eq!(error["code"], "oauth_gone");
 	assert_eq!(error["request_id"], request["id"]);
+	let heard = read_until(&mut original, |v| v["type"] == "oauth_result").await;
+	assert_eq!(heard["status"], "connected");
 
 	// The first bind still owns initialization; its next bind waits for it to finish.
 	send_json(&mut original, bind).await;

@@ -119,10 +119,9 @@ fn oauth_reaches_every_connection_that_answers_it_whoever_owns_the_output() {
 		server: "fixture".into(),
 		resource: "https://calendar.example/mcp".into(),
 	};
-	assert!(matches!(
-		streams.start_oauth(&person, &start("by-the-person")),
-		browser::Started::New(_)
-	));
+	let browser::Started::New(_starting) = streams.start_oauth(&person, &start("by-the-person")) else {
+		panic!("a connection that does not own the output starts a sign-in");
+	};
 
 	let mut url = url::Url::parse("https://example.org/authorize").unwrap();
 	url.query_pairs_mut()

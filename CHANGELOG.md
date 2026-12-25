@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.85.0] - 2026-12-25
+
+OAuth requests now route to capable connections, with support for out-of-turn sign-in.
+
+### ✨ New Features & Enhancements
+
+- **oauth**: route OAuth requests to capable connections `585ba024`
+- **oauth**: support out-of-turn OAuth sign-in `d2b0ca47`
+
+### 🔧 Improvements & Optimizations
+
+- **websocket**: verify oauth replies reach the correct connections `4790c24e`
+
+### 📚 Documentation & Examples
+
+- require passing tests before accepting a review loop `8e22d134`
+- reject missing or invalid issue severities in the CI review example `b71c2236`
+- fix section links in translated guides `f88701b9`
+- **use-cases**: update documented data directory path `03c8ef29`
+- **docs**: standardize punctuation and emphasis in documentation `b4724953`
+
 ## [0.84.0] - 2026-12-23
 
 Session monitoring now uses adaptive status checks instead of job timeouts; setup supports local model servers, and MCP subcommands ignore case.

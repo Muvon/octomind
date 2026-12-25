@@ -197,6 +197,42 @@ async fn register_dynamic_server_tools_maps_each_tool() {
 	reset_tool_map();
 }
 
+/// A role's server that waited for a sign-in when the map was built has no
+/// routes. Once it lists its tools they must be callable, and nothing else moves.
+#[serial]
+#[tokio::test]
+async fn late_tools_of_a_role_server_become_routable() {
+	reset_tool_map();
+	let late = McpServerConfig::http("late", "http://127.0.0.1:1/mcp", 1, vec![]);
+	let mut config = config_with_servers(vec![late.clone()]);
+	config.mcp.code_mode = false;
+	initialize_tool_map(&config).await.expect("init");
+	assert_eq!(get_server_for_tool("scrape"), None);
+	let other = McpServerConfig::builtin("other", 30, vec![]);
+	register_dynamic_server_tools("other", &other, &["taken".to_string()]);
+
+	let listed = ["scrape", "taken"].map(|name| crate::mcp::McpFunction {
+		name: name.to_string(),
+		description: String::new(),
+		parameters: serde_json::json!({"type": "object"}),
+		freeform: None,
+		annotations: None,
+	});
+	route_late_tools(
+		&McpServerConfig::http("stranger", "http://127.0.0.1:1/mcp", 1, vec![]),
+		&listed,
+	);
+	assert_eq!(get_server_for_tool("scrape"), None, "only the role's own servers");
+
+	route_late_tools(&late, &listed);
+	assert_eq!(get_tool_server_name("scrape").as_deref(), Some("late"));
+	assert_eq!(get_tool_server_name("taken").as_deref(), Some("other"));
+	unregister_dynamic_server_tools("other", &["taken".to_string()]);
+	assert_eq!(get_tool_server_name("taken").as_deref(), Some("late"));
+
+	reset_tool_map();
+}
+
 #[serial]
 #[tokio::test]
 async fn unregister_dynamic_server_tools_removes_only_listed_tools() {

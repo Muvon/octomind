@@ -34,6 +34,7 @@ fn oauth_reply_is_single_use_and_late_reply_is_refused() {
 		id: "oauth-id".into(),
 		server: "mcp".into(),
 		url: url.into(),
+		resource: None,
 		via: None,
 	};
 	let reply = Response {
@@ -88,6 +89,7 @@ async fn oauth_detached_route_delivers_new_requests_and_only_private_terminal_st
 			id: "request-id".into(),
 			server: "mcp".into(),
 			url: url.into(),
+			resource: Some("https://mcp.example.org/mcp".into()),
 			via: Some("nested-tap".into()),
 		};
 		let (reply, callback) = std::sync::mpsc::channel();
@@ -104,6 +106,7 @@ async fn oauth_detached_route_delivers_new_requests_and_only_private_terminal_st
 		assert_eq!(delivered["session_id"], id);
 		assert_eq!(delivered["id"], request.id);
 		assert_eq!(delivered["via"], "nested-tap");
+		assert_eq!(delivered["resource"], "https://mcp.example.org/mcp");
 		assert!(link.resolve(Response {
 			session_id: id.clone(),
 			id: request.id.clone(),
@@ -123,12 +126,12 @@ async fn oauth_detached_route_delivers_new_requests_and_only_private_terminal_st
 		assert_eq!(
 			events.try_recv().unwrap(),
 			serde_json::json!({
-				"type": "oauth_result", "session_id": id, "id": request.id, "status": "connected",
+				"type": "oauth_result", "session_id": id, "id": request.id, "server": "mcp", "status": "connected",
 			})
 		);
 		assert!(events.try_recv().is_err());
 
-		link.state.lock().unwrap().results[0].0 = Instant::now();
+		link.state.lock().unwrap().results[0].expires = Instant::now();
 		let (send, events) = std::sync::mpsc::channel();
 		link.set_owner(
 			Owner::Capable(Box::new(move |v| send.send(serde_json::to_value(v).unwrap()).unwrap())),

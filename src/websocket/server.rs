@@ -750,6 +750,10 @@ async fn serve_connection(
 						handle_oauth_response(&ctx.server, ws_sender, response.clone()).await?;
 						continue;
 					}
+					ClientMessage::OAuthStart(start) => {
+						handle_oauth_start(&ctx.server, ws_sender, start.clone()).await?;
+						continue;
+					}
 					ClientMessage::ElicitationResponse(response) => {
 						handle_elicitation_response(response.clone(), ws_sender).await?;
 						continue;
@@ -819,6 +823,16 @@ async fn serve_connection(
 	Ok(())
 }
 
+/// A sign-in the user asked for cannot begin here: the session is not loaded, or
+/// this connection does not own its output or never negotiated `oauth_v1`.
+fn oauth_unavailable(id: &str) -> ServerMessage {
+	ServerMessage::Error(crate::protocol::ErrorPayload {
+		message: "Cannot start an OAuth sign-in on this connection".into(),
+		request_id: browser::valid_id(id).then(|| id.to_owned()),
+		code: Some("oauth_unavailable".into()),
+	})
+}
+
 fn oauth_response_frame(text: &str) -> Option<serde_json::Value> {
 	serde_json::from_str::<serde_json::Value>(text)
 		.ok()
@@ -826,9 +840,7 @@ fn oauth_response_frame(text: &str) -> Option<serde_json::Value> {
 }
 
 fn oauth_gone(id: Option<&str>) -> ServerMessage {
-	let request_id = id.filter(|id| {
-		!id.is_empty() && id.len() <= 128 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
-	});
+	let request_id = id.filter(|id| browser::valid_id(id));
 	ServerMessage::Error(crate::protocol::ErrorPayload {
 		message: "No matching pending OAuth request".into(),
 		request_id: request_id.map(ToOwned::to_owned),
@@ -865,6 +877,8 @@ async fn accept_client_frame(text: &str, ws_sender: &WsSender, peer_addr: Socket
 	if let Err(e) = client_msg.validate() {
 		let error = if let ClientMessage::OAuthResponse(response) = client_msg {
 			oauth_gone(Some(&response.id))
+		} else if let ClientMessage::OAuthStart(start) = client_msg {
+			oauth_unavailable(&start.id)
 		} else {
 			log_error!("Message validation failed from {}: {}", peer_addr, e);
 			match client_msg {
@@ -880,7 +894,10 @@ async fn accept_client_frame(text: &str, ws_sender: &WsSender, peer_addr: Socket
 
 	if !matches!(
 		client_msg,
-		ClientMessage::Session(_) | ClientMessage::Observe(_) | ClientMessage::OAuthResponse(_)
+		ClientMessage::Session(_)
+			| ClientMessage::Observe(_)
+			| ClientMessage::OAuthResponse(_)
+			| ClientMessage::OAuthStart(_)
 	) {
 		send_message(ws_sender, &ServerMessage::ack(&client_msg)).await?;
 	}
@@ -889,7 +906,7 @@ async fn accept_client_frame(text: &str, ws_sender: &WsSender, peer_addr: Socket
 
 /// Drive one client frame to completion while still reading the socket.
 ///
-/// Cancel, run-log, elicitation, and OAuth replies must remain usable during a running turn. Pings are
+/// Cancel, run-log, elicitation, and OAuth frames must remain usable during a running turn. Pings are
 /// answered so a keepalive never times out behind a long turn. Every other frame is deferred
 /// and processed afterwards in arrival order, exactly as if it had been read then.
 ///
@@ -920,7 +937,7 @@ async fn read_while_processing(
 			frame = ws_receiver.next(ws_sender), if !*stream_ended => match frame {
 				Some(Ok(Message::Text(text))) => {
 					let immediate = match serde_json::from_str::<ClientMessage>(&text) {
-						Ok(ClientMessage::Cancel(_) | ClientMessage::RunLog(_) | ClientMessage::ElicitationResponse(_) | ClientMessage::OAuthResponse(_)) => true,
+						Ok(ClientMessage::Cancel(_) | ClientMessage::RunLog(_) | ClientMessage::ElicitationResponse(_) | ClientMessage::OAuthResponse(_) | ClientMessage::OAuthStart(_)) => true,
 						Ok(_) => false,
 						Err(_) => oauth_response_frame(&text).is_some(),
 					};
@@ -944,6 +961,7 @@ async fn read_while_processing(
 									ClientMessage::Cancel(cancel) => cancel_turn(&ctx.server, &cancel),
 									ClientMessage::RunLog(request) => handle_run_log(request, ws_sender).await?,
 									ClientMessage::OAuthResponse(response) => handle_oauth_response(&ctx.server, ws_sender, response).await?,
+									ClientMessage::OAuthStart(start) => handle_oauth_start(&ctx.server, ws_sender, start).await?,
 									ClientMessage::ElicitationResponse(response) => handle_elicitation_response(response, ws_sender).await?,
 									_ => unreachable!("immediate control frame"),
 								}
@@ -998,6 +1016,22 @@ async fn handle_oauth_response(server: &ServerState, ws_sender: &WsSender, respo
 		send_message(ws_sender, &oauth_gone(Some(&request_id))).await?;
 	}
 	Ok(())
+}
+
+/// Begin a sign-in beside whatever the session does. It runs on its own task, so
+/// it neither waits for a turn nor ends with one.
+async fn handle_oauth_start(server: &ServerState, ws_sender: &WsSender, start: browser::Start) -> Result<()> {
+	match server.streams.start_oauth(ws_sender, &start) {
+		browser::Started::New(starting) => {
+			tokio::spawn(crate::session::context::with_session_id(
+				start.session_id,
+				crate::mcp::oauth::sign_in(starting, start.resource),
+			));
+			Ok(())
+		}
+		browser::Started::Waiting => Ok(()),
+		browser::Started::Refused => send_message(ws_sender, &oauth_unavailable(&start.id)).await,
+	}
 }
 
 async fn handle_elicitation_response(response: ElicitationResponseMessage, sender: &WsSender) -> Result<()> {
@@ -1105,6 +1139,7 @@ async fn process_client_message(
 		ClientMessage::RunLog(msg) => handle_run_log(msg, ws_sender).await,
 		// Normally applied by the connection loop at once; this arm covers a frame deferred behind a turn.
 		ClientMessage::OAuthResponse(msg) => handle_oauth_response(&ctx.server, ws_sender, msg).await,
+		ClientMessage::OAuthStart(msg) => handle_oauth_start(&ctx.server, ws_sender, msg).await,
 		ClientMessage::ElicitationResponse(msg) => handle_elicitation_response(msg, ws_sender).await,
 		ClientMessage::Close(msg) => handle_close_message(msg, ws_sender, &ctx.server, active_session_ids).await,
 		// Applied by the connection loop the moment it is read, never queued here.

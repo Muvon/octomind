@@ -66,6 +66,7 @@ fn oauth_rebind_delivery_is_not_stream_replay_or_observed() {
 				id: "request".into(),
 				server: "fixture".into(),
 				url: url.into(),
+				resource: None,
 				via: None,
 			},
 			Box::new(|_| {}),
@@ -87,7 +88,7 @@ fn oauth_rebind_delivery_is_not_stream_replay_or_observed() {
 	assert_eq!(
 		frames[2],
 		serde_json::json!({
-			"type": "oauth_result", "session_id": session, "id": "request", "status": "connected",
+			"type": "oauth_result", "session_id": session, "id": "request", "server": "fixture", "status": "connected",
 		})
 	);
 	assert!(texts(&mut observer_rx).is_empty());

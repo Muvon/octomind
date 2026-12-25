@@ -155,19 +155,19 @@ lazy_static::lazy_static! {
 /// Starts the complete OAuth authorization flow. `server_name` keys the token
 /// store — it must be the MCP config server name that lookups use.
 pub async fn start_oauth_flow(config: &OAuthConfig, server_name: &str) -> Result<OAuthCallbackResult, anyhow::Error> {
-	start_oauth_flow_via(config, server_name, browser::current()).await
+	start_oauth_flow_via(config, server_name, browser::Origin::current(None)).await
 }
 
 async fn start_oauth_flow_via(
 	config: &OAuthConfig,
 	server_name: &str,
-	transport: Option<Arc<browser::Transport>>,
+	origin: Option<browser::Origin>,
 ) -> anyhow::Result<OAuthCallbackResult> {
 	config
 		.validate()
 		.map_err(|e| anyhow::anyhow!("OAuth config validation failed: {}", e))?;
-	if let Some(transport) = transport {
-		return browser_sign_in(config, server_name, &transport).await;
+	if let Some(origin) = origin {
+		return browser_sign_in(config, server_name, origin).await;
 	}
 	let channel = sign_in_channel(server_name)?;
 
@@ -183,10 +183,15 @@ async fn start_oauth_flow_via(
 async fn browser_sign_in(
 	config: &OAuthConfig,
 	server_name: &str,
-	transport: &Arc<browser::Transport>,
+	origin: browser::Origin,
 ) -> anyhow::Result<OAuthCallbackResult> {
 	use browser::{Request, Status};
 
+	let browser::Origin {
+		transport,
+		id,
+		resource,
+	} = origin;
 	let redirect_uri = transport.redirect_uri.as_str();
 	anyhow::ensure!(
 		config.callback_url == redirect_uri,
@@ -200,9 +205,10 @@ async fn browser_sign_in(
 		.begin(
 			Request {
 				session_id: String::new(),
-				id: uuid::Uuid::new_v4().to_string(),
+				id,
 				server: server_name.to_string(),
 				url,
+				resource,
 				via: None,
 			},
 			Box::new(move |response| {
@@ -314,25 +320,56 @@ pub async fn get_access_token<F: std::future::Future<Output = anyhow::Result<OAu
 	mode: TokenMode,
 	discover: impl Fn() -> F,
 ) -> Result<Option<String>, anyhow::Error> {
-	access_token(server_name, mode, |_, _| discover()).await
+	access_token(server_name, mode, browser::Origin::current(None), |_, _| discover()).await
 }
 
 pub(super) async fn http_access_token(url: &str, server_name: &str, mode: TokenMode) -> anyhow::Result<Option<String>> {
-	access_token(server_name, mode, |redirect, browser_redirect| async move {
+	http_access_token_via(url, server_name, mode, browser::Origin::current(Some(url))).await
+}
+
+async fn http_access_token_via(
+	url: &str,
+	server_name: &str,
+	mode: TokenMode,
+	origin: Option<browser::Origin>,
+) -> anyhow::Result<Option<String>> {
+	access_token(server_name, mode, origin, |redirect, browser_redirect| async move {
 		discovery::discover_with_redirect(url, server_name, &redirect, browser_redirect).await
 	})
 	.await
 }
 
+/// Sign in to the MCP server at `url` because the user asked to, with no tool call
+/// waiting for it. The token is stored like any other, so the next turn finds the
+/// server's tools. A token somebody else got meanwhile ends it as connected.
+#[cfg(feature = "server")]
+pub(crate) async fn sign_in(starting: browser::Starting, url: String) {
+	let server = starting.server.clone();
+	let origin = starting.origin(url.clone());
+	let status = match http_access_token_via(&url, &server, TokenMode::AllowSignIn, Some(origin)).await {
+		Ok(Some(_)) => {
+			crate::mcp::runtime::capability::enable_missed(&server).await;
+			browser::Status::Connected
+		}
+		Ok(None) => browser::Status::Failed,
+		Err(error) => {
+			crate::log_error!("Sign-in to MCP server '{}' failed: {}", server, error);
+			browser::Status::Failed
+		}
+	};
+	starting.finish(status);
+}
+
 async fn access_token<F: std::future::Future<Output = anyhow::Result<OAuthConfig>>>(
 	server_name: &str,
 	mode: TokenMode,
+	origin: Option<browser::Origin>,
 	discover: impl Fn(String, bool) -> F,
 ) -> anyhow::Result<Option<String>> {
-	let transport = browser::current();
-	let callback = transport
-		.as_ref()
-		.map_or(discovery::CLI_REDIRECT_URI, |transport| transport.redirect_uri.as_str());
+	let callback = origin.as_ref().map_or_else(
+		|| discovery::CLI_REDIRECT_URI.to_string(),
+		|origin| origin.transport.redirect_uri.to_string(),
+	);
 	// Agent processes that start together all ask at once. A token that needs no
 	// renewal is only read, so none of them takes the lock or asks the network.
 	if mode != TokenMode::ForceRefresh {
@@ -365,8 +402,8 @@ async fn access_token<F: std::future::Future<Output = anyhow::Result<OAuthConfig
 	};
 	let refresh_callback = registration
 		.as_ref()
-		.map_or(callback, |registration| registration.redirect_uri.as_str());
-	let config = match discover(refresh_callback.to_string(), transport.is_some()).await {
+		.map_or(callback.as_str(), |registration| registration.redirect_uri.as_str());
+	let config = match discover(refresh_callback.to_string(), origin.is_some()).await {
 		Ok(config) => config,
 		Err(e) => {
 			crate::log_debug!("MCP Authorization discovery failed for server '{}': {}", server_name, e);
@@ -386,8 +423,8 @@ async fn access_token<F: std::future::Future<Output = anyhow::Result<OAuthConfig
 
 	// Usually a cache hit. An invalid_client refresh evicted the rejected identity:
 	// sign in with its replacement, not the config we used for the refresh.
-	let config = discover(callback.to_string(), transport.is_some()).await?;
-	let result = start_oauth_flow_via(&config, server_name, transport).await?;
+	let config = discover(callback, origin.is_some()).await?;
+	let result = start_oauth_flow_via(&config, server_name, origin).await?;
 
 	match result {
 		OAuthCallbackResult::Success { access_token, .. } => Ok(Some(access_token)),

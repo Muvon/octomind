@@ -301,7 +301,7 @@ respondido por um quadro `observing`, não por um `ack`.
 ### Concorrência
 
 Uma conexão processa um quadro de cliente por vez; quadros enviados enquanto um roda esperam e rodam depois, na ordem. As
-exceções são `cancel`, `run_log`, `elicitation_response` e `oauth_response`: todos são tratados na hora, mesmo durante
+exceções são `cancel`, `run_log`, `elicitation_response`, `oauth_response` e `oauth_start`: todos são tratados na hora, mesmo durante
 um quadro em execução.
 `run_log` não adquire o lock da sessão pai.
 Entre conexões, um lock por sessão rejeita um `message` ou `command` enquanto a sessão processa outra
@@ -333,7 +333,7 @@ terminar, outros quadros para a sessão recebem o erro de ocupado. Uma conexão 
 
 O servidor envia um `ack` genérico antes de despachar um quadro JSON validado, com estas exceções: `session` é
 confirmado depois que o bind dá certo ou falha, para o ack informar a posição do stream; `observe` recebe `observing`;
-`oauth_response` é tratado na hora, sem `ack` genérico. Um `ack` confirma o recebimento, não a execução com sucesso:
+`oauth_response` e `oauth_start` são tratados na hora, sem `ack` genérico. Um `ack` confirma o recebimento, não a execução com sucesso:
 
 ```json
 {
@@ -717,7 +717,7 @@ Uma requisição, inclusive de um tap aninhado, é enviada ao dono da sessão pr
 `via` é opcional e identifica a execução de tap de origem quando conhecida.
 
 ```json
-{"type":"oauth_request","session_id":"my-session","id":"opaque-id","server":"calendar","url":"https://provider.example/authorize?...","via":"tap-run-id"}
+{"type":"oauth_request","session_id":"my-session","id":"opaque-id","server":"calendar","resource":"https://calendar.example/mcp","url":"https://provider.example/authorize?...","via":"tap-run-id"}
 ```
 
 Responda durante a inicialização ou um turno ativo com o state retornado e exatamente um entre `code` e `error`. Para pular,
@@ -725,7 +725,7 @@ envie `"error":"access_denied"` e o state da URL da requisição.
 
 ```json
 {"type":"oauth_response","session_id":"my-session","id":"opaque-id","state":"provider-state","code":"provider-code"}
-{"type":"oauth_result","session_id":"my-session","id":"opaque-id","status":"connected"}
+{"type":"oauth_result","session_id":"my-session","id":"opaque-id","server":"calendar","status":"connected"}
 ```
 
 Os status de resultado são `connected`, `cancelled`, `failed` e `expired`. A tentativa espera até cinco minutos.
@@ -735,9 +735,22 @@ O `request_id` dele é o `id` OAuth da resposta, não um ID de turno. É omitido
 ID tenha de 1 a 128 letras ASCII, dígitos, pontos, sublinhados ou hifens.
 Durante uma desconexão, a autorização ainda usa a rota de navegador negociada e espera um dono capaz.
 Um dono capaz que vincule de novo recebe as requisições sem resposta e até 32 resultados dos últimos 60 segundos.
-Deduplique por `id`; um resultado reenviado contém só a sessão, o ID da requisição e o status. Esses quadros privados não entram no
+Deduplique por `id`; um resultado reenviado contém só a sessão, o ID da requisição, o nome do servidor e o status. Esses quadros privados não entram no
 replay de stream, não são gravados nos logs de chat ou de tap, nem enviados a observadores. PKCE e troca de tokens ficam na
 tentativa de origem; tokens nunca cruzam este protocolo.
+
+O usuário também pode fazer login depois, sem nenhum turno em andamento. Guarde `server` e `resource` (o endereço do servidor MCP,
+opcional) da requisição e envie-os com um `id` seu quando o ack do bind listar `oauth_start_v1`:
+
+```json
+{"type":"oauth_start","session_id":"my-session","id":"client-id","server":"calendar","resource":"https://calendar.example/mcp"}
+```
+
+Nenhum modelo é chamado. O servidor responde com um `oauth_request` com o seu `id` e depois com o `oauth_result`; se já existe um
+token válido, só o resultado chega. Se uma requisição para o mesmo servidor ainda espera, ela é reenviada com o próprio
+`id`. O próximo turno da sessão encontra as ferramentas do servidor. Um `error` com código `oauth_unavailable` e o seu `id`
+como `request_id` significa que o login não pode começar aqui: o quadro é inválido, a sessão não está carregada, ou esta
+conexão não é dona da saída dela ou foi vinculada sem `oauth_v1`.
 
 #### Conexões observadoras
 

@@ -241,7 +241,7 @@ OCTOMIND_MEDIA_ROOT="$HOME/.octomind-media" octomind server
 
 ### 并发
 
-一个连接一次只处理一个客户端帧；在某一帧运行期间发来的帧会排队等待，之后按顺序执行。例外是 `cancel`、`run_log`、`elicitation_response` 和 `oauth_response`：它们全部会立即处理，即使有另一个帧正在运行。`run_log` 不会获取父会话的锁。跨连接时，当一个会话正在处理另一个请求或收件箱工作时，按会话划分的锁会拒绝新的 `message` 或 `command`：
+一个连接一次只处理一个客户端帧；在某一帧运行期间发来的帧会排队等待，之后按顺序执行。例外是 `cancel`、`run_log`、`elicitation_response`、`oauth_response` 和 `oauth_start`：它们全部会立即处理，即使有另一个帧正在运行。`run_log` 不会获取父会话的锁。跨连接时，当一个会话正在处理另一个请求或收件箱工作时，按会话划分的锁会拒绝新的 `message` 或 `command`：
 
 ```json
 {
@@ -259,7 +259,7 @@ OCTOMIND_MEDIA_ROOT="$HOME/.octomind-media" octomind server
 
 ### 服务器到客户端
 
-服务器在分派一个通过校验的 JSON 帧之前，会先发送一个通用的 `ack`，但有下面几个例外：`session` 要等绑定成功或失败之后才确认，这样它的确认帧能报告流位置；`observe` 得到的是 `observing`；`oauth_response` 会立即处理，不发送通用的 `ack`。要注意，`ack` 只表示已经收到，并不表示执行成功：
+服务器在分派一个通过校验的 JSON 帧之前，会先发送一个通用的 `ack`，但有下面几个例外：`session` 要等绑定成功或失败之后才确认，这样它的确认帧能报告流位置；`observe` 得到的是 `observing`；`oauth_response` 和 `oauth_start` 会立即处理，不发送通用的 `ack`。要注意，`ack` 只表示已经收到，并不表示执行成功：
 
 ```json
 {
@@ -554,17 +554,25 @@ OCTOMIND_MEDIA_ROOT="$HOME/.octomind-media" octomind server
 一个请求（包括来自嵌套 tap 的请求）会发给主会话的所有者。请原样打开 `url`；`via` 是可选的，在已知时标明发起它的 tap 运行。
 
 ```json
-{"type":"oauth_request","session_id":"my-session","id":"opaque-id","server":"calendar","url":"https://provider.example/authorize?...","via":"tap-run-id"}
+{"type":"oauth_request","session_id":"my-session","id":"opaque-id","server":"calendar","resource":"https://calendar.example/mcp","url":"https://provider.example/authorize?...","via":"tap-run-id"}
 ```
 
 在启动过程中或回合进行中，用返回的 state 加上 `code` 和 `error` 中恰好一个来回复。如果要跳过，就发送 `"error":"access_denied"` 以及请求 URL 里的 state。
 
 ```json
 {"type":"oauth_response","session_id":"my-session","id":"opaque-id","state":"provider-state","code":"provider-code"}
-{"type":"oauth_result","session_id":"my-session","id":"opaque-id","status":"connected"}
+{"type":"oauth_result","session_id":"my-session","id":"opaque-id","server":"calendar","status":"connected"}
 ```
 
-结果状态有 `connected`、`cancelled`、`failed` 和 `expired`。这次尝试最多等待五分钟。格式错误、无效、所有者不对、state 不对、已经使用过或已经过期的 OAuth 回复，会在发送回复的那个套接字上得到一条代码为 `oauth_gone` 的私有 `error`，并且不会消耗任何待处理的请求。它的 `request_id` 是回复里的 OAuth `id`，而不是回合 ID。只有当这个 ID 是 1 到 128 个 ASCII 字母、数字、点、下划线或连字符时才会包含它。在断开连接期间，授权仍然使用协商好的浏览器路径，并等待一个具备能力的所有者。重新绑定的具备能力的所有者会收到尚未回答的请求，以及过去 60 秒内最多 32 条结果。请按 `id` 去重；重新发送的结果只包含会话、请求 ID 和状态。这些私有帧不会进入流重放，不会写入聊天或 tap 日志，也不会发给观察者。PKCE 和令牌交换都留在发起尝试的一方，令牌从不经过这个协议。
+结果状态有 `connected`、`cancelled`、`failed` 和 `expired`。这次尝试最多等待五分钟。格式错误、无效、所有者不对、state 不对、已经使用过或已经过期的 OAuth 回复，会在发送回复的那个套接字上得到一条代码为 `oauth_gone` 的私有 `error`，并且不会消耗任何待处理的请求。它的 `request_id` 是回复里的 OAuth `id`，而不是回合 ID。只有当这个 ID 是 1 到 128 个 ASCII 字母、数字、点、下划线或连字符时才会包含它。在断开连接期间，授权仍然使用协商好的浏览器路径，并等待一个具备能力的所有者。重新绑定的具备能力的所有者会收到尚未回答的请求，以及过去 60 秒内最多 32 条结果。请按 `id` 去重；重新发送的结果只包含会话、请求 ID、服务器名称和状态。这些私有帧不会进入流重放，不会写入聊天或 tap 日志，也不会发给观察者。PKCE 和令牌交换都留在发起尝试的一方，令牌从不经过这个协议。
+
+用户也可以稍后再登录，这时不需要有回合在运行。请保存请求里的 `server` 和 `resource`（MCP 服务器的地址，可选）；当绑定确认帧列出 `oauth_start_v1` 时，把它们连同你自己的 `id` 一起发送：
+
+```json
+{"type":"oauth_start","session_id":"my-session","id":"client-id","server":"calendar","resource":"https://calendar.example/mcp"}
+```
+
+这个过程不会调用模型。服务器会先用你的 `id` 返回 `oauth_request`，再返回 `oauth_result`；如果已经有有效的令牌，就只会收到结果。如果同一个服务器还有请求在等待，则会改为用它自己的 `id` 重新发送那个请求。会话的下一个回合就能使用该服务器的工具。如果收到代码为 `oauth_unavailable`、`request_id` 为你的 `id` 的 `error`，说明无法在这里开始登录：帧无效、会话没有加载，或者这个连接不拥有会话的输出，或在绑定时没有 `oauth_v1`。
 
 #### 观察者连接
 

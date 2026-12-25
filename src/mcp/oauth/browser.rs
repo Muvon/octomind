@@ -21,6 +21,8 @@ use tokio::time::{Duration, Instant};
 use url::{Host, Url};
 
 pub(crate) const CAPABILITY: &str = "oauth_v1";
+/// The server takes [`Start`] frames: a sign-in the user asks for, outside any turn.
+pub(crate) const START_CAPABILITY: &str = "oauth_start_v1";
 pub(crate) const TIMEOUT: Duration = Duration::from_secs(300);
 const MAX_PENDING: usize = 32;
 const RESULT_TTL: Duration = Duration::from_secs(60);
@@ -31,8 +33,43 @@ pub(crate) struct Request {
 	pub id: String,
 	pub server: String,
 	pub url: String,
+	/// Address of the MCP server. With `server` it is all a later [`Start`] needs,
+	/// also when the process that asked is gone by then.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub resource: Option<String>,
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub via: Option<String>,
+}
+
+/// The user asks to sign in to an MCP server. `id` is the client's: the request
+/// and the result that follow carry it.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Start {
+	pub session_id: String,
+	pub id: String,
+	pub server: String,
+	pub resource: String,
+}
+
+impl Start {
+	pub(crate) fn valid(&self) -> bool {
+		let valid = |s: &str, max| !s.is_empty() && s.len() <= max;
+		valid(&self.session_id, 256)
+			&& valid_id(&self.id)
+			&& valid(&self.server, 256)
+			&& valid(&self.resource, 2048)
+			&& Url::parse(&self.resource).is_ok_and(|url| {
+				matches!(url.scheme(), "https" | "http")
+					&& url.host().is_some()
+					&& url.username().is_empty()
+					&& url.password().is_none()
+			})
+	}
+}
+
+/// An id that is safe to repeat in an error frame.
+pub(crate) fn valid_id(id: &str) -> bool {
+	!id.is_empty() && id.len() <= 128 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -84,6 +121,8 @@ pub(crate) enum Event {
 	OAuthResult {
 		session_id: String,
 		id: String,
+		#[serde(default, skip_serializing_if = "String::is_empty")]
+		server: String,
 		status: Status,
 	},
 }
@@ -122,7 +161,17 @@ struct State {
 	closed: bool,
 	owner: Owner,
 	pending: HashMap<String, Pending>,
-	results: VecDeque<(Instant, String, Status)>,
+	/// Servers whose [`Start`] is being carried out, with its id.
+	#[cfg(feature = "server")]
+	starting: HashMap<String, String>,
+	results: VecDeque<Outcome>,
+}
+
+struct Outcome {
+	expires: Instant,
+	id: String,
+	server: String,
+	status: Status,
 }
 
 pub(crate) struct Transport {
@@ -148,10 +197,10 @@ impl Transport {
 		state.owner = owner;
 		if resend {
 			let now = Instant::now();
-			state.results.retain(|(expires, _, _)| *expires > now);
+			state.results.retain(|outcome| outcome.expires > now);
 			if let Owner::Capable(sink) = &state.owner {
-				for (_, id, status) in &state.results {
-					sink(&self.result(id.clone(), *status));
+				for outcome in &state.results {
+					sink(&self.result(outcome));
 				}
 				for pending in state.pending.values() {
 					if pending.reply.is_some() && pending.expires > now {
@@ -187,7 +236,7 @@ impl Transport {
 		{
 			return None;
 		}
-		state.results.retain(|(_, completed_id, _)| completed_id != &id);
+		state.results.retain(|outcome| outcome.id != id);
 		state.pending.insert(
 			id.clone(),
 			Pending {
@@ -229,38 +278,95 @@ impl Transport {
 		}
 	}
 
+	/// Take up a sign-in the user asked for. One sign-in per server runs at a time:
+	/// a request that already waits for the user is sent again instead.
+	#[cfg(feature = "server")]
+	pub(crate) fn start(self: &Arc<Self>, start: &Start) -> Started {
+		let mut state = self.state.lock().unwrap();
+		let Owner::Capable(sink) = &state.owner else {
+			return Started::Refused;
+		};
+		if start.session_id != self.session_id || !start.valid() || state.pending.contains_key(&start.id) {
+			return Started::Refused;
+		}
+		let now = Instant::now();
+		if let Some(pending) = state
+			.pending
+			.values()
+			.find(|pending| pending.request.server == start.server && pending.reply.is_some() && pending.expires > now)
+		{
+			sink(&Event::OAuthRequest(pending.request.clone()));
+			return Started::Waiting;
+		}
+		if state.starting.contains_key(&start.server) {
+			return Started::Waiting;
+		}
+		if state.starting.len() >= MAX_PENDING {
+			return Started::Refused;
+		}
+		state.starting.insert(start.server.clone(), start.id.clone());
+		Started::New(Starting {
+			transport: self.clone(),
+			id: start.id.clone(),
+			server: start.server.clone(),
+			status: Status::Cancelled,
+		})
+	}
+
 	fn finish(&self, id: &str, status: Status) {
 		let mut state = self.state.lock().unwrap();
-		if state.pending.remove(id).is_some() {
-			// A queued frame can be lost even when the old socket still looks live.
-			// Keep only the terminal status, never the request URL or callback.
-			let now = Instant::now();
-			state.results.retain(|(expires, _, _)| *expires > now);
-			if state.results.len() == MAX_PENDING {
-				state.results.pop_front();
+		if let Some(pending) = state.pending.remove(id) {
+			// A start reports its success itself, once the session has the tools.
+			#[cfg(feature = "server")]
+			if matches!(status, Status::Connected)
+				&& state
+					.starting
+					.get(&pending.request.server)
+					.is_some_and(|start| start == id)
+			{
+				return;
 			}
-			state.results.push_back((now + RESULT_TTL, id.to_string(), status));
-			if let Owner::Capable(sink) = &state.owner {
-				sink(&self.result(id.to_string(), status));
-			}
+			self.report(&mut state, id, pending.request.server, status);
 		}
 	}
 
-	fn result(&self, id: String, status: Status) -> Event {
+	fn report(&self, state: &mut State, id: &str, server: String, status: Status) {
+		// A queued frame can be lost even when the old socket still looks live.
+		// Keep only the terminal status, never the request URL or callback.
+		let now = Instant::now();
+		state.results.retain(|outcome| outcome.expires > now);
+		if state.results.len() == MAX_PENDING {
+			state.results.pop_front();
+		}
+		let outcome = Outcome {
+			expires: now + RESULT_TTL,
+			id: id.to_string(),
+			server,
+			status,
+		};
+		if let Owner::Capable(sink) = &state.owner {
+			sink(&self.result(&outcome));
+		}
+		state.results.push_back(outcome);
+	}
+
+	fn result(&self, outcome: &Outcome) -> Event {
 		Event::OAuthResult {
 			session_id: self.session_id.clone(),
-			id,
-			status,
+			id: outcome.id.clone(),
+			server: outcome.server.clone(),
+			status: outcome.status,
 		}
 	}
 
 	pub(crate) fn close(&self) {
 		let mut state = self.state.lock().unwrap();
-		for (id, _) in std::mem::take(&mut state.pending) {
+		for (id, pending) in std::mem::take(&mut state.pending) {
 			if let Owner::Capable(sink) = &state.owner {
 				sink(&Event::OAuthResult {
 					session_id: self.session_id.clone(),
 					id,
+					server: pending.request.server,
 					status: Status::Cancelled,
 				});
 			}
@@ -286,6 +392,69 @@ impl Lease {
 impl Drop for Lease {
 	fn drop(&mut self) {
 		self.transport.finish(&self.id, Status::Cancelled);
+	}
+}
+
+#[cfg(feature = "server")]
+pub(crate) enum Started {
+	New(Starting),
+	/// The request that is under way for this server answers this one too.
+	Waiting,
+	Refused,
+}
+
+/// A [`Start`] being carried out. The user always hears how it ended: from the
+/// request it opened, or from here when none was needed or none could be opened.
+#[cfg(feature = "server")]
+pub(crate) struct Starting {
+	transport: Arc<Transport>,
+	id: String,
+	pub server: String,
+	status: Status,
+}
+
+#[cfg(feature = "server")]
+impl Starting {
+	pub(crate) fn origin(&self, resource: String) -> Origin {
+		Origin {
+			transport: self.transport.clone(),
+			id: self.id.clone(),
+			resource: Some(resource),
+		}
+	}
+
+	pub(crate) fn finish(mut self, status: Status) {
+		self.status = status;
+	}
+}
+
+#[cfg(feature = "server")]
+impl Drop for Starting {
+	fn drop(&mut self) {
+		let mut state = self.transport.state.lock().unwrap();
+		state.starting.remove(&self.server);
+		if !state.closed && !state.results.iter().any(|outcome| outcome.id == self.id) {
+			self.transport
+				.report(&mut state, &self.id, std::mem::take(&mut self.server), self.status);
+		}
+	}
+}
+
+/// Where a sign-in is answered, and how its request is known there.
+pub(crate) struct Origin {
+	pub transport: Arc<Transport>,
+	pub id: String,
+	pub resource: Option<String>,
+}
+
+impl Origin {
+	/// The calling session's own route to a browser, when it negotiated one.
+	pub(crate) fn current(resource: Option<&str>) -> Option<Self> {
+		current().map(|transport| Self {
+			transport,
+			id: uuid::Uuid::new_v4().to_string(),
+			resource: resource.map(ToOwned::to_owned),
+		})
 	}
 }
 

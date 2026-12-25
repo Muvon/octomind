@@ -152,6 +152,14 @@ impl StreamState {
 			.retain(|observer| observer.send(Message::text(envelope.clone())).is_ok());
 	}
 
+	/// The browser sign-in route, for the connection that may answer on it: the
+	/// one that owns the output and negotiated `oauth_v1`.
+	fn oauth_for(&self, sink: &WsSender) -> Option<&Arc<browser::Transport>> {
+		let answers = self.sink.as_ref().is_some_and(|owner| owner.same_channel(sink))
+			&& self.oauth_clients.iter().any(|client| client.same_channel(sink));
+		self.oauth.as_ref().filter(|_| answers)
+	}
+
 	/// The session's MCP elicitations are answered by the connection that owns
 	/// its output, when it bound with `elicitation_v1`. With no live owner, open
 	/// questions end as cancelled instead of holding their tool calls. Returns
@@ -288,12 +296,16 @@ impl SessionStream {
 
 	fn resolve_oauth(&self, sink: &WsSender, response: browser::Response) -> bool {
 		let state = self.0.lock().unwrap();
-		state.sink.as_ref().is_some_and(|owner| owner.same_channel(sink))
-			&& state.oauth_clients.iter().any(|client| client.same_channel(sink))
-			&& state
-				.oauth
-				.as_ref()
-				.is_some_and(|transport| transport.resolve(response))
+		state
+			.oauth_for(sink)
+			.is_some_and(|transport| transport.resolve(response))
+	}
+
+	fn start_oauth(&self, sink: &WsSender, start: &browser::Start) -> browser::Started {
+		let state = self.0.lock().unwrap();
+		state
+			.oauth_for(sink)
+			.map_or(browser::Started::Refused, |transport| transport.start(start))
 	}
 
 	/// Bind `sink` to the stream. Sends the bind's ack — completed with the
@@ -477,6 +489,11 @@ impl Streams {
 	pub(crate) fn resolve_oauth(&self, sink: &WsSender, response: browser::Response) -> bool {
 		let stream = self.0.lock().unwrap().streams.get(&response.session_id).cloned();
 		stream.is_some_and(|stream| stream.resolve_oauth(sink, response))
+	}
+
+	pub(crate) fn start_oauth(&self, sink: &WsSender, start: &browser::Start) -> browser::Started {
+		let stream = self.0.lock().unwrap().streams.get(&start.session_id).cloned();
+		stream.map_or(browser::Started::Refused, |stream| stream.start_oauth(sink, start))
 	}
 
 	pub(crate) fn close(&self, session_id: &str) {

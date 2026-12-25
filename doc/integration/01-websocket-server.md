@@ -301,7 +301,7 @@ answered by an `observing` frame, not an `ack`.
 ### Concurrency
 
 One connection processes one client frame at a time; frames sent while one runs wait and run in order afterwards. The
-exceptions are `cancel`, `run_log`, `elicitation_response` and `oauth_response`: all are handled immediately, even during
+exceptions are `cancel`, `run_log`, `elicitation_response`, `oauth_response` and `oauth_start`: all are handled immediately, even during
 a running frame.
 `run_log` does not acquire the parent session lock.
 Across connections, a per-session lock rejects a `message` or `command` while that session is processing another
@@ -333,7 +333,7 @@ ends, other frames for the session get the busy error. One connection owns a ses
 
 The server sends a generic `ack` before dispatching a validated JSON frame, with these exceptions: `session` is
 acknowledged after the bind succeeds or fails, so its ack can report the stream position; `observe` gets `observing`;
-`oauth_response` is handled immediately without a generic `ack`. An `ack` confirms receipt, not successful execution:
+`oauth_response` and `oauth_start` are handled immediately without a generic `ack`. An `ack` confirms receipt, not successful execution:
 
 ```json
 {
@@ -718,7 +718,7 @@ A request, including one from a nested tap, is sent to the owner of the main ses
 `via` is optional and identifies the originating tap run when known.
 
 ```json
-{"type":"oauth_request","session_id":"my-session","id":"opaque-id","server":"calendar","url":"https://provider.example/authorize?...","via":"tap-run-id"}
+{"type":"oauth_request","session_id":"my-session","id":"opaque-id","server":"calendar","resource":"https://calendar.example/mcp","url":"https://provider.example/authorize?...","via":"tap-run-id"}
 ```
 
 Reply during startup or an active turn with the returned state and exactly one of `code` and `error`. To skip,
@@ -726,7 +726,7 @@ send `"error":"access_denied"` and the state from the request URL.
 
 ```json
 {"type":"oauth_response","session_id":"my-session","id":"opaque-id","state":"provider-state","code":"provider-code"}
-{"type":"oauth_result","session_id":"my-session","id":"opaque-id","status":"connected"}
+{"type":"oauth_result","session_id":"my-session","id":"opaque-id","server":"calendar","status":"connected"}
 ```
 
 Result statuses are `connected`, `cancelled`, `failed`, and `expired`. The attempt waits up to five minutes.
@@ -736,9 +736,22 @@ Its `request_id` is the OAuth `id` from the response, not a turn ID. It is omitt
 ID is 1–128 ASCII letters, digits, dots, underscores, or hyphens.
 During a disconnect, authorization still uses the negotiated browser route and waits for a capable owner.
 A capable owner that binds again receives unanswered requests and up to 32 results from the past 60 seconds.
-Deduplicate by `id`; a re-sent result contains only the session, request ID and status. These private frames are not
+Deduplicate by `id`; a re-sent result contains only the session, request ID, server name and status. These private frames are not
 in stream replay, written to chat or tap logs, or sent to observers. PKCE and token exchange stay in the
 originating attempt; tokens never cross this protocol.
+
+The user can also sign in later, with no turn running. Keep `server` and `resource` (the address of the MCP server,
+optional) from the request, and send them with an `id` of your own when the bind ack lists `oauth_start_v1`:
+
+```json
+{"type":"oauth_start","session_id":"my-session","id":"client-id","server":"calendar","resource":"https://calendar.example/mcp"}
+```
+
+No model call is made. The server answers with an `oauth_request` under your `id`, then its `oauth_result`; when a
+valid token exists already, only the result comes. If a request for the same server is still waiting, that one is sent
+again under its own `id` instead. The session's next turn finds the server's tools. An `error` with code
+`oauth_unavailable` and your `id` as `request_id` means the sign-in cannot start here: the frame is invalid, the session
+is not loaded, or this connection does not own its output or bound without `oauth_v1`.
 
 #### Observer connections
 

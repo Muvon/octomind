@@ -45,7 +45,7 @@ use crate::plugins::judgement;
 use anyhow::{Context, Result};
 use serde_json::json;
 use std::collections::HashMap;
-use std::sync::{Arc, OnceLock, RwLock};
+use std::sync::{Arc, LazyLock, Mutex, OnceLock, RwLock};
 use std::time::Instant;
 
 // ---------------------------------------------------------------------------
@@ -115,6 +115,7 @@ pub(crate) fn clear_session_capabilities(session_id: &str) {
 	if let Some(all) = ACTIVE_CAPABILITIES.get() {
 		all.write().unwrap().remove(session_id);
 	}
+	MISSED_CAPABILITIES.lock().unwrap().remove(session_id);
 }
 
 fn is_active(name: &str) -> bool {
@@ -125,8 +126,70 @@ fn active_count() -> usize {
 	registry().read().unwrap().len()
 }
 
+/// Capabilities a session asked for whose server did not come up, with the name of
+/// that server. A sign-in finished later enables them ([`enable_missed`]).
+static MISSED_CAPABILITIES: LazyLock<Mutex<HashMap<String, HashMap<String, String>>>> = LazyLock::new(Default::default);
+
+fn mark_missed(name: &str, server: &str) {
+	let session = crate::session::context::current_session_id().unwrap_or_default();
+	let mut missed = MISSED_CAPABILITIES.lock().unwrap();
+	missed
+		.entry(session)
+		.or_default()
+		.insert(name.to_string(), server.to_string());
+}
+
+fn forget_missed(name: &str) {
+	let session = crate::session::context::current_session_id().unwrap_or_default();
+	if let Some(missed) = MISSED_CAPABILITIES.lock().unwrap().get_mut(&session) {
+		missed.remove(name);
+	}
+}
+
+/// The user signed in to `server` after the calls that needed it had failed: enable
+/// the capabilities the session went without, as a sign-in in time would have.
+#[cfg(feature = "server")]
+pub(crate) async fn enable_missed(server: &str) {
+	let session = crate::session::context::current_session_id().unwrap_or_default();
+	let names: Vec<String> = MISSED_CAPABILITIES
+		.lock()
+		.unwrap()
+		.get(&session)
+		.into_iter()
+		.flatten()
+		.filter(|(_, missing)| *missing == server)
+		.map(|(name, _)| name.clone())
+		.collect();
+	let Some(config) = crate::config::with_thread_config(Config::clone) else {
+		return;
+	};
+	for name in names {
+		let call = McpToolCall {
+			tool_name: "capability".to_string(),
+			tool_id: format!("sign_in_{name}"),
+			parameters: json!({"action": "enable", "name": name}),
+		};
+		match handle_enable(&call, &config).await {
+			Ok(result) if result.is_error() => crate::log_error!(
+				"Capability '{}' failed after the sign-in to '{}': {}",
+				name,
+				server,
+				result.extract_content()
+			),
+			Ok(_) => crate::log_debug!("Capability '{}' enabled after the sign-in to '{}'", name, server),
+			Err(e) => crate::log_error!(
+				"Capability '{}' failed after the sign-in to '{}': {:#}",
+				name,
+				server,
+				e
+			),
+		}
+	}
+}
+
 fn mark_active(name: &str, server_tools: ServerToolGroups, code_mode: bool) {
 	crate::telemetry::record_count(crate::telemetry::Count::Capability);
+	forget_missed(name);
 	registry().write().unwrap().insert(
 		name.to_string(),
 		CapState {
@@ -615,6 +678,7 @@ async fn handle_enable(call: &McpToolCall, config: &Config) -> Result<McpToolRes
 				activated_servers.push(server_name);
 			}
 			Err(e) => {
+				mark_missed(&resolved.name, &server_name);
 				return Ok(McpToolResult::error(
 					call.tool_name.clone(),
 					call.tool_id.clone(),
@@ -682,6 +746,7 @@ async fn handle_disable(call: &McpToolCall, config: &Config) -> Result<McpToolRe
 		}
 	};
 
+	forget_missed(&name);
 	if !is_active(&name) {
 		return Ok(McpToolResult::success(
 			call.tool_name.clone(),

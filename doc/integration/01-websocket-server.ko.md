@@ -299,7 +299,7 @@ compressed"` 또는 `"Nothing to compress"`)으로 응답합니다. 인수가 �
 ### 동시성
 
 연결 하나는 클라이언트 프레임을 한 번에 하나씩 처리합니다. 실행 중에 보낸 프레임은 기다렸다가 순서대로 실행됩니다.
-예외는 `cancel`, `run_log`, `elicitation_response`, `oauth_response`로, 프레임 실행 중에도 즉시 처리합니다.
+예외는 `cancel`, `run_log`, `elicitation_response`, `oauth_response`, `oauth_start`로, 프레임 실행 중에도 즉시 처리합니다.
 `run_log`는 부모 세션 잠금을 잡지 않습니다.
 연결 간에는, 세션이 다른 요청이나 inbox 작업을 처리하는 동안 세션별 잠금이 `message`나 `command`를 거부합니다.
 
@@ -329,7 +329,7 @@ busy 오류는 거부한 프레임의 `request_id`를 돌려줍니다(프레임�
 
 서버는 검증된 JSON 프레임을 디스패치하기 전에 일반 `ack`를 보냅니다. 예외는 다음과 같습니다. `session`은 바인드가
 성공하거나 실패한 뒤에 확인 응답하므로 ack가 스트림 위치를 알릴 수 있고, `observe`는 `observing`을 받으며,
-`oauth_response`는 일반 `ack` 없이 즉시 처리합니다. `ack`는 성공한 실행이 아니라 수신을 확인합니다.
+`oauth_response`와 `oauth_start`는 일반 `ack` 없이 즉시 처리합니다. `ack`는 성공한 실행이 아니라 수신을 확인합니다.
 
 ```json
 {
@@ -709,7 +709,7 @@ MCP 서버가 `elicitation/create`를 보내면 `elicitation_v1`로 바인드한
 `via`는 선택 사항이며 알려진 경우 이 메시지가 나온 tap 실행을 식별합니다.
 
 ```json
-{"type":"oauth_request","session_id":"my-session","id":"opaque-id","server":"calendar","url":"https://provider.example/authorize?...","via":"tap-run-id"}
+{"type":"oauth_request","session_id":"my-session","id":"opaque-id","server":"calendar","resource":"https://calendar.example/mcp","url":"https://provider.example/authorize?...","via":"tap-run-id"}
 ```
 
 시작 중이나 활성 턴 중에 반환받은 state와 `code`, `error` 중 정확히 하나로 응답합니다. 건너뛰려면
@@ -717,7 +717,7 @@ MCP 서버가 `elicitation/create`를 보내면 `elicitation_v1`로 바인드한
 
 ```json
 {"type":"oauth_response","session_id":"my-session","id":"opaque-id","state":"provider-state","code":"provider-code"}
-{"type":"oauth_result","session_id":"my-session","id":"opaque-id","status":"connected"}
+{"type":"oauth_result","session_id":"my-session","id":"opaque-id","server":"calendar","status":"connected"}
 ```
 
 결과 status는 `connected`, `cancelled`, `failed`, `expired`입니다. 시도는 최대 5분 기다립니다.
@@ -727,9 +727,22 @@ MCP 서버가 `elicitation/create`를 보내면 `elicitation_v1`로 바인드한
 아니면 생략합니다.
 연결이 끊긴 동안에도 인증은 협상한 브라우저 경로를 사용하며 지원하는 소유자를 기다립니다.
 다시 바인드한 지원 소유자는 답하지 않은 요청과 지난 60초의 결과를 최대 32개 받습니다.
-`id`로 중복을 제거하십시오. 다시 보낸 결과에는 세션, 요청 ID, status만 있습니다. 이 비공개 프레임은 스트림 재생에
+`id`로 중복을 제거하십시오. 다시 보낸 결과에는 세션, 요청 ID, 서버 이름, status만 있습니다. 이 비공개 프레임은 스트림 재생에
 없고, 채팅이나 tap 로그에 기록되지 않으며, 관찰자에게 보내지 않습니다. PKCE와 토큰 교환은 원래 시도 안에 남으며
 토큰은 이 프로토콜을 절대 지나지 않습니다.
+
+사용자는 실행 중인 턴이 없을 때 나중에 로그인할 수도 있습니다. 요청의 `server`와 `resource`(MCP 서버 주소, 선택 사항)를
+보관했다가, 바인드 ack에 `oauth_start_v1`이 있으면 직접 정한 `id`와 함께 보내십시오.
+
+```json
+{"type":"oauth_start","session_id":"my-session","id":"client-id","server":"calendar","resource":"https://calendar.example/mcp"}
+```
+
+모델은 호출하지 않습니다. 서버는 그 `id`의 `oauth_request`와 이어서 `oauth_result`로 응답합니다. 유효한 토큰이 이미 있으면
+결과만 옵니다. 같은 서버에 대한 요청이 아직 기다리고 있으면 그 요청을 원래 `id`로 다시 보냅니다. 서버의 도구는 세션의 다음
+턴부터 쓸 수 있습니다. 코드가 `oauth_unavailable`이고 `request_id`가 보낸 `id`인 `error`는 여기서 로그인을 시작할 수 없다는
+뜻입니다. 프레임이 잘못되었거나, 세션이 로드되지 않았거나, 이 연결이 세션 출력을 소유하지 않거나 `oauth_v1` 없이 바인드한
+경우입니다.
 
 #### 관찰자 연결
 

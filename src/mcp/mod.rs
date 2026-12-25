@@ -721,6 +721,9 @@ pub(crate) async fn sourced_functions(config: &crate::config::Config) -> Vec<(Op
 			found.retain(|f| grants.get(&f.name).is_some_and(|owner| owner == server.name()));
 		}
 		register_tool_hints(server.name(), &found);
+		if source.is_some() {
+			tool_map::route_late_tools(server, &found);
+		}
 		functions.extend(found.into_iter().map(|function| (source.clone(), function)));
 	}
 

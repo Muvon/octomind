@@ -323,6 +323,7 @@ fn test_session_ack_advertises_message_attachments() {
 			"stream_resume_v1",
 			"elicitation_v1",
 			"oauth_v1",
+			"oauth_start_v1",
 			"commands_v1",
 			"observe_v1"
 		])
@@ -369,6 +370,22 @@ fn oauth_transport_is_explicitly_negotiated() {
 		(
 			r#"{"type":"oauth_response","session_id":"s","id":"id","state":"s","error":"access_denied"}"#,
 			true,
+		),
+		(
+			r#"{"type":"oauth_start","session_id":"s","id":"id","server":"mcp","resource":"https://mcp.example.org/mcp"}"#,
+			true,
+		),
+		(
+			r#"{"type":"oauth_start","session_id":"s","id":"id","server":"mcp","resource":"file:///etc/passwd"}"#,
+			false,
+		),
+		(
+			r#"{"type":"oauth_start","session_id":"s","id":"id","server":"mcp","resource":"https://user:secret@mcp.example.org/mcp"}"#,
+			false,
+		),
+		(
+			r#"{"type":"oauth_start","session_id":"s","id":"not an id","server":"mcp","resource":"https://mcp.example.org/mcp"}"#,
+			false,
 		),
 		(
 			r#"{"type":"oauth_response","session_id":"s","id":"id","state":"s","code":"code","error":"access_denied"}"#,

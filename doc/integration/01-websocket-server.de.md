@@ -299,7 +299,7 @@ einem `observing`-Frame beantwortet, nicht mit `ack`.
 ### Nebenläufigkeit
 
 Eine Verbindung verarbeitet ein Client-Frame nach dem anderen; während eines laufenden gesendete Frames warten und laufen danach der
-Reihe nach. Ausnahmen sind `cancel`, `run_log`, `elicitation_response` und `oauth_response`: alle werden sofort behandelt, auch
+Reihe nach. Ausnahmen sind `cancel`, `run_log`, `elicitation_response`, `oauth_response` und `oauth_start`: alle werden sofort behandelt, auch
 während eines laufenden Frames. `run_log` erwirbt keine Sperre der Elternsitzung. Über Verbindungen hinweg lehnt eine Sperre je
 Sitzung ein `message` oder `command` ab, solange diese Sitzung eine andere Anfrage oder Inbox-Arbeit verarbeitet:
 
@@ -330,7 +330,7 @@ Ausgabe besitzt.
 
 Der Server sendet vor dem Verarbeiten eines geprüften JSON-Frames ein allgemeines `ack`, mit diesen Ausnahmen: `session` wird nach
 Erfolg oder Scheitern des Binds bestätigt, sein Ack kann also die Stream-Position melden; `observe` bekommt `observing`;
-`oauth_response` wird sofort ohne allgemeines `ack` behandelt. Ein `ack` bestätigt den Empfang, nicht die erfolgreiche Ausführung:
+`oauth_response` und `oauth_start` werden sofort ohne allgemeines `ack` behandelt. Ein `ack` bestätigt den Empfang, nicht die erfolgreiche Ausführung:
 
 ```json
 {
@@ -714,7 +714,7 @@ Eine Anfrage, auch aus einem verschachtelten Tap, geht an den Besitzer der Haupt
 und benennt den ursprünglichen Tap-Lauf, wenn bekannt.
 
 ```json
-{"type":"oauth_request","session_id":"my-session","id":"opaque-id","server":"calendar","url":"https://provider.example/authorize?...","via":"tap-run-id"}
+{"type":"oauth_request","session_id":"my-session","id":"opaque-id","server":"calendar","resource":"https://calendar.example/mcp","url":"https://provider.example/authorize?...","via":"tap-run-id"}
 ```
 
 Antworte während des Starts oder eines aktiven Zuges mit dem zurückgegebenen State und genau einem von `code` und `error`. Zum
@@ -722,7 +722,7 @@ Antworte während des Starts oder eines aktiven Zuges mit dem zurückgegebenen S
 
 ```json
 {"type":"oauth_response","session_id":"my-session","id":"opaque-id","state":"provider-state","code":"provider-code"}
-{"type":"oauth_result","session_id":"my-session","id":"opaque-id","status":"connected"}
+{"type":"oauth_result","session_id":"my-session","id":"opaque-id","server":"calendar","status":"connected"}
 ```
 
 Die Ergebnisstatus sind `connected`, `cancelled`, `failed` und `expired`. Der Versuch wartet bis zu fünf Minuten. Fehlerhafte, ungültige,
@@ -731,9 +731,22 @@ falsch besessene, mit falschem State, verbrauchte und abgelaufene OAuth-Antworte
 Zug-ID. Sie fehlt, wenn die ID nicht aus 1–128 ASCII-Buchstaben, Ziffern, Punkten, Unterstrichen oder Bindestrichen besteht. Während
 einer Trennung nutzt die Autorisierung weiter die ausgehandelte Browser-Route und wartet auf einen fähigen Besitzer. Ein fähiger
 Besitzer, der erneut bindet, erhält unbeantwortete Anfragen und bis zu 32 Ergebnisse der letzten 60 Sekunden. Dedupliziere nach `id`; ein
-erneut gesendetes Ergebnis enthält nur Sitzung, Anfrage-ID und Status. Diese privaten Frames sind nicht in der Stream-Wiedergabe, werden
+erneut gesendetes Ergebnis enthält nur Sitzung, Anfrage-ID, Servername und Status. Diese privaten Frames sind nicht in der Stream-Wiedergabe, werden
 nicht in Chat- oder Tap-Logs geschrieben und nicht an Beobachter gesendet. PKCE und Token-Austausch bleiben im ursprünglichen Versuch;
 Token überqueren dieses Protokoll nie.
+
+Der Nutzer kann sich auch später anmelden, ohne dass ein Zug läuft. Behalte `server` und `resource` (die Adresse des MCP-Servers,
+optional) aus der Anfrage und sende sie mit einer eigenen `id`, wenn das Bind-Ack `oauth_start_v1` nennt:
+
+```json
+{"type":"oauth_start","session_id":"my-session","id":"client-id","server":"calendar","resource":"https://calendar.example/mcp"}
+```
+
+Dabei wird kein Modell aufgerufen. Der Server antwortet mit einem `oauth_request` unter deiner `id` und danach mit dem
+`oauth_result`; gibt es schon einen gültigen Token, kommt nur das Ergebnis. Wartet für denselben Server noch eine Anfrage, wird
+stattdessen diese unter ihrer eigenen `id` erneut gesendet. Der nächste Zug der Sitzung findet die Tools des Servers. Ein `error` mit
+Code `oauth_unavailable` und deiner `id` als `request_id` heißt, dass die Anmeldung hier nicht beginnen kann: Das Frame ist ungültig,
+die Sitzung ist nicht geladen, oder dieser Verbindung gehört ihre Ausgabe nicht oder sie hat ohne `oauth_v1` gebunden.
 
 #### Beobachter-Verbindungen
 

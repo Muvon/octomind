@@ -242,7 +242,7 @@ OCTOMIND_MEDIA_ROOT="$HOME/.octomind-media" octomind server
 
 ### 並行性
 
-1つの接続は一度に1つのクライアントフレームを処理し、実行中に送ったフレームは待って順に実行します。例外は`cancel`、`run_log`、`elicitation_response`、`oauth_response`で、実行中のフレームの間でもすぐ処理します。
+1つの接続は一度に1つのクライアントフレームを処理し、実行中に送ったフレームは待って順に実行します。例外は`cancel`、`run_log`、`elicitation_response`、`oauth_response`、`oauth_start`で、実行中のフレームの間でもすぐ処理します。
 `run_log`は親セッションのロックを取りません。
 接続をまたいでは、セッションごとのロックが、セッションが別のリクエストやinboxの作業を処理中の`message`や`command`を拒否します：
 
@@ -262,7 +262,7 @@ busyのエラーは拒否したフレームの`request_id`を返します(フレ
 
 ### サーバーからクライアントへ
 
-サーバーは、検証したJSONフレームを処理する前に汎用の`ack`を送ります。例外は次のとおりです。`session`はバインドの成否の後にackするのでストリームの位置を報告でき、`observe`には`observing`が返り、`oauth_response`は汎用の`ack`なしですぐ処理します。`ack`は受信の確認で、実行の成功ではありません：
+サーバーは、検証したJSONフレームを処理する前に汎用の`ack`を送ります。例外は次のとおりです。`session`はバインドの成否の後にackするのでストリームの位置を報告でき、`observe`には`observing`が返り、`oauth_response`と`oauth_start`は汎用の`ack`なしですぐ処理します。`ack`は受信の確認で、実行の成功ではありません：
 
 ```json
 {
@@ -563,14 +563,14 @@ MCPサーバーが`elicitation/create`を送ると、`elicitation_v1`でバイ�
 入れ子のtapからを含め、リクエストはメインセッションの持ち主に送ります。`url`はそのまま開いてください。`via`は任意で、分かる場合は発生元のtap実行を示します。
 
 ```json
-{"type":"oauth_request","session_id":"my-session","id":"opaque-id","server":"calendar","url":"https://provider.example/authorize?...","via":"tap-run-id"}
+{"type":"oauth_request","session_id":"my-session","id":"opaque-id","server":"calendar","resource":"https://calendar.example/mcp","url":"https://provider.example/authorize?...","via":"tap-run-id"}
 ```
 
 起動中か実行中のターンの間に、返されたstateと、`code`と`error`のちょうど一方で返答します。飛ばすには`"error":"access_denied"`とリクエストURLのstateを送ります。
 
 ```json
 {"type":"oauth_response","session_id":"my-session","id":"opaque-id","state":"provider-state","code":"provider-code"}
-{"type":"oauth_result","session_id":"my-session","id":"opaque-id","status":"connected"}
+{"type":"oauth_result","session_id":"my-session","id":"opaque-id","server":"calendar","status":"connected"}
 ```
 
 結果の状態は`connected`、`cancelled`、`failed`、`expired`です。試行は最長5分待ちます。
@@ -578,7 +578,15 @@ MCPサーバーが`elicitation/create`を送ると、`elicitation_v1`でバイ�
 その`request_id`はターンIDではなく応答のOAuthの`id`です。IDがASCIIの英字、数字、ドット、アンダースコア、ハイフンの1〜128文字でなければ省きます。
 切断中も認可は交渉したブラウザ経路を使い、対応できる持ち主を待ちます。
 再びバインドした持ち主は、未回答のリクエストと直近60秒の最大32件の結果を受け取ります。
-`id`で重複を除いてください。再送する結果はセッション、リクエストID、状態だけです。これらの非公開フレームは、ストリーム再生、チャットやtapのログ、観察者への送信に含まれません。PKCEとトークン交換は発生元の試行内に残り、トークンはこのプロトコルを通りません。
+`id`で重複を除いてください。再送する結果はセッション、リクエストID、サーバー名、状態だけです。これらの非公開フレームは、ストリーム再生、チャットやtapのログ、観察者への送信に含まれません。PKCEとトークン交換は発生元の試行内に残り、トークンはこのプロトコルを通りません。
+
+ユーザーは、ターンが動いていないときに後からサインインすることもできます。リクエストの`server`と`resource`(MCPサーバーのアドレス、任意)を保存し、バインドのackが`oauth_start_v1`を列挙していれば、自分で決めた`id`と一緒に送ります：
+
+```json
+{"type":"oauth_start","session_id":"my-session","id":"client-id","server":"calendar","resource":"https://calendar.example/mcp"}
+```
+
+モデルは呼び出しません。サーバーは、その`id`の`oauth_request`、続いて`oauth_result`を返します。有効なトークンがすでにあれば、結果だけが届きます。同じサーバーへのリクエストがまだ待機中なら、代わりにそのリクエストを元の`id`で再送します。サーバーのツールは、セッションの次のターンから使えます。コードが`oauth_unavailable`で`request_id`があなたの`id`の`error`は、ここではサインインを始められないことを示します。フレームが不正か、セッションが読み込まれていないか、この接続がその出力を持たないか、`oauth_v1`なしでバインドしています。
 
 #### 観察者の接続
 

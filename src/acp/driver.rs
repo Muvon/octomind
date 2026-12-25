@@ -596,7 +596,7 @@ impl OAuthRelay {
 										});
 									}
 								}
-								browser::Event::OAuthResult { session_id, id, status } => {
+								browser::Event::OAuthResult { session_id, id, status, .. } => {
 									if let std::collections::hash_map::Entry::Occupied(pending) = self.leases.entry(id) {
 										if pending.get().session_id == session_id {
 											pending.remove().lease.finish(status);

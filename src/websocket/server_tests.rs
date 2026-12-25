@@ -1043,11 +1043,25 @@ async fn oauth_startup_accepts_reply_before_queued_replacement() {
 	oauth_startup(OAuthStartup::QueuedReplacement).await;
 }
 
+#[tokio::test]
+#[serial_test::serial]
+async fn oauth_start_after_a_missed_startup_brings_the_tools_to_the_loaded_session() {
+	oauth_startup(OAuthStartup::MissedStatic).await;
+}
+
+#[tokio::test]
+#[serial_test::serial]
+async fn oauth_start_after_a_missed_env_startup_brings_the_tools_to_the_loaded_session() {
+	oauth_startup(OAuthStartup::MissedEnv).await;
+}
+
 enum OAuthStartup {
 	Static,
 	Env,
 	CancelEnv,
 	QueuedReplacement,
+	MissedStatic,
+	MissedEnv,
 }
 
 async fn oauth_startup(startup: OAuthStartup) {
@@ -1062,7 +1076,7 @@ async fn oauth_startup(startup: OAuthStartup) {
 	let _connection = crate::mcp::runtime::fake_mcp_server::ConnectedServerGuard(name.clone());
 	let _caps = crate::session::chat::test_support::EnvGuard::new(&["OCTOMIND_CAPABILITIES"]);
 	let mut config = ws_fake_config();
-	if matches!(startup, OAuthStartup::Static) {
+	if matches!(startup, OAuthStartup::Static | OAuthStartup::MissedStatic) {
 		std::env::remove_var("OCTOMIND_CAPABILITIES");
 		config
 			.mcp
@@ -1127,6 +1141,41 @@ async fn oauth_startup(startup: OAuthStartup) {
 		"type": "oauth_response", "session_id": session, "id": request["id"],
 		"state": query["state"], "code": authorization["code"]
 	});
+	if matches!(startup, OAuthStartup::MissedStatic | OAuthStartup::MissedEnv) {
+		reply.as_object_mut().unwrap().remove("code");
+		reply["error"] = serde_json::json!("temporarily_unavailable");
+		send_json(&mut original, reply).await;
+		let missed = read_until(&mut original, |v| v["type"] == "oauth_result").await;
+		assert_eq!(missed["status"], "failed");
+
+		send_json(
+			&mut original,
+			serde_json::json!({
+				"type": "oauth_start", "session_id": session, "id": "later",
+				"server": request["server"], "resource": request["resource"]
+			}),
+		)
+		.await;
+		let request = read_until(&mut original, |v| v["type"] == "oauth_request").await;
+		assert_eq!(request["id"], "later");
+		let url = url::Url::parse(request["url"].as_str().unwrap()).unwrap();
+		let query: HashMap<_, _> = url.query_pairs().collect();
+		let authorization: serde_json::Value = reqwest::get(url.clone()).await.unwrap().json().await.unwrap();
+		send_json(
+			&mut original,
+			serde_json::json!({
+				"type": "oauth_response", "session_id": session, "id": "later",
+				"state": query["state"], "code": authorization["code"]
+			}),
+		)
+		.await;
+		let result = read_until(&mut original, |v| v["type"] == "oauth_result").await;
+		assert_eq!(result["status"], "connected");
+		let tool = tool_turn(&mut original, session, "echo").await;
+		assert_eq!(tool["success"], true, "got: {tool}");
+		crate::session::context::cleanup_session(&session.to_string());
+		return;
+	}
 	if matches!(startup, OAuthStartup::QueuedReplacement) {
 		send_json(
 			&mut original,
@@ -1238,6 +1287,82 @@ async fn oauth_startup(startup: OAuthStartup) {
 	read_until(&mut original, |v| v["type"] == "ack" && v["message_type"] == "session").await;
 	let tool = tool_turn(&mut original, session, "echo").await;
 	assert_eq!(tool["success"], true, "got: {tool}");
+	crate::session::context::cleanup_session(&session.to_string());
+}
+
+/// The user signs in from a button, long after the call that needed the server
+/// ended: no turn runs, the session's config does not know the server, and the
+/// client only kept its name and address.
+#[tokio::test]
+#[serial_test::serial]
+async fn oauth_start_signs_in_with_no_turn_running() {
+	let _data = SharedDataDir::new();
+	let name = format!("ws-oauth-start-{}", uuid::Uuid::new_v4());
+	let (url, _provider) = crate::mcp::client::client_coverage_tests::spawn_fake_http_server(&name, "browser").await;
+	let session = "ws-oauth-start";
+	let bind = serde_json::json!({
+		"type": "session", "session_id": session, "capabilities": ["oauth_v1"],
+		"oauth_redirect_uri": "https://octomind.run/oauth/callback"
+	});
+	let start = |id: &str| {
+		serde_json::json!({
+			"type": "oauth_start", "session_id": session, "id": id, "server": name, "resource": url
+		})
+	};
+	let server = LoopbackServer::start(Arc::new(ws_fake_config())).await;
+	let mut ws = connect_ws(server.addr).await;
+	send_json(&mut ws, start("too-early")).await;
+	let refused = read_until(&mut ws, |v| v["type"] == "error").await;
+	assert_eq!(refused["code"], "oauth_unavailable");
+	assert_eq!(refused["request_id"], "too-early");
+
+	send_json(&mut ws, bind).await;
+	let ack = read_until(&mut ws, |v| v["type"] == "ack" && v["message_type"] == "session").await;
+	assert!(ack["capabilities"]
+		.as_array()
+		.unwrap()
+		.iter()
+		.any(|capability| capability == "oauth_start_v1"));
+	let mut unreadable = start("bad-address");
+	unreadable["resource"] = serde_json::json!("not an address");
+	send_json(&mut ws, unreadable).await;
+	let refused = read_until(&mut ws, |v| v["type"] == "error").await;
+	assert_eq!(refused["code"], "oauth_unavailable");
+	assert_eq!(refused["request_id"], "bad-address");
+
+	let ended = |v: &serde_json::Value| v["type"] == "oauth_request" || v["type"] == "oauth_result";
+	send_json(&mut ws, start("first")).await;
+	let request = read_until(&mut ws, ended).await;
+	assert_eq!(request["type"], "oauth_request", "got: {request}");
+	assert_eq!(request["id"], "first");
+	assert_eq!(request["server"], name);
+	assert_eq!(request["resource"], url);
+
+	// A second press while the first waits opens the same sign-in, not another.
+	send_json(&mut ws, start("second")).await;
+	assert_eq!(read_until(&mut ws, ended).await, request);
+
+	let authorize = url::Url::parse(request["url"].as_str().unwrap()).unwrap();
+	let query: HashMap<_, _> = authorize.query_pairs().collect();
+	let authorization: serde_json::Value = reqwest::get(authorize.clone()).await.unwrap().json().await.unwrap();
+	let connected = |id: &str| {
+		serde_json::json!({
+			"type": "oauth_result", "session_id": session, "id": id, "server": name, "status": "connected"
+		})
+	};
+	send_json(
+		&mut ws,
+		serde_json::json!({
+			"type": "oauth_response", "session_id": session, "id": "first",
+			"state": query["state"], "code": authorization["code"]
+		}),
+	)
+	.await;
+	assert_eq!(read_until(&mut ws, ended).await, connected("first"));
+
+	// Signed in already: nothing to open, and the client still hears so.
+	send_json(&mut ws, start("third")).await;
+	assert_eq!(read_until(&mut ws, ended).await, connected("third"));
 	crate::session::context::cleanup_session(&session.to_string());
 }
 

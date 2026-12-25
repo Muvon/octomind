@@ -301,7 +301,7 @@ responde con una trama `observing`, no con un `ack`.
 ### Concurrencia
 
 Una conexión procesa una trama del cliente cada vez; las enviadas mientras una se ejecuta esperan y se ejecutan en orden después. Las
-excepciones son `cancel`, `run_log`, `elicitation_response` y `oauth_response`: todas se atienden al instante, incluso durante
+excepciones son `cancel`, `run_log`, `elicitation_response`, `oauth_response` y `oauth_start`: todas se atienden al instante, incluso durante
 una trama en ejecución.
 `run_log` no adquiere el bloqueo de la sesión padre.
 Entre conexiones, un bloqueo por sesión rechaza un `message` o `command` mientras la sesión procesa otra
@@ -333,7 +333,7 @@ termine, las demás tramas de la sesión reciben el error de ocupado. Una conexi
 
 El servidor envía un `ack` genérico antes de despachar una trama JSON validada, con estas excepciones: `session` se
 confirma después de que el enlace tenga éxito o falle, así que su ack puede informar la posición del flujo; `observe` recibe `observing`;
-`oauth_response` se atiende al instante sin `ack` genérico. Un `ack` confirma la recepción, no una ejecución correcta:
+`oauth_response` y `oauth_start` se atienden al instante sin `ack` genérico. Un `ack` confirma la recepción, no una ejecución correcta:
 
 ```json
 {
@@ -718,7 +718,7 @@ Una petición, incluida una de un tap anidado, se envía al propietario de la se
 `via` es opcional e identifica la ejecución de tap de origen cuando se conoce.
 
 ```json
-{"type":"oauth_request","session_id":"my-session","id":"opaque-id","server":"calendar","url":"https://provider.example/authorize?...","via":"tap-run-id"}
+{"type":"oauth_request","session_id":"my-session","id":"opaque-id","server":"calendar","resource":"https://calendar.example/mcp","url":"https://provider.example/authorize?...","via":"tap-run-id"}
 ```
 
 Responde durante el arranque o un turno activo con el estado devuelto y exactamente uno de `code` y `error`. Para omitir,
@@ -726,7 +726,7 @@ envía `"error":"access_denied"` y el estado de la URL de la petición.
 
 ```json
 {"type":"oauth_response","session_id":"my-session","id":"opaque-id","state":"provider-state","code":"provider-code"}
-{"type":"oauth_result","session_id":"my-session","id":"opaque-id","status":"connected"}
+{"type":"oauth_result","session_id":"my-session","id":"opaque-id","server":"calendar","status":"connected"}
 ```
 
 Los estados de resultado son `connected`, `cancelled`, `failed` y `expired`. El intento espera hasta cinco minutos.
@@ -736,9 +736,22 @@ Su `request_id` es el `id` OAuth de la respuesta, no un ID de turno. Se omite sa
 ID tenga entre 1 y 128 caracteres, todos letras ASCII, dígitos, puntos, guiones bajos o guiones.
 Durante una desconexión, la autorización sigue usando la ruta de navegador negociada y espera a un propietario capaz.
 Un propietario capaz que vuelve a enlazar recibe las peticiones sin responder y hasta 32 resultados de los últimos 60 segundos.
-Deduplica por `id`; un resultado reenviado contiene solo la sesión, el ID de petición y el estado. Estas tramas privadas no están
+Deduplica por `id`; un resultado reenviado contiene solo la sesión, el ID de petición, el nombre del servidor y el estado. Estas tramas privadas no están
 en la reproducción del flujo, ni se escriben en registros de chat o tap, ni se envían a observadores. PKCE y el intercambio de tokens se quedan en el
 intento de origen; los tokens nunca cruzan este protocolo.
+
+El usuario también puede iniciar sesión más tarde, sin ningún turno en marcha. Guarda `server` y `resource` (la dirección del
+servidor MCP, opcional) de la petición y envíalos con un `id` propio cuando el ack del enlace incluya `oauth_start_v1`:
+
+```json
+{"type":"oauth_start","session_id":"my-session","id":"client-id","server":"calendar","resource":"https://calendar.example/mcp"}
+```
+
+No se llama a ningún modelo. El servidor responde con un `oauth_request` con tu `id` y después con su `oauth_result`; si ya hay
+un token válido, solo llega el resultado. Si aún espera una petición para el mismo servidor, se reenvía esa con su propio
+`id`. El siguiente turno de la sesión encuentra las herramientas del servidor. Un `error` con código `oauth_unavailable` y tu
+`id` como `request_id` significa que el inicio de sesión no puede empezar aquí: la trama no es válida, la sesión no está
+cargada, o esta conexión no posee su salida o se enlazó sin `oauth_v1`.
 
 #### Conexiones observadoras
 

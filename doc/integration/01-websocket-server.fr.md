@@ -300,7 +300,7 @@ une trame `observing`, pas un `ack`.
 ### Exécutions simultanées
 
 Une connexion traite une trame client à la fois ; les trames envoyées pendant ce temps attendent et s’exécutent ensuite dans l’ordre. Les
-exceptions sont `cancel`, `run_log`, `elicitation_response` et `oauth_response` : toutes sont traitées immédiatement, même pendant
+exceptions sont `cancel`, `run_log`, `elicitation_response`, `oauth_response` et `oauth_start` : toutes sont traitées immédiatement, même pendant
 une trame en cours.
 `run_log` ne prend pas le verrou de la session parente.
 D’une connexion à l’autre, un verrou par session refuse un `message` ou une `command` tant que la session traite une autre
@@ -332,7 +332,7 @@ terminé, les autres trames pour la session reçoivent l’erreur d’occupation
 
 Le serveur envoie un `ack` générique avant de distribuer une trame JSON validée, avec ces exceptions : `session` est
 suivie de son accusé seulement après la réussite ou l’échec de la liaison, qui peut ainsi indiquer la position dans le flux ; `observe` reçoit `observing` ;
-`oauth_response` est traitée immédiatement sans `ack` générique. Un `ack` confirme la réception, pas une exécution réussie :
+`oauth_response` et `oauth_start` sont traitées immédiatement sans `ack` générique. Un `ack` confirme la réception, pas une exécution réussie :
 
 ```json
 {
@@ -717,7 +717,7 @@ Une demande, y compris d’un tap imbriqué, est envoyée au propriétaire de la
 `via` est optionnel et identifie l’exécution de tap d’origine quand elle est connue.
 
 ```json
-{"type":"oauth_request","session_id":"my-session","id":"opaque-id","server":"calendar","url":"https://provider.example/authorize?...","via":"tap-run-id"}
+{"type":"oauth_request","session_id":"my-session","id":"opaque-id","server":"calendar","resource":"https://calendar.example/mcp","url":"https://provider.example/authorize?...","via":"tap-run-id"}
 ```
 
 Répondez au démarrage ou pendant un tour actif avec le state renvoyé et exactement un des deux `code` et `error`. Pour passer,
@@ -725,7 +725,7 @@ envoyez `"error":"access_denied"` et le state de l’URL de la demande.
 
 ```json
 {"type":"oauth_response","session_id":"my-session","id":"opaque-id","state":"provider-state","code":"provider-code"}
-{"type":"oauth_result","session_id":"my-session","id":"opaque-id","status":"connected"}
+{"type":"oauth_result","session_id":"my-session","id":"opaque-id","server":"calendar","status":"connected"}
 ```
 
 Les statuts de résultat sont `connected`, `cancelled`, `failed` et `expired`. La tentative attend jusqu’à cinq minutes.
@@ -735,9 +735,22 @@ Son `request_id` est l’`id` OAuth de la réponse, pas un ID de tour. Il est om
 l’ID fait 1 à 128 lettres ASCII, chiffres, points, tirets bas ou traits d’union.
 Pendant une déconnexion, l’autorisation utilise toujours la route de navigateur négociée et attend un propriétaire capable.
 Un propriétaire capable qui se relie reçoit les demandes sans réponse et jusqu’à 32 résultats des 60 dernières secondes.
-Dédoublonnez par `id` ; un résultat renvoyé ne contient que la session, l’ID de demande et le statut. Ces trames privées ne sont
+Dédoublonnez par `id` ; un résultat renvoyé ne contient que la session, l’ID de demande, le nom du serveur et le statut. Ces trames privées ne sont
 pas dans la relecture de flux, ni écrites dans les journaux de chat ou de tap, ni envoyées aux observateurs. PKCE et l’échange de token restent dans la
 tentative d’origine ; les tokens ne transitent jamais par ce protocole.
+
+L’utilisateur peut aussi se connecter plus tard, sans tour en cours. Conservez `server` et `resource` (l’adresse du serveur MCP,
+optionnelle) de la demande, et envoyez-les avec un `id` de votre choix quand l’ack de liaison liste `oauth_start_v1` :
+
+```json
+{"type":"oauth_start","session_id":"my-session","id":"client-id","server":"calendar","resource":"https://calendar.example/mcp"}
+```
+
+Aucun modèle n’est appelé. Le serveur répond par une `oauth_request` portant votre `id`, puis par son `oauth_result` ; si un token
+valide existe déjà, seul le résultat arrive. Si une demande pour le même serveur attend encore, c’est elle qui est renvoyée,
+sous son propre `id`. Le tour suivant de la session trouve les outils du serveur. Une `error` de code `oauth_unavailable`,
+avec votre `id` comme `request_id`, signifie que la connexion ne peut pas commencer ici : la trame est invalide, la session
+n’est pas chargée, ou cette connexion ne possède pas sa sortie ou s’est liée sans `oauth_v1`.
 
 #### Connexions observatrices
 

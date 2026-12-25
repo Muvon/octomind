@@ -37,7 +37,7 @@ pub const STREAM_RESUME_CAPABILITY: &str = "stream_resume_v1";
 /// with `elicitation_response`. Without it, the session declines them.
 pub const ELICITATION_CAPABILITY: &str = "elicitation_v1";
 use crate::mcp::oauth::browser;
-pub use crate::mcp::oauth::browser::Response as OAuthResponseMessage;
+pub use crate::mcp::oauth::browser::{Response as OAuthResponseMessage, Start as OAuthStartMessage};
 
 /// A client that lists it in its bind `capabilities` gets the slash commands a
 /// session can run in the bind ack's `commands`. Without it the ack has no such
@@ -370,6 +370,8 @@ pub enum ClientMessage {
 	ElicitationResponse(ElicitationResponseMessage),
 	#[serde(rename = "oauth_response")]
 	OAuthResponse(OAuthResponseMessage),
+	#[serde(rename = "oauth_start")]
+	OAuthStart(OAuthStartMessage),
 	Observe(ObserveMessage),
 }
 
@@ -407,7 +409,7 @@ impl ClientMessage {
 			ClientMessage::Close(c) => validate_request_id(&c.request_id)?,
 			ClientMessage::RunLog(c) => validate_request_id(&c.request_id)?,
 			ClientMessage::ElicitationResponse(c) => validate_request_id(&c.request_id)?,
-			ClientMessage::OAuthResponse(_) | ClientMessage::Observe(_) => {}
+			ClientMessage::OAuthResponse(_) | ClientMessage::OAuthStart(_) | ClientMessage::Observe(_) => {}
 		}
 
 		// The session name becomes a file name under the sessions directory, so a
@@ -496,6 +498,8 @@ impl ClientMessage {
 
 			ClientMessage::OAuthResponse(m) if !m.valid() => Err("invalid OAuth response".into()),
 			ClientMessage::OAuthResponse(_) => Ok(()),
+			ClientMessage::OAuthStart(m) if !m.valid() => Err("invalid OAuth start".into()),
+			ClientMessage::OAuthStart(_) => Ok(()),
 			ClientMessage::Observe(m) => {
 				if m.sessions
 					.iter()
@@ -517,7 +521,7 @@ impl ClientMessage {
 			ClientMessage::Close(c) => c.request_id.as_deref(),
 			ClientMessage::RunLog(c) => c.request_id.as_deref(),
 			ClientMessage::ElicitationResponse(c) => c.request_id.as_deref(),
-			ClientMessage::OAuthResponse(_) | ClientMessage::Observe(_) => None,
+			ClientMessage::OAuthResponse(_) | ClientMessage::OAuthStart(_) | ClientMessage::Observe(_) => None,
 		}
 	}
 
@@ -531,6 +535,7 @@ impl ClientMessage {
 			ClientMessage::RunLog(_) => "run_log",
 			ClientMessage::ElicitationResponse(_) => "elicitation_response",
 			ClientMessage::OAuthResponse(_) => "oauth_response",
+			ClientMessage::OAuthStart(_) => "oauth_start",
 			ClientMessage::Observe(_) => "observe",
 		}
 	}
@@ -545,6 +550,7 @@ impl ClientMessage {
 			ClientMessage::RunLog(c) => Some(c.session_id.as_str()),
 			ClientMessage::ElicitationResponse(c) => Some(c.session_id.as_str()),
 			ClientMessage::OAuthResponse(c) => Some(c.session_id.as_str()),
+			ClientMessage::OAuthStart(c) => Some(c.session_id.as_str()),
 			ClientMessage::Observe(_) => None,
 		}
 	}
@@ -897,6 +903,7 @@ pub(crate) fn server_capabilities() -> Vec<String> {
 		STREAM_RESUME_CAPABILITY,
 		ELICITATION_CAPABILITY,
 		browser::CAPABILITY,
+		browser::START_CAPABILITY,
 		COMMANDS_CAPABILITY,
 		OBSERVE_CAPABILITY,
 	]

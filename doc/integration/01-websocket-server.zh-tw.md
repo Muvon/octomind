@@ -241,7 +241,7 @@ OCTOMIND_MEDIA_ROOT="$HOME/.octomind-media" octomind server
 
 ### 並行
 
-一個連線一次只處理一個用戶端框架；在處理期間送來的框架會排隊等待，之後依序執行。例外的是 `cancel`、`run_log`、`elicitation_response` 和 `oauth_response`：即使有其他框架正在執行，它們也會立即處理。`run_log` 不需要取得父工作階段的鎖。跨連線的情況則由每個工作階段各自的鎖控管：當某個工作階段正在處理另一個請求或收件匣工作時，針對它的 `message` 或 `command` 會被拒絕：
+一個連線一次只處理一個用戶端框架；在處理期間送來的框架會排隊等待，之後依序執行。例外的是 `cancel`、`run_log`、`elicitation_response`、`oauth_response` 和 `oauth_start`：即使有其他框架正在執行，它們也會立即處理。`run_log` 不需要取得父工作階段的鎖。跨連線的情況則由每個工作階段各自的鎖控管：當某個工作階段正在處理另一個請求或收件匣工作時，針對它的 `message` 或 `command` 會被拒絕：
 
 ```json
 {
@@ -259,7 +259,7 @@ OCTOMIND_MEDIA_ROOT="$HOME/.octomind-media" octomind server
 
 ### 伺服器到用戶端
 
-伺服器在分派通過驗證的 JSON 框架之前，會先送出一個一般的 `ack`，但有幾個例外：`session` 要等綁定成功或失敗之後才確認，這樣它的 ack 才能回報串流位置；`observe` 收到的是 `observing`；`oauth_response` 會立即處理，不送一般的 `ack`。`ack` 只表示伺服器收到了，並不代表執行成功：
+伺服器在分派通過驗證的 JSON 框架之前，會先送出一個一般的 `ack`，但有幾個例外：`session` 要等綁定成功或失敗之後才確認，這樣它的 ack 才能回報串流位置；`observe` 收到的是 `observing`；`oauth_response` 和 `oauth_start` 會立即處理，不送一般的 `ack`。`ack` 只表示伺服器收到了，並不代表執行成功：
 
 ```json
 {
@@ -554,17 +554,25 @@ OCTOMIND_MEDIA_ROOT="$HOME/.octomind-media" octomind server
 授權請求（包括來自巢狀 tap 的請求）會送給主工作階段的擁有者。請原封不動地開啟 `url`；`via` 是選填欄位，在已知來源時標示發出請求的 tap 執行。
 
 ```json
-{"type":"oauth_request","session_id":"my-session","id":"opaque-id","server":"calendar","url":"https://provider.example/authorize?...","via":"tap-run-id"}
+{"type":"oauth_request","session_id":"my-session","id":"opaque-id","server":"calendar","resource":"https://calendar.example/mcp","url":"https://provider.example/authorize?...","via":"tap-run-id"}
 ```
 
 在啟動期間或回合進行中回覆時，要帶上回傳的 state，以及 `code` 和 `error` 兩者中剛好一個。如果要略過登入，請送出 `"error":"access_denied"` 和請求網址中的 state。
 
 ```json
 {"type":"oauth_response","session_id":"my-session","id":"opaque-id","state":"provider-state","code":"provider-code"}
-{"type":"oauth_result","session_id":"my-session","id":"opaque-id","status":"connected"}
+{"type":"oauth_result","session_id":"my-session","id":"opaque-id","server":"calendar","status":"connected"}
 ```
 
-結果狀態有 `connected`、`cancelled`、`failed` 和 `expired`。每次嘗試最多等待五分鐘。OAuth 回應如果格式錯誤、無效、擁有者不符、state 不符、已經使用過或已經過期，送出回應的 socket 會收到一個只有它看得到、code 為 `oauth_gone` 的 `error`，而且不會消耗任何待處理的請求。這個錯誤的 `request_id` 是回應中的 OAuth `id`，而不是回合 ID；只有當該 ID 由 1 到 128 個 ASCII 字母、數字、點、底線或連字號組成時才會帶上。斷線期間，授權流程仍使用先前協商好的瀏覽器路徑，並等待具備這項能力的擁有者。具備能力的擁有者重新綁定後，會收到尚未回答的請求，以及過去 60 秒內最多 32 筆結果。請依 `id` 去除重複；重新送出的結果只包含工作階段、請求 ID 和狀態。這些私有框架不會出現在串流重播中，不會寫入聊天記錄或 tap 記錄，也不會送給觀察者。PKCE 和權杖交換留在原本發起的嘗試中，權杖永遠不會經過這個通訊協定。
+結果狀態有 `connected`、`cancelled`、`failed` 和 `expired`。每次嘗試最多等待五分鐘。OAuth 回應如果格式錯誤、無效、擁有者不符、state 不符、已經使用過或已經過期，送出回應的 socket 會收到一個只有它看得到、code 為 `oauth_gone` 的 `error`，而且不會消耗任何待處理的請求。這個錯誤的 `request_id` 是回應中的 OAuth `id`，而不是回合 ID；只有當該 ID 由 1 到 128 個 ASCII 字母、數字、點、底線或連字號組成時才會帶上。斷線期間，授權流程仍使用先前協商好的瀏覽器路徑，並等待具備這項能力的擁有者。具備能力的擁有者重新綁定後，會收到尚未回答的請求，以及過去 60 秒內最多 32 筆結果。請依 `id` 去除重複；重新送出的結果只包含工作階段、請求 ID、伺服器名稱和狀態。這些私有框架不會出現在串流重播中，不會寫入聊天記錄或 tap 記錄，也不會送給觀察者。PKCE 和權杖交換留在原本發起的嘗試中，權杖永遠不會經過這個通訊協定。
+
+使用者也可以稍後再登入，這時不需要有回合在執行。請保存請求中的 `server` 和 `resource`（MCP 伺服器的位址，選填）；當綁定的 ack 列出 `oauth_start_v1` 時，將它們連同你自己的 `id` 一起送出：
+
+```json
+{"type":"oauth_start","session_id":"my-session","id":"client-id","server":"calendar","resource":"https://calendar.example/mcp"}
+```
+
+這個過程不會呼叫模型。伺服器會先以你的 `id` 回傳 `oauth_request`，再回傳 `oauth_result`；如果已經有有效的權杖，就只會收到結果。如果同一個伺服器還有請求在等待，則會改以它自己的 `id` 重新送出那個請求。工作階段的下一個回合就能使用該伺服器的工具。如果收到 code 為 `oauth_unavailable`、`request_id` 為你的 `id` 的 `error`，表示無法在這裡開始登入：框架無效、工作階段沒有載入，或者這個連線不擁有工作階段的輸出，或綁定時沒有 `oauth_v1`。
 
 #### 觀察者連線
 

@@ -209,6 +209,32 @@ pub fn get_server_for_tool(tool_name: &str) -> Option<McpServerConfig> {
 	})
 }
 
+/// Route tools a server of the role offers only now: it could not be reached, or
+/// waited for a sign-in, when the map was built. Without this the model is shown
+/// tools it cannot call. A name that already has an owner keeps it.
+pub(crate) fn route_late_tools(server: &McpServerConfig, functions: &[crate::mcp::McpFunction]) {
+	let Some(tool_map_state) = active_tool_map() else {
+		return;
+	};
+	let is_late = |state: &ToolMapState| {
+		state.initialized
+			&& state.role_servers.contains(server)
+			&& functions
+				.iter()
+				.any(|function| !state.static_routes.contains_key(&function.name))
+	};
+	if !is_late(&tool_map_state.read().unwrap()) {
+		return;
+	}
+	let mut guard = tool_map_state.write().unwrap();
+	let state = &mut *guard;
+	for function in functions {
+		for routes in [&mut state.static_routes, &mut state.tool_to_server] {
+			routes.entry(function.name.clone()).or_insert_with(|| server.clone());
+		}
+	}
+}
+
 /// Get the server name for a specific tool (for display purposes)
 ///
 /// # Arguments

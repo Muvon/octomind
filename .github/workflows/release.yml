@@ -14,179 +14,15 @@ on:
 permissions:
   contents: read
 
-env:
-  CARGO_TERM_COLOR: always
-  RUST_BACKTRACE: 1
-
 jobs:
   build:
-    name: Build ${{ matrix.target }}
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-        - target: x86_64-unknown-linux-musl
-          os: ubuntu-latest
-          archive: tar.gz
-        - target: aarch64-unknown-linux-musl
-          os: ubuntu-22.04-arm
-          archive: tar.gz
-        - target: x86_64-pc-windows-msvc
-          os: windows-latest
-          archive: zip
-        - target: aarch64-pc-windows-msvc
-          os: windows-11-arm
-          archive: zip
-        - target: aarch64-apple-darwin
-          os: macos-15
-          archive: tar.gz
-
-    steps:
-    - name: Checkout code
-      uses: actions/checkout@v7
-
-    - name: Install Rust
-      uses: muvon/ci-workflow/actions/rust-toolchain@master
-      with:
-        targets: ${{ matrix.target }}
-
-    - name: Setup protoc
-      uses: arduino/setup-protoc@c65c819552d16ad3c9b72d9dfd5ba5237b9c906b # v3
-      with:
-        repo-token: ${{ secrets.GITHUB_TOKEN }}
-
-    - name: Cache dependencies
-      uses: actions/cache@v6
-      with:
-        path: |
-          ~/.cargo/registry
-          ~/.cargo/git
-          target
-        key: ${{ endsWith(matrix.target, '-unknown-linux-musl') && 'docker-alpine' || runner.os }}-${{ matrix.target }}-cargo-${{ hashFiles('**/Cargo.lock') }}
-        restore-keys: |
-          ${{ endsWith(matrix.target, '-unknown-linux-musl') && 'docker-alpine' || runner.os }}-${{ matrix.target }}-cargo-
-          ${{ endsWith(matrix.target, '-unknown-linux-musl') && 'docker-alpine' || runner.os }}-cargo-
-
-    # Pyke ships no musl prebuilt of ONNX Runtime, so the musl targets link the
-    # static library published by Muvon/onnxruntime-builds.
-    - name: Download ONNX Runtime static library
-      if: endsWith(matrix.target, '-unknown-linux-musl')
-      shell: sh
-      run: |
-        asset="onnxruntime-1.24.2-${{ matrix.target }}.tar.gz"
-        base="https://github.com/Muvon/onnxruntime-builds/releases/download/v1.24.2"
-        curl -fsSL --retry 3 -O "$base/$asset" -O "$base/$asset.sha256"
-        shasum -a 256 -c "$asset.sha256"
-        mkdir onnxruntime
-        tar -xzf "$asset" -C onnxruntime
-
-    # Builds the full, headless and server variants (see the script) into variants/<name>/.
-    - name: Build binaries
-      shell: sh
-      run: |
-        if [ "${{ runner.os }}" = "Linux" ]; then
-          # Linux musl: build inside Alpine and link ort-sys against the static
-          # ONNX Runtime extracted by the step above. The image must stay on the
-          # Alpine release that library was built on (3.22), because the archive
-          # links against this image's C++ runtime.
-          docker run --rm \
-            -v "$(pwd):/workspace" \
-            -w /workspace \
-            rust:1.99.1-alpine3.22 \
-            sh -c '
-              set -eu
-              apk add --no-cache \
-                git perl bash musl-dev openssl-dev openssl-libs-static \
-                pkgconfig gcc g++ \
-                cmake make linux-headers python3 py3-pip patch
-
-              rustup target add ${{ matrix.target }}
-
-              # A directory holding libonnxruntime.a makes ort-sys link that one archive.
-              export ORT_LIB_LOCATION=/workspace/onnxruntime
-              # GCC 15 (Alpine 3.23) introduced __cpu_features2 in libgcc.
-              # ORT'\''s cpuid_info.cc.o references it; musl static link needs
-              # libgcc.a explicitly or the symbol is undefined at link time.
-              export RUSTFLAGS="-C link-arg=-lgcc"
-              sh .github/scripts/build-release-variants.sh ${{ matrix.target }}
-            '
-        elif [ "${{ runner.os }}" = "Windows" ]; then
-          # Windows: Pyke ships prebuilts for MSVC targets.
-          # Pyke's prebuilt ORT static lib is compiled with /MD (dynamic CRT).
-          # Rust on MSVC defaults to /MT (static CRT) → __imp_* unresolved
-          # symbol errors at link time. Switch to dynamic CRT to match.
-          # vcruntime140.dll is present on all Windows hosts.
-          export RUSTFLAGS="-C target-feature=-crt-static"
-          # esaxx-rs hardcodes static_crt(true) (/MT); mimalloc & co. follow
-          # -crt-static (/MD). cc appends env flags last → force /MD on all
-          # C++ objects so link.exe sees one RuntimeLibrary (avoids LNK2038).
-          export CXXFLAGS="-MD"
-          sh .github/scripts/build-release-variants.sh ${{ matrix.target }}
-        else
-          # Native build for other macOS targets (aarch64) — Pyke ships prebuilts.
-          # Pyke's ort-sys 2.0.0-rc.15 prebuilt calls ___isPlatformVersionAtLeast
-          # (CoreML @available checks). It lives only in clang's compiler-rt
-          # archive, which rustc does not link on macOS, so pass it explicitly.
-          export RUSTFLAGS="-C link-arg=$(xcrun clang --print-resource-dir)/lib/darwin/libclang_rt.osx.a"
-          sh .github/scripts/build-release-variants.sh ${{ matrix.target }}
-        fi
-
-    - name: Create archive directory
-      shell: sh
-      run: mkdir -p dist
-
-    # The full build keeps the plain asset name (installers and binstall fetch it);
-    # the others add their variant: octomind-headless-<tag>-<target>, octomind-server-<tag>-<target>.
-    # Every archive holds a binary named octomind.
-    - name: Create archives (Unix)
-      if: matrix.archive == 'tar.gz'
-      shell: sh
-      run: |
-        for dir in variants/*/; do
-          variant=$(basename "$dir")
-          case "$variant" in
-            full) name=octomind ;;
-            *) name=octomind-$variant ;;
-          esac
-          tar czf "dist/$name-${{ inputs.tag || github.ref_name }}-${{ matrix.target }}.tar.gz" -C "$dir" octomind
-        done
-
-    - name: Create archives (Windows)
-      if: matrix.archive == 'zip'
-      shell: sh
-      run: |
-        for dir in variants/*/; do
-          variant=$(basename "$dir")
-          case "$variant" in
-            full) name=octomind ;;
-            *) name=octomind-$variant ;;
-          esac
-          (cd "$dir" && 7z a "../../dist/$name-${{ inputs.tag || github.ref_name }}-${{ matrix.target }}.zip" octomind.exe)
-        done
-
-    - name: Write sha256 sidecars
-      shell: bash
-      run: |
-        set -euo pipefail
-        cd dist
-        for archive in octomind-*; do
-          case "$archive" in
-            *.sha256) continue ;;
-          esac
-          if command -v sha256sum >/dev/null 2>&1; then
-            sha256sum "$archive" > "${archive}.sha256"
-          else
-            shasum -a 256 "$archive" > "${archive}.sha256"
-          fi
-        done
-
-    - name: Upload artifact
-      uses: actions/upload-artifact@v7
-      with:
-        name: release-${{ matrix.target }}
-        path: dist/*
-        if-no-files-found: error
+    name: Build
+    uses: muvon/ci-workflow/.github/workflows/rust-build.yml@master
+    with:
+      tag: ${{ inputs.tag }}
+      onnxruntime: true
+      build-script: .github/scripts/build-release-variants.sh
+      checksums: true
 
   publish-crate:
     name: Publish to Crates.io
@@ -266,8 +102,6 @@ jobs:
         build-args: |
           OCTOMIND_VERSION=${{ needs.release.outputs.version }}
         outputs: type=image,name=ghcr.io/${{ steps.repo.outputs.repository }},push-by-digest=true,name-canonical=true,push=true
-        cache-from: type=gha,scope=${{ matrix.platform }}
-        cache-to: type=gha,mode=max,scope=${{ matrix.platform }}
 
     - name: Export digest
       run: |

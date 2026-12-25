@@ -1143,10 +1143,15 @@ async fn oauth_startup(startup: OAuthStartup) {
 	});
 	if matches!(startup, OAuthStartup::MissedStatic | OAuthStartup::MissedEnv) {
 		reply.as_object_mut().unwrap().remove("code");
-		reply["error"] = serde_json::json!("temporarily_unavailable");
+		let (error, status) = if matches!(startup, OAuthStartup::MissedEnv) {
+			("interaction_required", "cancelled")
+		} else {
+			("temporarily_unavailable", "failed")
+		};
+		reply["error"] = serde_json::json!(error);
 		send_json(&mut original, reply).await;
 		let missed = read_until(&mut original, |v| v["type"] == "oauth_result").await;
-		assert_eq!(missed["status"], "failed");
+		assert_eq!(missed["status"], status);
 
 		send_json(
 			&mut original,

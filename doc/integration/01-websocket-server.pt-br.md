@@ -713,7 +713,7 @@ Passe o callback real do navegador: HTTPS, ou HTTP em loopback no desenvolviment
 não são permitidos. Não use um redirect escolhido por um navegador não confiável. Mantenha-o igual ao revincular a sessão
 carregada. Sem a capacidade, o comportamento de login existente não muda.
 
-Uma requisição, inclusive de um tap aninhado, é enviada ao dono da sessão principal. Abra `url` como foi dada;
+Uma requisição, inclusive de um tap aninhado, é enviada a toda conexão que vinculou a sessão principal com `oauth_v1`, seja qual for a dona da saída, e qualquer uma delas pode responder. Abra `url` como foi dada;
 `via` é opcional e identifica a execução de tap de origem quando conhecida.
 
 ```json
@@ -721,7 +721,8 @@ Uma requisição, inclusive de um tap aninhado, é enviada ao dono da sessão pr
 ```
 
 Responda durante a inicialização ou um turno ativo com o state retornado e exatamente um entre `code` e `error`. Para pular,
-envie `"error":"access_denied"` e o state da URL da requisição.
+envie `"error":"access_denied"` e o state da URL da requisição. Quando não há ninguém a quem perguntar, envie
+`"error":"interaction_required"`: o trabalho segue sem o servidor e a tentativa termina como `cancelled`.
 
 ```json
 {"type":"oauth_response","session_id":"my-session","id":"opaque-id","state":"provider-state","code":"provider-code"}
@@ -729,7 +730,7 @@ envie `"error":"access_denied"` e o state da URL da requisição.
 ```
 
 Os status de resultado são `connected`, `cancelled`, `failed` e `expired`. A tentativa espera até cinco minutos.
-Respostas OAuth malformadas, inválidas, de dono errado, de state errado, já consumidas ou expiradas recebem um
+Respostas OAuth malformadas, inválidas, de state errado, já consumidas ou expiradas recebem um
 `error` privado com código `oauth_gone` no socket que respondeu, sem consumir nenhuma requisição pendente.
 O `request_id` dele é o `id` OAuth da resposta, não um ID de turno. É omitido a menos que o
 ID tenha de 1 a 128 letras ASCII, dígitos, pontos, sublinhados ou hifens.
@@ -750,7 +751,7 @@ Nenhum modelo é chamado. O servidor responde com um `oauth_request` com o seu `
 token válido, só o resultado chega. Se uma requisição para o mesmo servidor ainda espera, ela é reenviada com o próprio
 `id`. O próximo turno da sessão encontra as ferramentas do servidor. Um `error` com código `oauth_unavailable` e o seu `id`
 como `request_id` significa que o login não pode começar aqui: o quadro é inválido, a sessão não está carregada, ou esta
-conexão não é dona da saída dela ou foi vinculada sem `oauth_v1`.
+conexão não a vinculou com `oauth_v1`.
 
 #### Conexões observadoras
 

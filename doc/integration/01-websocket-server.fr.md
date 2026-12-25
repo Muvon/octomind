@@ -713,7 +713,7 @@ Passez la véritable URL de retour du navigateur : HTTPS, ou HTTP en loopback po
 ne sont pas autorisés. N’utilisez pas une redirection choisie par un navigateur non fiable. Gardez-la inchangée en reliant la session
 chargée. Sans la capacité, le comportement de connexion existant est inchangé.
 
-Une demande, y compris d’un tap imbriqué, est envoyée au propriétaire de la session principale. Ouvrez `url` telle quelle ;
+Une demande, y compris d’un tap imbriqué, est envoyée à chaque connexion qui a lié la session principale avec `oauth_v1`, quelle que soit celle qui possède sa sortie, et chacune peut répondre. Ouvrez `url` telle quelle ;
 `via` est optionnel et identifie l’exécution de tap d’origine quand elle est connue.
 
 ```json
@@ -721,7 +721,8 @@ Une demande, y compris d’un tap imbriqué, est envoyée au propriétaire de la
 ```
 
 Répondez au démarrage ou pendant un tour actif avec le state renvoyé et exactement un des deux `code` et `error`. Pour passer,
-envoyez `"error":"access_denied"` et le state de l’URL de la demande.
+envoyez `"error":"access_denied"` et le state de l’URL de la demande. Quand il n’y a personne à qui demander, envoyez
+`"error":"interaction_required"` : le travail continue sans le serveur et la tentative se termine en `cancelled`.
 
 ```json
 {"type":"oauth_response","session_id":"my-session","id":"opaque-id","state":"provider-state","code":"provider-code"}
@@ -729,7 +730,7 @@ envoyez `"error":"access_denied"` et le state de l’URL de la demande.
 ```
 
 Les statuts de résultat sont `connected`, `cancelled`, `failed` et `expired`. La tentative attend jusqu’à cinq minutes.
-Les réponses OAuth mal formées, invalides, d’un mauvais propriétaire, au mauvais state, déjà consommées ou expirées reçoivent une
+Les réponses OAuth mal formées, invalides, au mauvais state, déjà consommées ou expirées reçoivent une
 `error` privée de code `oauth_gone` sur le socket qui répond, sans consommer de demande en attente.
 Son `request_id` est l’`id` OAuth de la réponse, pas un ID de tour. Il est omis sauf si
 l’ID fait 1 à 128 lettres ASCII, chiffres, points, tirets bas ou traits d’union.
@@ -750,7 +751,7 @@ Aucun modèle n’est appelé. Le serveur répond par une `oauth_request` portan
 valide existe déjà, seul le résultat arrive. Si une demande pour le même serveur attend encore, c’est elle qui est renvoyée,
 sous son propre `id`. Le tour suivant de la session trouve les outils du serveur. Une `error` de code `oauth_unavailable`,
 avec votre `id` comme `request_id`, signifie que la connexion ne peut pas commencer ici : la trame est invalide, la session
-n’est pas chargée, ou cette connexion ne possède pas sa sortie ou s’est liée sans `oauth_v1`.
+n’est pas chargée, ou cette connexion ne l’a pas liée avec `oauth_v1`.
 
 #### Connexions observatrices
 

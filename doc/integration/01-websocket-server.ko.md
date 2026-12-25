@@ -705,7 +705,7 @@ MCP 서버가 `elicitation/create`를 보내면 `elicitation_v1`로 바인드한
 허용하지 않습니다. 신뢰할 수 없는 브라우저가 고른 리디렉션을 쓰지 마십시오. 로드된 세션을 다시 바인드할 때도 바꾸지
 마십시오. capability가 없으면 기존 로그인 동작은 그대로입니다.
 
-중첩 tap의 요청을 포함한 요청은 메인 세션의 소유자에게 보냅니다. `url`을 받은 그대로 여십시오.
+중첩 tap의 요청을 포함한 요청은 메인 세션을 `oauth_v1`로 바인드한 모든 연결에 보냅니다. 출력을 어느 연결이 소유하든 상관없으며, 그중 어느 연결이든 응답할 수 있습니다. `url`을 받은 그대로 여십시오.
 `via`는 선택 사항이며 알려진 경우 이 메시지가 나온 tap 실행을 식별합니다.
 
 ```json
@@ -713,7 +713,8 @@ MCP 서버가 `elicitation/create`를 보내면 `elicitation_v1`로 바인드한
 ```
 
 시작 중이나 활성 턴 중에 반환받은 state와 `code`, `error` 중 정확히 하나로 응답합니다. 건너뛰려면
-`"error":"access_denied"`와 요청 URL의 state를 보내십시오.
+`"error":"access_denied"`와 요청 URL의 state를 보내십시오. 물어볼 사람이 없으면
+`"error":"interaction_required"`를 보내십시오. 작업은 그 서버 없이 계속되고 시도는 `cancelled`로 끝납니다.
 
 ```json
 {"type":"oauth_response","session_id":"my-session","id":"opaque-id","state":"provider-state","code":"provider-code"}
@@ -721,7 +722,7 @@ MCP 서버가 `elicitation/create`를 보내면 `elicitation_v1`로 바인드한
 ```
 
 결과 status는 `connected`, `cancelled`, `failed`, `expired`입니다. 시도는 최대 5분 기다립니다.
-형식이 틀리거나, 유효하지 않거나, 소유자·state가 다르거나, 이미 사용했거나, 만료된 OAuth 응답은 대기 중인 요청을
+형식이 틀리거나, 유효하지 않거나, state가 다르거나, 이미 사용했거나, 만료된 OAuth 응답은 대기 중인 요청을
 소비하지 않고 응답한 소켓에만 코드 `oauth_gone`의 비공개 `error`를 받습니다.
 그 `request_id`는 턴 ID가 아니라 응답의 OAuth `id`입니다. ID가 1–128자의 ASCII 영문자, 숫자, 점, 밑줄, 하이픈이
 아니면 생략합니다.
@@ -741,7 +742,7 @@ MCP 서버가 `elicitation/create`를 보내면 `elicitation_v1`로 바인드한
 모델은 호출하지 않습니다. 서버는 그 `id`의 `oauth_request`와 이어서 `oauth_result`로 응답합니다. 유효한 토큰이 이미 있으면
 결과만 옵니다. 같은 서버에 대한 요청이 아직 기다리고 있으면 그 요청을 원래 `id`로 다시 보냅니다. 서버의 도구는 세션의 다음
 턴부터 쓸 수 있습니다. 코드가 `oauth_unavailable`이고 `request_id`가 보낸 `id`인 `error`는 여기서 로그인을 시작할 수 없다는
-뜻입니다. 프레임이 잘못되었거나, 세션이 로드되지 않았거나, 이 연결이 세션 출력을 소유하지 않거나 `oauth_v1` 없이 바인드한
+뜻입니다. 프레임이 잘못되었거나, 세션이 로드되지 않았거나, 이 연결이 세션을 `oauth_v1`로 바인드하지 않은
 경우입니다.
 
 #### 관찰자 연결

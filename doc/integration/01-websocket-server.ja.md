@@ -560,13 +560,13 @@ MCPサーバーが`elicitation/create`を送ると、`elicitation_v1`でバイ�
 
 実際のブラウザのコールバックを渡します。HTTPSか、ローカル開発用のループバックのHTTPです。認証情報、クエリ、フラグメントは使えません。信頼できないブラウザが選んだリダイレクトは使わないでください。読み込み済みセッションの再バインドでも変えないでください。機能がなければ従来のサインインの動作は変わりません。
 
-入れ子のtapからを含め、リクエストはメインセッションの持ち主に送ります。`url`はそのまま開いてください。`via`は任意で、分かる場合は発生元のtap実行を示します。
+入れ子のtapからを含め、リクエストは、メインセッションを`oauth_v1`付きでバインドしたすべての接続に送ります。出力の持ち主がどれかは問わず、どの接続からも返答できます。`url`はそのまま開いてください。`via`は任意で、分かる場合は発生元のtap実行を示します。
 
 ```json
 {"type":"oauth_request","session_id":"my-session","id":"opaque-id","server":"calendar","resource":"https://calendar.example/mcp","url":"https://provider.example/authorize?...","via":"tap-run-id"}
 ```
 
-起動中か実行中のターンの間に、返されたstateと、`code`と`error`のちょうど一方で返答します。飛ばすには`"error":"access_denied"`とリクエストURLのstateを送ります。
+起動中か実行中のターンの間に、返されたstateと、`code`と`error`のちょうど一方で返答します。飛ばすには`"error":"access_denied"`とリクエストURLのstateを送ります。尋ねる相手がいないときは`"error":"interaction_required"`を送ります。作業はそのサーバーなしで続き、試行は`cancelled`で終わります。
 
 ```json
 {"type":"oauth_response","session_id":"my-session","id":"opaque-id","state":"provider-state","code":"provider-code"}
@@ -574,7 +574,7 @@ MCPサーバーが`elicitation/create`を送ると、`elicitation_v1`でバイ�
 ```
 
 結果の状態は`connected`、`cancelled`、`failed`、`expired`です。試行は最長5分待ちます。
-不正、無効、持ち主違い、state違い、使用済み、期限切れのOAuth応答には、返答したソケットに`oauth_gone`コードの非公開の`error`が返り、保留中のリクエストは消費しません。
+不正、無効、state違い、使用済み、期限切れのOAuth応答には、返答したソケットに`oauth_gone`コードの非公開の`error`が返り、保留中のリクエストは消費しません。
 その`request_id`はターンIDではなく応答のOAuthの`id`です。IDがASCIIの英字、数字、ドット、アンダースコア、ハイフンの1〜128文字でなければ省きます。
 切断中も認可は交渉したブラウザ経路を使い、対応できる持ち主を待ちます。
 再びバインドした持ち主は、未回答のリクエストと直近60秒の最大32件の結果を受け取ります。
@@ -586,7 +586,7 @@ MCPサーバーが`elicitation/create`を送ると、`elicitation_v1`でバイ�
 {"type":"oauth_start","session_id":"my-session","id":"client-id","server":"calendar","resource":"https://calendar.example/mcp"}
 ```
 
-モデルは呼び出しません。サーバーは、その`id`の`oauth_request`、続いて`oauth_result`を返します。有効なトークンがすでにあれば、結果だけが届きます。同じサーバーへのリクエストがまだ待機中なら、代わりにそのリクエストを元の`id`で再送します。サーバーのツールは、セッションの次のターンから使えます。コードが`oauth_unavailable`で`request_id`があなたの`id`の`error`は、ここではサインインを始められないことを示します。フレームが不正か、セッションが読み込まれていないか、この接続がその出力を持たないか、`oauth_v1`なしでバインドしています。
+モデルは呼び出しません。サーバーは、その`id`の`oauth_request`、続いて`oauth_result`を返します。有効なトークンがすでにあれば、結果だけが届きます。同じサーバーへのリクエストがまだ待機中なら、代わりにそのリクエストを元の`id`で再送します。サーバーのツールは、セッションの次のターンから使えます。コードが`oauth_unavailable`で`request_id`があなたの`id`の`error`は、ここではサインインを始められないことを示します。フレームが不正か、セッションが読み込まれていないか、この接続がセッションを`oauth_v1`付きでバインドしていません。
 
 #### 観察者の接続
 

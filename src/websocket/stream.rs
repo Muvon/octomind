@@ -136,7 +136,7 @@ impl StreamState {
 		if let Some(sink) = &self.sink {
 			if sink.send(Message::text(text.to_owned())).is_err() {
 				crate::log_debug!("Session stream {}: bound connection is gone", self.id);
-				self.set_owner(None, false);
+				self.set_owner(None);
 			}
 		}
 	}
@@ -152,19 +152,39 @@ impl StreamState {
 			.retain(|observer| observer.send(Message::text(envelope.clone())).is_ok());
 	}
 
-	/// The browser sign-in route, for the connection that may answer on it: the
-	/// one that owns the output and negotiated `oauth_v1`.
+	/// The browser sign-in route, for a connection that may answer on it: any that
+	/// negotiated `oauth_v1`. A person signs in beside whatever the session does, so
+	/// it does not matter whose turn is running.
 	fn oauth_for(&self, sink: &WsSender) -> Option<&Arc<browser::Transport>> {
-		let answers = self.sink.as_ref().is_some_and(|owner| owner.same_channel(sink))
-			&& self.oauth_clients.iter().any(|client| client.same_channel(sink));
+		let answers = self.oauth_clients.iter().any(|client| client.same_channel(sink));
 		self.oauth.as_ref().filter(|_| answers)
+	}
+
+	/// Sign-in frames go to every connection that answers them. With none, new
+	/// requests are refused while a connection that cannot answer owns the output,
+	/// and wait for a rebind while nobody does.
+	fn route_oauth(&self) {
+		let Some(transport) = &self.oauth else { return };
+		let owner = if !self.oauth_clients.is_empty() {
+			let clients = self.oauth_clients.clone();
+			browser::Owner::Capable(Box::new(move |event| {
+				for client in &clients {
+					send_oauth(client, event);
+				}
+			}))
+		} else if self.sink.is_some() {
+			browser::Owner::Incapable
+		} else {
+			browser::Owner::Detached
+		};
+		transport.set_owner(owner, false);
 	}
 
 	/// The session's MCP elicitations are answered by the connection that owns
 	/// its output, when it bound with `elicitation_v1`. With no live owner, open
 	/// questions end as cancelled instead of holding their tool calls. Returns
 	/// whether the new owner answers, so the caller can re-send open questions.
-	fn set_owner(&mut self, sink: Option<WsSender>, resend_oauth: bool) -> bool {
+	fn set_owner(&mut self, sink: Option<WsSender>) -> bool {
 		let answers = sink
 			.as_ref()
 			.is_some_and(|sink| self.answering.iter().any(|answering| answering.same_channel(sink)));
@@ -176,23 +196,15 @@ impl StreamState {
 				answers.then_some(crate::mcp::elicitation::Answerer::Client),
 			);
 		}
-		if let Some(transport) = &self.oauth {
-			let owner = sink
-				.as_ref()
-				.filter(|sink| self.oauth_clients.iter().any(|client| client.same_channel(sink)));
-			let owner = match (owner.cloned(), sink.as_ref()) {
-				(Some(owner), _) => browser::Owner::Capable(Box::new(move |event| {
-					if let Ok(text) = serde_json::to_string(event) {
-						let _ = owner.send(Message::text(text));
-					}
-				})),
-				(None, Some(_)) => browser::Owner::Incapable,
-				(None, None) => browser::Owner::Detached,
-			};
-			transport.set_owner(owner, resend_oauth);
-		}
 		self.sink = sink;
+		self.route_oauth();
 		answers
+	}
+}
+
+fn send_oauth(client: &WsSender, event: &browser::Event) {
+	if let Ok(text) = serde_json::to_string(event) {
+		let _ = client.send(Message::text(text));
 	}
 }
 
@@ -263,8 +275,7 @@ impl SessionStream {
 	/// turn, as it does any later one until another connection takes over.
 	pub(crate) fn own(&self, sink: &WsSender) {
 		let mut state = self.0.lock().unwrap();
-		let changed = !state.sink.as_ref().is_some_and(|owner| owner.same_channel(sink));
-		state.set_owner(Some(sink.clone()), changed);
+		state.set_owner(Some(sink.clone()));
 	}
 
 	/// A connected client owns the output, so a reply to the session can still
@@ -348,10 +359,14 @@ impl SessionStream {
 				state.answering.push(sink.clone());
 			}
 			let owns = resume.is_some() || state.sink.as_ref().is_none_or(|owner| owner.same_channel(sink));
-			(
-				owns && state.set_owner(Some(sink.clone()), true),
-				state.session_id.clone(),
-			)
+			let resend_questions = owns && state.set_owner(Some(sink.clone()));
+			if !owns {
+				state.route_oauth();
+			}
+			if let Some(transport) = state.oauth_for(sink) {
+				transport.resend_to(&|event| send_oauth(sink, event));
+			}
+			(resend_questions, state.session_id.clone())
 		};
 		// After the lock: re-sent questions travel the session's notification
 		// channel, which emits on this stream.
@@ -367,7 +382,9 @@ impl SessionStream {
 		state.observers.retain(|observer| !observer.same_channel(sink));
 		state.oauth_clients.retain(|client| !client.same_channel(sink));
 		if state.sink.as_ref().is_some_and(|bound| bound.same_channel(sink)) {
-			state.set_owner(None, false);
+			state.set_owner(None);
+		} else {
+			state.route_oauth();
 		}
 	}
 

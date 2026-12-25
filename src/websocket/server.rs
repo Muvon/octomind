@@ -824,7 +824,7 @@ async fn serve_connection(
 }
 
 /// A sign-in the user asked for cannot begin here: the session is not loaded, or
-/// this connection does not own its output or never negotiated `oauth_v1`.
+/// this connection never negotiated `oauth_v1`.
 fn oauth_unavailable(id: &str) -> ServerMessage {
 	ServerMessage::Error(crate::protocol::ErrorPayload {
 		message: "Cannot start an OAuth sign-in on this connection".into(),

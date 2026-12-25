@@ -220,6 +220,14 @@ async fn browser_sign_in(
 	let result = match tokio::time::timeout(browser::TIMEOUT, receive).await {
 		Err(_) => OAuthCallbackResult::Timeout,
 		Ok(Err(_)) => OAuthCallbackResult::Cancelled,
+		// The client has nobody to ask right now: the work goes on without the server.
+		Ok(Ok(response)) if response.error.as_deref() == Some("interaction_required") => {
+			pending.finish(Status::Cancelled);
+			let nobody = SignInUnavailable {
+				server_name: server_name.to_string(),
+			};
+			return Err(report_sign_in_unavailable(nobody.into(), server_name));
+		}
 		Ok(Ok(response)) => match response.code {
 			Some(code) => {
 				callback_server::finish_sign_in(config, server_name, &code, &pkce.code_verifier, redirect_uri, true)

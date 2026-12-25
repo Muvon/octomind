@@ -710,7 +710,7 @@ Eine vertrauenswürdige API meldet die besitzende WebSocket-Verbindung beim Sitz
 erlaubt. Nutze keine von einem nicht vertrauenswürdigen Browser gewählte Weiterleitung. Halte sie unverändert, wenn du die geladene
 Sitzung neu bindest. Ohne die Fähigkeit ist das Anmeldeverhalten unverändert.
 
-Eine Anfrage, auch aus einem verschachtelten Tap, geht an den Besitzer der Hauptsitzung. Öffne `url` wie angegeben; `via` ist optional
+Eine Anfrage, auch aus einem verschachtelten Tap, geht an jede Verbindung, die die Hauptsitzung mit `oauth_v1` gebunden hat, gleich wem ihre Ausgabe gehört; jede davon darf antworten. Öffne `url` wie angegeben; `via` ist optional
 und benennt den ursprünglichen Tap-Lauf, wenn bekannt.
 
 ```json
@@ -718,7 +718,8 @@ und benennt den ursprünglichen Tap-Lauf, wenn bekannt.
 ```
 
 Antworte während des Starts oder eines aktiven Zuges mit dem zurückgegebenen State und genau einem von `code` und `error`. Zum
-Überspringen sende `"error":"access_denied"` und den State aus der Anfrage-URL.
+Überspringen sende `"error":"access_denied"` und den State aus der Anfrage-URL. Ist niemand da, den man fragen kann, sende
+`"error":"interaction_required"`: Die Arbeit geht ohne den Server weiter, und der Versuch endet als `cancelled`.
 
 ```json
 {"type":"oauth_response","session_id":"my-session","id":"opaque-id","state":"provider-state","code":"provider-code"}
@@ -726,7 +727,7 @@ Antworte während des Starts oder eines aktiven Zuges mit dem zurückgegebenen S
 ```
 
 Die Ergebnisstatus sind `connected`, `cancelled`, `failed` und `expired`. Der Versuch wartet bis zu fünf Minuten. Fehlerhafte, ungültige,
-falsch besessene, mit falschem State, verbrauchte und abgelaufene OAuth-Antworten bekommen auf dem antwortenden Socket einen privaten
+mit falschem State, verbrauchte und abgelaufene OAuth-Antworten bekommen auf dem antwortenden Socket einen privaten
 `error` mit Code `oauth_gone`, ohne eine offene Anfrage zu verbrauchen. Seine `request_id` ist die OAuth-`id` aus der Antwort, keine
 Zug-ID. Sie fehlt, wenn die ID nicht aus 1–128 ASCII-Buchstaben, Ziffern, Punkten, Unterstrichen oder Bindestrichen besteht. Während
 einer Trennung nutzt die Autorisierung weiter die ausgehandelte Browser-Route und wartet auf einen fähigen Besitzer. Ein fähiger
@@ -746,7 +747,7 @@ Dabei wird kein Modell aufgerufen. Der Server antwortet mit einem `oauth_request
 `oauth_result`; gibt es schon einen gültigen Token, kommt nur das Ergebnis. Wartet für denselben Server noch eine Anfrage, wird
 stattdessen diese unter ihrer eigenen `id` erneut gesendet. Der nächste Zug der Sitzung findet die Tools des Servers. Ein `error` mit
 Code `oauth_unavailable` und deiner `id` als `request_id` heißt, dass die Anmeldung hier nicht beginnen kann: Das Frame ist ungültig,
-die Sitzung ist nicht geladen, oder dieser Verbindung gehört ihre Ausgabe nicht oder sie hat ohne `oauth_v1` gebunden.
+die Sitzung ist nicht geladen, oder diese Verbindung hat sie nicht mit `oauth_v1` gebunden.
 
 #### Beobachter-Verbindungen
 

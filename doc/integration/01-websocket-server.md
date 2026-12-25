@@ -704,7 +704,7 @@ more, or when the session is closed. A client should close any open form when th
 
 #### MCP browser OAuth
 
-A trusted API opts the owning WebSocket connection in on its session bind:
+A trusted API opts a WebSocket connection in on its session bind:
 
 ```json
 {"type":"session","session_id":"my-session","capabilities":["oauth_v1"],"oauth_redirect_uri":"https://octomind.run/oauth/callback"}
@@ -714,7 +714,8 @@ Pass the actual browser callback: HTTPS, or HTTP on loopback for local developme
 are not allowed. Do not use a redirect chosen by an untrusted browser. Keep it unchanged when rebinding the loaded
 session. Without the capability, existing sign-in behavior is unchanged.
 
-A request, including one from a nested tap, is sent to the owner of the main session. Open `url` as given;
+A request, including one from a nested tap, is sent to every connection that bound the main session with `oauth_v1`,
+whichever of them owns its output, and any of them may answer. Open `url` as given;
 `via` is optional and identifies the originating tap run when known.
 
 ```json
@@ -722,7 +723,8 @@ A request, including one from a nested tap, is sent to the owner of the main ses
 ```
 
 Reply during startup or an active turn with the returned state and exactly one of `code` and `error`. To skip,
-send `"error":"access_denied"` and the state from the request URL.
+send `"error":"access_denied"` and the state from the request URL. When nobody is there to ask, send
+`"error":"interaction_required"`: the work goes on without the server, and the attempt ends as `cancelled`.
 
 ```json
 {"type":"oauth_response","session_id":"my-session","id":"opaque-id","state":"provider-state","code":"provider-code"}
@@ -730,7 +732,7 @@ send `"error":"access_denied"` and the state from the request URL.
 ```
 
 Result statuses are `connected`, `cancelled`, `failed`, and `expired`. The attempt waits up to five minutes.
-Malformed, invalid, wrong-owner, wrong-state, consumed, and expired OAuth responses get a private
+Malformed, invalid, wrong-state, consumed, and expired OAuth responses get a private
 `error` with code `oauth_gone` on the replying socket without consuming any pending request.
 Its `request_id` is the OAuth `id` from the response, not a turn ID. It is omitted unless the
 ID is 1–128 ASCII letters, digits, dots, underscores, or hyphens.
@@ -751,7 +753,7 @@ No model call is made. The server answers with an `oauth_request` under your `id
 valid token exists already, only the result comes. If a request for the same server is still waiting, that one is sent
 again under its own `id` instead. The session's next turn finds the server's tools. An `error` with code
 `oauth_unavailable` and your `id` as `request_id` means the sign-in cannot start here: the frame is invalid, the session
-is not loaded, or this connection does not own its output or bound without `oauth_v1`.
+is not loaded, or this connection did not bind it with `oauth_v1`.
 
 #### Observer connections
 

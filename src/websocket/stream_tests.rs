@@ -97,6 +97,80 @@ fn oauth_rebind_delivery_is_not_stream_replay_or_observed() {
 }
 
 #[test]
+fn oauth_reaches_every_connection_that_answers_it_whoever_owns_the_output() {
+	let streams = Streams::default();
+	let session = "oauth-beside-a-turn";
+	let stream = streams.open(session);
+	let callback = browser::redirect_uri("https://octomind.run/oauth/callback").unwrap();
+	let connect = || {
+		let (sink, mut rx) = WsSender::channel();
+		stream.configure_oauth(&sink, Some(callback.clone())).unwrap();
+		stream.attach(&sink, bind_ack(), None, &greeting(), false).unwrap();
+		let replayed: Vec<_> = texts(&mut rx).split_off(2).iter().map(|text| json(text)).collect();
+		(sink, rx, replayed)
+	};
+	let (person, mut person_rx, _) = connect();
+	let (routine, mut routine_rx, _) = connect();
+	stream.own(&routine);
+
+	let start = |id: &str| browser::Start {
+		session_id: session.into(),
+		id: id.into(),
+		server: "fixture".into(),
+		resource: "https://calendar.example/mcp".into(),
+	};
+	assert!(matches!(
+		streams.start_oauth(&person, &start("by-the-person")),
+		browser::Started::New(_)
+	));
+
+	let mut url = url::Url::parse("https://example.org/authorize").unwrap();
+	url.query_pairs_mut()
+		.append_pair("redirect_uri", callback.as_str())
+		.append_pair("state", "state");
+	let lease = browser::for_session(session)
+		.unwrap()
+		.begin(
+			browser::Request {
+				session_id: session.into(),
+				id: "request".into(),
+				server: "fixture".into(),
+				url: url.into(),
+				resource: None,
+				via: None,
+			},
+			Box::new(|_| {}),
+		)
+		.unwrap();
+	let asked = json(&texts(&mut person_rx)[0]);
+	assert_eq!(asked["type"], "oauth_request");
+	assert_eq!(json(&texts(&mut routine_rx)[0]), asked);
+	let (late, mut late_rx, replayed) = connect();
+	assert_eq!(replayed, vec![asked]);
+
+	let answer: browser::Response = serde_json::from_value(serde_json::json!({
+		"session_id": session, "id": "request", "state": "state", "code": "code",
+	}))
+	.unwrap();
+	assert!(streams.resolve_oauth(&person, answer));
+	streams.detach(&routine);
+	lease.finish(browser::Status::Connected);
+	for rx in [&mut person_rx, &mut late_rx] {
+		assert_eq!(json(&texts(rx)[0])["status"], "connected");
+	}
+	assert!(texts(&mut routine_rx).is_empty());
+
+	streams.detach(&person);
+	streams.detach(&late);
+	assert!(matches!(
+		streams.start_oauth(&person, &start("gone")),
+		browser::Started::Refused
+	));
+	streams.close(session);
+	browser::clear_session(session);
+}
+
+#[test]
 fn a_saturated_connection_keeps_the_frame_for_reconnect() {
 	let stream = SessionStream::new("s1");
 	let (sink, _receiver) = WsSender::channel();

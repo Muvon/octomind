@@ -196,17 +196,26 @@ impl Transport {
 		}
 		state.owner = owner;
 		if resend {
-			let now = Instant::now();
-			state.results.retain(|outcome| outcome.expires > now);
 			if let Owner::Capable(sink) = &state.owner {
-				for outcome in &state.results {
-					sink(&self.result(outcome));
-				}
-				for pending in state.pending.values() {
-					if pending.reply.is_some() && pending.expires > now {
-						sink(&Event::OAuthRequest(pending.request.clone()));
-					}
-				}
+				self.replay(&state, sink);
+			}
+		}
+	}
+
+	/// What is open or ended lately, for a connection that was not there to hear it.
+	#[cfg(feature = "server")]
+	pub(crate) fn resend_to(&self, sink: &dyn Fn(&Event)) {
+		self.replay(&self.state.lock().unwrap(), sink);
+	}
+
+	fn replay(&self, state: &State, sink: &dyn Fn(&Event)) {
+		let now = Instant::now();
+		for outcome in state.results.iter().filter(|outcome| outcome.expires > now) {
+			sink(&self.result(outcome));
+		}
+		for pending in state.pending.values() {
+			if pending.reply.is_some() && pending.expires > now {
+				sink(&Event::OAuthRequest(pending.request.clone()));
 			}
 		}
 	}

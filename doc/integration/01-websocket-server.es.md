@@ -714,7 +714,7 @@ Pasa el callback real del navegador: HTTPS, o HTTP en loopback para desarrollo l
 ni fragmento. No uses una redirección elegida por un navegador no fiable. Mantenla igual al volver a enlazar la sesión
 cargada. Sin la capacidad, el comportamiento de inicio de sesión no cambia.
 
-Una petición, incluida una de un tap anidado, se envía al propietario de la sesión principal. Abre `url` tal como viene;
+Una petición, incluida una de un tap anidado, se envía a todas las conexiones que enlazaron la sesión principal con `oauth_v1`, sea cual sea la que posee su salida, y cualquiera de ellas puede responder. Abre `url` tal como viene;
 `via` es opcional e identifica la ejecución de tap de origen cuando se conoce.
 
 ```json
@@ -722,7 +722,8 @@ Una petición, incluida una de un tap anidado, se envía al propietario de la se
 ```
 
 Responde durante el arranque o un turno activo con el estado devuelto y exactamente uno de `code` y `error`. Para omitir,
-envía `"error":"access_denied"` y el estado de la URL de la petición.
+envía `"error":"access_denied"` y el estado de la URL de la petición. Si no hay nadie a quien preguntar, envía
+`"error":"interaction_required"`: el trabajo sigue sin el servidor y el intento termina como `cancelled`.
 
 ```json
 {"type":"oauth_response","session_id":"my-session","id":"opaque-id","state":"provider-state","code":"provider-code"}
@@ -730,7 +731,7 @@ envía `"error":"access_denied"` y el estado de la URL de la petición.
 ```
 
 Los estados de resultado son `connected`, `cancelled`, `failed` y `expired`. El intento espera hasta cinco minutos.
-Las respuestas OAuth mal formadas, inválidas, de propietario o estado erróneo, ya consumidas o caducadas reciben un
+Las respuestas OAuth mal formadas, inválidas, de estado erróneo, ya consumidas o caducadas reciben un
 `error` privado con código `oauth_gone` en el socket que responde, sin consumir ninguna petición pendiente.
 Su `request_id` es el `id` OAuth de la respuesta, no un ID de turno. Se omite salvo que el
 ID tenga entre 1 y 128 caracteres, todos letras ASCII, dígitos, puntos, guiones bajos o guiones.
@@ -751,7 +752,7 @@ No se llama a ningún modelo. El servidor responde con un `oauth_request` con tu
 un token válido, solo llega el resultado. Si aún espera una petición para el mismo servidor, se reenvía esa con su propio
 `id`. El siguiente turno de la sesión encuentra las herramientas del servidor. Un `error` con código `oauth_unavailable` y tu
 `id` como `request_id` significa que el inicio de sesión no puede empezar aquí: la trama no es válida, la sesión no está
-cargada, o esta conexión no posee su salida o se enlazó sin `oauth_v1`.
+cargada, o esta conexión no la enlazó con `oauth_v1`.
 
 #### Conexiones observadoras
 

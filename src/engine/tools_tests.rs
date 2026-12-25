@@ -126,6 +126,7 @@ async fn engines_get_the_tools_of_the_roles_servers_and_nothing_else() {
 		.ask(6, "tools/call", json!({ "name": "shell", "arguments": {} }))
 		.await;
 	assert_eq!(unknown["error"]["code"], INVALID_PARAMS, "got: {unknown}");
+	crate::mcp::client::disconnect("engine-tools-1");
 	crate::session::context::cleanup_session(&"engine-tools-1".to_string());
 }
 
@@ -138,6 +139,7 @@ async fn a_connection_without_the_token_is_dropped() {
 		.write(r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#)
 		.await;
 	assert!(stranger.read().await.is_none());
+	crate::mcp::client::disconnect("engine-tools-2");
 	crate::session::context::cleanup_session(&"engine-tools-2".to_string());
 }
 
@@ -150,5 +152,6 @@ async fn dropping_the_server_ends_its_connections() {
 	client.ask(1, "ping", json!({})).await;
 	drop(server);
 	assert!(client.read().await.is_none());
+	crate::mcp::client::disconnect("engine-tools-3");
 	crate::session::context::cleanup_session(&"engine-tools-3".to_string());
 }

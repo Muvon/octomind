@@ -163,7 +163,7 @@ exec node /tmp/record.mjs /tmp/codex-shell.jsonl /usr/local/bin/codex-acp "$@"
 ```
 
 Arranca el servidor con esa carpeta al principio de su `PATH` y envía los mensajes con el
-[cliente de la guía de integración](../integration/06-outside-engines.es.md#a-complete-client):
+[cliente de la guía de integración](../integration/06-outside-engines.es.md#un-cliente-completo):
 
 ```bash
 PATH="/tmp/record:$PATH" octomind server
@@ -247,7 +247,7 @@ Escribe en su lugar un adaptador a ACP si otros clientes también pudieran usarl
 - [ ] Se ha medido la memoria del programa tras un turno. Si supera los 640 MiB, sube `ENGINE_MEMORY_KIB` en
       `src/websocket/engine_session.rs`.
 - [ ] Las cinco grabaciones y las pruebas están incluidas, sin datos privados.
-- [ ] Las tablas de [Servidor WebSocket](../integration/01-websocket-server.es.md#outside-engines) y
+- [ ] Las tablas de [Servidor WebSocket](../integration/01-websocket-server.es.md#motores-externos) y
       [Motores externos](../integration/06-outside-engines.es.md) incluyen el programa.
 
 ## Ver también

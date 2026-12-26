@@ -146,7 +146,7 @@ child.on('exit', (code) => { process.exitCode = code ?? 1; });
 exec node /tmp/record.mjs /tmp/codex-shell.jsonl /usr/local/bin/codex-acp "$@"
 ```
 
-그 폴더를 `PATH` 맨 앞에 두고 서버를 시작한 뒤, [통합 가이드의 클라이언트](../integration/06-outside-engines.ko.md#a-complete-client)로 메시지를 보냅니다.
+그 폴더를 `PATH` 맨 앞에 두고 서버를 시작한 뒤, [통합 가이드의 클라이언트](../integration/06-outside-engines.ko.md#완전한-클라이언트)로 메시지를 보냅니다.
 
 ```bash
 PATH="/tmp/record:$PATH" octomind server
@@ -218,7 +218,7 @@ ACP를 쓸 수 없거나 허용되지 않으면 프로그램에 자체 드라이
 - [ ] 우리 도구 호출은 몇 분이 걸릴 수 있습니다. 프로그램에 제한이 있으면 늘립니다.
 - [ ] 턴 후 프로그램의 메모리를 측정했습니다. 640 MiB보다 크면 `src/websocket/engine_session.rs`의 `ENGINE_MEMORY_KIB`를 늘립니다.
 - [ ] 다섯 가지 기록과 테스트가 들어 있고 비공개 데이터는 없습니다.
-- [ ] [WebSocket 서버](../integration/01-websocket-server.ko.md#outside-engines)와 [외부 엔진](../integration/06-outside-engines.ko.md)의 표에 프로그램이 있습니다.
+- [ ] [WebSocket 서버](../integration/01-websocket-server.ko.md#외부-엔진)와 [외부 엔진](../integration/06-outside-engines.ko.md)의 표에 프로그램이 있습니다.
 
 ## 함께 보기
 

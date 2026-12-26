@@ -6,7 +6,7 @@ Client muss die Unterschiede nicht kennen.
 
 Eine **Engine** ist das Programm, das in einer Sitzung denkt und arbeitet. Eine **fremde Engine** ist eine der fünf,
 die nicht Octomind sind. Diese Seite ist für Leute, die einen Client bauen. Die Nachrichten selbst stehen unter
-[WebSocket-Server](01-websocket-server.de.md#outside-engines); um ein weiteres Programm hinzuzufügen, lies
+[WebSocket-Server](01-websocket-server.de.md#fremde-engines); um ein weiteres Programm hinzuzufügen, lies
 [Eine Engine hinzufügen](../dev/06-adding-an-engine.de.md).
 
 ## Was dein Client bekommt
@@ -31,7 +31,7 @@ Mit jeder Engine kann dein Client:
 - Bilder mit einer Nachricht senden (`attachments`);
 - das Gespräch später fortsetzen, auch nach einem Neustart des Servers, mit derselben `session_id`;
 - das Modell und den Reasoning-Effort lesen oder ändern (`command` mit `model` oder `effort`);
-- dem Programm eigene Tools geben (siehe [Eigene Tools und Anweisungen](#your-own-tools-and-instructions)).
+- dem Programm eigene Tools geben (siehe [Eigene Tools und Anweisungen](#eigene-tools-und-anweisungen)).
 
 Das Programm ist das des Herstellers, unverändert. Es nutzt seine eigenen Modelle, seine eigenen Tools und seine eigenen Dateien. Octomind startet es,
 reicht Nachrichten weiter und übersetzt, was es sagt.
@@ -215,7 +215,7 @@ Vier Dinge in diesem Client macht man leicht falsch:
 
 Der Client lehnt Fragen ohne Formular ab, etwa die Bitte, eine Webseite zu öffnen. Er beendet sich auch, wenn die Verbindung
 abbricht. Eine App sollte sich neu verbinden und `resume` senden; siehe
-[Stream-Position und Fortsetzen](01-websocket-server.de.md#stream-position-and-resume).
+[Stream-Position und Fortsetzen](01-websocket-server.de.md#stream-position-und-fortsetzen).
 
 Hat der Server ein Token (`OCTOMIND_SERVER_TOKEN`), übergib es beim Verbinden. Dieses zweite Argument funktioniert in Node.js;
 Browser haben es nicht:
@@ -293,7 +293,7 @@ Fehler ohne `code` können auch die Anfrage betreffen, etwa einen fehlenden Anha
   Es bekommt auch die Umgebung des Servers, außer `OCTOHUB_API_KEY`, `OCTOHUB_API_URL` und `OCTOMIND_SERVER_TOKEN`. Wer sich
   verbinden kann, kann es nutzen. Setze `OCTOMIND_SERVER_TOKEN` und betreibe einen Server je Person, in einem Container, wenn der
   Rechner noch anderes enthält. Siehe
-  [Ein einziger Principal je Prozess](01-websocket-server.de.md#single-principal-per-process).
+  [Ein einziger Principal je Prozess](01-websocket-server.de.md#eine-identität-je-prozess).
 - **Eine Engine und ein Ordner je Sitzung.** Beides steht beim Anlegen der Sitzung fest. Sende in jedem `session`-Frame dieselbe `engine`.
   Um eines davon zu ändern, beginne eine neue Sitzung.
 - **Keine Videos.** Bilder funktionieren mit jeder Engine; eine Nachricht mit Video wird abgelehnt.

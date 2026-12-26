@@ -146,7 +146,7 @@ Placez un script portant le nom du programme dans un dossier à part, par exempl
 exec node /tmp/record.mjs /tmp/codex-shell.jsonl /usr/local/bin/codex-acp "$@"
 ```
 
-Démarrez le serveur avec ce dossier en tête de son `PATH`, et envoyez les messages avec le [client du guide d’intégration](../integration/06-outside-engines.fr.md#a-complete-client) :
+Démarrez le serveur avec ce dossier en tête de son `PATH`, et envoyez les messages avec le [client du guide d’intégration](../integration/06-outside-engines.fr.md#un-client-complet) :
 
 ```bash
 PATH="/tmp/record:$PATH" octomind server
@@ -218,7 +218,7 @@ Les événements sont les mêmes que pour ACP. Le pilote doit aussi :
 - [ ] Un appel à l’un de nos outils peut durer des minutes. Relevez la limite du programme s’il en a une.
 - [ ] La mémoire du programme après un tour est mesurée. Si elle dépasse 640 Mio, relevez `ENGINE_MEMORY_KIB` dans `src/websocket/engine_session.rs`.
 - [ ] Les cinq enregistrements et les tests sont là, sans données privées.
-- [ ] Les tableaux de [Serveur WebSocket](../integration/01-websocket-server.fr.md#outside-engines) et [Moteurs externes](../integration/06-outside-engines.fr.md) contiennent le programme.
+- [ ] Les tableaux de [Serveur WebSocket](../integration/01-websocket-server.fr.md#moteurs-externes) et [Moteurs externes](../integration/06-outside-engines.fr.md) contiennent le programme.
 
 ## Voir aussi
 

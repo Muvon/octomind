@@ -168,6 +168,8 @@ fn octomind_cmd(home: &Path, stub_url: &str) -> Command {
 		.env_remove("OCTOMIND_TELEMETRY")
 		.env_remove("OCTOMIND_SKILLS")
 		.env_remove("OCTOMIND_SERVER_TOKEN")
+		// CI sets it, and a step's stack trace would push the reason out of the shown end of its stderr.
+		.env_remove("RUST_BACKTRACE")
 		.env("DO_NOT_TRACK", "1")
 		.current_dir(home);
 	cmd

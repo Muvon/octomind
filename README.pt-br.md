@@ -37,14 +37,6 @@ cd ~/your/project
 octomind run developer
 ```
 
-<p align="center">
-  <a href="examples/fix-a-bug">
-    <img src="examples/fix-a-bug/demo.gif" width="720" alt="O Octomind corrige o bug de intervalos aninhados, passa nos sete testes e deixa o arquivo de testes sem alterações">
-  </a>
-</p>
-
-A [demonstração gravada de correção de bug](examples/fix-a-bug): dois testes falhando, uma correção feita pelo agente e uma nova execução independente dos testes.
-
 No mesmo modelo que o Codex CLI, o Octomind usou cerca de um terço menos tokens por tarefa resolvida no gpt-6.1-sol e metade no gpt-6.2-astra. Contra o [Freehand](https://github.com/microsoft/FreeHand), o agente de uma só ferramenta da Microsoft, no gpt-6.3-astra, ele resolveu o mesmo número de tarefas independentes com aproximadamente os mesmos tokens por acerto:
 
 <p align="center">
@@ -57,6 +49,14 @@ No mesmo modelo que o Codex CLI, o Octomind usou cerca de um terço menos tokens
 </p>
 
 As taxas de acerto nas tarefas independentes foram iguais no gpt-6.1-sol e no gpt-6.3-astra, e não mostraram diferença clara no gpt-6.2-astra (56 de 65 para o Codex CLI, 53 de 65 para o Octomind). [Números e registros por rodada](#octomind-vs-codex-cli-e-freehand-no-mesmo-modelo).
+
+<p align="center">
+  <a href="examples/fix-a-bug">
+    <img src="examples/fix-a-bug/demo.gif" width="720" alt="O Octomind corrige o bug de intervalos aninhados, passa nos sete testes e deixa o arquivo de testes sem alterações">
+  </a>
+</p>
+
+A [demonstração gravada de correção de bug](examples/fix-a-bug): dois testes falhando, uma correção feita pelo agente e uma nova execução independente dos testes.
 
 O Octomind é de código aberto sob Apache 2.0. A instalação padrão também baixa o [Besydr](#besydr), um plugin gratuito e de código fechado que planeja o trabalho, confere o resultado e aprende com ele. Uma linha de configuração o desliga.
 

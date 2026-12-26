@@ -37,14 +37,6 @@ cd ~/your/project
 octomind run developer
 ```
 
-<p align="center">
-  <a href="examples/fix-a-bug">
-    <img src="examples/fix-a-bug/demo.gif" width="720" alt="Octomind 修好巢狀範圍的 bug，通過全部七個測試，而且沒有改動測試檔">
-  </a>
-</p>
-
-[錄製的修 bug 示範](examples/fix-a-bug)：兩個失敗的測試、代理的修正，以及一次獨立的測試重跑。
-
 與 Codex CLI 使用同一個模型時，Octomind 在 gpt-6.1-sol 上每解出一項任務少用約三分之一的 token，在 gpt-6.2-astra 上少用一半。與微軟的單工具代理 [Freehand](https://github.com/microsoft/FreeHand) 在 gpt-6.3-astra 上比較，它解出的單次任務一樣多，每解出一項所用的 token 也差不多：
 
 <p align="center">
@@ -57,6 +49,14 @@ octomind run developer
 </p>
 
 單次任務的解出率在 gpt-6.1-sol 和 gpt-6.3-astra 上相同，在 gpt-6.2-astra 上沒有明顯差異（65 次中 Codex CLI 56 次，Octomind 53 次）。[具體數字與每輪紀錄](#同一模型上的-octomind-對比-codex-cli-與-freehand)。
+
+<p align="center">
+  <a href="examples/fix-a-bug">
+    <img src="examples/fix-a-bug/demo.gif" width="720" alt="Octomind 修好巢狀範圍的 bug，通過全部七個測試，而且沒有改動測試檔">
+  </a>
+</p>
+
+[錄製的修 bug 示範](examples/fix-a-bug)：兩個失敗的測試、代理的修正，以及一次獨立的測試重跑。
 
 Octomind 以 Apache 2.0 授權開源。預設安裝還會下載 [Besydr](#besydr)，一個免費、閉源的外掛，負責規劃工作、檢查結果並從中學習。改一行設定即可關閉。
 

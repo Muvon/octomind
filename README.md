@@ -37,14 +37,6 @@ cd ~/your/project
 octomind run developer
 ```
 
-<p align="center">
-  <a href="examples/fix-a-bug">
-    <img src="examples/fix-a-bug/demo.gif" width="720" alt="Octomind fixes the nested-range bug, passes all seven tests, and leaves the test file unchanged">
-  </a>
-</p>
-
-The [recorded bug-fix demo](examples/fix-a-bug): two failing tests, an agent fix, and an independent test rerun.
-
 On the same model as Codex CLI, Octomind used about a third fewer tokens per solved task on gpt-6.1-sol and half as many on gpt-6.2-astra. Against [Freehand](https://github.com/microsoft/FreeHand), Microsoft's one-tool agent, on gpt-6.3-astra, it solved as many one-shot tasks with about the same tokens per solve:
 
 <p align="center">
@@ -57,6 +49,14 @@ On the same model as Codex CLI, Octomind used about a third fewer tokens per sol
 </p>
 
 One-shot solve rates were equal on gpt-6.1-sol and gpt-6.3-astra, and showed no clear difference on gpt-6.2-astra (56 of 65 for Codex CLI, 53 of 65 for Octomind). [Numbers and per-round records](#octomind-vs-codex-cli-and-freehand-on-the-same-model).
+
+<p align="center">
+  <a href="examples/fix-a-bug">
+    <img src="examples/fix-a-bug/demo.gif" width="720" alt="Octomind fixes the nested-range bug, passes all seven tests, and leaves the test file unchanged">
+  </a>
+</p>
+
+The [recorded bug-fix demo](examples/fix-a-bug): two failing tests, an agent fix, and an independent test rerun.
 
 Octomind is open source under Apache 2.0. The default install also downloads [Besydr](#besydr), a free, closed-source plugin that plans the work, checks it and learns from it. One config line turns it off.
 

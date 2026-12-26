@@ -37,14 +37,6 @@ cd ~/your/project
 octomind run developer
 ```
 
-<p align="center">
-  <a href="examples/fix-a-bug">
-    <img src="examples/fix-a-bug/demo.gif" width="720" alt="Octomindが入れ子の範囲のバグを直し、7つのテストすべてに合格し、テストファイルは変更しない">
-  </a>
-</p>
-
-[録画したバグ修正のデモ](examples/fix-a-bug): 失敗する2つのテスト、エージェントによる修正、そして独立したテストの再実行です。
-
 Codex CLIと同じモデルで比べると、Octomindが解決タスク1件あたりに使ったトークンは、gpt-6.1-solで約3分の1少なく、gpt-6.2-astraでは半分でした。Microsoftのツール1つのエージェントである[Freehand](https://github.com/microsoft/FreeHand)とは、gpt-6.3-astraで比べました。1回完結のタスクの解決数は同じで、解決あたりのトークン数もほぼ同じでした。
 
 <p align="center">
@@ -57,6 +49,14 @@ Codex CLIと同じモデルで比べると、Octomindが解決タスク1件あ�
 </p>
 
 1回完結の解決率は、gpt-6.1-solとgpt-6.3-astraでは同じで、gpt-6.2-astraでは明確な差がありませんでした(65件中、Codex CLIが56件、Octomindが53件)。[数値と周ごとの記録](#同じモデルで比べるoctomindとcodex-cliとfreehand)。
+
+<p align="center">
+  <a href="examples/fix-a-bug">
+    <img src="examples/fix-a-bug/demo.gif" width="720" alt="Octomindが入れ子の範囲のバグを直し、7つのテストすべてに合格し、テストファイルは変更しない">
+  </a>
+</p>
+
+[録画したバグ修正のデモ](examples/fix-a-bug): 失敗する2つのテスト、エージェントによる修正、そして独立したテストの再実行です。
 
 OctomindはApache 2.0のオープンソースです。既定のインストールは[Besydr](#besydr)もダウンロードします。Besydrは無料のクローズドソースのプラグインで、仕事を計画し、確認し、そこから学びます。設定を1行変えればオフになります。
 

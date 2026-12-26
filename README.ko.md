@@ -37,14 +37,6 @@ cd ~/your/project
 octomind run developer
 ```
 
-<p align="center">
-  <a href="examples/fix-a-bug">
-    <img src="examples/fix-a-bug/demo.gif" width="720" alt="Octomind가 중첩 범위 버그를 고치고 테스트 7개를 모두 통과시키며 테스트 파일은 그대로 둬요">
-  </a>
-</p>
-
-[녹화한 버그 수정 데모](examples/fix-a-bug): 실패하는 테스트 두 개, 에이전트의 수정, 그리고 독립적인 테스트 재실행이에요.
-
 Codex CLI와 같은 모델에서 Octomind는 해결한 작업당 토큰을 gpt-6.1-sol에서는 약 3분의 1 적게, gpt-6.2-astra에서는 절반만 썼어요. Microsoft의 도구 하나짜리 에이전트인 [Freehand](https://github.com/microsoft/FreeHand)와는 gpt-6.3-astra에서 비교했는데, 단발 작업 해결 수가 같았고 해결당 토큰도 거의 같았어요.
 
 <p align="center">
@@ -57,6 +49,14 @@ Codex CLI와 같은 모델에서 Octomind는 해결한 작업당 토큰을 gpt-6
 </p>
 
 단발 작업 해결률은 gpt-6.1-sol과 gpt-6.3-astra에서는 같았고, gpt-6.2-astra에서는 뚜렷한 차이가 없었어요(65개 중 Codex CLI 56개, Octomind 53개). [수치와 라운드별 기록](#같은-모델에서-비교한-octomind-codex-cli-freehand).
+
+<p align="center">
+  <a href="examples/fix-a-bug">
+    <img src="examples/fix-a-bug/demo.gif" width="720" alt="Octomind가 중첩 범위 버그를 고치고 테스트 7개를 모두 통과시키며 테스트 파일은 그대로 둬요">
+  </a>
+</p>
+
+[녹화한 버그 수정 데모](examples/fix-a-bug): 실패하는 테스트 두 개, 에이전트의 수정, 그리고 독립적인 테스트 재실행이에요.
 
 Octomind는 Apache 2.0 오픈 소스예요. 기본 설치는 [Besydr](#besydr)도 내려받아요. Besydr는 작업을 계획하고 확인하며 거기서 배우는 무료 비공개 소스 플러그인이에요. 설정 한 줄로 끌 수 있어요.
 

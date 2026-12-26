@@ -146,7 +146,7 @@ child.on('exit', (code) => { process.exitCode = code ?? 1; });
 exec node /tmp/record.mjs /tmp/codex-shell.jsonl /usr/local/bin/codex-acp "$@"
 ```
 
-そのフォルダーを`PATH`の先頭にしてサーバーを起動し、[統合ガイドのクライアント](../integration/06-outside-engines.ja.md#a-complete-client)でメッセージを送ります。
+そのフォルダーを`PATH`の先頭にしてサーバーを起動し、[統合ガイドのクライアント](../integration/06-outside-engines.ja.md#完全なクライアント)でメッセージを送ります。
 
 ```bash
 PATH="/tmp/record:$PATH" octomind server
@@ -218,7 +218,7 @@ ACPが使えないか、使うことが許されない場合は、そのプロ�
 - [ ] 私たちのツールの呼び出しは数分かかることがあります。プログラムに上限があれば引き上げます。
 - [ ] ターン後のプログラムのメモリを測定しています。640 MiBを超える場合は、`src/websocket/engine_session.rs`の`ENGINE_MEMORY_KIB`を引き上げます。
 - [ ] 5つの記録とテストが入っており、非公開データは含まれていません。
-- [ ] [WebSocketサーバー](../integration/01-websocket-server.ja.md#outside-engines)と[外部エンジン](../integration/06-outside-engines.ja.md)の表にプログラムがあります。
+- [ ] [WebSocketサーバー](../integration/01-websocket-server.ja.md#外部エンジン)と[外部エンジン](../integration/06-outside-engines.ja.md)の表にプログラムがあります。
 
 ## 関連項目
 

@@ -2,7 +2,7 @@
 
 Un seul client permet à votre application ou bot de parler à six programmes de développement, de Claude Code et Codex à Octomind, avec le même JSON. `octomind server` exécute une session sur Octomind ou sur Claude Code, Codex, Antigravity, OpenCode ou Pi, et votre client n’a pas à connaître les différences.
 
-Un **moteur** est le programme qui réfléchit et fait le travail dans une session. Un **moteur externe** est l’un des cinq qui ne sont pas Octomind. Cette page s’adresse à ceux qui construisent un client. Les messages eux-mêmes se trouvent dans [Serveur WebSocket](01-websocket-server.fr.md#outside-engines) ; pour ajouter un autre programme, lisez [Ajouter un moteur](../dev/06-adding-an-engine.fr.md).
+Un **moteur** est le programme qui réfléchit et fait le travail dans une session. Un **moteur externe** est l’un des cinq qui ne sont pas Octomind. Cette page s’adresse à ceux qui construisent un client. Les messages eux-mêmes se trouvent dans [Serveur WebSocket](01-websocket-server.fr.md#moteurs-externes) ; pour ajouter un autre programme, lisez [Ajouter un moteur](../dev/06-adding-an-engine.fr.md).
 
 ## Ce que reçoit votre client
 
@@ -25,7 +25,7 @@ Avec chaque moteur, votre client peut :
 - envoyer des images avec un message (`attachments`) ;
 - reprendre la conversation plus tard, même après un redémarrage du serveur, avec le même `session_id` ;
 - lire ou changer le modèle et l’effort de raisonnement (`command` avec `model` ou `effort`) ;
-- donner au programme vos propres outils (voir [Vos propres outils et instructions](#your-own-tools-and-instructions)).
+- donner au programme vos propres outils (voir [Vos propres outils et instructions](#vos-propres-outils-et-instructions)).
 
 Le programme est celui de son éditeur, sans modification. Il utilise ses propres modèles, ses propres outils et ses propres fichiers. Octomind le démarre, transmet les messages et traduit ce qu’il dit.
 
@@ -192,7 +192,7 @@ Quatre points de ce client sont faciles à rater :
 - **Une question peut survivre à son tour**. Codex peut continuer sans la réponse et terminer le tour. Une réponse envoyée plus tard démarre un autre tour, qui s’ouvre par une trame `injected` et se termine par une trame `cost` sans `request_id`.
 - **`thinking` remplace, `assistant` ajoute**. Chaque trame `thinking` d’un moteur externe contient la pensée en cours jusque-là, réduite à ses 2 derniers Ko. Ce client laisse les pensées de côté.
 
-Le client refuse les questions sans formulaire, comme une demande d’ouvrir une page web. Il se termine aussi quand la connexion tombe. Une application doit se reconnecter et envoyer `resume` ; voir [Position dans le flux et reprise](01-websocket-server.fr.md#stream-position-and-resume).
+Le client refuse les questions sans formulaire, comme une demande d’ouvrir une page web. Il se termine aussi quand la connexion tombe. Une application doit se reconnecter et envoyer `resume` ; voir [Position dans le flux et reprise](01-websocket-server.fr.md#position-dans-le-flux-et-reprise).
 
 Si le serveur a un token (`OCTOMIND_SERVER_TOKEN`), transmettez-le à la connexion. Ce second argument fonctionne dans Node.js ; les navigateurs ne l’ont pas :
 
@@ -258,7 +258,7 @@ Les erreurs sans `code` peuvent aussi porter sur la requête, par exemple une pi
 
 ## Limites
 
-- **Accès complet**. Le programme exécute des commandes et modifie des fichiers sans demander, avec les droits de l’utilisateur du serveur. Il reçoit aussi l’environnement du serveur, sauf `OCTOHUB_API_KEY`, `OCTOHUB_API_URL` et `OCTOMIND_SERVER_TOKEN`. Toute personne qui peut se connecter peut l’utiliser. Définissez `OCTOMIND_SERVER_TOKEN`, et lancez un serveur par personne, dans un conteneur si la machine contient autre chose. Voir [Une seule identité par processus](01-websocket-server.fr.md#single-principal-per-process).
+- **Accès complet**. Le programme exécute des commandes et modifie des fichiers sans demander, avec les droits de l’utilisateur du serveur. Il reçoit aussi l’environnement du serveur, sauf `OCTOHUB_API_KEY`, `OCTOHUB_API_URL` et `OCTOMIND_SERVER_TOKEN`. Toute personne qui peut se connecter peut l’utiliser. Définissez `OCTOMIND_SERVER_TOKEN`, et lancez un serveur par personne, dans un conteneur si la machine contient autre chose. Voir [Une seule identité par processus](01-websocket-server.fr.md#une-seule-identité-par-processus).
 - **Un moteur et un dossier par session**. Les deux sont fixés à la création de la session. Envoyez le même `engine` dans chaque trame `session`. Pour changer l’un ou l’autre, démarrez une nouvelle session.
 - **Pas de vidéos**. Les images fonctionnent avec tous les moteurs ; un message avec une vidéo est refusé.
 - **Programmes en marche**. Chaque conversation ouverte a son propre programme. Octomind leur accorde la moitié de la mémoire de la machine et compte 640 Mio pour chacun, une machine de 4 Gio en exécute donc trois. Là où il ne peut pas lire la mémoire (macOS et Windows), la limite est de quatre. Il arrête alors celui qui est inactif depuis le plus longtemps ; sa conversation continue au message suivant. Les programmes au travail ne sont jamais arrêtés pour cela, même au-delà de la limite.

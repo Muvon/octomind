@@ -6,7 +6,7 @@ não precisa conhecer as diferenças.
 
 Um **motor** é o programa que pensa e faz o trabalho em uma sessão. Um **motor externo** é um dos cinco que não são o
 Octomind. Esta página é para quem constrói um cliente. As mensagens em si estão em
-[Servidor WebSocket](01-websocket-server.pt-br.md#outside-engines); para adicionar outro programa, leia
+[Servidor WebSocket](01-websocket-server.pt-br.md#motores-externos); para adicionar outro programa, leia
 [Adicionar um motor](../dev/06-adding-an-engine.pt-br.md).
 
 ## O que seu cliente recebe
@@ -31,7 +31,7 @@ Com qualquer motor, seu cliente pode:
 - enviar imagens junto de uma mensagem (`attachments`);
 - continuar a conversa depois, mesmo após reiniciar o servidor, usando o mesmo `session_id`;
 - ler ou mudar o modelo e o esforço de raciocínio (`command` com `model` ou `effort`);
-- dar ao programa ferramentas suas (veja [Suas próprias ferramentas e instruções](#your-own-tools-and-instructions)).
+- dar ao programa ferramentas suas (veja [Suas próprias ferramentas e instruções](#suas-próprias-ferramentas-e-instruções)).
 
 O programa é o do próprio fabricante, sem alterações. Ele usa seus próprios modelos, suas próprias ferramentas e seus próprios arquivos. O Octomind o inicia,
 repassa as mensagens e traduz o que ele diz.
@@ -215,7 +215,7 @@ Quatro coisas neste cliente são fáceis de errar:
 
 O cliente recusa perguntas sem formulário, como um pedido para abrir uma página web. Ele também termina quando a conexão
 cai. Um app deve conectar de novo e enviar `resume`; veja
-[Posição e retomada do stream](01-websocket-server.pt-br.md#stream-position-and-resume).
+[Posição e retomada do stream](01-websocket-server.pt-br.md#posição-e-retomada-do-stream).
 
 Se o servidor tiver um token (`OCTOMIND_SERVER_TOKEN`), envie-o ao conectar. Este segundo argumento funciona no Node.js;
 os navegadores não o têm:
@@ -293,7 +293,7 @@ Erros sem `code` também podem ser sobre o pedido, como um anexo que está falta
   Ele também recebe o ambiente do servidor, exceto `OCTOHUB_API_KEY`, `OCTOHUB_API_URL` e `OCTOMIND_SERVER_TOKEN`. Qualquer um
   que consiga conectar pode usá-lo. Defina `OCTOMIND_SERVER_TOKEN` e execute um servidor por pessoa, em um contêiner se a
   máquina guardar qualquer outra coisa. Veja
-  [Um único principal por processo](01-websocket-server.pt-br.md#single-principal-per-process).
+  [Um único principal por processo](01-websocket-server.pt-br.md#um-único-principal-por-processo).
 - **Um motor e uma pasta por sessão.** Os dois são fixados quando a sessão é criada. Envie o mesmo `engine` em todo
   quadro `session`. Para mudar qualquer um deles, inicie uma nova sessão.
 - **Sem vídeos.** Imagens funcionam em todos os motores; uma mensagem com vídeo é recusada.

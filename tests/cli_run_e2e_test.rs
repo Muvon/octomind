@@ -602,6 +602,30 @@ async fn test_workflow_dry_run_prints_plan() {
 	assert!(stdout.contains("only"), "plan missing step name:\n{stdout}");
 }
 
+fn run_session(mut cmd: Command, args: &[&str], prompt: &str) -> String {
+	cmd.arg("run").args(args);
+	let mut child = cmd
+		.stdin(Stdio::piped())
+		.stdout(Stdio::piped())
+		.stderr(Stdio::piped())
+		.spawn()
+		.expect("spawn octomind run");
+	child
+		.stdin
+		.take()
+		.expect("stdin")
+		.write_all(prompt.as_bytes())
+		.expect("write prompt");
+	let output = child.wait_with_output().expect("octomind exits");
+	let stdout = String::from_utf8_lossy(&output.stdout);
+	let stderr = String::from_utf8_lossy(&output.stderr);
+	assert!(
+		output.status.success(),
+		"{args:?} failed.\nstdout:\n{stdout}\nstderr:\n{stderr}"
+	);
+	stdout.into_owned()
+}
+
 /// Named session, then resume: the second run must load the persisted
 /// session (restore path) instead of starting fresh.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -611,33 +635,55 @@ async fn test_named_session_resume_roundtrip() {
 	write_sandbox_config(home.path());
 
 	for (turn, prompt) in [(1, "first turn\n"), (2, "second turn\n")] {
-		let mut cmd = octomind_cmd(home.path(), &stub_url);
-		if turn == 1 {
-			cmd.args(["run", "--format", "plain", "-n", "resume-e2e"]);
-		} else {
-			cmd.args(["run", "--format", "plain", "-r", "resume-e2e"]);
-		}
-		let mut child = cmd
-			.stdin(Stdio::piped())
-			.stdout(Stdio::piped())
-			.stderr(Stdio::piped())
-			.spawn()
-			.expect("spawn octomind run");
-		child
-			.stdin
-			.take()
-			.expect("stdin")
-			.write_all(prompt.as_bytes())
-			.expect("write prompt");
-		let output = child.wait_with_output().expect("octomind exits");
-		let stdout = String::from_utf8_lossy(&output.stdout);
-		let stderr = String::from_utf8_lossy(&output.stderr);
-		assert!(
-			output.status.success(),
-			"turn {turn} failed.\nstdout:\n{stdout}\nstderr:\n{stderr}"
+		let flag = if turn == 1 { "-n" } else { "-r" };
+		let stdout = run_session(
+			octomind_cmd(home.path(), &stub_url),
+			&["--format", "plain", flag, "resume-e2e"],
+			prompt,
 		);
 		assert!(stdout.contains(MARKER), "turn {turn} missing answer");
 	}
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn test_effort_survives_resume() {
+	use octomind::session::persistence::SessionLog;
+	use serde_json::Value;
+
+	let stub_url = spawn_openai_stub().await;
+	let home = tempfile::tempdir().expect("temp home");
+	write_sandbox_config(home.path());
+	let run = |flag: &str, input: &str| {
+		run_session(
+			octomind_cmd(home.path(), &stub_url),
+			&["--format", "jsonl", flag, "notes.v1"],
+			input,
+		)
+	};
+	run("--name", "hello\n");
+	let resume = |input: &str| {
+		let stdout = run("--resume", input);
+		stdout
+			.lines()
+			.map(|line| serde_json::from_str::<Value>(line).unwrap())
+			.find(|event| event["command_type"] == "effort")
+			.unwrap_or_else(|| panic!("missing effort result: {stdout}"))
+	};
+	assert_eq!(resume("/effort high\n")["saved"], true);
+	assert_eq!(resume("/effort\n")["new_effort"], "high");
+	assert_eq!(resume("/effort high\n")["changed"], false);
+
+	assert_eq!(resume("/effort low\n")["saved"], true);
+	assert_eq!(resume("/effort\n")["new_effort"], "low");
+
+	let sessions = home.path().join(".local/share/octomind/sessions");
+	let count = SessionLog::open(&sessions.join("notes.v1.jsonl.zst"))
+		.unwrap()
+		.map(|line| serde_json::from_str::<Value>(&line.unwrap()).unwrap())
+		.filter(|entry| entry["type"] == "COMMAND" && entry["command"] == "/effort high")
+		.count();
+	assert_eq!(count, 1);
+	assert!(!sessions.join("notes.v1.jsonl.jsonl.zst").exists());
 }
 
 /// Stub that answers call N with `bodies[N]` (clamped to the last entry).

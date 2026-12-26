@@ -61,19 +61,18 @@ pub fn handle_effort(session: &mut ChatSession, config: &Config, params: &[&str]
 
 	let old_effort = current.as_str().to_string();
 
-	if let Some(session_file) = &session.session.session_file {
-		if let Some(session_name) = session_file.file_stem().and_then(|s| s.to_str()) {
-			let command_line = format!("/effort {}", parsed.as_str());
-			let _ = crate::session::logger::log_session_command(session_name, &command_line);
-		}
-	}
-
 	session.reasoning_effort = Some(parsed);
 	if let Some((_, overrides)) = &mut session.reload_profile {
 		overrides.reasoning_effort = Some(parsed);
 	}
 
-	let (saved, save_error) = match session.save() {
+	let save_result = if session.session.session_file.is_some() {
+		crate::session::logger::log_session_command(&session.session.info.name, &format!("/effort {}", parsed.as_str()))
+			.and_then(|()| session.save())
+	} else {
+		session.save()
+	};
+	let (saved, save_error) = match save_result {
 		Ok(_) => (Some(true), None),
 		Err(e) => (Some(false), Some(e.to_string())),
 	};

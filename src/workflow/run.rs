@@ -877,16 +877,15 @@ impl Executor {
 			branch = branch_names.join(", "),
 		));
 
-		let chosen: Vec<&Sequential> = c
-			.run
-			.iter()
-			.filter(|s| branch_names.iter().any(|n| n == &s.name))
-			.collect();
-		let skipped: Vec<&Sequential> = c
-			.run
-			.iter()
-			.filter(|s| !branch_names.iter().any(|n| n == &s.name))
-			.collect();
+		// A selected step can reference a skipped sibling, even on the first visit.
+		let mut chosen = Vec::new();
+		for s in &c.run {
+			if branch_names.contains(&s.name) {
+				chosen.push(s);
+			} else {
+				self.outputs.insert(s.name.clone(), String::new());
+			}
+		}
 
 		let mut selected_output = String::new();
 		for s in chosen {
@@ -894,10 +893,6 @@ impl Executor {
 			selected_output = stats.output.clone();
 			self.outputs.insert(s.name.clone(), stats.output);
 			self.last_step = Some(s.name.clone());
-		}
-		// Skipped branch outputs resolve to empty string.
-		for s in skipped {
-			self.outputs.entry(s.name.clone()).or_default();
 		}
 		self.outputs.insert(c.name.clone(), selected_output);
 		if self.graph_mode {

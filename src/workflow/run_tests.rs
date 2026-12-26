@@ -1202,7 +1202,7 @@ async fn exec_conditional_matched_branch_runs_and_fails() {
 }
 
 #[tokio::test]
-async fn exec_conditional_empty_branches_store_empty_outputs() {
+async fn exec_conditional_empty_branch_clears_previous_condition_target() {
 	let wf: WorkflowDef = toml::from_str(
 		r#"
 		name = "wf"
@@ -1210,10 +1210,10 @@ async fn exec_conditional_empty_branches_store_empty_outputs() {
 		conditional = true
 		name = "gate"
 		on_match = []
-		on_no_match = []
+		on_no_match = ["nope"]
 		[steps.condition]
 		contains = "go"
-		output = "prev"
+		output = "yes"
 		[[steps.run]]
 		name = "yes"
 		role = "developer:general"
@@ -1226,10 +1226,10 @@ async fn exec_conditional_empty_branches_store_empty_outputs() {
 	)
 	.expect("workflow parses");
 	let mut ex = executor_for("wf", true);
-	ex.outputs.insert("prev".to_string(), "go right ahead".to_string());
+	ex.outputs.insert("yes".to_string(), "go right ahead".to_string());
 	ex.exec_node(&wf.steps[0], "DO")
 		.await
-		.expect("a conditional with no branches is trivially Ok");
+		.expect("the previous output selects the empty branch");
 	// Skipped branch outputs resolve to empty entries, the gate itself
 	// stores the (empty) selected output, and graph mode advances to it.
 	assert_eq!(ex.outputs.get("yes"), Some(&String::new()));
@@ -1827,6 +1827,103 @@ async fn exec_conditional_matched_branch_succeeds_and_skips_the_rest() {
 	assert_eq!(ex.outputs.get("nope"), Some(&String::new()));
 	assert_eq!(ex.outputs.get("gate"), Some(&"ship it".to_string()));
 	assert_eq!(ex.last_step, Some("gate".to_string()));
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn exec_conditional_revisit_clears_previous_approval() {
+	install_step_fixture();
+	let wf: WorkflowDef = toml::from_str(
+		r#"
+		name = "wf"
+		entry = "decide"
+		max_transitions = 5
+		edges = [
+			{ from = "decide", to = "gate" },
+			{ from = "gate", to = "decide", when = { contains = "OLD-APPROVAL" } },
+			{ from = "gate", to = "finish" },
+			{ from = "finish", to = "$end" },
+		]
+		[[steps]]
+		name = "decide"
+		role = "developer:general"
+		prompt = "{{input}}"
+		[[steps]]
+		conditional = true
+		name = "gate"
+		on_match = ["check"]
+		on_no_match = ["skip"]
+		condition = { output = "decide", contains = "YES" }
+		[[steps.run]]
+		name = "check"
+		role = "developer:general"
+		prompt = "OLD-APPROVAL"
+		[[steps.run]]
+		name = "skip"
+		role = "developer:general"
+		prompt = "NEW-SKIP"
+		[[steps]]
+		name = "finish"
+		role = "developer:general"
+		prompt = "current check=[{{check}}] skip=[{{skip}}]"
+		"#,
+	)
+	.expect("workflow parses");
+	validate::validate(&wf).expect("valid graph");
+
+	for revisit in [false, true] {
+		let mut ex = executor_for("wf", true);
+		ex.known_outputs = workflow_output_names(&wf);
+		if revisit {
+			// Drive the first visit separately so the echo fixture can change its decision.
+			ex.exec_node(&wf.steps[0], "YES").await.expect("decide");
+			assert_eq!(ex.next_graph_node(&wf, "decide", "").unwrap(), "gate");
+			ex.exec_node(&wf.steps[1], "YES").await.expect("gate");
+			assert_eq!(ex.next_graph_node(&wf, "gate", "").unwrap(), "decide");
+		}
+		ex.run_workflow(&wf, "NO").await.expect("route to $end");
+		assert_eq!(ex.outputs["finish"], "current check=[] skip=[NEW-SKIP]");
+		assert_eq!(ex.outputs["decide"], "NO");
+		assert_eq!(ex.totals.input_tokens, if revisit { 5 } else { 3 } * 40);
+	}
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn exec_conditional_resolves_skipped_output_before_first_selected_step() {
+	install_step_fixture();
+	let wf: WorkflowDef = toml::from_str(
+		r#"
+		name = "wf"
+		[[steps]]
+		conditional = true
+		name = "gate"
+		on_match = ["check", "shared"]
+		on_no_match = ["shared", "skip"]
+		condition = { output = "input", contains = "YES" }
+		[[steps.run]]
+		name = "check"
+		role = "developer:general"
+		prompt = "OLD-APPROVAL"
+		[[steps.run]]
+		name = "skip"
+		role = "developer:general"
+		prompt = "fresh [{{check}}]"
+		[[steps.run]]
+		name = "shared"
+		role = "developer:general"
+		prompt = "[{{check}}] [{{skip}}]"
+		"#,
+	)
+	.expect("workflow parses");
+	validate::validate(&wf).expect("earlier branch steps are in scope");
+	let mut ex = executor_for("wf", false);
+	ex.run_workflow(&wf, "NO").await.expect("skip then shared");
+	assert_eq!(ex.outputs["skip"], "fresh []");
+	assert_eq!(ex.outputs["gate"], "[] [fresh []]");
+	ex.run_workflow(&wf, "YES").await.expect("check then shared");
+	assert_eq!(ex.outputs["shared"], "[OLD-APPROVAL] []");
+	assert_eq!(ex.totals.input_tokens, 4 * 40);
 }
 
 #[cfg(unix)]

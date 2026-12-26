@@ -49,15 +49,18 @@ For module boundaries, see the [source layout](doc/dev/02-architecture.md#source
 
 ### Validation on dev
 
-Run builds, checks and tests only on the auto-synced dev host. See [setup and focused checks](doc/dev/01-building-from-source.md).
-For token-efficiency benchmarks, use the [benchmark protocol](bench/README.md).
+Run builds, checks and tests locally by default. See [setup and focused checks](doc/dev/01-building-from-source.md).
+If your working tree auto-syncs to a dev host, run them only on that host.
 
 ```bash
 ssh dev 'cd /home/box/work/muvon/octomind && make dev'
 ```
 
+For token-efficiency benchmarks, use the [benchmark protocol](bench/README.md).
+
 ## Done
 
-Before counting a pass, match the commit SHA and the paths and contents of changed build inputs (including new files)
-on both hosts. The full gate must exit 0 on the remote working tree; CI tests the pushed commit.
+For remote validation, verify that both hosts have the same commit SHA and that all changed build inputs
+(including new files) match in path and content.
+`make dev` must exit 0. CI tests the pushed commit.
 A focused test or the exit status of a log-printing command is not a gate result.

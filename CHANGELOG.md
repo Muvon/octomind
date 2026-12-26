@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.86.1] - 2026-12-26
+
+Workflows can now enforce shared run cost limits.
+
+### ✨ New Features & Enhancements
+
+- **workflow**: enforce shared run cost limits `685e7571`
+
+### 🔧 Improvements & Optimizations
+
+- **octolib**: update octolib to 0.63.2 `223f08f6`
+
+### 📚 Documentation & Examples
+
+- **readme**: move bug-fix demos below benchmark results `c4a0c05a`
+- **docs**: clarify engine, provider, and use-case guides `26754420`
+
+### 🔄 Other Changes
+
+1 maintenance, dependency, and tooling update not listed individually.
+
 ## [0.86.0] - 2026-12-25
 
 Octomind now supports the Antigravity ACP engine and external engines in WebSocket sessions.

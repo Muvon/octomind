@@ -5653,6 +5653,14 @@ async fn close_unloads_the_session_and_a_later_bind_resumes_it_from_disk() {
 
 	send_json(
 		&mut ws,
+		serde_json::json!({"type": "command", "session_id": session_id, "command": "effort", "args": ["high"]}),
+	)
+	.await;
+	let effort = read_until(&mut ws, |v| v["data"]["command_type"] == "effort").await;
+	assert_eq!(effort["data"]["saved"], true);
+
+	send_json(
+		&mut ws,
 		serde_json::json!({"type": "close", "session_id": session_id, "request_id": "k1"}),
 	)
 	.await;
@@ -5681,6 +5689,14 @@ async fn close_unloads_the_session_and_a_later_bind_resumes_it_from_disk() {
 			.contains("Session resumed"),
 		"got: {status}"
 	);
+
+	send_json(
+		&mut ws,
+		serde_json::json!({"type": "command", "session_id": session_id, "command": "effort"}),
+	)
+	.await;
+	let effort = read_until(&mut ws, |v| v["data"]["command_type"] == "effort").await;
+	assert_eq!(effort["data"]["new_effort"], "high");
 
 	crate::session::context::cleanup_session(&session_id);
 }

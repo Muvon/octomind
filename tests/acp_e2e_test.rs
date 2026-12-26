@@ -471,6 +471,13 @@ async fn test_acp_initialize_new_session_prompt() {
 			serde_json::json!({"sessionId": session_id, "cwd": cwd, "mcpServers": []}),
 		)
 		.await;
+	let (effort, _) = client2
+		.request(
+			"_octomind/command",
+			serde_json::json!({"session_id": session_id, "command": "/effort", "args": []}),
+		)
+		.await;
+	assert_eq!(effort["output"]["new_effort"], "low", "{effort}");
 	let (loaded_result, _) = client2
 		.request(
 			"session/prompt",

@@ -282,17 +282,38 @@ async fn test_model_switch_keeps_the_cache_record_of_the_model_that_wrote_it() {
 }
 
 #[tokio::test]
-async fn test_effort_set() {
-	let mut session = ChatSession::for_tests(Vec::new());
-	let mut config = test_config();
+#[serial_test::serial]
+async fn test_effort_reports_persistence_failures() {
+	async fn check(name: &str, file: Option<std::path::PathBuf>) {
+		let mut session = ChatSession::for_tests(Vec::new());
+		session.session.info.name = name.into();
+		session.session.session_file = file;
+		let result = dispatch(&mut session, &mut test_config(), "/effort high")
+			.await
+			.unwrap();
+		let CommandResult::HandledWithOutput(output) = result else {
+			panic!("expected typed effort output");
+		};
+		assert!(
+			matches!(*output, CommandOutput::Effort {
+			changed: true, saved: Some(false), save_error: Some(ref error), ..
+		} if !error.is_empty()),
+			"{name}: {output:?}"
+		);
+		assert_eq!(
+			session.reasoning_effort,
+			Some(crate::config::ReasoningEffortConfig::High)
+		);
+	}
 
-	dispatch(&mut session, &mut config, "/effort high")
-		.await
-		.expect("effort dispatches");
-	assert_eq!(
-		session.reasoning_effort,
-		Some(crate::config::ReasoningEffortConfig::High)
-	);
+	let data = crate::directories::test_support::SharedDataDir::new();
+	check("memory", None).await;
+	assert!(!crate::session::logger::get_session_log_file("memory").unwrap().exists());
+
+	// Make just one destination a directory so each write fails independently.
+	std::fs::create_dir(crate::session::logger::get_session_log_file("blocked").unwrap()).unwrap();
+	check("blocked", Some(data.path().join("summary.jsonl.zst"))).await;
+	check("writable", Some(data.path().to_path_buf())).await;
 }
 
 #[tokio::test]

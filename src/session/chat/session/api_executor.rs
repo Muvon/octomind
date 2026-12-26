@@ -273,6 +273,7 @@ async fn run_request_round<S: OutputSink>(
 		&config_clone,
 	)
 	.with_full_context_tokens(true)
+	.with_turn_cost_left(chat_session.turn_cost_left())
 	.with_cancellation_token(operation_rx.clone());
 	let validation_params = if let Some(schema) = schema {
 		validation_params.with_schema(schema)

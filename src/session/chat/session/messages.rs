@@ -298,6 +298,12 @@ impl ChatSession {
 		self.spending_stop = None;
 	}
 
+	/// What the client's cost limit still pays for in this turn. None: the turn has no limit.
+	pub fn turn_cost_left(&self) -> Option<f64> {
+		self.max_turn_cost
+			.map(|limit| limit - (self.session.info.total_cost - self.request_spending_checkpoint))
+	}
+
 	/// A request refused at the provider call ends the turn like a check that saw
 	/// it coming. False: the error is something else.
 	pub fn absorb_spending_stop(&mut self, error: &anyhow::Error) -> bool {

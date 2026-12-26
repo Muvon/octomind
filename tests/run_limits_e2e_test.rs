@@ -37,6 +37,8 @@ enum Reply {
 	Answer(Option<f64>),
 	/// A tool call, so the turn needs another request.
 	Tool(Option<f64>),
+	/// A paid response without anything in it.
+	Empty(f64),
 	/// The provider refuses the request.
 	Fail,
 	/// The provider never answers.
@@ -113,6 +115,12 @@ async fn stub(script: impl Fn(usize) -> Reply + Send + Sync + 'static) -> Stub {
 						"tool_calls",
 						cost,
 					),
+					Reply::Empty(cost) => (
+						"200 OK",
+						json!({"role": "assistant", "content": ""}),
+						"stop",
+						Some(cost),
+					),
 					Reply::Fail => ("400 Bad Request", Value::Null, "stop", None),
 					Reply::Hold => return std::future::pending().await,
 				};
@@ -141,6 +149,7 @@ fn write_sandbox_config(home: &Path) {
 	config.model = "ollama:fake-model".to_string();
 	config.default = "assistant".to_string();
 	config.telemetry = false;
+	config.max_retries = 3;
 	config.auto_capabilities = false;
 	config.skills.auto_activation = false;
 	config.skills.auto_validation = false;
@@ -660,6 +669,40 @@ mod websocket {
 		assert_eq!(stub.count(), 4, "the next message gets a budget of its own");
 		assert_eq!(second["end_reason"], "cost_limit");
 		assert_eq!(second["session_cost"], 2.0);
+	}
+
+	#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+	async fn an_empty_reply_is_not_retried_once_the_turn_reached_its_limit() {
+		// The retry after a tool call counts what the turn had spent before.
+		let stub = stub(|n| {
+			if n == 3 {
+				Reply::Tool(Some(0.5))
+			} else {
+				Reply::Empty(0.5)
+			}
+		})
+		.await;
+		let home = sandbox();
+		let (_server, mut socket) = serve(home.path(), &stub).await;
+		bind(
+			&mut socket,
+			json!({"type": "session", "session_id": "empty", "max_cost": 1.5}),
+		)
+		.await;
+
+		let first = turn(&mut socket, "empty", "m1").await;
+		assert_eq!(stub.count(), 3, "the third empty reply reached the limit exactly");
+		assert_eq!(first["end_reason"], "cost_limit");
+		assert_eq!(first["session_cost"], 1.5);
+
+		let second = turn(&mut socket, "empty", "m2").await;
+		assert_eq!(
+			stub.count(),
+			6,
+			"one tool call and two empty replies are the whole budget"
+		);
+		assert_eq!(second["end_reason"], "cost_limit");
+		assert_eq!(second["session_cost"], 3.0);
 	}
 
 	#[tokio::test(flavor = "multi_thread", worker_threads = 2)]

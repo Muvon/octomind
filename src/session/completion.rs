@@ -73,6 +73,9 @@ pub struct ChatCompletionWithValidationParams<'a> {
 	/// `conversation_compression::note_fold_failure`) turns it off and sees the
 	/// typed error at once.
 	pub identical_retry_on_length_cut: bool,
+	/// What the cost limit of the client's turn still pays for (USD). An empty
+	/// completion is paid too, so its retry is refused once this is used up.
+	pub turn_cost_left: Option<f64>,
 }
 
 impl<'a> ChatCompletionWithValidationParams<'a> {
@@ -95,6 +98,7 @@ impl<'a> ChatCompletionWithValidationParams<'a> {
 			tools: true,
 			identical_retry_on_length_cut: true,
 			purpose: crate::providers::ModelPurpose::default(),
+			turn_cost_left: None,
 		}
 	}
 
@@ -117,6 +121,7 @@ impl<'a> ChatCompletionWithValidationParams<'a> {
 			tools: true,
 			identical_retry_on_length_cut: true,
 			purpose: crate::providers::ModelPurpose::default(),
+			turn_cost_left: None,
 		}
 	}
 
@@ -172,6 +177,12 @@ impl<'a> ChatCompletionWithValidationParams<'a> {
 	/// Tag this call's origin for purpose-based routing (octohub `auto`).
 	pub fn with_purpose(mut self, purpose: crate::providers::ModelPurpose) -> Self {
 		self.purpose = purpose;
+		self
+	}
+
+	/// What the cost limit of the turn still pays for (`None` = no limit).
+	pub fn with_turn_cost_left(mut self, left: Option<f64>) -> Self {
+		self.turn_cost_left = left;
 		self
 	}
 
@@ -359,8 +370,15 @@ pub async fn chat_completion_with_validation(
 	let identical_retry_on_length_cut = params.identical_retry_on_length_cut;
 	let mut last_finish_reason = None;
 	let mut attempts_made = 0usize;
+	let mut empty_cost = 0.0;
 	for attempt in 0..attempts {
 		if attempt > 0 {
+			if params
+				.turn_cost_left
+				.is_some_and(|left| empty_cost + run_ledger::COST_TOLERANCE >= left)
+			{
+				return Err(SpendingStop::Request.into());
+			}
 			if let Some(ref token) = cancellation_token {
 				if *token.borrow() {
 					return Err(anyhow::anyhow!("Request cancelled during empty-completion retry"));
@@ -384,6 +402,7 @@ pub async fn chat_completion_with_validation(
 		}
 		if let Some(cost) = response.exchange.usage.as_ref().and_then(|u| u.cost) {
 			crate::session::external_spend::record(cost);
+			empty_cost += cost;
 		}
 		last_finish_reason = response.finish_reason.clone();
 		attempts_made = attempt + 1;

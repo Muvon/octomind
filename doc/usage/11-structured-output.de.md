@@ -57,6 +57,9 @@ Die Typen sind:
 | `evolution` | Ereignis im Lebenszyklus erzeugten Verhaltens | `action`, `id`, `name`, `kind`, `state`, `scope`, `session_id` |
 | `injected` | Eine nicht vom Nutzer stammende, in die Schleife eingefügte Nachricht (Zeitplan, Monitor, Hintergrundagent bzw. -job, Tap-Lauf, Skill, Webhook, Guardrail, …) | `source_kind`, `source_label`, `content`, `session_id` |
 
+`session_cost` ist immer eine Zahl. Eine Anfrage, deren Preis unbekannt ist, zählt als `0`, und das Ereignis trägt dann
+`unpriced: true`.
+
 Der WebSocket-Transport sendet zusätzlich `ack` für einen gültigen Client-Frame, mit Anfragekorrelation und Sitzungskennungen. Ein gepipter
 `run --format jsonl` hat keinen eingehenden WebSocket-Frame zu bestätigen.
 

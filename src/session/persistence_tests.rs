@@ -1103,3 +1103,21 @@ fn a_log_without_a_summary_recovers_its_counters_from_stats_entries() {
 	assert_eq!(session.messages.len(), 1);
 	assert_eq!(session.messages[0].content, "hello");
 }
+
+#[test]
+fn a_checkpoint_keeps_the_cost_unknown_after_a_resume() {
+	let info = SessionInfo {
+		name: "unpriced-checkpoint".into(),
+		unpriced: true,
+		..Default::default()
+	};
+	let summary = serde_json::to_string(&json!({
+		"type": "SUMMARY", "timestamp": 1, "session_info": SessionInfo::default()
+	}))
+	.unwrap();
+	let message = serde_json::to_string(&msg("user", "hi")).unwrap();
+	let file = write_session(&[&summary, &message]);
+	crate::session::logger::log_stats_checkpoint(file.path(), &info).unwrap();
+	let loaded = load_session(&file.path().to_path_buf()).unwrap();
+	assert!(loaded.info.unpriced);
+}

@@ -170,6 +170,17 @@ A role that fails to resolve returns an `error` and creates nothing.
 `resume` is optional: `{"stream": "<id>", "after": <stream_seq>}` from a client that was reading this session's output
 and lost its connection. See [Stream position and resume](#stream-position-and-resume).
 
+`max_cost` is optional: a spending limit in USD, above `0`, for each turn on its own. After the limit the turn stops
+before the next model request, and its `cost` frame carries `end_reason`. The next `message` is answered with a fresh
+limit. For this session it replaces `max_request_spending_threshold`. Send it on every bind: a bind without it removes
+the limit. A request that is already running, including a delegated agent's run, is not interrupted.
+
+`skills` is optional: names of skills that are active from the first message on. Binding again with the same names
+keeps them active. A name that cannot be loaded refuses the bind with `Skill <name> not found`.
+
+A bind that attaches to a turn that is running changes neither `max_cost` nor skills. A session run by an
+[outside engine](#outside-engines) refuses both fields.
+
 `capabilities` is optional: what this client implements. Send it on every bind.
 
 - `elicitation_v1`: the client answers MCP servers' questions (see [MCP elicitation](#mcp-elicitation) below). Without
@@ -570,6 +581,11 @@ Successful replies omit `error`. When neither live data nor a session file exist
   "session_id": "my-session"
 }
 ```
+
+`session_cost` is always a number. A request whose price is not known counts as `0`, and the event then carries
+`unpriced: true`.
+
+`end_reason` appears only on a turn that the bind's `max_cost` stopped. Its value is `cost_limit`.
 
 `pending_work: true` says the turn left work that will stream a follow-up turn on its own; `cancelled: true` says a
 `cancel` frame stopped the turn. Both are omitted when false.

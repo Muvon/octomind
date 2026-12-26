@@ -178,8 +178,7 @@ octomind workflow research.toml --dry-run
 
 ### 5. 通过 stdin 运行研究资料包
 
-Octomind 会修剪 stdin，并拒绝空资料包。进度显示在 stderr，JSONL 写入文件。预算在已完成工作之后检查；
-它无法在精确金额处停下已经在运行的研究分支。
+Octomind 会修剪 stdin，并拒绝空资料包。进度显示在 stderr，JSONL 写入文件。运行达到预算后，任何研究分支都不会再发送模型请求。已经在进行的请求会执行完，因此总额可能略高于上限。
 
 ```bash
 octomind workflow research.toml --format jsonl < research-input.txt > research.jsonl

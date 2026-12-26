@@ -182,7 +182,7 @@ octomind workflow research.toml --dry-run
 ### 5. Passer le dossier de recherche par stdin
 
 Octomind retire les espaces au début et à la fin de stdin et refuse un dossier vide. La progression s’affiche sur stderr tandis que le JSONL va dans le fichier.
-Le budget est contrôlé après le travail terminé ; il ne peut pas arrêter à un montant exact des branches de recherche déjà en cours.
+Quand l’exécution atteint le budget, aucune branche de recherche n’envoie plus de requête au modèle. Les requêtes déjà en cours se terminent, le total peut donc dépasser légèrement la limite.
 
 ```bash
 octomind workflow research.toml --format jsonl < research-input.txt > research.jsonl

@@ -180,8 +180,7 @@ octomind workflow research.toml --dry-run
 
 ### 5. 연구 패킷을 stdin으로 실행
 
-Octomind는 stdin의 앞뒤 공백을 제거하고 빈 패킷을 거부합니다. 진행은 stderr에 나타나고 JSONL은 파일로 갑니다. 예산은 완료 작업 후 확인하며,
-이미 실행 중인 연구 분기를 정확한 금액에서 멈출 수 없습니다.
+Octomind는 stdin의 앞뒤 공백을 제거하고 빈 패킷을 거부합니다. 진행은 stderr에 나타나고 JSONL은 파일로 갑니다. 실행이 예산에 도달하면 어떤 연구 분기도 모델 요청을 더 보내지 않습니다. 이미 진행 중인 요청은 끝까지 진행되므로 합계가 한도를 조금 넘을 수 있습니다.
 
 ```bash
 octomind workflow research.toml --format jsonl < research-input.txt > research.jsonl

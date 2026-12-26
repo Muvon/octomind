@@ -1705,6 +1705,15 @@ async fn handle_session_message(
 			return refuse_bind(ws_sender, ack, &error).await;
 		}
 	};
+	// An engine spends on its maker's account and loads no octomind skill: a limit
+	// or a skill it would silently ignore is refused.
+	if engine.is_some() && (msg.max_cost.is_some() || !msg.skills.is_empty()) {
+		let error = ServerMessage::error_for_request(
+			"max_cost and skills are not available for a session an outside engine answers".into(),
+			ack.request_id.clone(),
+		);
+		return refuse_bind(ws_sender, ack, &error).await;
+	}
 	let Some(guard) = guard else {
 		return attach_to_running_turn(&msg, session_id, ack, ws_sender, ctx, active_session_ids).await;
 	};
@@ -1913,6 +1922,9 @@ async fn bind_session(
 				.await;
 			}
 			setup_system_prompt_and_cache(&mut chat_session, &config_for_role, &session_role, false).await?;
+			crate::mcp::runtime::skill_auto::require_skills(&mut chat_session, &config_for_role, &msg.skills).await?;
+			// Every bind says it anew; a bind without it lifts the limit.
+			chat_session.max_turn_cost = msg.max_cost;
 			if !from_memory {
 				let source = if is_new { "startup" } else { "resume" };
 				if let Err(error) =
@@ -1951,6 +1963,11 @@ async fn bind_session(
 				ctx.server.sessions.lock().await.insert(session_id, chat_session);
 			}
 			if let Some(ack) = ack {
+				// A missing skill is the client's to fix: say so as a refused bind.
+				if e.is::<crate::mcp::runtime::skill_auto::MissingSkill>() {
+					let error = ServerMessage::error_for_request(e.to_string(), ack.request_id.clone());
+					return refuse_bind(ws_sender, ack, &error).await;
+				}
 				send_message(ws_sender, &ServerMessage::Ack(ack)).await?;
 			}
 			return Err(e);

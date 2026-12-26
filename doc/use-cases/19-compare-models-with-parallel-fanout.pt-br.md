@@ -147,8 +147,8 @@ Reject claims unsupported by the proposal. Preserve unresolved questions.
 O plano deve mostrar `candidates` como paralelo, com os dois ramos nomeados, e `judge` como sequencial. O dry-run confere a
 estrutura do workflow sem ler o stdin nem iniciar sessões de modelo. Não testa o acesso ao provedor.
 
-`max_cost` confere o gasto contabilizado depois do trabalho concluído, incluindo um bloco paralelo concluído. Não interrompe
-ramos em andamento nem garante um teto rígido de cobrança.
+`max_cost` é um limite rígido: depois que a execução o gastou, nenhum ramo envia outra requisição ao modelo. As requisições já em andamento
+terminam, então o total pode ficar um pouco acima do limite.
 
 ```bash
 octomind config --validate

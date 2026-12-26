@@ -55,3 +55,19 @@ async fn list_tap_workflows_reads_the_local_registry() {
 		"expected hello in {listed:?}"
 	);
 }
+
+#[test]
+fn the_closing_cost_event_gives_the_price_and_reports_do_not() {
+	let priced = read_events(concat!(
+		r#"{"type":"assistant","content":"done"}"#,
+		"\n",
+		r#"{"type":"workflow_report","session_cost":0.25,"unpriced":true}"#,
+		"\n",
+		r#"{"type":"cost","session_cost":0.5}"#,
+	));
+	assert_eq!(priced.output.as_deref(), Some("done"));
+	assert_eq!((priced.cost, priced.unpriced), (Some(0.5), false));
+
+	let unpriced = read_events(r#"{"type":"cost","session_cost":0.0,"unpriced":true}"#);
+	assert_eq!((unpriced.cost, unpriced.unpriced), (Some(0.0), true));
+}

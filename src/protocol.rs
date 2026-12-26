@@ -102,6 +102,17 @@ pub struct SessionMessage {
 	/// Trusted UI callback for dedicated browser OAuth.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub oauth_redirect_uri: Option<String>,
+
+	/// USD each turn may spend, above 0: the turn stops before the next model
+	/// request once it has spent that much. Takes the place of
+	/// `max_request_spending_threshold`. Re-sent on each bind.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub max_cost: Option<f64>,
+
+	/// Skills active from the first message on. A skill that cannot be loaded
+	/// fails the bind. Sending them again keeps them on.
+	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	pub skills: Vec<String>,
 }
 
 /// Where a client stopped reading a session's output.
@@ -453,6 +464,12 @@ impl ClientMessage {
 				if m.role.as_deref().is_some_and(|role| role.trim().is_empty()) {
 					return Err("role cannot be empty when provided".to_string());
 				}
+				if m.max_cost.is_some_and(|cost| !(cost.is_finite() && cost > 0.0)) {
+					return Err("max_cost must be a number above 0".to_string());
+				}
+				if m.skills.iter().any(|skill| skill.trim().is_empty()) {
+					return Err("skills cannot contain an empty name".to_string());
+				}
 				if m.resume.as_ref().is_some_and(|resume| resume.stream.trim().is_empty()) {
 					return Err("resume.stream cannot be empty".to_string());
 				}
@@ -624,6 +641,10 @@ pub struct CostPayload {
 	/// these at the main model's rate.
 	#[serde(default)]
 	pub aux_cost: f64,
+	/// The price of some request is not known. It counts as 0 in the costs above.
+	/// Omitted when false.
+	#[serde(default, skip_serializing_if = "std::ops::Not::not")]
+	pub unpriced: bool,
 	#[serde(default)]
 	pub supervisor_accounting: crate::session::accounting::report::SupervisorReport,
 	pub session_id: String,
@@ -638,6 +659,9 @@ pub struct CostPayload {
 	/// false, so a finished turn's frame reads exactly as older agents' did.
 	#[serde(default, skip_serializing_if = "std::ops::Not::not")]
 	pub cancelled: bool,
+	/// `cost_limit` when the bind's `max_cost` ended the turn. Omitted otherwise.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub end_reason: Option<String>,
 	/// Echo of the `request_id` of the client frame whose turn this cost
 	/// closes. Absent on costs of turns the session ran by itself — injected
 	/// work drained ahead of a message, or a background inbox turn — so a

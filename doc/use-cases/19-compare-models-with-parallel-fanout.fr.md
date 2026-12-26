@@ -147,8 +147,8 @@ Reject claims unsupported by the proposal. Preserve unresolved questions.
 Le plan doit montrer `candidates` en parallèle avec ses deux branches nommées, et `judge` en séquence. L’essai à blanc vérifie la
 structure du workflow sans lire stdin ni démarrer de sessions de modèles. Il ne teste pas l’accès au fournisseur.
 
-`max_cost` contrôle la dépense comptabilisée après le travail terminé, y compris un bloc parallèle terminé. Il n’interrompt pas
-les branches en cours et ne garantit pas un plafond de facturation strict.
+`max_cost` est une limite stricte : une fois que l’exécution l’a dépensée, aucune branche n’envoie plus de requête au modèle. Les requêtes déjà en
+cours se terminent, le total peut donc dépasser légèrement la limite.
 
 ```bash
 octomind config --validate

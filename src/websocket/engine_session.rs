@@ -949,10 +949,12 @@ impl EngineSession {
 			aux_input_tokens: 0,
 			aux_output_tokens: 0,
 			aux_cost: 0.0,
+			unpriced: false,
 			supervisor_accounting: Default::default(),
 			session_id: self.session_id.clone(),
 			pending_work: self.live.as_ref().is_some_and(|live| live.background.will_start_turn),
 			cancelled: stopped,
+			end_reason: None,
 			request_id,
 		}
 	}

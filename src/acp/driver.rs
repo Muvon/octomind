@@ -397,6 +397,13 @@ async fn run_acp_peer(
 		// includes anything IT delegated), so bank only the increment. Applies to
 		// every child — tap run or layer — otherwise their spend never
 		// reaches the parent's total.
+		if msg
+			.pointer("/params/_meta/octomind.usage/unpriced")
+			.and_then(|v| v.as_bool())
+			== Some(true)
+		{
+			crate::session::external_spend::record_unpriced();
+		}
 		if let Some(cost) = msg
 			.pointer("/params/_meta/octomind.usage/session_cost")
 			.and_then(|v| v.as_f64())

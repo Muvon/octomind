@@ -48,6 +48,8 @@ pub struct GenericSessionArgs {
 	pub schema: Option<serde_json::Value>,
 	/// Start a read-only session (`run --readonly`): only tools whose `readOnlyHint` is true.
 	pub readonly: bool,
+	/// Fail the run when a skill named in `OCTOMIND_SKILLS` cannot be loaded.
+	pub require_skills: bool,
 }
 
 impl GenericSessionArgs {

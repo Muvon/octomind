@@ -170,6 +170,15 @@ AI 호출을 하지 않습니다).
 `resume`은 선택 사항입니다. 이 세션의 출력을 읽다가 연결이 끊긴 클라이언트가 보내는
 `{"stream": "<id>", "after": <stream_seq>}`입니다. [스트림 위치와 재개](#스트림-위치와-재개)를 참고하십시오.
 
+`max_cost`는 선택 사항입니다. 턴마다 따로 적용하는 USD 지출 한도이며 `0`보다 커야 합니다. 한도를 넘으면 턴은 다음 모델 요청 전에 멈추고
+`cost` 프레임에 `end_reason`이 담깁니다. 다음 `message`는 새 한도로 응답합니다. 이 세션에서는 `max_request_spending_threshold`를 대신합니다.
+바인드할 때마다 보내세요. 값이 없는 바인드는 한도를 해제합니다. 위임 에이전트 실행을 포함해 이미 진행 중인 요청은 중단하지 않습니다.
+
+`skills`는 선택 사항입니다. 첫 메시지부터 활성화할 스킬 이름입니다. 같은 이름으로 다시 바인드해도 계속 활성 상태입니다. 불러올 수 없는 이름이
+있으면 바인드가 `Skill <name> not found`로 거부됩니다.
+
+실행 중인 턴에 붙는 바인드는 `max_cost`와 스킬을 바꾸지 않습니다. 외부 프로그램(`engine` 필드)이 실행하는 세션은 두 필드를 모두 거부합니다.
+
 `capabilities`는 선택 사항이며 이 클라이언트가 구현한 기능을 알립니다. 바인드마다 보내십시오.
 
 - `elicitation_v1`: 클라이언트가 MCP 서버의 질문에 답합니다(아래 [MCP elicitation](#mcp-elicitation) 참고). 없으면
@@ -564,6 +573,10 @@ status는 시작 시 `running`, 종료 시 `done`, `failed`, `cancelled`입니�
   "session_id": "my-session"
 }
 ```
+
+`session_cost`는 항상 숫자입니다. 가격을 모르는 요청은 `0`으로 계산하며, 그때 이벤트에 `unpriced: true`가 담깁니다.
+
+`end_reason`은 바인드의 `max_cost`로 멈춘 턴에만 나타납니다. 값은 `cost_limit`입니다.
 
 `pending_work: true`는 턴이 스스로 후속 턴을 스트리밍할 작업을 남겼다는 뜻이고, `cancelled: true`는 `cancel`
 프레임이 턴을 멈췄다는 뜻입니다. 둘 다 false면 생략합니다.

@@ -198,8 +198,10 @@ octomind run --model cli:codex/gpt-5
 |----------|-------------|
 | `OCTOMIND_DATA_DIR` | 영속 Octomind 상태(설정, 세션, 로그, 캐시)를 담는 디렉터리를 재정의합니다. 호스트 로컬 실행 소켓과 의존성이 소유한 모델 캐시는 별개입니다. 데이터 경로를 해석할 때마다 읽습니다. 기본값: `~/.local/share/octomind`(Linux/macOS) 또는 `%LOCALAPPDATA%\octomind`(Windows). Windows에서는 `HOME` 리디렉션이 작동하지 않으므로, 일회용 상태 디렉터리로 octomind를 실행하는 이식 가능한 방법입니다. |
 | `OCTOMIND_CONFIG_PATH` | 시작 시 주 설정 로드/마이그레이션/저장 경로를 선택합니다. 값은 주 설정 TOML의 경로이며, 그 부모 디렉터리가 여러 파일 병합의 설정 디렉터리가 됩니다(그곳의 모든 `*.toml` 병합). 기본 파일: `~/.local/share/octomind/config/config.toml`(Linux/macOS) 또는 `%LOCALAPPDATA%\octomind\config\config.toml`(Windows). |
-| `OCTOMIND_SKILLS` | 세션 시작 시 사전 로드할 **정확한 스킬 이름**(쉼표 구분). 별칭, glob, 의미 조회 없음. 알 수 없는 이름은 개별적으로 실패. |
+| `OCTOMIND_SKILLS` | 세션 시작 시 사전 로드할 **정확한 스킬 이름**(쉼표 구분). 별칭, glob, 의미 조회 없음. 알 수 없는 이름은 개별적으로 실패. 반면 워크플로 단계나 WebSocket 바인드에서 지정한 스킬은 `Skill <name> not found`로 실패합니다. |
 | `OCTOMIND_CAPABILITIES` | 세션 시작 시 강제 활성화할 **정확한 설치 기능 이름**(쉼표 구분). 제공업체/도구 별칭이나 퍼지 매칭 없음. 도메인과 필수 환경 게이트는 적용. |
+| `OCTOMIND_RUN_LEDGER` | `octomind workflow`가 단계에 설정합니다. 실행의 비공개 비용 장부 경로입니다. 자식 프로세스가 물려받아 모델 응답마다 비용을 추가합니다. 직접 설정하지 않습니다. |
+| `OCTOMIND_RUN_STEP` | `OCTOMIND_RUN_LEDGER`와 함께 설정합니다. 프로세스가 어느 워크플로 단계를 위해 일하는지 나타내며, 실행이 단계별 비용을 보고할 수 있게 합니다. |
 | `OCTOMIND_SERVER_TOKEN` | 모든 WebSocket 핸드셰이크가 `Authorization: Bearer <token>`으로 제시해야 하는 공유 비밀. 환경 변수로만 지정하므로 `ps`에 나타나지 않음. 미설정이면 인증 비활성. [WebSocket 서버](../integration/01-websocket-server.ko.md) 참고. |
 | `OCTOMIND_API_URL` | 계정/기기 로그인이나 텔레메트리 호출 시 읽음. 기본 `https://api.octomind.run`. 모델 라우팅이 아니라 컨트롤 플레인 기본 URL을 재정의. |
 | `OCTOMIND_PANEL_URL` | 로그인 링크를 만들 때 읽음. `/app` 앞의 접두부를 설정한 패널 URL로 대체. 미설정이거나 `/app`이 없는 URL은 그대로. |

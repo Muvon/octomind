@@ -71,6 +71,11 @@ pub struct RunArgs {
 	/// structured-output support.
 	#[arg(long = "schema", value_name = "PATH")]
 	pub schema: Option<String>,
+
+	/// Fail when a skill named in `OCTOMIND_SKILLS` cannot be loaded. Workflow
+	/// steps that name skills pass it.
+	#[arg(long, hide = true)]
+	pub require_skills: bool,
 }
 pub async fn execute(args: &RunArgs, config: &Config) -> Result<()> {
 	// Daemon mode: no spinner, but still use readline if terminal input available.
@@ -149,6 +154,7 @@ pub async fn execute(args: &RunArgs, config: &Config) -> Result<()> {
 		hooks: args.hooks.clone(),
 		schema,
 		readonly: args.readonly,
+		require_skills: args.require_skills,
 		..Default::default()
 	};
 

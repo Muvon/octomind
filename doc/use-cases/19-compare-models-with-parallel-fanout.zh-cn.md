@@ -144,7 +144,7 @@ Reject claims unsupported by the proposal. Preserve unresolved questions.
 计划应显示 `candidates` 为并行、它的两个具名分支，以及顺序执行的 `judge`。dry-run 检查工作流结构，
 不读 stdin，也不启动模型会话。它不测试提供商访问权限。
 
-`max_cost` 在已完成的工作（包括一个完成的并行块）之后检查已记账花费。它不会中断进行中的分支，也不保证严格的账单上限。
+`max_cost` 是硬性上限：运行花到这个金额后，任何分支都不会再发送模型请求。已经在进行的请求会执行完，因此总额可能略高于上限。
 
 ```bash
 octomind config --validate

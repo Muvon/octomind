@@ -59,6 +59,9 @@ server sends the same events. The types are:
 | `evolution` | Generated behavior lifecycle event | `action`, `id`, `name`, `kind`, `state`, `scope`, `session_id` |
 | `injected` | A non-user message injected into the loop (schedule, monitor, background agent/job, tap run, skill, webhook, guardrail, …) | `source_kind`, `source_label`, `content`, `session_id` |
 
+`session_cost` is always a number. A request whose price is not known counts as `0`, and the event then carries
+`unpriced: true`.
+
 The WebSocket transport additionally sends `ack` for a valid client frame, including request correlation and session
 identifiers. A piped `run --format jsonl` has no incoming WebSocket frame to acknowledge.
 

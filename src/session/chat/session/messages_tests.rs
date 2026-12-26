@@ -967,3 +967,71 @@ async fn plugin_context_joins_the_history_once_and_again_after_its_copy_is_gone(
 
 	crate::plugins::end_session("o5-context-delivery");
 }
+
+#[test]
+fn a_bound_turn_limit_replaces_the_request_threshold() {
+	let mut session = ChatSession::for_tests(Vec::new());
+	let mut config = crate::session::chat::test_support::fake_provider_config();
+	config.max_session_spending_threshold = 0.0;
+	config.max_request_spending_threshold = 0.1;
+	session.max_turn_cost = Some(0.8);
+	session.start_request_spending_tracking();
+	let allows = |session: &mut ChatSession| {
+		session
+			.spending_allows_request(&config, OutputMode::NonInteractive)
+			.unwrap()
+	};
+
+	// Past the configured threshold, under the bind's limit.
+	session.session.info.total_cost = 0.7;
+	assert!(allows(&mut session));
+	assert_eq!(session.turn_end_reason(), None);
+
+	// Reached in floating point: 0.7 + 0.1 falls just short of 0.8.
+	session.session.info.total_cost += 0.1;
+	assert!(!allows(&mut session));
+	assert_eq!(session.turn_end_reason(), Some("cost_limit"));
+
+	session.start_request_spending_tracking();
+	assert!(allows(&mut session), "the next turn has its own limit");
+
+	session.session.info.unpriced = true;
+	assert!(allows(&mut session), "an unknown price counts as 0 and stops nothing");
+	assert_eq!(session.turn_end_reason(), None);
+
+	// Without a bound limit the threshold works as before and names no reason.
+	session.max_turn_cost = None;
+	session.start_request_spending_tracking();
+	session.session.info.total_cost += 0.5;
+	assert!(!allows(&mut session));
+	assert_eq!(session.turn_end_reason(), None);
+}
+
+#[tokio::test]
+async fn a_reached_run_ledger_refuses_the_request_at_both_checks() {
+	let (ledger, _dir) = crate::session::run_ledger::Ledger::create(Some(0.0)).unwrap();
+	crate::session::run_ledger::with_ledger(ledger, async {
+		let mut session = ChatSession::for_tests(Vec::new());
+		let config = crate::session::chat::test_support::fake_provider_config();
+		assert!(!session
+			.spending_allows_request(&config, OutputMode::NonInteractive)
+			.unwrap());
+		assert_eq!(session.spending_stop, Some(SpendingStop::Run));
+
+		// A request no turn check sees, such as compression, is refused at the
+		// provider call: nothing listens on this port, so a request that went
+		// out would fail with another error.
+		let messages = [crate::session::Session::build_message("user", "go")];
+		let params =
+			crate::session::ChatCompletionWithValidationParams::new(&messages, "ollama:fake-model", 16, &config)
+				.without_tools();
+		let error = crate::session::chat_completion_with_validation(params)
+			.await
+			.unwrap_err();
+		session.spending_stop = None;
+		assert!(session.absorb_spending_stop(&error), "{error:#}");
+		assert_eq!(session.spending_stop, Some(SpendingStop::Run));
+		assert!(!session.absorb_spending_stop(&anyhow::anyhow!("other")));
+	})
+	.await;
+}

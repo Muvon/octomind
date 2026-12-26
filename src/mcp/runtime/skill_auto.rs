@@ -81,16 +81,59 @@ pub fn clear_pool_for_session(session_id: &str) {
 /// populated the registry yet.
 ///
 /// A previously loaded name is only marked as an env skill if it still resolves here.
-pub async fn load_env_skills(session: &mut crate::session::chat::session::ChatSession, config: &crate::config::Config) {
-	let env_val = match std::env::var("OCTOMIND_SKILLS") {
-		Ok(v) if !v.trim().is_empty() => v,
-		_ => return,
-	};
-
+///
+/// Returns the first skill that could not be loaded. Most callers carry on without it.
+pub async fn load_env_skills(
+	session: &mut crate::session::chat::session::ChatSession,
+	config: &crate::config::Config,
+) -> Option<MissingSkill> {
+	let env_val = std::env::var("OCTOMIND_SKILLS").ok()?;
 	let skill_names: Vec<&str> = env_val.split(',').map(|s| s.trim()).filter(|s| !s.is_empty()).collect();
-	if skill_names.is_empty() {
-		return;
+	load_skills(session, config, &skill_names, "env(OCTOMIND_SKILLS)").await
+}
+
+/// A skill the caller asked for that could not be loaded.
+#[derive(Debug, PartialEq, Eq)]
+pub struct MissingSkill(pub String);
+
+impl std::fmt::Display for MissingSkill {
+	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+		write!(f, "Skill {} not found", self.0)
 	}
+}
+
+impl std::error::Error for MissingSkill {}
+
+/// Turn on the skills a session bind names, or none of them: a name that does not
+/// resolve is refused before any skill is added to the conversation.
+pub async fn require_skills(
+	session: &mut crate::session::chat::session::ChatSession,
+	config: &crate::config::Config,
+	names: &[String],
+) -> Result<(), MissingSkill> {
+	if let Some(name) = names
+		.iter()
+		.find(|name| super::skill::find_skill_by_name(name).is_none())
+	{
+		return Err(MissingSkill(name.clone()));
+	}
+	let names: Vec<&str> = names.iter().map(String::as_str).collect();
+	load_skills(session, config, &names, "session bind")
+		.await
+		.map_or(Ok(()), Err)
+}
+
+/// Load `skill_names` as always-on skills. One already active is left as it is.
+async fn load_skills(
+	session: &mut crate::session::chat::session::ChatSession,
+	config: &crate::config::Config,
+	skill_names: &[&str],
+	source: &str,
+) -> Option<MissingSkill> {
+	if skill_names.is_empty() {
+		return None;
+	}
+	let mut missing: Option<MissingSkill> = None;
 
 	let session_id = crate::session::context::current_session_id();
 
@@ -103,7 +146,7 @@ pub async fn load_env_skills(session: &mut crate::session::chat::session::ChatSe
 		.filter_map(|m| super::skill::extract_skill_name(&m.content).map(String::from))
 		.collect();
 
-	for name in &skill_names {
+	for name in skill_names {
 		let name_str = (*name).to_string();
 
 		if let Some(sid) = &session_id {
@@ -143,6 +186,7 @@ pub async fn load_env_skills(session: &mut crate::session::chat::session::ChatSe
 					// made it into the session — at least surface the failure.
 					if let Err(e) = session.add_system_managed_user_message(&content) {
 						crate::log_error!("Failed to inject auto-activated skill '{}': {}", name_str, e);
+						missing.get_or_insert_with(|| MissingSkill(name_str.clone()));
 						continue;
 					}
 				}
@@ -152,23 +196,25 @@ pub async fn load_env_skills(session: &mut crate::session::chat::session::ChatSe
 					crate::mcp::process::send_notification_message(crate::protocol::ServerMessage::skill(
 						"activate",
 						&name_str,
-						Some("env(OCTOMIND_SKILLS)".to_string()),
+						Some(source.to_string()),
 						sid.clone(),
 					));
 				}
 			}
 			Err(e) => {
+				missing.get_or_insert_with(|| MissingSkill(name_str.clone()));
 				let suppress = crate::config::with_thread_config(|c| c.output_mode())
 					.map(|m| m.should_suppress_cli_output())
 					.unwrap_or(false);
 				if !suppress {
-					eprintln!("OCTOMIND_SKILLS: skill '{}' failed: {}", name, e);
+					eprintln!("{}: skill '{}' failed: {}", source, name, e);
 				} else {
-					crate::log_debug!("OCTOMIND_SKILLS: skill '{}' failed: {}", name, e);
+					crate::log_debug!("{}: skill '{}' failed: {}", source, name, e);
 				}
 			}
 		}
 	}
+	missing
 }
 
 /// Skill directories plugins registered, as last built into each session's pool.

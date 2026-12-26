@@ -173,7 +173,7 @@ octomind workflow research.toml --dry-run
 
 ### 5. 透過標準輸入執行研究資料包
 
-Octomind 會先去掉標準輸入頭尾的空白，如果資料包是空的就會拒絕執行。進度訊息顯示在標準錯誤，JSONL 則寫入檔案。預算是在工作完成之後才檢查的，所以它無法讓已經在執行中的研究分支恰好停在某個金額上。
+Octomind 會先去掉標準輸入頭尾的空白，如果資料包是空的就會拒絕執行。進度訊息顯示在標準錯誤，JSONL 則寫入檔案。執行達到預算後，任何研究分支都不會再送出模型請求。已經在進行中的請求會執行完畢，因此總額可能略高於上限。
 
 ```bash
 octomind workflow research.toml --format jsonl < research-input.txt > research.jsonl

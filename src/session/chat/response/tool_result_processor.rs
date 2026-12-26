@@ -296,6 +296,10 @@ pub async fn process_tool_results(
 				)))
 			}
 		}
+		Err(e) if chat_session.absorb_spending_stop(&e) => {
+			animation_manager.stop_current().await;
+			Ok(None)
+		}
 		Err(e) => {
 			// Centralized error printing happens in the main loop's Err branch
 			// (handle_followup_api_error). Just log diagnostics, stop animation,

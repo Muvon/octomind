@@ -48,6 +48,7 @@ pub mod pipe; // Pre-model pipe execution from guardrails
 pub mod recite; // Goal and plan recitation at the context tail
 pub mod repeat_guard; // Octomind's own count of repeated tool rounds, for the hard stop
 pub mod report; // Session usage reporting
+pub mod run_ledger; // Spend of an unattended run, shared by all its processes
 pub mod self_report; // The status line the agent ends each response with
 pub mod share; // /share: upload session JSONL → octomind.run/r/<id>
 pub mod smart_summarizer; // Smart text summarization for context management
@@ -365,6 +366,9 @@ pub struct SessionInfo {
 	#[serde(default)]
 	pub reasoning_tokens: u64, // Tokens used for thinking/reasoning (OpenAI, MiniMax)
 	pub total_cost: f64,
+	/// The price of some model request was not known: `total_cost` counts it as 0.
+	#[serde(default)]
+	pub unpriced: bool,
 	/// None means the historical main cost was not recorded or a call was unpriced.
 	#[serde(default)]
 	pub main_cost: Option<f64>,
@@ -717,7 +721,9 @@ impl Session {
 	/// breakdowns stay in their own accumulators for `/info` to show.
 	pub fn fold_external_spend(&mut self) {
 		self.info.capture_agent_runs();
-		self.info.total_cost += external_spend::take_for(&self.info.name);
+		let external = external_spend::take_for(&self.info.name);
+		self.info.total_cost += external.cost;
+		self.info.unpriced |= external.unpriced;
 		self.info
 			.supervisor_accounting
 			.add(&crate::session::accounting::take_for(&self.info.name));

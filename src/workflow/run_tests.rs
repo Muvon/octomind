@@ -13,6 +13,7 @@
 // limitations under the License.
 
 use super::*;
+use crate::session::run_ledger::{Entry, Tokens};
 
 fn cumulative(cost: f64, tokens: u64) -> StepStats {
 	StepStats {
@@ -398,7 +399,7 @@ fn template_config() -> Config {
 
 #[test]
 fn fold_stats_passes_fresh_sessions_through_unchanged() {
-	let mut ex = Executor::new("wf".to_string(), &template_config(), false, None, false, HashSet::new());
+	let mut ex = Executor::new("wf".to_string(), &template_config(), false, false, HashSet::new());
 	// Fresh sessions never advance a baseline — every invocation reports as-is.
 	let first = ex.fold_stats("s", SessionMode::Fresh, &cumulative(0.25, 250));
 	assert!((first.cost - 0.25).abs() < 1e-9);
@@ -408,7 +409,7 @@ fn fold_stats_passes_fresh_sessions_through_unchanged() {
 
 #[test]
 fn fold_stats_folds_continue_sessions_into_per_turn_deltas() {
-	let mut ex = Executor::new("wf".to_string(), &template_config(), false, None, false, HashSet::new());
+	let mut ex = Executor::new("wf".to_string(), &template_config(), false, false, HashSet::new());
 	let d1 = ex.fold_stats("c", SessionMode::Continue, &cumulative(0.10, 100));
 	let d2 = ex.fold_stats("c", SessionMode::Continue, &cumulative(0.25, 250));
 	assert!((d1.cost - 0.10).abs() < 1e-9, "first turn reports its full spend");
@@ -416,27 +417,139 @@ fn fold_stats_folds_continue_sessions_into_per_turn_deltas() {
 	assert_eq!(d1.total_tokens() + d2.total_tokens(), 250);
 }
 
+fn spend(ledger: &Ledger, step: &str, cost: Option<f64>, aux: bool) {
+	let ledger = Ledger {
+		step: step.to_string(),
+		..ledger.clone()
+	};
+	ledger
+		.append(Entry {
+			step: String::new(),
+			cost,
+			aux,
+			tokens: Tokens {
+				input: 7,
+				output: 2,
+				reasoning: 1,
+				..Default::default()
+			},
+		})
+		.expect("append");
+}
+
 #[test]
-fn enforce_budget_aborts_only_when_the_cap_is_crossed() {
-	let mut ex = Executor::new("wf".to_string(), &template_config(), false, None, false, HashSet::new());
-	// No cap: never aborts.
-	ex.totals.cost = 99.0;
-	assert!(ex.enforce_budget("any").is_ok());
+fn gate_refuses_a_step_once_the_limit_is_reached() {
+	let mut ex = executor_for("wf", false);
+	ex.gate("free").expect("no ledger, no limit");
 
-	ex.max_cost = Some(2.0);
-	ex.totals.cost = 1.5;
-	assert!(ex.enforce_budget("under").is_ok());
+	let (ledger, _dir) = Ledger::create(Some(2.0)).unwrap();
+	ex.reporter.ledger = Some(ledger.clone());
+	spend(&ledger, "0", Some(1.5), false);
+	ex.gate("under").expect("under the limit");
 
-	ex.totals.cost = 2.5;
-	let err = ex.enforce_budget("runaway").expect_err("cap must abort");
-	let msg = err.to_string();
-	assert!(msg.contains("budget exceeded"), "got: {msg}");
-	assert!(msg.contains("runaway"), "the offending step is named: {msg}");
+	spend(&ledger, "0", Some(0.5), false);
+	let error = ex.gate("next").expect_err("exactly at the limit");
+	let message = error.to_string();
+	assert!(message.contains("cost limit reached"), "got: {message}");
+	assert!(message.contains("'next'"), "the stopped step is named: {message}");
+	assert!(ex.stopped);
+}
+
+#[test]
+fn the_final_check_allows_the_limit_and_refuses_more() {
+	for (last, over) in [(0.5, false), (0.501, true)] {
+		let mut ex = executor_for("wf", false);
+		let (ledger, _dir) = Ledger::create(Some(1.0)).unwrap();
+		spend(&ledger, "0", Some(0.5), false);
+		spend(&ledger, "0", Some(last), false);
+		ex.reporter.ledger = Some(ledger);
+		assert_eq!(ex.check_final_bill().is_err(), over, "{last}");
+	}
+}
+
+#[test]
+fn report_sums_each_step_and_keeps_helper_requests_apart() {
+	let (ledger, _dir) = Ledger::create(None).unwrap();
+	spend(&ledger, "0", Some(0.25), false);
+	spend(&ledger, "0", Some(0.25), true);
+	// A workflow the step started belongs to the step.
+	spend(&ledger, "1/42.0", None, false);
+	let reporter = Reporter::new(vec!["a".to_string(), "b".to_string(), "c".to_string()], ledger);
+	reporter.note("a", StepResult::Ok);
+	reporter.note("b", StepResult::Running);
+
+	let report = reporter.event(Some("canceled")).unwrap();
+	assert_eq!(report["type"], "workflow_report");
+	assert_eq!(report["end_reason"], "canceled");
+	assert_eq!(
+		(&report["session_cost"], &report["unpriced"]),
+		(&0.5.into(), &true.into())
+	);
+	assert_eq!(report["session_tokens"], 20);
+	assert_eq!(report["input_tokens"], 14);
+	assert_eq!(report["aux_input_tokens"], 7);
+	assert_eq!(report["aux_output_tokens"], 3);
+	assert_eq!(
+		report["steps"],
+		serde_json::json!([
+			{"name": "a", "cost": 0.5, "tokens": 10, "result": "ok"},
+			{"name": "b", "cost": 0.0, "tokens": 10, "result": "canceled", "unpriced": true},
+			{"name": "c", "cost": 0.0, "tokens": 0, "result": "skipped"},
+		])
+	);
+
+	// The same run while it still goes on.
+	let progress = reporter.event(None).unwrap();
+	assert!(progress.get("end_reason").is_none());
+	assert_eq!(progress["session_tokens"], 20);
+	let states: Vec<_> = progress["steps"]
+		.as_array()
+		.unwrap()
+		.iter()
+		.map(|step| step["result"].as_str().unwrap())
+		.collect();
+	assert_eq!(states, ["ok", "running", "pending"]);
+}
+
+#[test]
+fn a_nested_workflow_shares_the_ledger_and_counts_only_itself_against_its_own_limit() {
+	for (max_cost, own) in [(None, None), (Some(0.5), Some(0.5)), (Some(10.0), Some(10.0))] {
+		let (run, _dir) = Ledger::create(Some(5.0)).unwrap();
+		let outer = Ledger {
+			step: "2".to_string(),
+			..run.clone()
+		};
+		let nested = nested_ledger(outer, max_cost).unwrap();
+		assert_eq!(nested.path, run.path);
+		assert_eq!(nested.step, format!("2/{}.", std::process::id()));
+
+		// A step beside it spends while it runs.
+		spend(&run, "0", Some(1.0), false);
+		spend(&run, &format!("{}0", nested.step), Some(0.25), false);
+		let mut budgets = vec![Budget {
+			limit: 5.0,
+			spent: 1.25,
+		}];
+		budgets.extend(own.map(|limit| Budget { limit, spent: 0.25 }));
+		assert_eq!(nested.budgets().unwrap(), budgets, "{max_cost:?}");
+	}
+}
+
+#[test]
+fn the_message_of_a_stop_names_the_limit_that_was_reached() {
+	let (run, _dir) = Ledger::create(Some(5.0)).unwrap();
+	let nested = nested_ledger(run.clone(), Some(0.5)).unwrap();
+	spend(&run, "0", Some(1.0), false);
+	spend(&run, &format!("{}0", nested.step), Some(0.5), false);
+	let mut ex = executor_for("wf", false);
+	ex.reporter.ledger = Some(nested);
+	let message = ex.gate("next").expect_err("its own limit").to_string();
+	assert!(message.contains("spent $0.5000 of max_cost $0.5000"), "got: {message}");
 }
 
 #[tokio::test]
 async fn substitute_resolves_input_and_prior_outputs_and_keeps_unknowns() {
-	let mut ex = Executor::new("wf".to_string(), &template_config(), false, None, false, HashSet::new());
+	let mut ex = Executor::new("wf".to_string(), &template_config(), false, false, HashSet::new());
 	ex.outputs.insert("plan".to_string(), "PLANNED".to_string());
 
 	let resolved = ex
@@ -449,7 +562,7 @@ async fn substitute_resolves_input_and_prior_outputs_and_keeps_unknowns() {
 #[tokio::test]
 async fn substitute_graph_mode_rejects_outputs_not_on_the_route() {
 	let known: HashSet<String> = ["later".to_string()].into_iter().collect();
-	let mut ex = Executor::new("wf".to_string(), &template_config(), false, None, true, known);
+	let mut ex = Executor::new("wf".to_string(), &template_config(), false, true, known);
 
 	let err = ex
 		.substitute("use {{later}}", "DO", "developer:general")
@@ -507,7 +620,7 @@ to = "fix"
 	)
 	.expect("graph workflow parses");
 
-	let mut ex = Executor::new("g".to_string(), &template_config(), false, None, true, HashSet::new());
+	let mut ex = Executor::new("g".to_string(), &template_config(), false, true, HashSet::new());
 	ex.outputs.insert("review".to_string(), "needs work".to_string());
 	assert_eq!(ex.next_graph_node(&wf, "review", "").expect("default edge"), "fix");
 
@@ -589,7 +702,6 @@ fn executor_for(wf_name: &str, graph_mode: bool) -> Executor {
 		wf_name.to_string(),
 		&template_config(),
 		false,
-		None,
 		graph_mode,
 		HashSet::new(),
 	)

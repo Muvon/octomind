@@ -15,7 +15,9 @@
 // Chat completion wrappers: validation + provider dispatch
 
 use crate::config::Config;
-use crate::providers::{ChatCompletionParams, ProviderFactory, ProviderResponse};
+use crate::providers::{AiProvider, ChatCompletionParams, ModelPurpose, ProviderFactory, ProviderResponse};
+use crate::session::chat::session::SpendingStop;
+use crate::session::run_ledger::{self, Ledger};
 use crate::session::token_counter::{estimate_sent_full_context_tokens, estimate_sent_session_tokens};
 use crate::session::Message;
 use anyhow::Result;
@@ -371,7 +373,7 @@ pub async fn chat_completion_with_validation(
 			.to_octolib_params(provider.name())
 			.await
 			.map_err(|e| anyhow::anyhow!("Failed to convert message parameters: {}", e))?;
-		let octolib_response = provider.chat_completion(octolib_params).await?;
+		let octolib_response = send_model_request(provider.as_ref(), octolib_params, params.purpose).await?;
 		let response = crate::providers::convert_response_from_octolib(octolib_response);
 		if !is_empty_completion(
 			&response.content,
@@ -421,6 +423,23 @@ pub async fn chat_completion_with_validation(
 	.into())
 }
 
+/// Every request to a model leaves through here, so the cost limit of a run also
+/// binds the requests no turn check sees: compression, empty-reply retries and
+/// keepalive pings. A refused request fails with the [`SpendingStop`] that says why.
+pub(crate) async fn send_model_request(
+	provider: &dyn AiProvider,
+	params: octolib::llm::ChatCompletionParams,
+	purpose: ModelPurpose,
+) -> Result<octolib::llm::ProviderResponse> {
+	let ledger = run_ledger::current()?;
+	if ledger.as_ref().map_or(Ok(false), Ledger::limit_reached)? {
+		return Err(SpendingStop::Run.into());
+	}
+	let response = provider.chat_completion(params).await?;
+	run_ledger::book(ledger.as_ref(), &response.exchange, purpose)?;
+	Ok(response)
+}
+
 /// High-level function to send a chat completion using the provider abstraction.
 /// Handles model parsing and provider selection automatically.
 pub async fn chat_completion_with_provider(params: ChatCompletionProviderParams<'_>) -> Result<ProviderResponse> {
@@ -451,7 +470,7 @@ pub async fn chat_completion_with_provider(params: ChatCompletionProviderParams<
 		.await
 		.map_err(|e| anyhow::anyhow!("Failed to convert message parameters: {}", e))?;
 
-	let octolib_response = provider.chat_completion(octolib_params).await?;
+	let octolib_response = send_model_request(provider.as_ref(), octolib_params, ModelPurpose::Main).await?;
 
 	// Convert response back to Octomind format
 	Ok(crate::providers::convert_response_from_octolib(octolib_response))

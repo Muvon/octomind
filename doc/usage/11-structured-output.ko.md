@@ -59,6 +59,8 @@ echo "Summarize recent changes" | octomind run --format jsonl
 | `evolution` | 생성 동작 수명 주기 이벤트 | `action`, `id`, `name`, `kind`, `state`, `scope`, `session_id` |
 | `injected` | 루프에 주입한 사용자 아닌 메시지(schedule, monitor, 백그라운드 에이전트/job, tap 실행, 스킬, 웹훅, guardrail, …) | `source_kind`, `source_label`, `content`, `session_id` |
 
+`session_cost`는 항상 숫자입니다. 가격을 모르는 요청은 `0`으로 계산하며, 그때 이벤트에 `unpriced: true`가 담깁니다.
+
 WebSocket 전송은 유효한 클라이언트 프레임에 요청 상관관계와 세션 식별자를 담은 `ack`도 보냅니다. 파이프
 `run --format jsonl`에는 확인할 WebSocket 입력 프레임이 없습니다.
 

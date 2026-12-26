@@ -164,9 +164,12 @@ finally:
      "output_tokens": 3000,
      "cache_read_tokens": 0,
      "cache_write_tokens": 0,
-     "reasoning_tokens": 0
+     "reasoning_tokens": 0,
+     "unpriced": false
    }}}}
 ```
+
+`session_cost`は価格が分かるリクエストの合計です。価格が不明なリクエストがあるときは`"unpriced": true`も入り、親エージェントは金額が不完全だと分かります。
 
 通常のAIプロンプトの後、エージェントは通知のメタデータも出します：
 

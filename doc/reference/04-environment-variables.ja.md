@@ -184,8 +184,10 @@ octomind run --model cli:codex/gpt-5
 |----------|-------------|
 | `OCTOMIND_DATA_DIR` | Octomindの永続状態(設定、セッション、ログ、キャッシュ)を置くディレクトリを上書きする。ホスト内の実行ソケットと依存が持つモデルキャッシュは別。データパスを解決するたびに読む。既定：`~/.local/share/octomind`(Linux/macOS)か`%LOCALAPPDATA%\octomind`(Windows)。Windowsでは`HOME`の変更は効かないので、使い捨ての状態ディレクトリで動かす移植性のある方法はこれ。 |
 | `OCTOMIND_CONFIG_PATH` | 起動時に読み、主な設定の読み込み・移行・保存のパスを選ぶ。値は主な設定TOMLのパスで、親ディレクトリが複数ファイルのマージの設定ディレクトリになる(そこのすべての`*.toml`をマージ)。既定ファイル：`~/.local/share/octomind/config/config.toml`(Linux/macOS)か`%LOCALAPPDATA%\octomind\config\config.toml`(Windows)。 |
-| `OCTOMIND_SKILLS` | セッション開始時に事前読み込みする、カンマ区切りの**正確なスキル名**。別名、glob、意味検索はない。未知の名前は個別に失敗する。 |
+| `OCTOMIND_SKILLS` | セッション開始時に事前読み込みする、カンマ区切りの**正確なスキル名**。別名、glob、意味検索はない。未知の名前は個別に失敗する。 ワークフローのステップやWebSocketのバインドで指定したスキルは、代わりに`Skill <name> not found`で失敗します。 |
 | `OCTOMIND_CAPABILITIES` | セッション開始時に強制有効化する、カンマ区切りの**インストール済みの正確な機能名**。プロバイダーやツールの別名、あいまい一致はない。ドメインと必須環境変数の制限は引き続き適用。 |
+| `OCTOMIND_RUN_LEDGER` | `octomind workflow`がステップ向けに設定します。実行の非公開の費用台帳のパスです。子プロセスは引き継ぎ、モデルの応答ごとの費用を追記します。自分で設定するものではありません。 |
+| `OCTOMIND_RUN_STEP` | `OCTOMIND_RUN_LEDGER`と一緒に設定します。プロセスがどのワークフローステップのために動くかを示し、実行がステップごとの費用を報告できるようにします。 |
 | `OCTOMIND_SERVER_TOKEN` | すべてのWebSocketハンドシェイクが`Authorization: Bearer <token>`として提示する共有シークレット。環境だけなので`ps`に出ない。未設定は認証を無効化。[WebSocketサーバー](../integration/01-websocket-server.ja.md)を参照。 |
 | `OCTOMIND_API_URL` | アカウントやデバイスログイン、テレメトリーの呼び出し時に読む。既定`https://api.octomind.run`。コントロールプレーンのベースURLを上書きするもので、モデルのルーティングではない。 |
 | `OCTOMIND_PANEL_URL` | ログインリンクの組み立て時に読む。`/app`より前の接頭辞を設定したパネルURLに置き換える。未設定や`/app`のないURLは変わらない。 |

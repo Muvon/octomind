@@ -261,6 +261,7 @@ struct ParsedLogLines {
 	total_cost: f64,
 	saved_supervisor: crate::session::accounting::SupervisorAccounting,
 	main_cost: Option<Option<f64>>,
+	unpriced: bool,
 	agent_runs: Vec<crate::session::tap_runs::TapJobInfo>,
 	background_supervisor: Vec<(String, crate::session::accounting::SupervisorAccounting)>,
 	session_info: Option<SessionInfo>,
@@ -337,6 +338,8 @@ struct StatsEntry {
 	supervisor_accounting: Option<crate::session::accounting::SupervisorAccounting>,
 	#[serde(default, deserialize_with = "present")]
 	main_cost: Option<Option<f64>>,
+	#[serde(default, deserialize_with = "lenient")]
+	unpriced: Option<bool>,
 	#[serde(default)]
 	agent_runs: Option<Vec<crate::session::tap_runs::TapJobInfo>>,
 	#[serde(default, deserialize_with = "lenient")]
@@ -471,6 +474,7 @@ fn parse_log_lines<R: BufRead + Seek>(
 	let mut total_cost: f64 = 0.0;
 	let mut saved_supervisor = crate::session::accounting::SupervisorAccounting::default();
 	let mut main_cost: Option<Option<f64>> = None;
+	let mut unpriced = false;
 	let mut agent_runs = Vec::new();
 	let mut messages: Vec<Message> = Vec::new();
 	let mut restoration_point_found = false;
@@ -605,6 +609,7 @@ fn parse_log_lines<R: BufRead + Seek>(
 						saved_supervisor.merge_max(accounting);
 					}
 					fold_main_cost(&mut main_cost, stats.main_cost);
+					unpriced |= stats.unpriced == Some(true);
 					if let Some(runs) = stats.agent_runs.take() {
 						crate::session::tap_runs::merge_history(&mut agent_runs, runs);
 					}
@@ -802,6 +807,7 @@ fn parse_log_lines<R: BufRead + Seek>(
 		total_cost,
 		saved_supervisor,
 		main_cost,
+		unpriced,
 		agent_runs,
 		background_supervisor,
 		session_info,
@@ -985,6 +991,7 @@ pub fn load_session_with_runtime_state(session_file: &PathBuf) -> Result<LoadedS
 		restore_session_info(final_messages, session_file, &parsed.runtime_state)?
 	};
 	session.info.total_cost = session.info.total_cost.max(parsed.total_cost);
+	session.info.unpriced |= parsed.unpriced;
 	session.info.supervisor_accounting.merge_max(&parsed.saved_supervisor);
 	if let Some(main_cost) = parsed.main_cost {
 		session.info.main_cost = main_cost;

@@ -145,8 +145,8 @@ Reject claims unsupported by the proposal. Preserve unresolved questions.
 계획에는 `candidates`가 병렬이고 이름 분기 둘, `judge`가 순차로 나와야 합니다. dry-run은 stdin을 읽거나 모델 세션을
 시작하지 않고 워크플로 구조를 확인합니다. 제공업체 접근은 시험하지 않습니다.
 
-`max_cost`는 완료 작업(완료한 병렬 블록 포함) 후 누적 지출을 확인합니다. 진행 중 분기를 끊지 않고 엄격한 청구 상한을 보장하지
-않습니다.
+`max_cost`는 엄격한 한도입니다. 실행이 이 금액을 쓰면 어떤 분기도 모델 요청을 더 보내지 않습니다. 이미 진행 중인 요청은 끝까지 진행되므로
+합계가 한도를 조금 넘을 수 있습니다.
 
 ```bash
 octomind config --validate

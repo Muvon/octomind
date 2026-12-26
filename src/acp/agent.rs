@@ -514,6 +514,7 @@ fn usage_notification(session: &mut ChatSession, session_id: &str) -> SessionNot
 		serde_json::json!({
 			"session_tokens": usage.session_tokens,
 			"session_cost": usage.session_cost,
+			"unpriced": usage.unpriced,
 			"input_tokens": usage.input_tokens,
 			"output_tokens": usage.output_tokens,
 			"cache_read_tokens": usage.cache_read_tokens,

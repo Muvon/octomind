@@ -31,6 +31,8 @@ pub struct RunOutcome {
 	pub output: String,
 	/// Aggregated `session_cost` from the trailing `cost` event, when emitted.
 	pub cost: Option<f64>,
+	/// The price of some request of the run is not known. `cost` counts it as 0.
+	pub unpriced: bool,
 }
 
 /// Every public workflow installed across taps, as `{name, description, source_tap}`.
@@ -66,23 +68,14 @@ pub async fn run_tap_workflow(name: &str, input: &str) -> Result<RunOutcome> {
 	}
 	let out = child.wait_with_output().await.context("workflow process failed")?;
 
-	let mut last_text: Option<String> = None;
-	let mut cost: Option<f64> = None;
-	for line in String::from_utf8_lossy(&out.stdout).lines() {
-		let Ok(ev) = serde_json::from_str::<Value>(line) else {
-			continue;
-		};
-		match ev.get("type").and_then(Value::as_str) {
-			Some("assistant") => {
-				last_text = ev.get("content").and_then(Value::as_str).map(str::to_string);
-			}
-			Some("cost") => cost = ev.get("session_cost").and_then(Value::as_f64),
-			_ => {}
-		}
-	}
+	let run = read_events(&String::from_utf8_lossy(&out.stdout));
 
-	match last_text {
-		Some(output) if out.status.success() => Ok(RunOutcome { output, cost }),
+	match run.output {
+		Some(output) if out.status.success() => Ok(RunOutcome {
+			output,
+			cost: run.cost,
+			unpriced: run.unpriced,
+		}),
 		_ => {
 			let stderr = String::from_utf8_lossy(&out.stderr);
 			let tail = stderr.trim().lines().last().unwrap_or("").to_string();
@@ -92,6 +85,36 @@ pub async fn run_tap_workflow(name: &str, input: &str) -> Result<RunOutcome> {
 			)
 		}
 	}
+}
+
+/// What a workflow's JSONL stream says it answered and spent.
+struct Events {
+	output: Option<String>,
+	cost: Option<f64>,
+	unpriced: bool,
+}
+
+fn read_events(stdout: &str) -> Events {
+	let mut output: Option<String> = None;
+	let mut cost: Option<f64> = None;
+	let mut unpriced = false;
+	for line in stdout.lines() {
+		let Ok(ev) = serde_json::from_str::<Value>(line) else {
+			continue;
+		};
+		match ev.get("type").and_then(Value::as_str) {
+			Some("assistant") => {
+				output = ev.get("content").and_then(Value::as_str).map(str::to_string);
+			}
+			Some("cost") => {
+				cost = ev.get("session_cost").and_then(Value::as_f64);
+				unpriced = ev.get("unpriced").and_then(Value::as_bool).unwrap_or(false);
+			}
+			_ => {}
+		}
+	}
+
+	Events { output, cost, unpriced }
 }
 
 #[cfg(test)]

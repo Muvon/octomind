@@ -50,6 +50,8 @@ echo "Summarize recent changes" | octomind run --format jsonl
 | `evolution` | 自動產生之行為的生命週期事件 | `action`、`id`、`name`、`kind`、`state`、`scope`、`session_id` |
 | `injected` | 注入到執行迴圈中、並非來自使用者的訊息（排程、監看、背景代理或工作、tap 執行、技能、webhook、防護規則等等） | `source_kind`、`source_label`、`content`、`session_id` |
 
+`session_cost` 一律是數字。價格未知的請求以 `0` 計算，此時事件會帶有 `unpriced: true`。
+
 此外，WebSocket 傳輸收到用戶端送來的有效訊框時，會回傳 `ack`，其中包含用來對應請求的資訊和工作階段識別碼。透過管線執行 `run --format jsonl` 時，沒有需要確認的 WebSocket 傳入訊框。
 
 以下是一次 `jsonl` 執行的範例事件（實際輸出中每個物件各佔一行）：

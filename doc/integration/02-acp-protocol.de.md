@@ -192,9 +192,13 @@ Benachrichtigung `SessionInfoUpdate` mit einem Objekt `octomind.usage` in deren 
      "output_tokens": 3000,
      "cache_read_tokens": 0,
      "cache_write_tokens": 0,
-     "reasoning_tokens": 0
+     "reasoning_tokens": 0,
+     "unpriced": false
    }}}}
 ```
+
+`session_cost` zählt die Anfragen, deren Preis bekannt ist. Das Objekt trägt außerdem `"unpriced": true`, wenn der Preis einer Anfrage
+unbekannt ist, damit ein übergeordneter Agent weiß, dass der Betrag unvollständig ist.
 
 Nach einem normalen KI-Prompt sendet der Agent außerdem Benachrichtigungs-Metadaten:
 

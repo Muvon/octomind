@@ -864,6 +864,7 @@ pub async fn process_response<S: OutputSink>(params: ResponseProcessingParams<'_
 /// (the crashed turns of a long run were recorded as zero before).
 pub fn session_cost_payload(chat_session: &mut ChatSession, session_id: String) -> CostPayload {
 	chat_session.session.fold_external_spend();
+	let end_reason = chat_session.turn_end_reason().map(str::to_string);
 	let info = &chat_session.session.info;
 	let total_tokens = info.total_tokens();
 	let compression = &info.compression_stats;
@@ -882,10 +883,12 @@ pub fn session_cost_payload(chat_session: &mut ChatSession, session_id: String) 
 			+ supervisor.totals.output_tokens
 			+ supervisor.totals.reasoning_tokens,
 		aux_cost: compression.cost + supervisor.totals.cost,
+		unpriced: info.unpriced,
 		supervisor_accounting: supervisor,
 		session_id,
 		pending_work: crate::session::has_pending_handback(),
 		cancelled: false,
+		end_reason,
 		request_id: None,
 	}
 }

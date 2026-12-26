@@ -137,6 +137,12 @@ log_level = "debug"
 
 `resume` 是選填欄位，格式是 `{"stream": "<id>", "after": <stream_seq>}`，供原本正在讀取這個工作階段輸出、後來斷線的用戶端使用。請參閱[串流位置與續接](#串流位置與續接)。
 
+`max_cost` 為選填：以美元計的花費上限，須大於 `0`，對每個回合單獨生效。超過上限後，回合會在下一次模型請求之前停止，其 `cost` 框架帶有 `end_reason`。下一則 `message` 以新的額度獲得回覆。在該工作階段中它取代 `max_request_spending_threshold`。每次綁定都要送出：不帶它的綁定會取消上限。已經在進行中的請求（包括委派代理的執行）不會被中斷。
+
+`skills` 為選填：從第一則訊息起就啟用的技能名稱。用相同名稱再次綁定會維持啟用。無法載入的名稱會使綁定以 `Skill <name> not found` 被拒絕。
+
+附加到執行中回合的綁定不會改變 `max_cost` 與技能。由外部程式執行的工作階段（`engine` 欄位）會拒絕這兩個欄位。
+
 `capabilities` 是選填欄位，用來告訴伺服器這個用戶端實作了哪些功能。每次綁定都要送出。
 
 - `elicitation_v1`：用戶端會回答 MCP 伺服器提出的問題（見下面的 [MCP 詢問](#mcp-詢問)）。如果沒有宣告它，工作階段會拒絕這些問題。回答問題的資格屬於目前擁有工作階段輸出的連線。
@@ -433,6 +439,10 @@ OCTOMIND_MEDIA_ROOT="$HOME/.octomind-media" octomind server
   "session_id": "my-session"
 }
 ```
+
+`session_cost` 一律是數字。價格未知的請求以 `0` 計算，此時事件會帶有 `unpriced: true`。
+
+`end_reason` 只出現在被綁定的 `max_cost` 停止的回合上，值為 `cost_limit`。
 
 `pending_work: true` 表示這個回合留下了一些工作，它們之後會自行串流出後續的回合；`cancelled: true` 表示回合是被 `cancel` 框架停止的。兩者為 false 時都會省略。
 

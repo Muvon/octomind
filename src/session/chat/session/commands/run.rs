@@ -85,6 +85,7 @@ pub async fn handle_run(
 			{
 				SpendingStop::Session => "Command execution cancelled due to spending threshold.",
 				SpendingStop::Request => "Command execution cancelled due to request spending threshold.",
+				SpendingStop::Run => "Command execution cancelled due to the run cost limit.",
 			}
 			.to_string(),
 		),

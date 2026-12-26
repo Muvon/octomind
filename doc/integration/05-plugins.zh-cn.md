@@ -517,7 +517,7 @@ Octomind 按固定规则决定少数几件事，同时向插件征求判断，�
 |--------|-------|--------------------|
 | `context` | `{name, text}` 列表 | 按 `name` 保存区块，并在下一次模型请求之前把它的文本写进历史，作为一条由系统管理、名为 `plugin_context:<plugin>:<name>` 的消息。只有当文本改变、或压缩移除了早先的副本时才重新写入。同名区块会被替换。没有 `text` 则移除区块，不向历史添加任何内容；已经写入的副本保留在那里。 |
 | `pin` | `{name, text, items, standing}` 列表 | 让文本在每一次压缩中都保留下来，并在上下文末尾附近复述它。带 `standing: true` 的区块不复述：octomind 在它改变时、以及压缩移除它之后把它作为单独的消息发送，绝不会仅仅因为后续内容积累到一定量就重复它。`items` 是宿主在压缩历史时作为独立条目保留的行。条目可以是一个字符串，或 `{text, label, from_request}`：压缩摘要把它列为 `label: text`（没有 label 时为 `constraint: text`），带 `from_request` 时，当某条用户消息包含该文本时把那条消息标为来源。没有 `text` 则移除区块。一个插件的固定区块按首次设置的顺序拼接。固定内容随会话保存。 |
-| `usage` | `{label, calls, input_tokens, output_tokens, reasoning_tokens, cost, wall_ms, blocking}` 列表 | 把花费记到会话成本中该插件名下。`label` 显示在 `/info` 里，`cost` 以美元计，`wall_ms` 为毫秒，`blocking` 表示智能体等待了这些调用。 |
+| `usage` | `{label, calls, input_tokens, output_tokens, reasoning_tokens, cost, wall_ms, blocking}` 列表 | 把花费记到会话成本中该插件名下。`label` 显示在 `/info` 里，`cost` 以美元计，不能为负，`wall_ms` 为毫秒，`blocking` 表示智能体等待了这些调用。 |
 | `report` | `{mechanics, totals}` | 把插件对本会话的记账作为数据保存，供机器可读的成本输出使用。新报告替换旧报告。`mechanics` 把名称映射到任意 JSON；`totals` 包含 `chat_calls`、`decision_calls`、`wall_blocking_ms`、`wall_background_ms`（插件无法得知时省略）、`api_ms`、`input_tokens`、`output_tokens`、`reasoning_tokens` 和 `cost`。 |
 | `notice` | 字符串列表 | 把每一项作为暗色通知显示给用户。一项可以包含多行。 |
 | `register` | `{rules, skill_dirs}` | `rules` 是 `.agents/guardrails.toml` 格式的 TOML 文本；每条规则有 `id` 和 `mode`，即 `apply` 或 `observe`（匹配只记录、什么都不做）。`skill_dirs` 是 `{id, path, mode}` 列表。再次发送 `register` 会替换插件之前注册的内容。 |

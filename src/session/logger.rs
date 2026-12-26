@@ -169,6 +169,7 @@ pub fn log_stats_checkpoint(session_file: &std::path::Path, info: &crate::sessio
 		"model": info.model,
 		"total_cost": info.total_cost,
 		"main_cost": info.main_cost,
+		"unpriced": info.unpriced,
 		"agent_runs": info.agent_runs,
 		"supervisor_accounting": info.supervisor_accounting,
 		"input_tokens": info.input_tokens,

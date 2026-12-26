@@ -137,6 +137,12 @@ log_level = "debug"
 
 `resume` 是可选的：当一个客户端原本在读取这个会话的输出、后来丢失了连接时，可以发送 `{"stream": "<id>", "after": <stream_seq>}`。参见[流位置与恢复](#流位置与恢复)。
 
+`max_cost` 为可选项：按美元计的花费上限，须大于 `0`，对每个回合单独生效。超过上限后，回合在下一次模型请求之前停止，其 `cost` 帧带有 `end_reason`。下一条 `message` 以新的额度得到回复。在该会话中它取代 `max_request_spending_threshold`。每次绑定都要发送：不带它的绑定会取消上限。已经在进行的请求（包括委派代理的运行）不会被中断。
+
+`skills` 为可选项：从第一条消息起就启用的技能名称。用相同名称再次绑定会保持启用。无法加载的名称会使绑定以 `Skill <name> not found` 被拒绝。
+
+附加到正在运行的回合上的绑定不会改变 `max_cost` 和技能。由外部程序执行的会话（`engine` 字段）拒绝这两个字段。
+
 `capabilities` 是可选的：它列出这个客户端实现了哪些功能。每次绑定都要发送。
 
 - `elicitation_v1`：客户端负责回答 MCP 服务器提出的问题（见下面的 [MCP 征询](#mcp-征询)）。没有这项能力时，会话会拒绝这些问题。它归当前拥有会话输出的那个连接所有。
@@ -433,6 +439,10 @@ OCTOMIND_MEDIA_ROOT="$HOME/.octomind-media" octomind server
   "session_id": "my-session"
 }
 ```
+
+`session_cost` 始终是数字。价格未知的请求按 `0` 计算，此时事件会带有 `unpriced: true`。
+
+`end_reason` 只出现在被绑定的 `max_cost` 停止的回合上，值为 `cost_limit`。
 
 `pending_work: true` 表示这个回合留下了一些工作，之后会自行以后续回合的形式流出；`cancelled: true` 表示有一个 `cancel` 帧停止了这个回合。两者为 false 时都会省略。
 

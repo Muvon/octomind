@@ -517,7 +517,7 @@ Octomindはいくつかのことを固定ルールで決め、結果を変え得
 |--------|-------|--------------------|
 | `context` | `{name, text}`の一覧 | `name`でブロックを保持し、次のモデルリクエストの直前に、システム管理のメッセージ`plugin_context:<plugin>:<name>`としてその文章を履歴に書く。文章が変わったか、圧縮で以前のコピーが削除された場合にだけ書き直す。同じ`name`のブロックは置き換える。`text`がなければブロックを削除し履歴に何も足さない。書き済みのコピーは残る。 |
 | `pin` | `{name, text, items, standing}`の一覧 | すべての圧縮を越えて文章を保持し、コンテキストの末尾付近で繰り返す。`standing: true`のブロックは繰り返さない：変わったときと圧縮が削除した後に独自のメッセージとして送り、分量に応じた繰り返しもしない。`items`は、ホストが履歴を圧縮するときに別々の項目として保持する行。項目は文字列か`{text, label, from_request}`：圧縮後の要約は`label: text`(ラベルなしは`constraint: text`)と列挙し、`from_request`があればユーザーのメッセージにその文章が含まれる場合にそれを出どころとする。`text`がなければブロックを削除。プラグインの固定ブロックは最初に設定した順につなぐ。固定はセッションに保存する。 |
-| `usage` | `{label, calls, input_tokens, output_tokens, reasoning_tokens, cost, wall_ms, blocking}`の一覧 | 利用額をプラグインの下のセッション費用に計上。`label`は`/info`に表示、`cost`は米ドル、`wall_ms`はミリ秒、`blocking`はエージェントが呼び出しを待ったことを示す。 |
+| `usage` | `{label, calls, input_tokens, output_tokens, reasoning_tokens, cost, wall_ms, blocking}`の一覧 | 利用額をプラグインの下のセッション費用に計上。`label`は`/info`に表示、`cost`は米ドルで負の値は不可、`wall_ms`はミリ秒、`blocking`はエージェントが呼び出しを待ったことを示す。 |
 | `report` | `{mechanics, totals}` | 機械可読の費用出力用に、セッションのプラグインの会計をデータとして保存。新しい報告は前のものを置き換える。`mechanics`は名前を任意のJSONに対応づけ、`totals`は`chat_calls`、`decision_calls`、`wall_blocking_ms`、`wall_background_ms`(分からなければ省く)、`api_ms`、`input_tokens`、`output_tokens`、`reasoning_tokens`、`cost`を持つ。 |
 | `notice` | 文字列の一覧 | 各項目を薄い通知としてユーザーに表示。1項目に複数行を持てる。 |
 | `register` | `{rules, skill_dirs}` | `rules`は`.agents/guardrails.toml`形式のTOML文章で、各ルールは`id`と`mode`(`apply`か`observe`：一致を記録するだけで何もしない)を持つ。`skill_dirs`は`{id, path, mode}`の一覧。`register`を再送すると、プラグインが以前登録したものを置き換える。 |

@@ -333,6 +333,9 @@ fn workflow_handback(
 			if let Some(cost) = run.cost {
 				crate::session::external_spend::record(cost);
 			}
+			if run.unpriced {
+				crate::session::external_spend::record_unpriced();
+			}
 			(
 				TapJobStatus::Done,
 				format!(

@@ -106,3 +106,20 @@ fn books_without_plugin_usage_keep_their_old_shape() {
 	let loaded: SupervisorAccounting = serde_json::from_value(value).unwrap();
 	assert!(loaded.plugin_usage.is_empty());
 }
+
+#[tokio::test]
+async fn what_a_plugin_spent_is_entered_in_the_run_ledger() {
+	let (ledger, _dir) = crate::session::run_ledger::Ledger::create(Some(1.0)).unwrap();
+	crate::session::run_ledger::with_ledger(ledger.clone(), async {
+		let mut session = session("plugin-usage-ledger");
+		record_plugin_usage(&mut session, "a", &spent("judge", 2, 1.0, 0, false));
+	})
+	.await;
+
+	let entries = ledger.entries().unwrap();
+	assert_eq!(
+		(entries[0].cost, entries[0].aux, entries[0].tokens.input),
+		(Some(1.0), true, 20)
+	);
+	assert!(ledger.limit_reached().unwrap(), "its spend counts towards the limit");
+}

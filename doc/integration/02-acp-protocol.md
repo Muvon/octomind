@@ -193,9 +193,13 @@ The standard ACP `UsageUpdate` variant is not used. Instead, token and cost usag
      "output_tokens": 3000,
      "cache_read_tokens": 0,
      "cache_write_tokens": 0,
-     "reasoning_tokens": 0
+     "reasoning_tokens": 0,
+     "unpriced": false
    }}}}
 ```
+
+`session_cost` counts the requests whose price is known. The object also carries `"unpriced": true` when the price of
+some request is not known, so a parent agent knows that the amount is incomplete.
 
 After a normal AI prompt the agent also emits notification metadata:
 

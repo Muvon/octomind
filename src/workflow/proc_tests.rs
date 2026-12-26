@@ -286,6 +286,7 @@ async fn run_step_classifies_nonzero_exit_from_test_binary() {
 		prior_cost: 0.0,
 		session_base_cost: 0.0,
 		prior_tools: 0,
+		ledger: None,
 	};
 	// current_exe() under `cargo test` is the test binary itself; the
 	// libtest harness rejects `--format jsonl` and exits non-zero without
@@ -324,6 +325,7 @@ async fn run_step_with_full_args_and_timeout_wrapper_classifies_nonzero() {
 		prior_cost: 0.0,
 		session_base_cost: 0.0,
 		prior_tools: 0,
+		ledger: None,
 	};
 	let outcome = run_step(args).await;
 	assert!(
@@ -335,7 +337,7 @@ async fn run_step_with_full_args_and_timeout_wrapper_classifies_nonzero() {
 #[tokio::test]
 async fn send_done_is_best_effort_and_returns_ok() {
 	let dir = tempfile::tempdir().expect("temp workdir");
-	send_done("__no_such_session", Some(dir.path()))
+	send_done("__no_such_session", Some(dir.path()), None)
 		.await
 		.expect("best-effort /done always returns Ok");
 }
@@ -358,6 +360,7 @@ async fn run_step_forwards_skills_and_classifies_nonzero() {
 		prior_cost: 0.0,
 		session_base_cost: 0.0,
 		prior_tools: 0,
+		ledger: None,
 	};
 	let outcome = run_step(args).await;
 	assert!(
@@ -384,6 +387,7 @@ async fn run_step_missing_workdir_classifies_spawn_error() {
 		prior_cost: 0.0,
 		session_base_cost: 0.0,
 		prior_tools: 0,
+		ledger: None,
 	};
 	let outcome = run_step(args).await;
 	let RunOutcome::SpawnError { source, .. } = outcome else {
@@ -410,6 +414,7 @@ async fn run_step_clears_spinner_on_failure() {
 		prior_cost: 0.0,
 		session_base_cost: 0.0,
 		prior_tools: 0,
+		ledger: None,
 	};
 	let outcome = run_step(args).await;
 	assert!(
@@ -420,7 +425,7 @@ async fn run_step_clears_spinner_on_failure() {
 
 #[tokio::test]
 async fn send_done_without_workdir_is_best_effort_ok() {
-	send_done("wf-no-workdir", None)
+	send_done("wf-no-workdir", None, None)
 		.await
 		.expect("best-effort /done without a workdir returns Ok");
 }
@@ -476,6 +481,7 @@ echo '{"type":"assistant","content":"done","session_id":"s"}'
 		prior_cost: 0.375,
 		session_base_cost: 0.25,
 		prior_tools: 0,
+		ledger: None,
 	})
 	.await;
 	set_test_step_exe(None);

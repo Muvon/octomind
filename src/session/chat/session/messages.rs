@@ -21,6 +21,7 @@ use crate::plugins::protocol::{event, PromptSubmit, RequestBefore, RequestPhase,
 use crate::session::chat::response::tool_execution::shape_background_deliveries;
 use crate::session::inbox::InboxMessage;
 use crate::session::output::OutputMode;
+use crate::session::run_ledger::COST_TOLERANCE;
 use crate::session::ProviderExchange;
 use crate::{log_debug, log_info};
 use anyhow::Result;
@@ -205,6 +206,22 @@ impl ChatSession {
 	pub fn spending_allows_request(&mut self, config: &Config, mode: OutputMode) -> Result<bool> {
 		// ACP and WebSocket reserve stdout/stderr for the protocol: stop without a notice.
 		let quiet = crate::logging::tracing_setup::is_structured_output_mode();
+
+		// The limit of the whole run: every process of it records into one ledger.
+		let run_limit_reached =
+			crate::session::run_ledger::current()?.map_or(Ok(false), |ledger| ledger.limit_reached())?;
+		if run_limit_reached {
+			self.spending_stop = Some(SpendingStop::Run);
+			if !quiet {
+				eprintln!("{}", "Run cost limit: no further model request.".bright_red());
+			}
+			return Ok(false);
+		}
+
+		if self.max_turn_cost.is_some() {
+			// Delegated spend counts against the turn that delegated.
+			self.session.fold_external_spend();
+		}
 		let current_cost = self.session.info.total_cost;
 
 		// Notices and the y/N prompt go to stderr: stdout carries the session's data
@@ -251,9 +268,12 @@ impl ChatSession {
 			eprintln!();
 		}
 
-		let request_limit = config.max_request_spending_threshold;
+		let (request_limit, tolerance) = match self.max_turn_cost {
+			Some(limit) => (limit, COST_TOLERANCE),
+			None => (config.max_request_spending_threshold, 0.0),
+		};
 		let request_spent = current_cost - self.request_spending_checkpoint;
-		if request_limit > 0.0 && request_spent >= request_limit {
+		if request_limit > 0.0 && request_spent + tolerance >= request_limit {
 			self.spending_stop = Some(SpendingStop::Request);
 			if quiet {
 				return Ok(false);
@@ -273,8 +293,28 @@ impl ChatSession {
 
 	// Initialize request spending checkpoint at the start of a new request
 	pub fn start_request_spending_tracking(&mut self) {
+		self.session.fold_external_spend();
 		self.request_spending_checkpoint = self.session.info.total_cost;
 		self.spending_stop = None;
+	}
+
+	/// A request refused at the provider call ends the turn like a check that saw
+	/// it coming. False: the error is something else.
+	pub fn absorb_spending_stop(&mut self, error: &anyhow::Error) -> bool {
+		let Some(stop) = error.downcast_ref::<SpendingStop>() else {
+			return false;
+		};
+		self.spending_stop = Some(*stop);
+		true
+	}
+
+	/// Why the client's cost limit ended the turn, as a machine-readable reason.
+	pub fn turn_end_reason(&self) -> Option<&'static str> {
+		self.max_turn_cost?;
+		match self.spending_stop? {
+			SpendingStop::Request => Some("cost_limit"),
+			SpendingStop::Session | SpendingStop::Run => None,
+		}
 	}
 
 	// Write the initial SUMMARY entry the first time we touch the session file.

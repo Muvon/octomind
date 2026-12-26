@@ -147,8 +147,8 @@ Reject claims unsupported by the proposal. Preserve unresolved questions.
 The plan should show `candidates` as parallel, its two named branches, and `judge` as sequential. Dry-run checks the
 workflow structure without reading stdin or starting model sessions. It does not test provider access.
 
-`max_cost` checks accounted spend after completed work, including a completed parallel block. It does not interrupt
-in-flight branches or guarantee a strict billing ceiling.
+`max_cost` is a hard limit: once the run has spent it, no branch sends another model request. Requests that are already
+running finish, so the total can end up slightly above the limit.
 
 ```bash
 octomind config --validate

@@ -58,6 +58,9 @@ envia os mesmos eventos. Os tipos são:
 | `evolution` | Evento do ciclo de vida de comportamento gerado | `action`, `id`, `name`, `kind`, `state`, `scope`, `session_id` |
 | `injected` | Mensagem que não é do usuário injetada no loop (schedule, monitor, agente/job em segundo plano, tap run, skill, webhook, guardrail, …) | `source_kind`, `source_label`, `content`, `session_id` |
 
+`session_cost` é sempre um número. Uma requisição cujo preço é desconhecido conta como `0`, e o evento traz então
+`unpriced: true`.
+
 O transporte WebSocket também envia `ack` para um frame de cliente válido, incluindo os identificadores de correlação da requisição e de sessão.
 Um `run --format jsonl` por pipe não tem frame WebSocket de entrada a confirmar.
 

@@ -20,6 +20,7 @@
 //! sessions and stitches their outputs together.
 
 pub mod proc;
+mod report;
 pub mod run;
 pub mod schema;
 pub mod spawn;

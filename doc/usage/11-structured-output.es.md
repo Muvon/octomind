@@ -59,6 +59,9 @@ WebSocket envía los mismos eventos. Los tipos son:
 | `evolution` | Evento del ciclo de vida de un comportamiento generado | `action`, `id`, `name`, `kind`, `state`, `scope`, `session_id` |
 | `injected` | Un mensaje que no es del usuario inyectado en el bucle (programación, monitor, agente o trabajo en segundo plano, ejecución de tap, habilidad, webhook, salvaguarda, …) | `source_kind`, `source_label`, `content`, `session_id` |
 
+`session_cost` es siempre un número. Una solicitud cuyo precio no se conoce cuenta como `0`, y el evento lleva entonces
+`unpriced: true`.
+
 El transporte WebSocket envía además `ack` por cada trama de cliente válida, con correlación de petición e identificadores de
 sesión. Un `run --format jsonl` por tubería no tiene trama WebSocket entrante que confirmar.
 

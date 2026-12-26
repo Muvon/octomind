@@ -138,7 +138,7 @@ Reject claims unsupported by the proposal. Preserve unresolved questions.
 
 執行計畫應該顯示 `candidates` 是平行步驟、底下有兩個具名分支，而 `judge` 是循序步驟。試跑只檢查工作流程的結構，不會讀取標準輸入，也不會啟動模型工作階段，因此它不會測試供應商是否能連上。
 
-`max_cost` 是在工作完成之後（包括整個平行區塊完成之後）檢查已入帳的花費。它不會中斷正在執行中的分支，也不保證一個嚴格的費用上限。
+`max_cost` 是硬性上限：執行花到這個金額後，任何分支都不會再送出模型請求。已經在進行中的請求會執行完畢，因此總額可能略高於上限。
 
 ```bash
 octomind config --validate

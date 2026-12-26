@@ -1023,6 +1023,16 @@ pub enum Judgement {
 	},
 }
 
+fn cost_of_calls<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<f64, D::Error> {
+	let cost = f64::deserialize(deserializer)?;
+	if cost < 0.0 {
+		return Err(serde::de::Error::custom(format!(
+			"a cost must be 0 or more, not {cost}"
+		)));
+	}
+	Ok(cost)
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct Usage {
 	/// What the calls were for, as shown in `/info`.
@@ -1032,7 +1042,8 @@ pub struct Usage {
 	pub output_tokens: u64,
 	#[serde(default)]
 	pub reasoning_tokens: u64,
-	/// In US dollars.
+	/// In US dollars, 0 or more. A negative one would hide what the session spends.
+	#[serde(deserialize_with = "cost_of_calls")]
 	pub cost: f64,
 	/// Wall time of the calls in milliseconds.
 	#[serde(default)]

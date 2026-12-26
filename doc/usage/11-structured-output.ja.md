@@ -50,6 +50,8 @@ echo "Summarize recent changes" | octomind run --format jsonl
 | `evolution` | 生成された振る舞いのライフサイクルイベント | `action`、`id`、`name`、`kind`、`state`、`scope`、`session_id` |
 | `injected` | ループに注入されたユーザー以外のメッセージ(schedule、monitor、バックグラウンドのエージェントやジョブ、tap実行、skill、webhook、guardrailなど) | `source_kind`、`source_label`、`content`、`session_id` |
 
+`session_cost`は常に数値です。価格が不明なリクエストは`0`として数え、そのときイベントには`unpriced: true`が入ります。
+
 WebSocketのトランスポートは、有効なクライアントのフレームに対して、リクエストの対応付けとセッション識別子を含む`ack`も送ります。パイプした`run --format jsonl`には、確認する受信WebSocketフレームはありません。
 
 `jsonl`実行のイベント例(物理的な1行に1オブジェクト)：

@@ -517,7 +517,7 @@ Octomind 挑選本機的 target：`x86_64-unknown-linux-musl`、`aarch64-unknown
 |--------|-------|--------------------|
 | `context` | `{name, text}` 清單 | 依 `name` 保存區塊，並在下一次模型請求之前把文字寫入歷史，成為一則由系統管理、名為 `plugin_context:<plugin>:<name>` 的訊息。只有在文字改變，或壓縮移除了先前的副本時才會重新寫入。同名的區塊會互相取代。不帶 `text` 表示移除該區塊，歷史中不會新增任何內容，但已經寫入的副本會保留。 |
 | `pin` | `{name, text, items, standing}` 清單 | 讓文字在每次壓縮後都能保留，並在脈絡尾端附近重述。`standing: true` 的區塊不會重述：octomind 只在它改變時、以及壓縮把它移除之後，以獨立訊息送出，絕不會只因對話量增加而重複。`items` 是宿主在壓縮歷史時要當作獨立項目保留的內容。項目可以是字串，或 `{text, label, from_request}`：壓縮摘要會以 `label: text` 列出（沒有 label 時是 `constraint: text`）；設了 `from_request` 時，如果使用者訊息中含有這段文字，就把該訊息標示為來源。不帶 `text` 表示移除該區塊。同一個外掛的固定區塊依首次設定的順序串接，固定內容會隨工作階段儲存。 |
-| `usage` | `{label, calls, input_tokens, output_tokens, reasoning_tokens, cost, wall_ms, blocking}` 清單 | 把花費記入工作階段費用中的這個外掛名下。`label` 會顯示在 `/info`，`cost` 以美元計，`wall_ms` 的單位是毫秒，`blocking` 表示代理曾經等待這些呼叫完成。 |
+| `usage` | `{label, calls, input_tokens, output_tokens, reasoning_tokens, cost, wall_ms, blocking}` 清單 | 把花費記入工作階段費用中的這個外掛名下。`label` 會顯示在 `/info`，`cost` 以美元計，不能為負，`wall_ms` 的單位是毫秒，`blocking` 表示代理曾經等待這些呼叫完成。 |
 | `report` | `{mechanics, totals}` | 把外掛針對本工作階段的帳目以資料形式儲存，供機器可讀的費用輸出使用。新的報告會取代舊的。`mechanics` 是名稱到任意 JSON 的對應；`totals` 包含 `chat_calls`、`decision_calls`、`wall_blocking_ms`、`wall_background_ms`（外掛無法區分時請省略）、`api_ms`、`input_tokens`、`output_tokens`、`reasoning_tokens` 和 `cost`。 |
 | `notice` | 字串清單 | 把每個項目以淡色通知顯示給使用者，一個項目可以有多行。 |
 | `register` | `{rules, skill_dirs}` | `rules` 是 `.agents/guardrails.toml` 格式的 TOML 文字，每條規則有 `id` 和 `mode`，`mode` 是 `apply` 或 `observe`（只記錄比對結果，不做任何事）。`skill_dirs` 是 `{id, path, mode}` 清單。再次送出 `register` 會取代外掛先前註冊的內容。 |

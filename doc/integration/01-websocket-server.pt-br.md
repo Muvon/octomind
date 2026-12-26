@@ -170,6 +170,17 @@ bind, como `claude`. Veja [Motores externos](#motores-externos).
 `resume` é opcional: `{"stream": "<id>", "after": <stream_seq>}` de um cliente que estava lendo a saída desta sessão
 e perdeu a conexão. Veja [Posição e retomada do stream](#posição-e-retomada-do-stream).
 
+`max_cost` é opcional: um limite de gasto em USD, maior que `0`, para cada turno separadamente. Passado o limite, o turno para antes da próxima
+requisição ao modelo e seu frame `cost` leva `end_reason`. A próxima `message` é respondida com um limite novo. Nesta sessão ele substitui
+`max_request_spending_threshold`. Envie-o em cada bind: um bind sem ele remove o limite. Uma requisição já em andamento, inclusive a execução de
+um agente delegado, não é interrompida.
+
+`skills` é opcional: nomes de skills ativas desde a primeira mensagem. Fazer o bind de novo com os mesmos nomes as mantém ativas. Um nome que não
+pode ser carregado recusa o bind com `Skill <name> not found`.
+
+Um bind que se anexa a um turno em execução não altera `max_cost` nem as skills. Uma sessão executada por um programa externo (campo `engine`)
+recusa os dois campos.
+
 `capabilities` é opcional: o que este cliente implementa. Envie em todo bind.
 
 - `elicitation_v1`: o cliente responde às perguntas de servidores MCP (veja [elicitação MCP](#elicitação-mcp) abaixo). Sem
@@ -569,6 +580,11 @@ Respostas de sucesso omitem `error`. Quando não há dados ao vivo nem arquivo d
   "session_id": "my-session"
 }
 ```
+
+`session_cost` é sempre um número. Uma requisição cujo preço é desconhecido conta como `0`, e o evento traz então
+`unpriced: true`.
+
+`end_reason` só aparece em um turno interrompido pelo `max_cost` do bind. O valor é `cost_limit`.
 
 `pending_work: true` diz que o turno deixou trabalho que vai transmitir sozinho um turno de acompanhamento; `cancelled: true` diz que um
 quadro `cancel` parou o turno. Os dois são omitidos quando falsos.

@@ -290,7 +290,7 @@ Campos opcionales de cualquier paso secuencial (incluidos los subpasos de bloque
 | `retries` | `0` | Intentos extra ante salida distinta de cero o salida vacía |
 | `model` | _(el del rol)_ | Sustituye el modelo principal de este paso; usa el formato `provider:model` (p. ej. `anthropic:claude-sonnet-4-6`). Se pasa al subproceso como `--model`. No puede estar vacío si se indica. |
 | `workdir` | _(cwd del orquestador)_ | Directorio de trabajo del hijo; las rutas relativas se resuelven contra el cwd del orquestador. Debe existir y ser un directorio al ejecutar. |
-| `skills` | _(entorno heredado)_ | Lista de habilidades que forzar en el subproceso antes de su primer turno. Se pasa como `OCTOMIND_SKILLS` (separadas por comas), el mismo mecanismo de entorno que usa una sesión interactiva. |
+| `skills` | _(entorno heredado)_ | Lista de habilidades que forzar en el subproceso antes de su primer turno. Se pasa como `OCTOMIND_SKILLS` (separadas por comas), el mismo mecanismo de entorno que usa una sesión interactiva. Una skill que no se puede cargar hace fallar la etapa con `Skill <name> not found`. |
 | `capabilities` | _(entorno heredado)_ | Nombres exactos de capacidades instaladas que forzar antes del primer turno. Se pasa como `OCTOMIND_CAPABILITIES` (separadas por comas); sin alias ni coincidencia difusa. |
 | `readonly` | `false` | Arranca el agente del paso con `--readonly`: solo se ofrecen y ejecutan herramientas con anotación MCP `readOnlyHint` verdadera, así que no tiene shell ni puede delegar. Debe ser `true` o `false`. |
 
@@ -368,8 +368,8 @@ presencia convierte el bloque al modo **dinámico**:
   de esta rama* (una tarea). La salida de cada rama se acumula bajo el **nombre del subpaso**, así que un paso posterior lee
   `{{<sub-step-name>}}` para obtener *todas las ramas unidas*.
 - Texto del elemento = **grupo de captura 1** de la regex (la regex debe definir uno). Se recorta; las coincidencias vacías se descartan.
-- El número de ramas se desconoce hasta ejecutar. `max_parallel` acota la concurrencia; `max_cost` se comprueba tras el bloque, así que no puede
-  limitar el gasto del reparto en curso; `min_success` es un recuento absoluto.
+- El número de ramas se desconoce hasta la ejecución. `max_parallel` limita la concurrencia; `max_cost` también rige mientras las ramas se
+  ejecutan (véase el presupuesto de costo); `min_success` es un recuento absoluto.
 
 ```toml
 name = "dynamic-research"
@@ -443,10 +443,10 @@ cambios en el sistema de archivos.
 
 ## Presupuesto de costo (`max_cost`)
 
-Los pasos con sesión nueva arrancan sesiones separadas; los de sesión continua conservan sus propios totales acumulados. `max_cost` añade una
-comprobación de parada para todo el flujo sobre el gasto contabilizado tras pasos secuenciales correctos y tras bloques paralelos. No
-interrumpe el trabajo en curso, y los reintentos, tiempos agotados o réplicas paralelas fallidas pueden dejar gasto fuera del total
-indicado. Trátalo como un umbral de parada, no como un límite de facturación estricto del proveedor.
+`max_cost` es un límite estricto en USD para lo que gasta una ejecución del workflow. Cuando el costo de la ejecución lo alcanza, ninguna etapa
+envía otra solicitud al modelo. Esto abarca las etapas secuenciales y paralelas, los reintentos, los bucles y todo lo que una etapa inicia, como
+agentes delegados, compresión del historial y workflows anidados. Una solicitud ya en curso termina, así que la ejecución puede pasar el límite
+en como máximo una solicitud por cada proceso que esté en marcha en ese momento.
 
 Define una cantidad positiva en USD antes de cualquier tabla `[[steps]]`, por ejemplo:
 
@@ -460,9 +460,19 @@ role = "assistant"
 prompt = "Summarize:\n{{input}}"
 ```
 
-Omitir `max_cost` deja el flujo sin tope. Un presupuesto superado sale con código distinto de cero tras el trabajo completado; `--dry-run`
-muestra la cantidad configurada. Consulta la [Referencia de configuración](../reference/03-config-reference.es.md) para los campos de gasto
-de sesión.
+Si se omite `max_cost`, el workflow no tiene límite. `--dry-run` muestra el importe configurado.
+
+Una ejecución detenida sale con un código distinto de cero. Una etapa detenida por el límite no se reintenta. Una ejecución cuya última solicitud
+cae justo en el límite termina con normalidad.
+
+Una solicitud a un modelo sin precio conocido cuenta como `0`, así que no acerca la ejecución al límite. El informe de la ejecución
+lleva entonces `unpriced: true`.
+
+Para contar el gasto entre procesos, el workflow lleva un libro de gastos: un archivo privado en un directorio temporal que se elimina al
+terminar la ejecución. Cada proceso de etapa añade una línea por respuesta del modelo. El costo que informa un plugin también cuenta, pero el
+límite no detiene las solicitudes propias del plugin. Consulte [Variables de entorno](../reference/04-environment-variables.es.md) para las
+variables que pasan el libro a las etapas, y la [Referencia de configuración](../reference/03-config-reference.es.md) para los campos de gasto de
+sesión.
 
 ## Reintentos y tiempos de espera
 
@@ -634,7 +644,7 @@ y el **total de tokens mostrado es `session_tokens`** (el total de toda la sesi�
 `ToolResult` fallido. La duración es el tiempo de reloj del subproceso. El pie suma duración, costo, tokens y
 herramientas de todos los pasos.
 
-> **Los pasos de sesión continua informan diferencias por invocación.** El subproceso de un paso `session = "continue"` informa el costo y los tokens *acumulados* de la sesión cada vez que la reanuda (cada iteración o reintento). Octomind resta lo que la sesión del paso ya había informado, para que la línea del paso, el total del pie y `max_cost` no vuelvan a contar gasto ya indicado; sin esto, un bucle de refinado de N iteraciones inflaría el costo unas N veces (compuesto). Los pasos con sesión nueva y los paralelos son una sesión nueva en cada invocación y se informan tal cual.
+> **Los pasos de sesión continua informan diferencias por invocación.** El subproceso de un paso `session = "continue"` informa el costo y los tokens *acumulados* de la sesión cada vez que la reanuda (cada iteración o reintento). Octomind resta lo que la sesión del paso ya había informado, para que la línea del paso y el total del pie no vuelvan a contar gasto ya indicado; sin esto, un bucle de refinado de N iteraciones inflaría el costo unas N veces (compuesto). Los pasos con sesión nueva y los paralelos son una sesión nueva en cada invocación y se informan tal cual.
 
 ## Salida legible por máquina: formato JSONL
 
@@ -656,6 +666,16 @@ stdout lleva entonces JSON delimitado por líneas:
 - Al terminar el flujo con éxito, un único evento final `cost` con los totales agregados (`session_tokens`,
   `session_cost` y el desglose de tokens de entrada, salida, caché y razonamiento). Su `session_id` está vacío: un flujo no tiene una
   única sesión reanudable.
+- Los eventos `workflow_report` llevan los mismos totales y una entrada por cada paso que ejecuta un modelo, en el orden del archivo:
+  `{"name", "cost", "tokens", "result"}`. Se imprime uno cuando un paso empieza o termina, cada 5 segundos mientras crece el gasto y una
+  vez al final, termine como termine la ejecución. El último indica además el motivo (`end_reason`: `finished`, `failed`, `cost_limit` o
+  `canceled`). `result` es `pending`, `running`, `ok`, `failed`, `canceled`, `cost_limit` o `skipped`. Un paso que se ejecutó varias veces
+  se suma, incluidos los intentos fallidos. Un coste es siempre un número: una solicitud sin precio conocido cuenta como `0`, y el evento
+  y el paso llevan entonces `unpriced: true`.
+
+Ante SIGTERM o SIGINT, el workflow detiene sus etapas, imprime el evento `workflow_report` y luego termina con esa señal. No se cuenta una solicitud que
+seguía en curso cuando se detuvo su etapa. Un workflow que falla antes de empezar, por ejemplo con un archivo no válido, no imprime ningún
+evento.
 
 El progreso por paso sigue yendo a stderr en ambos modos. En una ejecución real, solo `jsonl` produce eventos de resultado en
 stdout. `--format` solo acepta `plain` (por defecto) y `jsonl`.

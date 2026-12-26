@@ -557,6 +557,22 @@ fn a_judge_event_and_its_judgements_round_trip() {
 }
 
 #[test]
+fn a_plugin_cannot_report_a_negative_cost() {
+	let answer = |cost: Value| {
+		serde_json::from_value::<Answer>(json!({"usage": [
+			{"label": "x", "calls": 1, "input_tokens": 0, "output_tokens": 0, "cost": cost}
+		]}))
+	};
+	for cost in [0.0, 0.000001, 2.5] {
+		assert_eq!(answer(json!(cost)).unwrap().usage[0].cost, cost);
+	}
+	assert_eq!(answer(json!(0)).unwrap().usage[0].cost, 0.0);
+	for cost in [json!(-0.000001), json!(-1), json!(null)] {
+		assert!(answer(cost.clone()).is_err(), "{cost}");
+	}
+}
+
+#[test]
 fn a_block_without_the_standing_field_is_not_standing_and_false_is_not_written() {
 	let block: Block = serde_json::from_value(json!({"name": "a", "text": "t"})).expect("an old plugin's block");
 	assert!(!block.standing);

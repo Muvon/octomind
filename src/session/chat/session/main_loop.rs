@@ -232,7 +232,10 @@ pub async fn run_interactive_session_with_input(
 		let source = session_start_source(&chat_session);
 		crate::plugins::lifecycle::session_started(&mut chat_session, &config_for_role, source).await?;
 
-		crate::mcp::runtime::skill_auto::load_env_skills(&mut chat_session, &config_for_role).await;
+		let missing = crate::mcp::runtime::skill_auto::load_env_skills(&mut chat_session, &config_for_role).await;
+		if let Some(missing) = missing.filter(|_| args.require_skills) {
+			return Err(missing.into());
+		}
 		// Non-interactive paths have no spinner — env-capability progress events
 		// would have nothing to drive, so pass None.
 		crate::mcp::runtime::capability::load_env_capabilities(&config_for_role, None).await;

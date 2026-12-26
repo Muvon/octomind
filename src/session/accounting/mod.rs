@@ -276,6 +276,24 @@ pub fn record_plugin_usage(session: &mut Session, plugin: &str, usage: &protocol
 		.or_default()
 		.add(&entry);
 	session.info.total_cost += usage.cost;
+	// A plugin calls its models itself, out of the ledger's sight until it reports.
+	let booked = crate::session::run_ledger::current().and_then(|ledger| match ledger {
+		Some(ledger) => ledger.append(crate::session::run_ledger::Entry {
+			step: String::new(),
+			cost: Some(usage.cost),
+			aux: true,
+			tokens: crate::session::run_ledger::Tokens {
+				input: usage.input_tokens,
+				output: usage.output_tokens,
+				reasoning: usage.reasoning_tokens,
+				..Default::default()
+			},
+		}),
+		None => Ok(()),
+	});
+	if let Err(error) = booked {
+		crate::log_error!("Plugin spend is missing from the run ledger: {:#}", error);
+	}
 }
 
 tokio::task_local! {

@@ -241,6 +241,7 @@ pub(super) fn record_decision_usage(session: &mut ChatSession, usage: Option<&cr
 	stats.reasoning_tokens += usage.reasoning_tokens;
 	stats.cost += usage.cost.unwrap_or(0.0);
 	stats.api_time_ms += usage.request_time_ms.unwrap_or(0);
+	session.session.info.unpriced |= usage.cost.is_none();
 	if let Some(cost) = usage.cost {
 		session.session.info.total_cost += cost;
 		session.estimated_cost = session.session.info.total_cost;

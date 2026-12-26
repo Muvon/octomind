@@ -188,8 +188,10 @@ octomind run --model cli:codex/gpt-5
 |----------|-------------|
 | `OCTOMIND_DATA_DIR` | 覆盖保存 Octomind 持久状态（配置、会话、日志、缓存）的目录。本机运行时套接字和依赖自带的模型缓存另算。每次解析数据路径时读取。默认：`~/.local/share/octomind`（Linux/macOS）或 `%LOCALAPPDATA%\octomind`（Windows）。在 Windows 上重定向 `HOME` 无效，所以这是让 octomind 使用一次性状态目录的可移植方法。 |
 | `OCTOMIND_CONFIG_PATH` | 启动时读取，决定主配置的加载/迁移/保存路径。值为主配置 TOML 的路径；其父目录成为多文件合并的配置目录（合并那里所有 `*.toml` 文件）。默认文件：`~/.local/share/octomind/config/config.toml`（Linux/macOS）或 `%LOCALAPPDATA%\octomind\config\config.toml`（Windows）。 |
-| `OCTOMIND_SKILLS` | 会话开始时预加载的逗号分隔**确切技能名**。没有别名、glob 或语义查找；未知名称各自失败。 |
+| `OCTOMIND_SKILLS` | 会话开始时预加载的逗号分隔**确切技能名**。没有别名、glob 或语义查找；未知名称各自失败。 而工作流步骤或 WebSocket 绑定中指定的技能则会以 `Skill <name> not found` 失败。 |
 | `OCTOMIND_CAPABILITIES` | 会话开始时强制启用的逗号分隔**确切已安装能力名**。没有提供方/工具别名或模糊匹配；域和必需环境门槛照常适用。 |
+| `OCTOMIND_RUN_LEDGER` | 由 `octomind workflow` 为其步骤设置：本次运行的私有费用账本路径。子进程继承它，并记入每次模型响应的费用。无需自行设置。 |
+| `OCTOMIND_RUN_STEP` | 与 `OCTOMIND_RUN_LEDGER` 一起设置：进程在为哪个工作流步骤工作，使运行可以按步骤报告费用。 |
 | `OCTOMIND_SERVER_TOKEN` | 每个 WebSocket 握手必须以 `Authorization: Bearer <token>` 出示的共享密钥。只来自环境，因此从不出现在 `ps` 中；未设置则关闭认证。见 [WebSocket 服务器](../integration/01-websocket-server.zh-cn.md)。 |
 | `OCTOMIND_API_URL` | 进行账户/设备登录或遥测调用时读取；默认 `https://api.octomind.run`。覆盖控制平面基础 URL，而不是模型路由。 |
 | `OCTOMIND_PANEL_URL` | 构造登录链接时读取；用配置的面板 URL 替换 `/app` 之前的前缀。未设置或不含 `/app` 的 URL 保持不变。 |

@@ -170,9 +170,12 @@ Octomind 不使用标准 ACP 的 `UsageUpdate` 变体，而是通过带外的 `S
      "output_tokens": 3000,
      "cache_read_tokens": 0,
      "cache_write_tokens": 0,
-     "reasoning_tokens": 0
+     "reasoning_tokens": 0,
+     "unpriced": false
    }}}}
 ```
+
+`session_cost` 统计价格已知的请求。当某个请求价格未知时，该对象还带有 `"unpriced": true`，让父代理知道金额并不完整。
 
 处理完一条普通的 AI 提示词之后，智能体还会发出带元数据的通知：
 

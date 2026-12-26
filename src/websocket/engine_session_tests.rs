@@ -606,6 +606,16 @@ mod with_a_program {
 		assert_eq!(unknown["code"], "engine_unavailable");
 		assert!(!is_engine_session("engine-refused"));
 
+		// Nothing an engine would silently ignore is accepted.
+		for (field, value) in [("max_cost", json!(1.0)), ("skills", json!(["review"]))] {
+			let mut frame = bench.bind_frame("engine-refused", "claude");
+			frame[field] = value;
+			let error = refusal(frame).await;
+			let message = error["message"].as_str().unwrap();
+			assert!(message.contains("not available"), "got: {error}");
+			assert!(!is_engine_session("engine-refused"));
+		}
+
 		// The id of one engine's session is no session of another.
 		bench.bind("engine-refused", "claude").await;
 		let other = refusal(bench.bind_frame("engine-refused", "codex")).await;

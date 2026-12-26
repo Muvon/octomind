@@ -194,9 +194,13 @@ notificação `SessionInfoUpdate` com um objeto `octomind.usage` no `_meta` da n
      "output_tokens": 3000,
      "cache_read_tokens": 0,
      "cache_write_tokens": 0,
-     "reasoning_tokens": 0
+     "reasoning_tokens": 0,
+     "unpriced": false
    }}}}
 ```
+
+`session_cost` conta as requisições cujo preço é conhecido. O objeto também traz `"unpriced": true` quando o preço de alguma requisição é
+desconhecido, para que um agente pai saiba que o valor está incompleto.
 
 Depois de um prompt normal de IA, o agente também emite metadados de notificação:
 

@@ -25,15 +25,18 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::Semaphore;
+use tokio::task::JoinSet;
 
 use super::proc::{run_step, send_done, RunOutcome, RunStepArgs, StepStats};
+use super::report::{Reporter, StepResult};
 use super::schema::{
 	Condition, ConditionalStep, Edge, LoopStep, ParallelStep, Sequential, SessionMode, Step, WorkflowDef, END_NODE,
 };
 use super::validate;
 use crate::config::Config;
-use crate::protocol::{AssistantPayload, CostPayload, ServerMessage};
+use crate::protocol::{AssistantPayload, ServerMessage};
 use crate::session::chat::markdown::{is_markdown_content, render_markdown};
+use crate::session::run_ledger::{self, Budget, Ledger};
 use crate::session::{JsonlSink, OutputSink};
 
 /// Final summed totals printed once at the end.
@@ -94,11 +97,16 @@ struct Executor {
 	/// Theme name from `config.markdown_theme` (parsed lazily).
 	markdown_theme: String,
 	/// `--format jsonl` — emit a per-step `assistant` event to stdout as each
-	/// step completes, plus an aggregated `cost` event at the end.
+	/// step completes, the run's report as it goes on and at the end, and the
+	/// closing `cost` event of a finished run.
 	jsonl: bool,
-	/// Optional soft spending cap (USD) for the whole workflow, checked between
-	/// steps (see `enforce_budget`). None = no cap.
-	max_cost: Option<f64>,
+	/// The run's ledger and the state of its steps.
+	reporter: Reporter,
+	/// The run has reached its `max_cost`.
+	stopped: bool,
+	/// Replicas of the parallel block in flight, kept here so a canceled run
+	/// can stop them before it reports.
+	replicas: JoinSet<(usize, ParallelResult)>,
 	/// Graph mode uses explicit routes rather than declaration order. Kept here
 	/// so block executors can preserve legacy `last_step` semantics exactly.
 	graph_mode: bool,
@@ -114,14 +122,7 @@ struct Executor {
 }
 
 impl Executor {
-	fn new(
-		wf_name: String,
-		config: &Config,
-		jsonl: bool,
-		max_cost: Option<f64>,
-		graph_mode: bool,
-		known_outputs: HashSet<String>,
-	) -> Self {
+	fn new(wf_name: String, config: &Config, jsonl: bool, graph_mode: bool, known_outputs: HashSet<String>) -> Self {
 		Self {
 			outputs: HashMap::new(),
 			session_ids: HashMap::new(),
@@ -134,7 +135,9 @@ impl Executor {
 			markdown_enabled: config.enable_markdown_rendering,
 			markdown_theme: config.markdown_theme.clone(),
 			jsonl,
-			max_cost,
+			reporter: Reporter::default(),
+			stopped: false,
+			replicas: JoinSet::new(),
 			graph_mode,
 			known_outputs,
 			cost_baseline: HashMap::new(),
@@ -159,21 +162,58 @@ impl Executor {
 		continue_delta(base, stats)
 	}
 
-	/// Abort the workflow when the accumulated cost has crossed `max_cost`.
-	/// Called after a step's cost is folded into `totals` so the cap stops
-	/// spend before the NEXT step runs — the responsive guard a runaway loop
-	/// needs (per-session caps reset every subprocess and can't bound the
-	/// aggregate). `after_step` names the step that pushed it over.
-	fn enforce_budget(&self, after_step: &str) -> Result<()> {
-		if let Some(cap) = self.max_cost {
-			if self.totals.cost > cap {
-				bail!(
-					"workflow cost budget exceeded: spent ${:.4} exceeds max_cost ${:.4} (stopped after step '{}')",
-					self.totals.cost,
-					cap,
-					after_step,
-				);
-			}
+	/// The ledger as the processes of `step` get it: tagged with the step.
+	fn step_ledger(&self, step: &str) -> Option<Ledger> {
+		let ledger = self.reporter.ledger.as_ref()?;
+		let index = self.reporter.step_names.iter().position(|name| name == step);
+		Some(Ledger {
+			step: format!("{}{}", ledger.step, index.unwrap_or(self.reporter.step_names.len())),
+			..ledger.clone()
+		})
+	}
+
+	fn limit_reached(&self) -> Result<bool> {
+		self.reporter.ledger.as_ref().map_or(Ok(false), Ledger::limit_reached)
+	}
+
+	/// Stop before another attempt of `step` once no model request may go out.
+	fn gate(&mut self, step: &str) -> Result<()> {
+		if self.limit_reached()? {
+			return Err(self.stop(step));
+		}
+		Ok(())
+	}
+
+	/// Record that the limit ended the run at `step`, and say so.
+	fn stop(&mut self, step: &str) -> anyhow::Error {
+		self.reporter.note(step, StepResult::CostLimit);
+		self.stopped = true;
+		let ledger = self.reporter.ledger.as_ref().expect("only a ledger has a limit");
+		match ledger.budgets().map(|all| all.into_iter().find(Budget::reached)) {
+			Ok(Some(Budget { limit, spent })) => anyhow::anyhow!(
+				"workflow cost limit reached: spent ${spent:.4} of max_cost ${limit:.4} (stopped at step '{step}')"
+			),
+			Ok(None) => anyhow::anyhow!("workflow cost limit reached (stopped at step '{step}')"),
+			Err(error) => error,
+		}
+	}
+
+	/// The limit can also be crossed by the last request, which no later step sees.
+	fn check_final_bill(&mut self) -> Result<()> {
+		let Some(ledger) = &self.reporter.ledger else {
+			return Ok(());
+		};
+		if !ledger.budgets()?.iter().any(Budget::exceeded) {
+			return Ok(());
+		}
+		let last = self.last_step.clone().unwrap_or_default();
+		Err(self.stop(&last))
+	}
+
+	/// Tell the caller which step runs now and what the run has cost so far.
+	fn emit_progress(&self) -> Result<()> {
+		if self.jsonl {
+			crate::println!("{}", self.reporter.event(None)?);
 		}
 		Ok(())
 	}
@@ -265,6 +305,10 @@ impl Executor {
 		let mut last_err: Option<String> = None;
 
 		for attempt in 1..=max_attempts {
+			// Before the first attempt and before each retry.
+			self.gate(&s.name)?;
+			self.reporter.note(&s.name, StepResult::Running);
+			self.emit_progress()?;
 			let attempt_tag = if max_attempts > 1 {
 				format!("  {}", format!("(attempt {attempt}/{max_attempts})").bright_black())
 			} else {
@@ -303,7 +347,7 @@ impl Executor {
 					.clone();
 					// If this session has been used before, compress it with /done first.
 					if *self.used_continue.get(&s.name).unwrap_or(&false) {
-						let _ = send_done(&id, workdir.as_deref()).await;
+						let _ = send_done(&id, workdir.as_deref(), self.step_ledger(&s.name).as_ref()).await;
 					}
 					Some(id)
 				}
@@ -364,6 +408,7 @@ impl Executor {
 					_ => 0.0,
 				},
 				prior_tools: self.totals.tools,
+				ledger: self.step_ledger(&s.name),
 			};
 			let outcome = run_step(args).await;
 
@@ -380,7 +425,8 @@ impl Executor {
 					print_response(&stats.output, self.markdown_enabled, &self.markdown_theme);
 					self.emit_step(&s.name, &stats.output);
 					self.totals.add(&stats);
-					self.enforce_budget(&s.name)?;
+					self.reporter.note(&s.name, StepResult::Ok);
+					self.emit_progress()?;
 					return Ok(stats);
 				}
 				RunOutcome::Empty(stats) => {
@@ -420,6 +466,9 @@ impl Executor {
 			eprintln!();
 		}
 
+		// The last attempt may have failed because the limit refused it.
+		self.gate(&s.name)?;
+		self.reporter.note(&s.name, StepResult::Failed);
 		bail!(
 			"step '{}' failed after {} attempts: {}",
 			s.name,
@@ -508,10 +557,11 @@ impl Executor {
 		// We can't borrow &mut self across the join, so each task owns its own
 		// data and we DON'T touch self. Parallel sub-steps always get a fresh
 		// session — `session = "continue"` only makes sense across loop iters.
-		let mut handles = Vec::new();
-		for r in replicas {
+		for (index, r) in replicas.into_iter().enumerate() {
 			let sem = sem.clone();
-			handles.push(tokio::spawn(async move {
+			let ledger = self.step_ledger(&r.base);
+			self.reporter.note(&r.base, StepResult::Running);
+			self.replicas.spawn(async move {
 				let _permit = match &sem {
 					Some(s) => Some(s.clone().acquire_owned().await.expect("semaphore open")),
 					None => None,
@@ -522,6 +572,11 @@ impl Executor {
 				// their stats out so the block's spend reaches totals/max_cost.
 				let mut failed_attempts: Vec<StepStats> = Vec::new();
 				for attempt in 1..=max_attempts {
+					// The block reports the stop: no replica starts past the limit.
+					if matches!(ledger.as_ref().map(Ledger::limit_reached), Some(Ok(true))) {
+						last_err = Some("not run: the cost limit refuses further model requests".to_string());
+						break;
+					}
 					let args = RunStepArgs {
 						role: r.seq.role.clone(),
 						prompt: r.prompt.clone(),
@@ -538,15 +593,17 @@ impl Executor {
 						prior_cost: 0.0,
 						session_base_cost: 0.0,
 						prior_tools: 0,
+						ledger: ledger.clone(),
 					};
 					match run_step(args).await {
 						RunOutcome::Ok(stats) => {
-							return ParallelResult {
+							let result = ParallelResult {
 								base: r.base,
 								label: r.label,
 								outcome: Ok(stats),
 								failed_attempts,
-							}
+							};
+							return (index, result);
 						}
 						RunOutcome::Empty(stats) => {
 							failed_attempts.push(stats);
@@ -573,13 +630,14 @@ impl Executor {
 						}
 					}
 				}
-				ParallelResult {
+				let result = ParallelResult {
 					base: r.base,
 					label: r.label,
 					outcome: Err(last_err.unwrap_or_default()),
 					failed_attempts,
-				}
-			}));
+				};
+				(index, result)
+			});
 		}
 
 		let tag = if is_dynamic {
@@ -601,12 +659,18 @@ impl Executor {
 			p.run.iter().map(|s| (s.name.clone(), Vec::new())).collect();
 		let idx_of: HashMap<&str, usize> = p.run.iter().enumerate().map(|(i, s)| (s.name.as_str(), i)).collect();
 
-		let mut succeeded = 0usize;
-		for res in futures::future::join_all(handles).await {
-			let res = match res {
-				Ok(r) => r,
+		self.emit_progress()?;
+		let mut finished = Vec::with_capacity(total);
+		while let Some(joined) = self.replicas.join_next().await {
+			match joined {
+				Ok(r) => finished.push(r),
 				Err(e) => bail!("parallel step '{}' panicked: {}", p.name, e),
-			};
+			}
+		}
+		finished.sort_by_key(|(index, _)| *index);
+
+		let mut succeeded = 0usize;
+		for (_, res) in finished {
 			for stats in &res.failed_attempts {
 				self.totals.add(stats);
 			}
@@ -633,6 +697,17 @@ impl Executor {
 			}
 		}
 
+		// A sub-step is ok when any of its replicas is.
+		for (base, reps) in &by_base {
+			let result = if reps.is_empty() {
+				StepResult::Failed
+			} else {
+				StepResult::Ok
+			};
+			self.reporter.note(base, result);
+		}
+		self.emit_progress()?;
+
 		// `min_success` (None = all) sets how many replicas must succeed.
 		let threshold = p.min_success.map_or(total, |m| m as usize);
 		if succeeded < threshold {
@@ -641,7 +716,12 @@ impl Executor {
 				&format!("{succeeded}/{total} succeeded (need {threshold})"),
 			);
 			eprintln!();
-			self.enforce_budget(&p.name)?;
+			if self.limit_reached()? {
+				for (base, _) in by_base.iter().filter(|(_, reps)| reps.is_empty()) {
+					self.reporter.note(base, StepResult::CostLimit);
+				}
+				return Err(self.stop(&p.name));
+			}
 			bail!(
 				"parallel step '{}': only {}/{} replicas succeeded (min_success {})",
 				p.name,
@@ -698,7 +778,6 @@ impl Executor {
 			self.emit_step(base, &out);
 		}
 		eprintln!();
-		self.enforce_budget(&p.name)?;
 		Ok(())
 	}
 
@@ -1139,6 +1218,113 @@ fn workflow_output_names(wf: &WorkflowDef) -> HashSet<String> {
 	names
 }
 
+/// Steps that run a model, in declaration order: what the run reports on.
+fn leaf_step_names(wf: &WorkflowDef) -> Vec<String> {
+	wf.steps
+		.iter()
+		.flat_map(|step| match step {
+			Step::Sequential(s) => vec![s.name.clone()],
+			Step::Parallel(p) => p.run.iter().map(|s| s.name.clone()).collect(),
+			Step::Loop(l) => l.run.iter().map(|s| s.name.clone()).collect(),
+			Step::Conditional(c) => c.run.iter().map(|s| s.name.clone()).collect(),
+		})
+		.collect()
+}
+
+impl Executor {
+	/// Drive the whole step graph, then check the bill.
+	async fn run_workflow(&mut self, wf: &WorkflowDef, input: &str) -> Result<()> {
+		if wf.is_graph() {
+			let mut current = wf.entry.clone().expect("validated graph workflows set entry");
+			let max = wf.graph_max_transitions();
+			let mut transitions = 0u32;
+			loop {
+				if transitions >= max {
+					bail!("graph exceeded max_transitions ({max}) before reaching {END_NODE}");
+				}
+				let step = wf
+					.steps
+					.iter()
+					.find(|step| step.name() == current)
+					.expect("validator guarantees every graph node exists");
+				self.exec_node(step, input).await?;
+				transitions += 1;
+
+				let next = self.next_graph_node(wf, &current, input)?;
+				info_line(&format!("route: {current} -> {next}"));
+				if next == END_NODE {
+					break;
+				}
+				current = next;
+			}
+		} else {
+			for step in &wf.steps {
+				self.exec_node(step, input).await?;
+			}
+		}
+		self.check_final_bill()
+	}
+}
+
+/// The ledger of a workflow that another run started: the same file, so the limits
+/// around it bind this one too. Its own `max_cost` counts only what it spends itself.
+fn nested_ledger(outer: Ledger, max_cost: Option<f64>) -> Result<Ledger> {
+	let ledger = Ledger {
+		step: format!("{}/{}.", outer.step, std::process::id()),
+		..outer
+	};
+	if let Some(cap) = max_cost {
+		ledger.add_limit(cap)?;
+	}
+	Ok(ledger)
+}
+
+/// Resolves when the caller asks the run to stop, with the signal it sent. The
+/// handlers are in place once this returns.
+#[cfg(unix)]
+fn listen_for_termination() -> Result<impl std::future::Future<Output = i32>> {
+	use tokio::signal::unix::{signal, SignalKind};
+	let mut terminate = signal(SignalKind::terminate())?;
+	let mut interrupt = signal(SignalKind::interrupt())?;
+	Ok(async move {
+		tokio::select! {
+			_ = terminate.recv() => libc::SIGTERM,
+			_ = interrupt.recv() => libc::SIGINT,
+		}
+	})
+}
+
+#[cfg(windows)]
+fn listen_for_termination() -> Result<impl std::future::Future<Output = i32>> {
+	/// STATUS_CONTROL_C_EXIT, how Windows ends a process that leaves Ctrl+C alone.
+	const CONTROL_C_EXIT: i32 = 0xC000013A_u32 as i32;
+	let mut ctrl_c = tokio::signal::windows::ctrl_c()?;
+	Ok(async move {
+		ctrl_c.recv().await;
+		CONTROL_C_EXIT
+	})
+}
+
+/// End the process as the signal would have ended it unhandled, so the caller
+/// sees the same exit status.
+fn exit_as_signalled(signal: i32) -> ! {
+	#[cfg(unix)]
+	// SAFETY: restoring the default disposition and raising a signal we were sent.
+	unsafe {
+		libc::signal(signal, libc::SIG_DFL);
+		libc::raise(signal);
+	}
+	std::process::exit(signal)
+}
+
+/// Wait until the progress task has ended, so nothing follows the run's last line.
+async fn stop_watching(watch: Option<tokio::task::JoinHandle<()>>) {
+	if let Some(watch) = watch {
+		watch.abort();
+		let _ = watch.await;
+	}
+}
+
 /// Public entry — runs a fully-validated workflow.
 ///
 /// Each step's last assistant message is already printed (with markdown
@@ -1146,14 +1332,16 @@ fn workflow_output_names(wf: &WorkflowDef) -> HashSet<String> {
 /// stdout — callers consume per-step output from stderr instead.
 pub async fn execute(wf: &WorkflowDef, input: &str, config: &Config, format: Option<&str>) -> Result<()> {
 	let jsonl = matches!(format, Some("jsonl"));
-	let mut ex = Executor::new(
-		wf.name.clone(),
-		config,
-		jsonl,
-		wf.max_cost,
-		wf.is_graph(),
-		workflow_output_names(wf),
-	);
+	let mut ex = Executor::new(wf.name.clone(), config, jsonl, wf.is_graph(), workflow_output_names(wf));
+	// Removed with its directory when the run ends.
+	let (ledger, ledger_dir) = match run_ledger::current()? {
+		Some(outer) => (nested_ledger(outer, wf.max_cost)?, None),
+		None => {
+			let (ledger, dir) = Ledger::create(wf.max_cost)?;
+			(ledger, Some(dir))
+		}
+	};
+	ex.reporter = Reporter::new(leaf_step_names(wf), ledger);
 
 	// In TTY mode, suppress the controlling terminal's keypress echo for
 	// the lifetime of the workflow so stray Enter / Ctrl-C presses don't
@@ -1176,38 +1364,42 @@ pub async fn execute(wf: &WorkflowDef, input: &str, config: &Config, format: Opt
 	);
 	eprintln!();
 
-	let ran: Result<()> = async {
-		if wf.is_graph() {
-			let mut current = wf.entry.clone().expect("validated graph workflows set entry");
-			let max = wf.graph_max_transitions();
-			let mut transitions = 0u32;
-			loop {
-				if transitions >= max {
-					bail!("graph exceeded max_transitions ({max}) before reaching {END_NODE}");
-				}
-				let step = wf
-					.steps
-					.iter()
-					.find(|step| step.name() == current)
-					.expect("validator guarantees every graph node exists");
-				ex.exec_node(step, input).await?;
-				transitions += 1;
-
-				let next = ex.next_graph_node(wf, &current, input)?;
-				info_line(&format!("route: {current} -> {next}"));
-				if next == END_NODE {
-					break;
-				}
-				current = next;
+	let terminated = listen_for_termination()?;
+	let watch = jsonl.then(|| tokio::spawn(ex.reporter.clone().watch()));
+	let ran = tokio::select! {
+		biased;
+		signal = terminated => Err(signal),
+		ran = ex.run_workflow(wf, input) => Ok(ran),
+	};
+	let ran = match ran {
+		Ok(ran) => ran,
+		Err(signal) => {
+			stop_watching(watch).await;
+			// Kill the steps in flight first: nothing may spend after the report.
+			ex.replicas.shutdown().await;
+			if jsonl {
+				crate::println!("{}", ex.reporter.event(Some("canceled"))?);
+				std::io::Write::flush(&mut std::io::stdout())?;
 			}
-		} else {
-			for step in &wf.steps {
-				ex.exec_node(step, input).await?;
-			}
+			// Neither destructor runs once the signal ends the process.
+			drop(ledger_dir);
+			drop(_echo_guard);
+			exit_as_signalled(signal);
 		}
-		Ok(())
+	};
+	stop_watching(watch).await;
+	if jsonl {
+		let end_reason = match &ran {
+			Ok(()) => "finished",
+			Err(_) if ex.stopped => "cost_limit",
+			Err(_) => "failed",
+		};
+		crate::println!("{}", ex.reporter.event(Some(end_reason))?);
+		// Callers take this line as the end of a finished run, so no other run prints it.
+		if ran.is_ok() {
+			JsonlSink.emit(ex.reporter.cost()?);
+		}
 	}
-	.await;
 	crate::telemetry::record_workflow(crate::telemetry::WorkflowEnd {
 		name: &wf.name,
 		failure: ran.as_ref().err(),
@@ -1232,30 +1424,6 @@ pub async fn execute(wf: &WorkflowDef, input: &str, config: &Config, format: Opt
 		tools = fmt_tools(ex.totals.tools, ex.totals.tools_failed),
 		b = bullet,
 	);
-
-	// In jsonl mode, each step already emitted its own `assistant` event as it
-	// completed (so the final result is the last such event). Close the stream
-	// with one aggregated `cost` event. There is no single resumable session
-	// for a workflow, so `session_id` is left empty.
-	if jsonl {
-		JsonlSink.emit(ServerMessage::Cost(CostPayload {
-			session_tokens: ex.totals.total_tokens(),
-			session_cost: ex.totals.cost,
-			input_tokens: ex.totals.input_tokens,
-			output_tokens: ex.totals.output_tokens,
-			cache_read_tokens: ex.totals.cache_read_tokens,
-			cache_write_tokens: ex.totals.cache_write_tokens,
-			reasoning_tokens: ex.totals.reasoning_tokens,
-			aux_input_tokens: 0,
-			aux_output_tokens: 0,
-			aux_cost: 0.0,
-			supervisor_accounting: Default::default(),
-			session_id: String::new(),
-			pending_work: false,
-			cancelled: false,
-			request_id: None,
-		}));
-	}
 
 	// Drop any keypresses the user typed during animation so they don't
 	// leak into the shell's input queue when control returns.

@@ -289,7 +289,7 @@ Optional fields on any sequential step (including sub-steps inside parallel/loop
 | `retries` | `0` | Extra attempts on non-zero exit or empty output |
 | `model` | _(role default)_ | Override the main-purpose model for this step; use `provider:model` format (e.g. `anthropic:claude-sonnet-4-6`). Forwarded as `--model` to the subprocess. Must not be empty when specified. |
 | `workdir` | _(orchestrator cwd)_ | Child working directory; relative paths resolve against the orchestrator cwd. Must exist and be a directory at execution time. |
-| `skills` | _(inherited environment)_ | List of skill names to force-load in the subprocess before its first turn. Forwarded as `OCTOMIND_SKILLS` (comma-joined) — same env-loading mechanism an interactive session uses. |
+| `skills` | _(inherited environment)_ | List of skill names to force-load in the subprocess before its first turn. Forwarded as `OCTOMIND_SKILLS` (comma-joined) and `--require-skills`: a skill that cannot be loaded fails the step with `Skill <name> not found`. |
 | `capabilities` | _(inherited environment)_ | Exact installed capability names to force-load before the first turn. Forwarded as `OCTOMIND_CAPABILITIES` (comma-joined); no aliases or fuzzy matching are applied. |
 | `readonly` | `false` | Start the step's agent with `--readonly`: only tools whose MCP `readOnlyHint` annotation is true are offered and can run, so it has no shell and cannot delegate. Must be `true` or `false`. |
 
@@ -368,8 +368,8 @@ presence flips the block to **dynamic** mode:
   matched item* (one task). Each branch's output accumulates under the **sub-step's name**, so a later step reads
   `{{<sub-step-name>}}` to get *all branches joined*.
 - Item text = **capture group 1** of the regex (the regex must define one). Trimmed; empty matches dropped.
-- Branch count is unknown until runtime. `max_parallel` bounds concurrency; `max_cost` is checked after the block, so it
-  cannot cap in-flight fan-out spend; `min_success` is an absolute count.
+- Branch count is unknown until runtime. `max_parallel` bounds concurrency; `max_cost` also applies while branches run
+  (see [Cost budget](#cost-budget-max_cost)); `min_success` is an absolute count.
 
 ```toml
 name = "dynamic-research"
@@ -443,10 +443,10 @@ filesystem changes.
 
 ## Cost budget (`max_cost`)
 
-Fresh steps start separate sessions; continued steps retain their own cumulative session totals. `max_cost` adds a
-workflow-wide stop check against accounted spend after successful sequential steps and after parallel blocks. It does
-not interrupt in-flight work, and retries, timeouts, or failed parallel replicas can leave spend outside the reported
-total. Treat it as a stop threshold, not a strict provider billing limit.
+`max_cost` is a hard limit in USD on what one workflow run spends. Once the run's cost reaches it, no step sends
+another model request. This covers sequential and parallel steps, retries, loops, and everything a step starts, such
+as delegated agents, history compression and nested workflows. A request that is already running finishes, so the run
+can go over the limit by at most one request per process that is running at that moment.
 
 Set a positive USD amount before any `[[steps]]` table, for example:
 
@@ -460,9 +460,19 @@ role = "assistant"
 prompt = "Summarize:\n{{input}}"
 ```
 
-Omitting `max_cost` leaves the workflow uncapped. An exceeded budget exits non-zero after completed work; `--dry-run`
-displays the configured amount. See [Configuration reference](../reference/03-config-reference.md) for session spending
-fields.
+Omitting `max_cost` leaves the workflow uncapped. `--dry-run` displays the configured amount.
+
+A stopped run exits non-zero. A step stopped by the limit is not retried. A run whose last request lands exactly on
+the limit finishes normally.
+
+A request to a model without a known price counts as `0`, so it does not bring the run closer to the limit. The report
+of the run then carries `unpriced: true`.
+
+To count spend across processes, the workflow keeps a ledger: a private file in a temporary directory, removed when
+the run ends. Each step process adds one line per model response. Cost that a plugin reports is counted too, but the
+plugin's own requests are not stopped by the limit. See
+[Environment variables](../reference/04-environment-variables.md) for the variables that pass the ledger to steps, and
+[Configuration reference](../reference/03-config-reference.md) for session spending fields.
 
 ## Retries and timeouts
 
@@ -634,7 +644,7 @@ event's payload, and the **token total shown is `session_tokens`** (the session-
 failed `ToolResult`. Duration is wall-clock time of the subprocess. The footer sums duration, cost, tokens, and tool
 counts across every step.
 
-> **Continue-session steps report per-invocation deltas.** A `session = "continue"` step's subprocess reports *cumulative* session cost/tokens every time it resumes (each loop iteration or retry). Octomind subtracts what the step's session had already reported, so the per-step line, the footer total, and `max_cost` avoid re-counting previously reported session spend — without this, an N-iteration refine loop would over-count cost ~N× (compounding). Fresh and parallel steps are a new session each invocation and are reported as-is.
+> **Continue-session steps report per-invocation deltas.** A `session = "continue"` step's subprocess reports *cumulative* session cost/tokens every time it resumes (each loop iteration or retry). Octomind subtracts what the step's session had already reported, so the per-step line, and the footer total avoid re-counting previously reported session spend — without this, an N-iteration refine loop would over-count cost ~N× (compounding). Fresh and parallel steps are a new session each invocation and are reported as-is.
 
 ## Machine-readable output: JSONL format
 
@@ -656,6 +666,16 @@ stdout then carries newline-delimited JSON:
 - On successful workflow completion, a single trailing `cost` event with the aggregated totals (`session_tokens`,
   `session_cost`, and the input/output/cache/reasoning token breakdown). Its `session_id` is empty — a workflow has no
   single resumable session.
+- `workflow_report` events carry the same totals and one entry per step that runs a model, in file order:
+  `{"name", "cost", "tokens", "result"}`. One is printed when a step starts or ends, every 5 seconds while the spending
+  grows, and once at the end, however the run ended. The last one also says why (`end_reason`: `finished`, `failed`,
+  `cost_limit` or `canceled`). `result` is `pending`, `running`, `ok`, `failed`, `canceled`, `cost_limit` or `skipped`.
+  A step that ran several times adds up, failed attempts included. A cost is always a number: a request without a known
+  price counts as `0`, and the event and the step then carry `unpriced: true`.
+
+On SIGTERM or SIGINT the workflow stops its steps, prints the `workflow_report` event and then ends with that signal. A request
+that was still running when its step was stopped is not counted. A workflow that fails before it starts, for example
+on an invalid file, prints no event.
 
 Per-step progress still goes to stderr in both modes. For a real execution, only `jsonl` produces result events on
 stdout. `--format` accepts only `plain` (the default) and `jsonl`.

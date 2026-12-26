@@ -164,9 +164,12 @@ Octomind 不使用標準 ACP 的 `UsageUpdate` 變體。token 和費用用量改
      "output_tokens": 3000,
      "cache_read_tokens": 0,
      "cache_write_tokens": 0,
-     "reasoning_tokens": 0
+     "reasoning_tokens": 0,
+     "unpriced": false
    }}}}
 ```
+
+`session_cost` 統計價格已知的請求。當某個請求價格未知時，該物件還帶有 `"unpriced": true`，讓父代理知道金額並不完整。
 
 一般的 AI 提示詞之後，代理還會發出通知中繼資料：
 

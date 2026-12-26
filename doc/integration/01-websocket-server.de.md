@@ -171,6 +171,17 @@ dem Befehl `role`. Eine nicht auflösbare Rolle liefert `error` und legt nichts 
 `resume` ist optional: `{"stream": "<id>", "after": <stream_seq>}` von einem Client, der die Ausgabe dieser Sitzung gelesen und
 die Verbindung verloren hat. Siehe [Stream-Position und Fortsetzen](#stream-position-und-fortsetzen).
 
+`max_cost` ist optional: eine Ausgabengrenze in USD, größer als `0`, für jeden Zug einzeln. Nach der Grenze stoppt der Zug vor der nächsten
+Modellanfrage, und sein `cost`-Frame trägt `end_reason`. Die nächste `message` wird mit neuer Grenze beantwortet. Für diese Sitzung ersetzt sie
+`max_request_spending_threshold`. Sende sie bei jedem Bind: ein Bind ohne sie hebt die Grenze auf. Eine bereits laufende Anfrage, auch der Lauf
+eines delegierten Agenten, wird nicht unterbrochen.
+
+`skills` ist optional: Namen von Skills, die ab der ersten Nachricht aktiv sind. Ein erneuter Bind mit denselben Namen lässt sie aktiv. Ein Name,
+der nicht geladen werden kann, weist den Bind mit `Skill <name> not found` ab.
+
+Ein Bind, der sich an einen laufenden Zug anhängt, ändert weder `max_cost` noch die Skills. Eine Sitzung, die von einem fremden Programm (Feld
+`engine`) ausgeführt wird, weist beide Felder ab.
+
 `capabilities` ist optional: was dieser Client umsetzt. Sende es bei jedem Bind.
 
 - `elicitation_v1`: der Client beantwortet Fragen von MCP-Servern (siehe [MCP-Elicitation](#mcp-elicitation) unten). Ohne das
@@ -568,6 +579,11 @@ Erfolgreiche Antworten lassen `error` weg. Gibt es weder Live-Daten noch eine Si
   "session_id": "my-session"
 }
 ```
+
+`session_cost` ist immer eine Zahl. Eine Anfrage, deren Preis unbekannt ist, zählt als `0`, und das Ereignis trägt dann
+`unpriced: true`.
+
+`end_reason` erscheint nur bei einem Zug, den `max_cost` aus dem Bind gestoppt hat. Der Wert ist `cost_limit`.
 
 `pending_work: true` heißt, der Zug hat Arbeit hinterlassen, die von selbst einen Folgezug streamen wird; `cancelled: true` heißt, ein
 `cancel`-Frame hat den Zug gestoppt. Beides fehlt, wenn falsch.

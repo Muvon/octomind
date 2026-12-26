@@ -192,9 +192,13 @@ finally:
      "output_tokens": 3000,
      "cache_read_tokens": 0,
      "cache_write_tokens": 0,
-     "reasoning_tokens": 0
+     "reasoning_tokens": 0,
+     "unpriced": false
    }}}}
 ```
+
+`session_cost`는 가격을 아는 요청만 합산합니다. 가격을 모르는 요청이 있으면 객체에 `"unpriced": true`도 담겨, 상위 에이전트가 금액이 불완전함을
+알 수 있습니다.
 
 일반 AI 프롬프트 뒤에는 알림 메타데이터도 방출합니다.
 

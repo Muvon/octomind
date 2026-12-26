@@ -33,11 +33,11 @@ pub struct WorkflowDef {
 	/// cycles. Required when graph mode is enabled.
 	#[serde(default)]
 	pub max_transitions: Option<u32>,
-	/// Optional soft spending cap (USD) for the whole workflow, checked between
-	/// steps: once the summed cost of completed steps exceeds it, the workflow
-	/// aborts before the next step. A running step is never interrupted, so the
-	/// final total can overshoot by up to one step's spend. Bounds runaway loops
-	/// where per-session caps reset each step. None = no cap.
+	/// Optional spending limit (USD) for the whole workflow run. Once the run's
+	/// cost reaches it, no process of the run sends another model request; the
+	/// overshoot is at most one request per process waiting for an answer then.
+	/// Bounds runaway loops where per-session caps reset each step. None = no
+	/// limit.
 	#[serde(default)]
 	pub max_cost: Option<f64>,
 	#[serde(default)]

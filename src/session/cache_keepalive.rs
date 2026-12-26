@@ -634,7 +634,12 @@ async fn send_ping(
 		.await
 		.map_err(|e| anyhow::anyhow!("Failed to convert keepalive ping parameters: {}", e))?;
 
-	let response = provider.chat_completion(octolib_params).await?;
+	let response = crate::session::completion::send_model_request(
+		provider.as_ref(),
+		octolib_params,
+		crate::providers::ModelPurpose::Main,
+	)
+	.await?;
 	Ok(response.exchange)
 }
 

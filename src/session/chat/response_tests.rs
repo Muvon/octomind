@@ -813,6 +813,19 @@ async fn test_process_response_request_spending_stop_ends_turn_without_final_ans
 }
 
 #[tokio::test]
+async fn an_unknown_price_leaves_the_cost_a_number_and_says_so_beside_it() {
+	for (unpriced, total_cost) in [(false, 0.0), (true, 0.0), (true, 0.25)] {
+		let mut session = fake_session("hi");
+		session.session.info.total_cost = total_cost;
+		session.session.info.unpriced = unpriced;
+		let frame = serde_json::to_value(session_cost_payload(&mut session, "s".to_string())).unwrap();
+		assert_eq!(frame["session_cost"].as_f64(), Some(total_cost));
+		assert_eq!(frame["aux_cost"].as_f64(), Some(0.0));
+		assert_eq!(frame.get("unpriced").is_some(), unpriced);
+	}
+}
+
+#[tokio::test]
 async fn cost_frame_reports_auxiliary_models_at_their_own_cost() {
 	crate::session::accounting::isolated(async {
 		let mut session = fake_session("hi");

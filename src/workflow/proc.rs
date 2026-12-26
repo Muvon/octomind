@@ -25,6 +25,7 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::Command;
 
 use crate::protocol::ServerMessage;
+use crate::session::run_ledger::Ledger;
 
 /// Result of one `octomind run` invocation.
 ///
@@ -116,6 +117,8 @@ pub struct RunStepArgs {
 	/// part of `prior_cost`.
 	pub session_base_cost: f64,
 	pub prior_tools: u64,
+	/// The run's ledger, tagged with this step.
+	pub ledger: Option<Ledger>,
 }
 
 // Test-only per-thread override for the executable `run_step` spawns.
@@ -172,6 +175,7 @@ pub async fn run_step(args: RunStepArgs) -> RunOutcome {
 		prior_cost,
 		session_base_cost,
 		prior_tools,
+		ledger,
 	} = args;
 
 	let started = Instant::now();
@@ -200,9 +204,12 @@ pub async fn run_step(args: RunStepArgs) -> RunOutcome {
 	if let Some(dir) = &workdir {
 		cmd.current_dir(dir);
 	}
+	if let Some(ledger) = &ledger {
+		ledger.apply(&mut cmd);
+	}
 	if let Some(skills) = &skills {
 		if !skills.is_empty() {
-			cmd.env("OCTOMIND_SKILLS", skills.join(","));
+			cmd.env("OCTOMIND_SKILLS", skills.join(",")).arg("--require-skills");
 		}
 	}
 	if let Some(capabilities) = &capabilities {
@@ -593,7 +600,7 @@ fn truncate_tail(s: &str, max_chars: usize) -> String {
 /// sees the same project context as the step itself. Best-effort:
 /// errors are logged-and-swallowed by the caller (executor) — a failed
 /// `/done` should not abort the workflow.
-pub async fn send_done(session_name: &str, workdir: Option<&Path>) -> Result<()> {
+pub async fn send_done(session_name: &str, workdir: Option<&Path>, ledger: Option<&Ledger>) -> Result<()> {
 	let exe = std::env::current_exe().context("current_exe")?;
 	let mut cmd = Command::new(exe);
 	cmd.arg("run")
@@ -606,6 +613,9 @@ pub async fn send_done(session_name: &str, workdir: Option<&Path>) -> Result<()>
 		.stderr(Stdio::null());
 	if let Some(dir) = workdir {
 		cmd.current_dir(dir);
+	}
+	if let Some(ledger) = ledger {
+		ledger.apply(&mut cmd);
 	}
 	let (_tree, mut child) = crate::process_tree::ProcessTree::spawn(&mut cmd).context("spawn /done failed")?;
 

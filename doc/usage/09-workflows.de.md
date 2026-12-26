@@ -289,7 +289,7 @@ Optionale Felder jedes sequenziellen Schritts (auch Unterschritte in parallelen,
 | `retries` | `0` | Zusätzliche Versuche bei Exit ungleich null oder leerer Ausgabe |
 | `model` | _(Rollenstandard)_ | Hauptzweck-Modell des Schritts überschreiben; Format `provider:model` (z. B. `anthropic:claude-sonnet-4-6`). Als `--model` an den Unterprozess. Darf nicht leer sein, wenn angegeben. |
 | `workdir` | _(cwd des Orchestrators)_ | Arbeitsverzeichnis des Kindes; relative Pfade gegen das cwd des Orchestrators. Muss zur Ausführung existieren und ein Verzeichnis sein. |
-| `skills` | _(geerbte Umgebung)_ | Skill-Namen, die der Unterprozess vor seinem ersten Zug erzwungen lädt. Als `OCTOMIND_SKILLS` (kommagetrennt) weitergegeben — derselbe Mechanismus wie in interaktiven Sitzungen. |
+| `skills` | _(geerbte Umgebung)_ | Skill-Namen, die der Unterprozess vor seinem ersten Zug erzwungen lädt. Als `OCTOMIND_SKILLS` (kommagetrennt) weitergegeben — derselbe Mechanismus wie in interaktiven Sitzungen. Ein Skill, der nicht geladen werden kann, lässt den Schritt mit `Skill <name> not found` scheitern. |
 | `capabilities` | _(geerbte Umgebung)_ | Exakte Namen installierter Fähigkeiten, die vor dem ersten Zug geladen werden. Als `OCTOMIND_CAPABILITIES` (kommagetrennt); keine Aliase, kein unscharfes Matching. |
 | `readonly` | `false` | Den Agenten des Schritts mit `--readonly` starten: nur Tools mit wahrer MCP-Annotation `readOnlyHint` werden angeboten und laufen, er hat also keine Shell und kann nicht delegieren. Muss `true` oder `false` sein. |
 
@@ -366,8 +366,8 @@ ausgibt und du je Eintrag einen Zweig willst), ergänze am parallelen Block eine
   Ausgabe jedes Zweigs sammelt sich unter dem **Namen des Unterschritts**, ein späterer Schritt liest mit `{{<sub-step-name>}}` also *alle Zweige
   verbunden*.
 - Der Elementtext ist **Fanggruppe 1** des Regex (er muss eine definieren). Getrimmt; leere Treffer fallen weg.
-- Die Zahl der Zweige ist bis zur Laufzeit unbekannt. `max_parallel` begrenzt die Nebenläufigkeit; `max_cost` wird nach dem Block geprüft und
-  deckelt laufende Fan-out-Kosten nicht; `min_success` ist eine absolute Zahl.
+- Die Zahl der Zweige ist bis zur Laufzeit unbekannt. `max_parallel` begrenzt die Nebenläufigkeit; `max_cost` gilt auch, während Zweige laufen
+  (siehe Kostenbudget); `min_success` ist eine absolute Zahl.
 
 ```toml
 name = "dynamic-research"
@@ -438,10 +438,10 @@ keine gespeicherten Sitzungsdateien und macht Dateisystemänderungen nicht rück
 
 ## Kostenbudget (`max_cost`)
 
-Frische Schritte starten getrennte Sitzungen, fortgesetzte behalten ihre eigenen Summen. `max_cost` ergänzt eine workflow-weite Stopp-Prüfung gegen
-erfasste Ausgaben nach erfolgreichen sequenziellen Schritten und nach parallelen Blöcken. Laufende Arbeit unterbricht sie nicht, und
-Wiederholungen, Timeouts oder gescheiterte Repliken können Ausgaben außerhalb der gemeldeten Summe lassen. Sieh sie als Stoppschwelle, nicht als
-strikte Abrechnungsgrenze des Anbieters.
+`max_cost` ist eine harte Grenze in USD für die Ausgaben eines Workflow-Laufs. Sobald die Kosten des Laufs sie erreichen, sendet kein Schritt
+mehr eine Modellanfrage. Das gilt für sequenzielle und parallele Schritte, Wiederholungen, Schleifen und alles, was ein Schritt startet, etwa
+delegierte Agenten, die Verdichtung des Verlaufs und verschachtelte Workflows. Eine bereits laufende Anfrage wird zu Ende geführt, der Lauf kann
+die Grenze also um höchstens eine Anfrage je gerade laufendem Prozess überschreiten.
 
 Setze einen positiven USD-Betrag vor jede Tabelle `[[steps]]`, zum Beispiel:
 
@@ -455,8 +455,19 @@ role = "assistant"
 prompt = "Summarize:\n{{input}}"
 ```
 
-Ohne `max_cost` ist der Workflow ungedeckelt. Bei überschrittenem Budget endet der Lauf nach der abgeschlossenen Arbeit mit Exit ungleich null; `--dry-run`
-zeigt den Betrag. Die Felder zu Sitzungsausgaben stehen in der [Konfigurationsreferenz](../reference/03-config-reference.de.md).
+Ohne `max_cost` hat der Workflow keine Grenze. `--dry-run` zeigt den eingestellten Betrag.
+
+Ein gestoppter Lauf endet mit einem Exit ungleich null. Ein an der Grenze gestoppter Schritt wird nicht wiederholt. Ein Lauf, dessen letzte
+Anfrage genau auf der Grenze landet, endet normal.
+
+Eine Anfrage an ein Modell ohne bekannten Preis zählt als `0` und bringt den Lauf der Grenze also nicht näher. Der Bericht des Laufs
+trägt dann `unpriced: true`.
+
+Um die Ausgaben über Prozesse hinweg zu zählen, führt der Workflow ein Kassenbuch: eine private Datei in einem temporären Verzeichnis, das am
+Ende des Laufs gelöscht wird. Jeder Schrittprozess fügt pro Modellantwort eine Zeile an. Kosten, die ein Plugin meldet, zählen mit, die eigenen
+Anfragen des Plugins stoppt die Grenze aber nicht. Die Variablen, die das Kassenbuch an Schritte weitergeben, stehen unter
+[Umgebungsvariablen](../reference/04-environment-variables.de.md), die Felder für Sitzungsausgaben in der
+[Konfigurationsreferenz](../reference/03-config-reference.de.md).
 
 ## Wiederholungen und Timeouts
 
@@ -625,7 +636,7 @@ ist `session_tokens`** (die sitzungsweite Summe des Laufs), *nicht* `input + out
 `ToolUse`, `✗F` bei jedem gescheiterten `ToolResult`. Die Dauer ist die Wanduhrzeit des Unterprozesses. Die Fußzeile summiert Dauer, Kosten,
 Token und Toolzahlen über alle Schritte.
 
-> **Continue-Schritte melden Differenzen je Aufruf.** Der Unterprozess eines Schritts mit `session = "continue"` meldet bei jedem Fortsetzen *kumulierte* Sitzungskosten und -Token (jede Schleifeniteration oder Wiederholung). Octomind zieht ab, was die Sitzung des Schritts schon gemeldet hatte, sodass Schrittzeile, Fußzeilensumme und `max_cost` schon gemeldete Ausgaben nicht erneut zählen — ohne dies würde eine Verfeinerungsschleife mit N Iterationen die Kosten etwa N-fach (sich aufschaukelnd) überzählen. Frische und parallele Schritte sind je Aufruf eine neue Sitzung und werden wie sie sind gemeldet.
+> **Continue-Schritte melden Differenzen je Aufruf.** Der Unterprozess eines Schritts mit `session = "continue"` meldet bei jedem Fortsetzen *kumulierte* Sitzungskosten und -Token (jede Schleifeniteration oder Wiederholung). Octomind zieht ab, was die Sitzung des Schritts schon gemeldet hatte, sodass Schrittzeile und Fußzeilensumme schon gemeldete Ausgaben nicht erneut zählen — ohne dies würde eine Verfeinerungsschleife mit N Iterationen die Kosten etwa N-fach (sich aufschaukelnd) überzählen. Frische und parallele Schritte sind je Aufruf eine neue Sitzung und werden wie sie sind gemeldet.
 
 ## Maschinenlesbare Ausgabe: das JSONL-Format
 
@@ -645,6 +656,16 @@ stdout trägt dann zeilengetrenntes JSON:
   dynamischen `match`-Blocks nicht.
 - Bei erfolgreichem Abschluss ein nachfolgendes `cost`-Ereignis mit den Gesamtsummen (`session_tokens`, `session_cost` und die Aufschlüsselung der
   Input-, Output-, Cache- und Reasoning-Token). Seine `session_id` ist leer — ein Workflow hat keine einzelne fortsetzbare Sitzung.
+- `workflow_report`-Ereignisse tragen dieselben Summen und je Schritt, der ein Modell ausführt, einen Eintrag in Dateireihenfolge:
+  `{"name", "cost", "tokens", "result"}`. Eines erscheint, wenn ein Schritt beginnt oder endet, alle 5 Sekunden, solange die Ausgaben
+  wachsen, und einmal am Ende, gleich wie der Lauf endete. Das letzte nennt auch den Grund (`end_reason`: `finished`, `failed`,
+  `cost_limit` oder `canceled`). `result` ist `pending`, `running`, `ok`, `failed`, `canceled`, `cost_limit` oder `skipped`. Ein mehrfach
+  ausgeführter Schritt wird aufsummiert, fehlgeschlagene Versuche eingeschlossen. Kosten sind immer eine Zahl: Eine Anfrage ohne bekannten
+  Preis zählt als `0`, und Ereignis und Schritt tragen dann `unpriced: true`.
+
+Bei SIGTERM oder SIGINT stoppt der Workflow seine Schritte, gibt das `workflow_report`-Ereignis aus und endet dann mit diesem Signal. Eine Anfrage, die beim
+Stoppen ihres Schritts noch lief, wird nicht gezählt. Ein Workflow, der vor dem Start scheitert, etwa an einer ungültigen Datei, gibt kein
+Ereignis aus.
 
 Der Fortschritt je Schritt geht in beiden Modi weiter auf stderr. Bei einer echten Ausführung erzeugt nur `jsonl` Ergebnisereignisse auf stdout.
 `--format` akzeptiert nur `plain` (Standard) und `jsonl`.

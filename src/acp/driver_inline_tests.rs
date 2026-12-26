@@ -597,3 +597,21 @@ async fn handback_banks_the_childs_verified_verdict() {
 	})
 	.await;
 }
+
+#[tokio::test]
+async fn a_child_that_could_not_price_a_request_marks_its_parent() {
+	let body = crate::session::context::with_session_id("unpriced-parent".to_string(), async {
+		let script = format!(
+			"{HANDSHAKE}{}\n{}{WAIT_STDIN_EOF}",
+			r#"echo '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"session_info_update"},"_meta":{"octomind.usage":{"session_cost":0.5,"unpriced":true}}}}'"#,
+			r#"echo '{"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn"}}'"#
+		);
+		let (_cancel_tx, cancel_rx) = watch::channel(false);
+		run_fake_server(script, cancel_rx).await.expect("run succeeds");
+
+		let spend = crate::session::external_spend::take_for("unpriced-parent");
+		assert!(spend.unpriced, "{spend:?}");
+		assert!((spend.cost - 0.5).abs() < 1e-9, "the known part is still banked");
+	});
+	crate::session::external_spend::isolated(body).await;
+}

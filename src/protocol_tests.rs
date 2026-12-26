@@ -52,6 +52,8 @@ fn test_session_roundtrip() {
 		resume: None,
 		capabilities: Vec::new(),
 		oauth_redirect_uri: None,
+		max_cost: None,
+		skills: Vec::new(),
 	});
 	let json = serde_json::to_string(&msg).unwrap();
 	assert!(json.contains("\"type\":\"session\""));
@@ -579,18 +581,37 @@ fn test_server_message_cost_serialization() {
 		aux_input_tokens: 0,
 		aux_output_tokens: 0,
 		aux_cost: 0.0,
+		unpriced: false,
 		supervisor_accounting: Default::default(),
 		session_id: "sess_123".to_string(),
 		pending_work: false,
 		cancelled: false,
+		end_reason: None,
 		request_id: None,
 	});
-	let json = serde_json::to_string(&msg).unwrap();
-	assert!(json.contains("\"type\":\"cost\""));
-	assert!(json.contains("\"session_tokens\":1234"));
-	assert!(
-		!json.contains("pending_work") && !json.contains("cancelled"),
-		"an idle turn's frame reads exactly as it always did"
+	let json = serde_json::to_value(&msg).unwrap();
+	assert_eq!(json["type"], "cost");
+	assert_eq!(json["session_tokens"], 1234);
+	// Programs in the field read this frame: an idle turn's one keeps these fields and no others.
+	let mut fields: Vec<&str> = json.as_object().unwrap().keys().map(String::as_str).collect();
+	fields.sort_unstable();
+	assert_eq!(
+		fields,
+		[
+			"aux_cost",
+			"aux_input_tokens",
+			"aux_output_tokens",
+			"cache_read_tokens",
+			"cache_write_tokens",
+			"input_tokens",
+			"output_tokens",
+			"reasoning_tokens",
+			"session_cost",
+			"session_id",
+			"session_tokens",
+			"supervisor_accounting",
+			"type",
+		]
 	);
 }
 
@@ -607,10 +628,12 @@ fn cost_frame_says_when_delegated_work_will_stream_a_follow_up_turn() {
 		aux_input_tokens: 0,
 		aux_output_tokens: 0,
 		aux_cost: 0.0,
+		unpriced: false,
 		supervisor_accounting: Default::default(),
 		session_id: "sess_123".to_string(),
 		pending_work: true,
 		cancelled: false,
+		end_reason: None,
 		request_id: None,
 	});
 	let json = serde_json::to_value(&frame).unwrap();
@@ -973,4 +996,34 @@ fn an_observed_frame_embeds_the_session_frame_untouched() {
 	assert_eq!(parsed["session_id"], "s\"1");
 	assert_eq!(parsed["stream"], "abc");
 	assert_eq!(parsed["frame"]["stream_seq"], 3);
+}
+
+#[test]
+fn a_bind_accepts_a_positive_max_cost_and_skill_names_only() {
+	let bind = |fields: &str| {
+		let frame = format!(r#"{{"type":"session","session_id":"s"{fields}}}"#);
+		serde_json::from_str::<ClientMessage>(&frame)
+			.map_err(|e| e.to_string())
+			.and_then(|message| message.validate().map(|()| message))
+	};
+	match bind(r#","max_cost":0.25,"skills":["review"]"#) {
+		Ok(ClientMessage::Session(m)) => {
+			assert_eq!(m.max_cost, Some(0.25));
+			assert_eq!(m.skills, ["review"]);
+		}
+		other => panic!("{other:?}"),
+	}
+	match bind("") {
+		Ok(ClientMessage::Session(m)) => assert!(m.max_cost.is_none() && m.skills.is_empty()),
+		other => panic!("{other:?}"),
+	}
+	for malformed in [
+		r#","max_cost":0"#,
+		r#","max_cost":-1"#,
+		r#","max_cost":"5""#,
+		r#","skills":"review""#,
+		r#","skills":[""]"#,
+	] {
+		assert!(bind(malformed).is_err(), "{malformed}");
+	}
 }

@@ -170,6 +170,17 @@ Un rol que no se resuelve devuelve un `error` y no crea nada.
 `resume` es opcional: `{"stream": "<id>", "after": <stream_seq>}` de un cliente que leía la salida de esta sesión
 y perdió la conexión. Consulta [Posición del flujo y reanudación](#posición-del-flujo-y-reanudación).
 
+`max_cost` es opcional: un límite de gasto en USD, mayor que `0`, para cada turno por separado. Pasado el límite, el turno se detiene antes de la
+siguiente solicitud al modelo y su frame `cost` lleva `end_reason`. El siguiente `message` se responde con un límite nuevo. En esta sesión
+sustituye a `max_request_spending_threshold`. Envíelo en cada bind: un bind sin él quita el límite. No se interrumpe una solicitud ya en curso,
+incluida la ejecución de un agente delegado.
+
+`skills` es opcional: nombres de skills activas desde el primer mensaje. Volver a hacer el bind con los mismos nombres las mantiene activas. Un
+nombre que no se puede cargar rechaza el bind con `Skill <name> not found`.
+
+Un bind que se une a un turno en curso no cambia `max_cost` ni las skills. Una sesión que ejecuta un programa externo (campo `engine`) rechaza
+ambos campos.
+
 `capabilities` es opcional: lo que este cliente implementa. Envíalo en cada enlace.
 
 - `elicitation_v1`: el cliente responde a las preguntas de los servidores MCP (ver [Elicitación MCP](#elicitación-mcp) abajo). Sin
@@ -570,6 +581,11 @@ Las respuestas correctas omiten `error`. Cuando no existen ni datos en vivo ni a
   "session_id": "my-session"
 }
 ```
+
+`session_cost` es siempre un número. Una solicitud cuyo precio no se conoce cuenta como `0`, y el evento lleva entonces
+`unpriced: true`.
+
+`end_reason` solo aparece en un turno detenido por el `max_cost` del bind. Su valor es `cost_limit`.
 
 `pending_work: true` indica que el turno dejó trabajo que emitirá por sí solo un turno posterior; `cancelled: true` indica que una
 trama `cancel` detuvo el turno. Ambos se omiten cuando son falsos.

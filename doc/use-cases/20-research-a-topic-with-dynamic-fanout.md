@@ -182,7 +182,8 @@ octomind workflow research.toml --dry-run
 ### 5. Run the research packet through stdin
 
 Octomind trims stdin and rejects an empty packet. Progress appears on stderr while JSONL goes to the file.
-The budget is checked after completed work; it cannot stop already running research branches at an exact dollar amount.
+When the run reaches the budget, no research branch sends another model request. Requests that are already running
+finish, so the total can end up slightly above the limit.
 
 ```bash
 octomind workflow research.toml --format jsonl < research-input.txt > research.jsonl

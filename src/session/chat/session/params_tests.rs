@@ -73,6 +73,7 @@ fn clone_copies_every_field() {
 		hooks: vec!["hook_a".to_string()],
 		schema: Some(serde_json::json!({"type": "object"})),
 		readonly: true,
+		require_skills: false,
 	};
 	let cloned = args.clone();
 	assert_eq!(cloned.name, args.name);

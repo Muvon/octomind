@@ -34,8 +34,16 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::session::context::{current_session_id, SessionId};
 
+/// What waits to be folded into a session.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct Spend {
+	pub cost: f64,
+	/// The price of some request was not known: `cost` counts it as 0.
+	pub unpriced: bool,
+}
+
 /// `None` = spend recorded outside any session context.
-type PendingSpend = Arc<Mutex<HashMap<Option<SessionId>, f64>>>;
+type PendingSpend = Arc<Mutex<HashMap<Option<SessionId>, Spend>>>;
 
 #[cfg(test)]
 tokio::task_local! { static TEST_PENDING: PendingSpend; }
@@ -60,33 +68,44 @@ pub fn record(cost: f64) {
 		return;
 	}
 	if let Ok(mut p) = pending().lock() {
-		*p.entry(current_session_id()).or_insert(0.0) += cost;
+		p.entry(current_session_id()).or_default().cost += cost;
+	}
+}
+
+/// Note a request of the current session that has no known price.
+pub fn record_unpriced() {
+	if let Ok(mut p) = pending().lock() {
+		p.entry(current_session_id()).or_default().unpriced = true;
 	}
 }
 
 /// Take everything banked for the supplied owner (plus unowned spend),
 /// leaving both empty.
-fn take_owner(own: Option<SessionId>) -> f64 {
+fn take_owner(own: Option<SessionId>) -> Spend {
 	let bank = pending();
 	let Ok(mut p) = bank.lock() else {
-		return 0.0;
+		return Spend::default();
 	};
 	let unowned = if own.is_some() {
-		p.remove(&None).unwrap_or(0.0)
+		p.remove(&None).unwrap_or_default()
 	} else {
-		0.0
+		Spend::default()
 	};
-	p.remove(&own).unwrap_or(0.0) + unowned
+	let owned = p.remove(&own).unwrap_or_default();
+	Spend {
+		cost: owned.cost + unowned.cost,
+		unpriced: owned.unpriced || unowned.unpriced,
+	}
 }
 
 /// Drain against the receiving session, even when called from a different task scope.
-pub fn take_for(owner: &str) -> f64 {
+pub fn take_for(owner: &str) -> Spend {
 	take_owner(Some(owner.to_owned()))
 }
 
 #[cfg(test)]
 pub(crate) fn take() -> f64 {
-	take_owner(current_session_id())
+	take_owner(current_session_id()).cost
 }
 
 #[cfg(test)]

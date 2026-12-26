@@ -181,8 +181,7 @@ octomind workflow research.toml --dry-run
 
 ### 5. Das Recherchepaket über stdin laufen lassen
 
-Octomind trimmt stdin und lehnt ein leeres Paket ab. Der Fortschritt erscheint auf stderr, während JSONL in die Datei geht. Das Budget wird
-nach abgeschlossener Arbeit geprüft; es kann laufende Zweige nicht bei einem exakten Dollarbetrag stoppen.
+Octomind trimmt stdin und lehnt ein leeres Paket ab. Der Fortschritt erscheint auf stderr, während JSONL in die Datei geht. Sobald der Lauf das Budget erreicht, sendet kein Recherchezweig mehr eine Modellanfrage. Bereits laufende Anfragen werden zu Ende geführt, die Summe kann also leicht über der Grenze liegen.
 
 ```bash
 octomind workflow research.toml --format jsonl < research-input.txt > research.jsonl

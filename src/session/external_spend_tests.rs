@@ -88,8 +88,8 @@ async fn receiving_session_identity_wins_over_ambient_scope() {
 		})
 		.await;
 		with_session_id(old.clone(), async {
-			assert_eq!(take_for(&new), 0.5);
-			assert_eq!(take_for(&old), 0.25);
+			assert_eq!(take_for(&new).cost, 0.5);
+			assert_eq!(take_for(&old).cost, 0.25);
 		})
 		.await;
 	})

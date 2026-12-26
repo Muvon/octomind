@@ -139,7 +139,7 @@ Reject claims unsupported by the proposal. Preserve unresolved questions.
 
 計画には、並列の`candidates`、2つの名前つき分岐、逐次の`judge`が表示されるはずです。dry-runはstdinを読まず、モデルのセッションを起動せずにワークフローの構造を確認します。プロバイダーへのアクセスは試しません。
 
-`max_cost`は、完了した並列ブロックを含め、完了した作業の後に計上された利用額を確認します。実行中の分岐は中断せず、厳密な請求の上限も保証しません。
+`max_cost`は厳格な上限です。実行がこの金額を使うと、どの分岐もモデルへのリクエストを送りません。実行中のリクエストは最後まで進むため、合計は上限を少し超えることがあります。
 
 ```bash
 octomind config --validate

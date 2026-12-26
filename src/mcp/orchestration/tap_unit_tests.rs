@@ -42,6 +42,7 @@ async fn a_finished_workflow_banks_its_cost_on_the_session_that_ran_it() {
 			Some(Ok(crate::workflow::spawn::RunOutcome {
 				output: "the brief".to_string(),
 				cost: Some(0.42),
+				unpriced: false,
 			})),
 		);
 		assert_eq!(status, TapJobStatus::Done);

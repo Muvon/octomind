@@ -289,7 +289,7 @@ Champs optionnels de toute étape séquentielle (sous-étapes des blocs parallel
 | `retries` | `0` | Tentatives en plus en cas de sortie non nulle ou de sortie vide |
 | `model` | _(défaut du rôle)_ | Remplace le modèle principal pour cette étape ; format `provider:model` (par exemple `anthropic:claude-sonnet-4-6`). Transmis en `--model` au sous-processus. Ne doit pas être vide s’il est indiqué. |
 | `workdir` | _(cwd de l’orchestrateur)_ | Répertoire de travail de l’enfant ; les chemins relatifs se résolvent depuis le cwd de l’orchestrateur. Doit exister et être un répertoire à l’exécution. |
-| `skills` | _(environnement hérité)_ | Liste de noms de compétences à charger de force dans le sous-processus avant son premier tour. Transmise en `OCTOMIND_SKILLS` (jointe par des virgules) : le même mécanisme de chargement par l’environnement qu’une session interactive. |
+| `skills` | _(environnement hérité)_ | Liste de noms de compétences à charger de force dans le sous-processus avant son premier tour. Transmise en `OCTOMIND_SKILLS` (jointe par des virgules) : le même mécanisme de chargement par l’environnement qu’une session interactive. Une skill impossible à charger fait échouer l’étape avec `Skill <name> not found`. |
 | `capabilities` | _(environnement hérité)_ | Noms exacts de capacités installées à charger de force avant le premier tour. Transmis en `OCTOMIND_CAPABILITIES` (joints par des virgules) ; ni alias ni correspondance floue. |
 | `readonly` | `false` | Démarre l’agent de l’étape avec `--readonly` : seuls les outils dont l’annotation MCP `readOnlyHint` est vraie sont proposés et peuvent tourner, il n’a donc ni shell ni délégation. Doit valoir `true` ou `false`. |
 
@@ -368,8 +368,8 @@ présence fait passer le bloc en mode **dynamique** :
   cette branche* (une tâche). La sortie de chaque branche s’accumule sous le **nom de la sous-étape**, une étape ultérieure lit donc
   `{{<sub-step-name>}}` pour obtenir *toutes les branches jointes*.
 - Texte d’un élément = **groupe de capture 1** de la regex (elle doit en définir un). Espaces retirés ; les correspondances vides sont écartées.
-- Le nombre de branches n’est connu qu’à l’exécution. `max_parallel` borne le parallélisme ; `max_cost` est vérifié après le bloc, il
-  ne peut donc pas plafonner la dépense en cours du déploiement ; `min_success` est un nombre absolu.
+- Le nombre de branches est inconnu avant l’exécution. `max_parallel` borne la concurrence ; `max_cost` s’applique aussi pendant que les
+  branches s’exécutent (voir le budget de coût) ; `min_success` est un nombre absolu.
 
 ```toml
 name = "dynamic-research"
@@ -442,10 +442,10 @@ les changements sur le système de fichiers.
 
 ## Budget de coût (`max_cost`)
 
-Les étapes à session neuve démarrent des sessions distinctes ; les étapes à session continue gardent les totaux cumulés de leur session. `max_cost` ajoute un
-contrôle d’arrêt à l’échelle du workflow sur la dépense comptabilisée, après les étapes séquentielles réussies et après les blocs parallèles. Il
-n’interrompt pas le travail en cours, et les nouvelles tentatives, délais dépassés ou répliques parallèles en échec peuvent laisser de la dépense hors du
-total rapporté. Traitez-le comme un seuil d’arrêt, pas comme une limite stricte de facturation du fournisseur.
+`max_cost` est une limite stricte en USD sur ce que dépense une exécution du workflow. Dès que le coût de l’exécution l’atteint, aucune étape
+n’envoie plus de requête au modèle. Cela couvre les étapes séquentielles et parallèles, les nouvelles tentatives, les boucles et tout ce qu’une
+étape démarre, comme les agents délégués, la compression de l’historique et les workflows imbriqués. Une requête déjà en cours se termine :
+l’exécution peut donc dépasser la limite d’au plus une requête par processus en cours à ce moment-là.
 
 Fixez un montant positif en USD avant toute table `[[steps]]`, par exemple :
 
@@ -459,9 +459,19 @@ role = "assistant"
 prompt = "Summarize:\n{{input}}"
 ```
 
-Sans `max_cost`, le workflow n’a pas de plafond. Un budget dépassé sort avec un code non nul après le travail terminé ; `--dry-run`
-affiche le montant configuré. Voir [Référence de configuration](../reference/03-config-reference.fr.md) pour les champs de dépense
-de session.
+Sans `max_cost`, le workflow n’a pas de limite. `--dry-run` affiche le montant configuré.
+
+Une exécution arrêtée sort avec un code non nul. Une étape arrêtée par la limite n’est pas retentée. Une exécution dont la dernière requête tombe
+exactement sur la limite se termine normalement.
+
+Une requête à un modèle sans prix connu compte pour `0` et ne rapproche donc pas l’exécution de la limite. Le rapport de l’exécution
+porte alors `unpriced: true`.
+
+Pour compter la dépense entre processus, le workflow tient un registre : un fichier privé dans un répertoire temporaire, supprimé à la fin de
+l’exécution. Chaque processus d’étape ajoute une ligne par réponse du modèle. Le coût qu’un plugin déclare compte aussi, mais la limite n’arrête
+pas les requêtes propres au plugin. Voir [Variables d’environnement](../reference/04-environment-variables.fr.md) pour les variables qui
+transmettent le registre aux étapes, et la [Référence de configuration](../reference/03-config-reference.fr.md) pour les champs de dépense de
+session.
 
 ## Nouvelles tentatives et délais
 
@@ -633,7 +643,7 @@ l’événement `cost`, et le **total de tokens montré est `session_tokens`** (
 `ToolResult` en échec. La durée est le temps réel du sous-processus. Le pied additionne la durée, le coût, les tokens et les comptes
 d’outils de toutes les étapes.
 
-> **Les étapes à session continue rapportent des écarts par appel.** Le sous-processus d’une étape `session = "continue"` rapporte des coûts et tokens *cumulés* de session à chaque reprise (itération de boucle ou nouvelle tentative). Octomind retranche ce que la session de l’étape avait déjà rapporté, pour que la ligne par étape, le total du pied et `max_cost` évitent de recompter une dépense déjà rapportée ; sans cela, une boucle de N itérations surcompterait le coût d’environ N fois (de façon cumulative). Les étapes à session neuve et les étapes parallèles ouvrent une nouvelle session à chaque appel et sont rapportées telles quelles.
+> **Les étapes à session continue rapportent des écarts par appel.** Le sous-processus d’une étape `session = "continue"` rapporte des coûts et tokens *cumulés* de session à chaque reprise (itération de boucle ou nouvelle tentative). Octomind retranche ce que la session de l’étape avait déjà rapporté, pour que la ligne par étape et le total du pied évitent de recompter une dépense déjà rapportée ; sans cela, une boucle de N itérations surcompterait le coût d’environ N fois (de façon cumulative). Les étapes à session neuve et les étapes parallèles ouvrent une nouvelle session à chaque appel et sont rapportées telles quelles.
 
 ## Sortie lisible par machine : format JSONL
 
@@ -655,6 +665,16 @@ stdout transporte alors du JSON délimité par des sauts de ligne :
 - À la réussite du workflow, un unique événement `cost` final avec les totaux agrégés (`session_tokens`,
   `session_cost` et la ventilation entrée/sortie/cache/raisonnement). Son `session_id` est vide : un workflow n’a pas de
   session unique pouvant être reprise.
+- Les événements `workflow_report` portent les mêmes totaux et une entrée par étape qui exécute un modèle, dans l’ordre du fichier :
+  `{"name", "cost", "tokens", "result"}`. Il en paraît un quand une étape commence ou se termine, toutes les 5 secondes tant que la
+  dépense augmente, et un à la fin, quelle que soit l’issue de l’exécution. Le dernier indique aussi la raison (`end_reason` : `finished`,
+  `failed`, `cost_limit` ou `canceled`). `result` vaut `pending`, `running`, `ok`, `failed`, `canceled`, `cost_limit` ou `skipped`. Une
+  étape exécutée plusieurs fois est additionnée, tentatives échouées comprises. Un coût est toujours un nombre : une requête sans prix
+  connu compte pour `0`, et l’événement et l’étape portent alors `unpriced: true`.
+
+Sur SIGTERM ou SIGINT, le workflow arrête ses étapes, imprime l’évènement `workflow_report` puis se termine avec ce signal. Une requête encore en cours au
+moment où son étape est arrêtée n’est pas comptée. Un workflow qui échoue avant de démarrer, par exemple sur un fichier invalide, n’imprime aucun
+évènement.
 
 La progression par étape va toujours sur stderr dans les deux modes. Pour une vraie exécution, seul `jsonl` produit des événements de résultat sur
 stdout. `--format` n’accepte que `plain` (par défaut) et `jsonl`.

@@ -34,6 +34,8 @@ fn bind_ack() -> AckPayload {
 		resume: None,
 		capabilities: Vec::new(),
 		oauth_redirect_uri: None,
+		max_cost: None,
+		skills: Vec::new(),
 	})
 }
 

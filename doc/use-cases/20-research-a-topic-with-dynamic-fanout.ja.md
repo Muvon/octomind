@@ -173,7 +173,7 @@ octomind workflow research.toml --dry-run
 
 ### 5. 調査パケットをstdinで実行する
 
-Octomindはstdinの前後の空白を除き、空のパケットは拒否します。進捗はstderrに、JSONLはファイルに出ます。予算は完了した作業の後に確認します。実行中の調査の分岐を正確な金額で止めることはできません。
+Octomindはstdinの前後の空白を除き、空のパケットは拒否します。進捗はstderrに、JSONLはファイルに出ます。実行が予算に達すると、どの調査の分岐もモデルへのリクエストを送りません。実行中のリクエストは最後まで進むため、合計は上限を少し超えることがあります。
 
 ```bash
 octomind workflow research.toml --format jsonl < research-input.txt > research.jsonl

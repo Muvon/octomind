@@ -92,6 +92,7 @@ mod session_restore_tests {
 			cache_write_tokens: 0,
 			reasoning_tokens: 0,
 			total_cost: 0.0,
+			unpriced: false,
 			main_cost: Some(0.0),
 			priced_usage: Default::default(),
 			agent_runs: Vec::new(),

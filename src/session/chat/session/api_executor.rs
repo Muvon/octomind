@@ -221,6 +221,14 @@ async fn run_request_round<S: OutputSink>(
 	)?;
 
 	crate::session::chat::conversation_compression::ensure_context_within_ceiling(chat_session, config).await?;
+	// Compaction above is a paid request of this turn: check the turn's limit again.
+	if chat_session.max_turn_cost.is_some() && !chat_session.spending_allows_request(config, mode)? {
+		animation_manager.stop_current().await;
+		if phase == RequestPhase::Continuation {
+			finish_turn_round(chat_session, &config_clone).await;
+		}
+		return Ok(());
+	}
 	// A compaction that just ran may have folded the standing block away, and the request about to be sent must still
 	// carry it. Idempotent: it appends nothing while the copy is still there.
 	crate::session::recite::inject_standing_blocks(chat_session, config)?;
@@ -334,7 +342,13 @@ async fn run_request_round<S: OutputSink>(
 		Err(e) => {
 			// Stop animation on error before returning
 			animation_manager.stop_current().await;
-			return Err(e);
+			if !chat_session.absorb_spending_stop(&e) {
+				return Err(e);
+			}
+			if phase == RequestPhase::Continuation {
+				finish_turn_round(chat_session, &config_clone).await;
+			}
+			return Ok(());
 		}
 	}
 

@@ -146,8 +146,8 @@ Reject claims unsupported by the proposal. Preserve unresolved questions.
 Der Plan sollte `candidates` als parallel mit seinen zwei benannten Zweigen und `judge` als sequenziell zeigen. Der Trockenlauf prüft die
 Workflow-Struktur, ohne stdin zu lesen oder Sitzungen zu starten. Den Anbieterzugriff testet er nicht.
 
-`max_cost` prüft verbuchte Ausgaben nach abgeschlossener Arbeit, auch nach einem fertigen Parallelblock. Er unterbricht keine laufenden Zweige und
-garantiert keine strikte Abrechnungsdecke.
+`max_cost` ist eine harte Grenze: Hat der Lauf sie ausgegeben, sendet kein Zweig mehr eine Modellanfrage. Bereits laufende Anfragen werden zu
+Ende geführt, die Summe kann also leicht über der Grenze liegen.
 
 ```bash
 octomind config --validate

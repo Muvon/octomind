@@ -157,7 +157,7 @@ exec node /tmp/record.mjs /tmp/codex-shell.jsonl /usr/local/bin/codex-acp "$@"
 ```
 
 启动服务器时把该文件夹放在它 `PATH` 的最前面，并用
-[集成指南中的客户端](../integration/06-outside-engines.zh-cn.md#a-complete-client)发送消息：
+[集成指南中的客户端](../integration/06-outside-engines.zh-cn.md#一个完整的客户端)发送消息：
 
 ```bash
 PATH="/tmp/record:$PATH" octomind server
@@ -237,7 +237,7 @@ Agent SDK 构建，而 Anthropic 不允许其他产品未经批准就通过[该 
 - [ ] 已测量程序在一个回合后的内存占用。如果超过 640 MiB，请调高 `src/websocket/engine_session.rs` 中的
       `ENGINE_MEMORY_KIB`。
 - [ ] 五个录制和测试已提交，且不含隐私数据。
-- [ ] [WebSocket 服务器](../integration/01-websocket-server.zh-cn.md#outside-engines)和
+- [ ] [WebSocket 服务器](../integration/01-websocket-server.zh-cn.md#外部引擎)和
       [外部引擎](../integration/06-outside-engines.zh-cn.md)中的表格包含了该程序。
 
 ## 另请参阅

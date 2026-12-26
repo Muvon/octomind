@@ -5,7 +5,7 @@
 執行工作階段，你的用戶端不需要知道其中的差異。
 
 **引擎**是在工作階段中負責思考和做事的程式。**外部引擎**是其中不屬於 Octomind 的五個。本頁是寫給開發用戶端的人。
-訊息本身的說明在 [WebSocket 伺服器](01-websocket-server.zh-tw.md#outside-engines)；要接上另一個程式，請閱讀
+訊息本身的說明在 [WebSocket 伺服器](01-websocket-server.zh-tw.md#外部引擎)；要接上另一個程式，請閱讀
 [新增引擎](../dev/06-adding-an-engine.zh-tw.md)。
 
 ## 你的用戶端能得到什麼
@@ -30,7 +30,7 @@ flowchart LR
 - 隨訊息傳送圖片（`attachments`）；
 - 使用相同的 `session_id`，之後繼續對話，伺服器重新啟動後也可以；
 - 讀取或變更模型和推理強度（`command` 搭配 `model` 或 `effort`）；
-- 把你自己的工具提供給程式（見[你自己的工具和指示](#your-own-tools-and-instructions)）。
+- 把你自己的工具提供給程式（見[你自己的工具和指示](#你自己的工具和指示)）。
 
 這個程式是廠商原版，沒有任何修改。它使用自己的模型、自己的工具和自己的檔案。Octomind 啟動它、傳遞訊息，並轉譯它說的內容。
 
@@ -211,7 +211,7 @@ turn over, tokens so far: 13084
   只保留最後 2 KB。這個用戶端不顯示思考內容。
 
 用戶端會拒絕不含表單的問題，例如開啟網頁的請求。連線中斷時它也會結束。應用程式應該重新連線並送出 `resume`；請參閱
-[串流位置與續接](01-websocket-server.zh-tw.md#stream-position-and-resume)。
+[串流位置與續接](01-websocket-server.zh-tw.md#串流位置與續接)。
 
 如果伺服器設有權杖（`OCTOMIND_SERVER_TOKEN`），連線時請一併送出。下面這個第二個參數在 Node.js 中可用，
 瀏覽器沒有這個參數：
@@ -283,7 +283,7 @@ allowed_tools = ["tickets:*"]
 - **完整存取權**。程式執行指令和修改檔案時不會詢問，擁有伺服器使用者的權限。它也會取得伺服器的環境變數，
   但不包含 `OCTOHUB_API_KEY`、`OCTOHUB_API_URL` 和 `OCTOMIND_SERVER_TOKEN`。任何能連線的人都可以使用它。
   請設定 `OCTOMIND_SERVER_TOKEN`，並為每個人各執行一個伺服器，如果機器上還存放其他東西，請放在容器中執行。請參閱
-  [一個行程只代表一個身分](01-websocket-server.zh-tw.md#single-principal-per-process)。
+  [一個行程只代表一個身分](01-websocket-server.zh-tw.md#一個行程只代表一個身分)。
 - **每個工作階段一個引擎和一個資料夾**。兩者在建立工作階段時就固定下來。每個 `session` 框架都要送出相同的 `engine`。
   要更換其中任何一項，請開始新的工作階段。
 - **不支援影片**。所有引擎都可以使用圖片；含影片的訊息會被拒絕。

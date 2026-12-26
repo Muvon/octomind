@@ -5,7 +5,7 @@
 上运行会话，你的客户端无需了解它们之间的差异。
 
 **引擎**是在会话中负责思考和干活的那个程序。**外部引擎**是其中不属于 Octomind 的五个。本页面向编写客户端的人。
-消息本身的说明见 [WebSocket 服务器](01-websocket-server.zh-cn.md#outside-engines)；要接入另一个程序，请阅读
+消息本身的说明见 [WebSocket 服务器](01-websocket-server.zh-cn.md#外部引擎)；要接入另一个程序，请阅读
 [添加引擎](../dev/06-adding-an-engine.zh-cn.md)。
 
 ## 你的客户端能得到什么
@@ -30,7 +30,7 @@ flowchart LR
 - 随消息发送图片（`attachments`）；
 - 用同一个 `session_id` 在之后继续对话，服务器重启后也可以；
 - 读取或更改模型和推理强度（`command` 配合 `model` 或 `effort`）；
-- 把你自己的工具交给程序使用（见[你自己的工具和指令](#your-own-tools-and-instructions)）。
+- 把你自己的工具交给程序使用（见[你自己的工具和指令](#你自己的工具和指令)）。
 
 这个程序是厂商原版，没有改动。它使用自己的模型、自己的工具和自己的文件。Octomind 启动它、传递消息，并翻译它说的内容。
 
@@ -211,7 +211,7 @@ turn over, tokens so far: 13084
   并裁剪为最后 2 KB。这个客户端不显示思考内容。
 
 客户端会拒绝不带表单的问题，例如打开网页的请求。连接断开时它也会退出。应用应当重新连接并发送 `resume`；见
-[流位置与恢复](01-websocket-server.zh-cn.md#stream-position-and-resume)。
+[流位置与恢复](01-websocket-server.zh-cn.md#流位置与恢复)。
 
 如果服务器设置了令牌（`OCTOMIND_SERVER_TOKEN`），连接时请带上它。下面这个第二个参数在 Node.js 中有效，
 浏览器没有这个参数：
@@ -283,7 +283,7 @@ allowed_tools = ["tickets:*"]
 - **完全访问权限**。程序运行命令和修改文件时不会询问，拥有服务器用户的权限。它还会拿到服务器的环境变量，
   但不包括 `OCTOHUB_API_KEY`、`OCTOHUB_API_URL` 和 `OCTOMIND_SERVER_TOKEN`。任何能连接上的人都可以使用它。
   请设置 `OCTOMIND_SERVER_TOKEN`，并为每个人单独运行一个服务器，如果机器上还存有其他东西，请放在容器里运行。见
-  [每个进程只有一个主体](01-websocket-server.zh-cn.md#single-principal-per-process)。
+  [每个进程只有一个主体](01-websocket-server.zh-cn.md#每个进程只有一个主体)。
 - **每个会话一个引擎和一个文件夹**。两者在创建会话时就固定下来。每个 `session` 帧都要发送相同的 `engine`。
   要更换其中任何一项，请开启新会话。
 - **不支持视频**。图片在所有引擎上都可用；带视频的消息会被拒绝。

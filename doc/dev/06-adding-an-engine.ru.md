@@ -163,7 +163,7 @@ exec node /tmp/record.mjs /tmp/codex-shell.jsonl /usr/local/bin/codex-acp "$@"
 ```
 
 Запустите сервер так, чтобы эта папка была первой в его `PATH`, и отправляйте сообщения
-[клиентом из руководства по интеграции](../integration/06-outside-engines.ru.md#a-complete-client):
+[клиентом из руководства по интеграции](../integration/06-outside-engines.ru.md#полный-клиент):
 
 ```bash
 PATH="/tmp/record:$PATH" octomind server
@@ -247,7 +247,7 @@ cargo test engine
 - [ ] Память программы после хода измерена. Если она больше 640 МиБ, поднимите `ENGINE_MEMORY_KIB` в
       `src/websocket/engine_session.rs`.
 - [ ] Пять записей и тесты добавлены, без личных данных.
-- [ ] Программа есть в таблицах разделов [WebSocket-сервер](../integration/01-websocket-server.ru.md#outside-engines) и
+- [ ] Программа есть в таблицах разделов [WebSocket-сервер](../integration/01-websocket-server.ru.md#сторонние-движки) и
       [Сторонние движки](../integration/06-outside-engines.ru.md).
 
 ## См. также

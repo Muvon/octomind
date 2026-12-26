@@ -52,6 +52,9 @@ class Claude:
     MODELS = [
         {"value": "default", "resolvedModel": "stub-large", "supportedEffortLevels": ["low", "high"]},
         {"value": "small", "resolvedModel": "stub-small", "supportedEffortLevels": ["low"]},
+        # Asked for an effort, the first notes it in `effort-asked` and never answers; the second exits.
+        {"value": "mute", "resolvedModel": "stub-mute", "supportedEffortLevels": ["low", "high"]},
+        {"value": "fragile", "resolvedModel": "stub-fragile", "supportedEffortLevels": ["low", "high"]},
     ]
 
     def __init__(self):
@@ -86,6 +89,13 @@ class Claude:
         elif request["subtype"] == "set_model":
             self.model = request["model"]
             response = {"model": self.resolved()}
+        elif request["subtype"] == "apply_flag_settings" and self.model == "mute":
+            open("effort-asked", "w").close()
+            return
+        elif request["subtype"] == "apply_flag_settings" and self.model == "fragile":
+            sys.stderr.write("out of luck\n")
+            sys.stderr.flush()
+            os._exit(1)
         elif request["subtype"] == "interrupt":
             self.stopped.set()
         send({

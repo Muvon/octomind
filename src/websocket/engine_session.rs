@@ -658,15 +658,19 @@ impl EngineSession {
 			self.start_for_setting(server, None, stop).await?;
 			let model = model.to_string();
 			let used = self.set(|reply| Request::SetModel(model.clone(), reply), stop).await?;
-			self.record.model = Some(model);
 			if let Some(effort) = self.record.effort.clone() {
-				// Efforts belong to a model. One the new model lacks is no choice any more.
-				// A stop or a dying program ends the program too, and says nothing about the effort.
-				let kept = self.set(|reply| Request::SetEffort(effort, reply), stop).await;
-				if kept.is_err() && self.live.is_some() {
+				if let Err(failure) = self.set(|reply| Request::SetEffort(effort, reply), stop).await {
+					// Stopped, or the program died: nobody knows whether the new model has this
+					// effort, and a program may refuse to start with one it lacks. The change did
+					// not finish, so both choices stay as they were.
+					if self.live.is_none() {
+						return Err(failure);
+					}
+					// Efforts belong to a model. One the new model lacks is no choice any more.
 					self.record.effort = None;
 				}
 			}
+			self.record.model = Some(model);
 			self.save();
 			self.model = Some(used.clone());
 			used

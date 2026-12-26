@@ -661,8 +661,9 @@ impl EngineSession {
 			self.record.model = Some(model);
 			if let Some(effort) = self.record.effort.clone() {
 				// Efforts belong to a model. One the new model lacks is no choice any more.
+				// A stop or a dying program ends the program too, and says nothing about the effort.
 				let kept = self.set(|reply| Request::SetEffort(effort, reply), stop).await;
-				if kept.is_err() {
+				if kept.is_err() && self.live.is_some() {
 					self.record.effort = None;
 				}
 			}

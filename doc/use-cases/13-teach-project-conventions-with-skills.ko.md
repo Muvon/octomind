@@ -93,7 +93,7 @@ def check():
     label = namespace["customer_label"]
     if label("  Ada  ") != "Ada":
         raise ValueError("customer_label must strip surrounding whitespace")
-    if label("Ada Lovelace") != "Ada Lovelace":
+    if label(customer_name="Ada Lovelace") != "Ada Lovelace":
         raise ValueError("customer_label must preserve internal spaces")
 
 try:

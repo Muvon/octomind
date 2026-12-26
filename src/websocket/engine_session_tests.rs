@@ -587,6 +587,56 @@ mod with_a_program {
 
 	#[tokio::test]
 	#[serial_test::serial]
+	async fn a_model_change_that_does_not_finish_keeps_the_model_and_the_effort() {
+		let bench = Bench::new().await;
+		let session_id = "engine-unfinished";
+		let (mut ws, _) = bench.bind(session_id, "claude").await;
+		command(&mut ws, session_id, "effort", json!(["high"])).await;
+
+		// Stopped while the new model is asked for the effort. No model was chosen before.
+		send_json(
+			&mut ws,
+			json!({ "type": "command", "session_id": session_id, "command": "model", "args": ["mute"] }),
+		)
+		.await;
+		let asked = bench.work.path().join("effort-asked");
+		tokio::time::timeout(Duration::from_secs(30), async {
+			while !asked.exists() {
+				tokio::time::sleep(Duration::from_millis(20)).await;
+			}
+		})
+		.await
+		.expect("the new model is asked for the effort");
+		send_json(&mut ws, json!({ "type": "cancel", "session_id": session_id })).await;
+		let stopped = read_until(&mut ws, |frame| frame["type"] == "error").await;
+		assert_eq!(stopped["message"], "The command was stopped");
+		say(&mut ws, session_id, "hi").await;
+		assert_eq!(text(&turn(&mut ws).await), "Hello, prompt 1.");
+		let args = bench.starts().last().unwrap()["args"].clone();
+		let after = |args: &Value, option: &str| {
+			let args = args.as_array().unwrap();
+			let option = args.iter().position(|arg| arg == option)?;
+			Some(args[option + 1].clone())
+		};
+		assert_eq!(after(&args, "--model"), None);
+		assert_eq!(after(&args, "--effort"), Some(json!("high")));
+		read_until(&mut ws, |frame| frame["type"] == "status").await;
+
+		// The program dies of the same question. A model was chosen before.
+		command(&mut ws, session_id, "model", json!(["default"])).await;
+		let died = command(&mut ws, session_id, "model", json!(["fragile"])).await;
+		assert_eq!(died["type"], "error", "got: {died}");
+		assert_eq!(died["message"], "Claude Code stopped: out of luck");
+		say(&mut ws, session_id, "hi").await;
+		assert_eq!(text(&turn(&mut ws).await), "Hello, prompt 2.");
+		let args = bench.starts().last().unwrap()["args"].clone();
+		assert_eq!(after(&args, "--model"), Some(json!("default")));
+		assert_eq!(after(&args, "--effort"), Some(json!("high")));
+		crate::session::context::cleanup_session(&session_id.to_string());
+	}
+
+	#[tokio::test]
+	#[serial_test::serial]
 	async fn a_refused_bind_says_why_and_creates_nothing() {
 		let bench = Bench::new().await;
 		let mut ws = bench.client().await;

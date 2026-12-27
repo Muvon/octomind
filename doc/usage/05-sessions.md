@@ -43,9 +43,12 @@ octomind run --resume feature-auth
 # Resume most recent
 octomind run --resume-recent
 
-# Pick a recent session interactively; Escape starts a new one
+# Pick a recent session interactively
 octomind run --resume
 ```
+
+Press Enter to resume the selected session. Esc exits normally without starting a session, creating a session log,
+or sending a model request. With no saved sessions, `--resume` skips the picker and starts a new session.
 
 `--name feature-auth` resumes that session if it already exists. Without an explicit tag, a resumed session keeps its
 saved role; an explicit tag selects a different role. `--resume-recent` searches the current working directory's
@@ -472,8 +475,9 @@ grows as the session continues rather than being rewritten.
 `OCTOMIND_DATA_DIR` changes the parent data directory. Runtime processes, monitors, and MCP connections must be
 initialized again on restart; saving a conversation does not preserve running processes.
 
-Auto-generated session names follow `YYMMDD-<project-basename>-HHMM-sessionN`. Processes sharing a data directory
-reserve distinct numbers. A `--name` you pass replaces the generated name; existing sessions are not renamed.
+`octomind run` and `/new` generate names like `261226-project-1539-red-power` using
+`YYMMDD-<basename>-HHMM-<word>-<word>`, where `basename` is the name of the working directory. Use `--name` to
+choose a name. Scripts can pass the returned `session_id` to `--resume`. Older names remain valid and unchanged.
 
 When backing up or moving sessions, include `sessions/handles/` (the allocation counters) and `sessions/archive/`
 (the archived messages, indexes and block-name maps). These are persistent state, not disposable caches.

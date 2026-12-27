@@ -183,14 +183,10 @@ Seite hat 15 Sitzungen; Standard ist 1. Null, ungültige oder zu große Seiten g
 
 ### `/new [TITLE]`
 
-- `/new` (ohne Argument) legt eine **neue** Sitzung mit erzeugtem Namen im Format von `octomind run` an: `YYMMDD-basename-HHMM-sessionN`.
-- `/new <title...>` legt eine neue Sitzung an und setzt den Titel (wie `/rename`). Der Titel darf Leerzeichen enthalten (alle Argumente werden zusammengefügt).
+- `/new` startet eine Sitzung mit demselben Namensformat wie `octomind run` (`YYMMDD-<basename>-HHMM-<word>-<word>`).
+- `/new Auth Refactor` setzt den Anzeigetitel der neuen Sitzung auf `Auth Refactor`. Der erzeugte Name bleibt erhalten.
 
 Dieser Befehl zeigt **keine** Infos zur aktuellen Sitzung — dafür nutze [`/info`](#info).
-
-```text
-/new Authentication review
-```
 
 ### `/rename [TITLE]`
 

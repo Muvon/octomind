@@ -167,14 +167,10 @@ debug出力は、プロバイダーの応答、使用量の更新、ツールの
 
 ### `/new [TITLE]`
 
-- `/new`(引数なし)は、`octomind run`と同じ形式の生成名`YYMMDD-basename-HHMM-sessionN`で**新しい**セッションを作ります。
-- `/new <title...>`は新しいセッションを作り、指定のタイトルを設定します(`/rename`と同じ)。タイトルは空白を含められます(全引数を結合)。
+- `/new`は`octomind run`と同じ形式(`YYMMDD-<basename>-HHMM-<word>-<word>`)の名前で新しいセッションを開始します。
+- `/new Auth Refactor`は生成された名前を保ったまま、新しいセッションの表示タイトルを`Auth Refactor`に設定します。
 
 このコマンドは現在のセッション情報を表示**しません**。それには[`/info`](#info)を使ってください。
-
-```text
-/new Authentication review
-```
 
 ### `/rename [TITLE]`
 

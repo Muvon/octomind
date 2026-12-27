@@ -187,14 +187,10 @@ ID가 `demo`인 기존 세션의 완전한 명령 봉투:
 
 ### `/new [TITLE]`
 
-- `/new`(인수 없음)는 `octomind run`과 같은 형식 `YYMMDD-basename-HHMM-sessionN`의 생성 이름으로 **새** 세션을 만듭니다.
-- `/new <title...>`은 새 세션을 만들고 주어진 제목을 설정합니다(`/rename`과 같음). 제목에 공백을 넣을 수 있습니다(모든 인수를 이어 붙임).
+- `/new`는 `octomind run`과 같은 이름 형식(`YYMMDD-<basename>-HHMM-<word>-<word>`)으로 새 세션을 시작합니다.
+- `/new Auth Refactor`는 생성된 이름을 유지하고 새 세션의 표시 제목을 `Auth Refactor`로 설정합니다.
 
 이 명령은 현재 세션 정보를 표시하지 **않습니다**. [`/info`](#info)를 사용하십시오.
-
-```text
-/new Authentication review
-```
 
 ### `/rename [TITLE]`
 

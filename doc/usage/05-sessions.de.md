@@ -47,9 +47,13 @@ octomind run --resume feature-auth
 # Resume most recent
 octomind run --resume-recent
 
-# Pick a recent session interactively; Escape starts a new one
+# Pick a recent session interactively
 octomind run --resume
 ```
+
+Mit Enter setzt du die ausgewählte Sitzung fort. Esc beendet Octomind regulär, ohne ein Sitzungsprotokoll anzulegen
+oder eine Modellanfrage zu senden. Gibt es keine gespeicherten Sitzungen, startet `--resume` direkt eine neue
+Sitzung.
 
 `--name feature-auth` setzt die Sitzung fort, wenn sie existiert. Ohne ausdrückliches Tag behält eine fortgesetzte Sitzung ihre gespeicherte Rolle;
 ein ausdrückliches Tag wählt eine andere. `--resume-recent` durchsucht die Sitzungen des aktuellen Arbeitsverzeichnisses. Bloßes `--resume` braucht
@@ -441,8 +445,10 @@ Tool-Aufrufen, Kosten- und Token-Snapshots und Komprimierungsmarken — die Date
 `OCTOMIND_DATA_DIR` ändert das übergeordnete Datenverzeichnis. Laufzeitprozesse, Monitore und MCP-Verbindungen müssen nach einem Neustart neu
 initialisiert werden; das Speichern eines Gesprächs bewahrt laufende Prozesse nicht.
 
-Automatisch erzeugte Sitzungsnamen folgen `YYMMDD-<project-basename>-HHMM-sessionN`. Prozesse mit gemeinsamem Datenverzeichnis reservieren
-verschiedene Nummern. Ein von dir übergebenes `--name` ersetzt den erzeugten Namen; vorhandene Sitzungen werden nicht umbenannt.
+`octomind run` und `/new` erzeugen Namen wie `261226-project-1539-red-power` im Format
+`YYMMDD-<basename>-HHMM-<word>-<word>`. `basename` ist der Name des Arbeitsverzeichnisses. Mit `--name` wählst du
+den Namen selbst. Skripte können die zurückgegebene `session_id` an `--resume` übergeben. Ältere Namen bleiben
+unverändert gültig.
 
 Nimm beim Sichern oder Verschieben von Sitzungen `sessions/handles/` (die Zuteilungszähler) und `sessions/archive/` (archivierte Nachrichten,
 Indizes und Karten der Blocknamen) mit. Das ist dauerhafter Zustand, kein wegwerfbarer Cache.

@@ -38,9 +38,11 @@ octomind run --resume feature-auth
 # Resume most recent
 octomind run --resume-recent
 
-# Pick a recent session interactively; Escape starts a new one
+# Pick a recent session interactively
 octomind run --resume
 ```
+
+在選單中按 Enter 可繼續選取的工作階段。按 Esc 會正常結束程式，不會新增工作階段記錄，也不會向模型傳送請求。若沒有已儲存的工作階段，`--resume` 會略過選單，直接建立工作階段。
 
 如果名為 `feature-auth` 的工作階段已經存在，`--name feature-auth` 就會接續它。沒有明確指定標籤時，接續的工作階段會保留儲存的角色；明確指定標籤則可以改用其他角色。`--resume-recent` 會搜尋目前工作目錄的工作階段。單獨使用 `--resume` 需要互動式終端機，所以在指令碼中必須提供工作階段名稱。
 
@@ -377,7 +379,7 @@ octomind server --allow-origin http://localhost:3000
 
 `OCTOMIND_DATA_DIR` 可以改變上層的資料目錄。重新啟動之後，執行期的行程、監看和 MCP 連線都需要重新初始化；儲存下來的對話並不會保存執行中的行程。
 
-自動產生的工作階段名稱格式是 `YYMMDD-<project-basename>-HHMM-sessionN`。共用同一個資料目錄的多個行程會取得不同的編號。你用 `--name` 指定的名稱會取代自動產生的名稱；既有的工作階段不會被改名。
+`octomind run` 和 `/new` 以 `YYMMDD-<basename>-HHMM-<word>-<word>` 格式產生工作階段名稱，例如 `261226-project-1539-red-power`。其中 `basename` 是工作目錄的最後一層目錄名稱。可用 `--name` 指定名稱。指令碼可將傳回的 `session_id` 傳給 `--resume`。舊名稱維持不變，仍可使用。
 
 備份或搬移工作階段時，請一併包含 `sessions/handles/`（配置計數器）和 `sessions/archive/`（封存的訊息、索引和區塊名稱對應）。它們是需要保存的狀態，不是可以丟棄的快取。
 

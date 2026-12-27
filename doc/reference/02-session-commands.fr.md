@@ -188,14 +188,10 @@ contiennent 15 sessions ; la valeur par défaut est 1. Zéro, une page invalide 
 
 ### `/new [TITLE]`
 
-- `/new` (sans argument) crée une **nouvelle** session avec un nom généré au même format que `octomind run` : `YYMMDD-basename-HHMM-sessionN`.
-- `/new <title...>` crée une nouvelle session et définit le titre donné (comme `/rename`). Le titre peut contenir des espaces (tous les arguments sont joints).
+- `/new` démarre une session avec le même format de nom que `octomind run` (`YYMMDD-<basename>-HHMM-<word>-<word>`).
+- `/new Auth Refactor` donne à la nouvelle session le titre affiché `Auth Refactor` et conserve le nom généré.
 
 Cette commande n’affiche **pas** les informations de la session courante ; utilisez [`/info`](#info) pour cela.
-
-```text
-/new Authentication review
-```
 
 ### `/rename [TITLE]`
 

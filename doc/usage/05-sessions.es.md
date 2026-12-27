@@ -43,9 +43,13 @@ octomind run --resume feature-auth
 # Resume most recent
 octomind run --resume-recent
 
-# Pick a recent session interactively; Escape starts a new one
+# Pick a recent session interactively
 octomind run --resume
 ```
+
+En el selector, pulsa Enter para reanudar la sesión seleccionada. Esc cierra Octomind normalmente sin crear un
+registro de sesión ni enviar solicitudes al modelo. Si no hay sesiones guardadas, `--resume` inicia una nueva
+directamente.
 
 `--name feature-auth` reanuda esa sesión si ya existe. Sin etiqueta explícita, una sesión reanudada conserva su
 rol guardado; una etiqueta explícita selecciona otro rol. `--resume-recent` busca entre las sesiones del directorio de
@@ -472,8 +476,10 @@ crece con la sesión en lugar de reescribirse.
 `OCTOMIND_DATA_DIR` cambia el directorio de datos padre. Los procesos de ejecución, monitores y conexiones MCP deben
 inicializarse de nuevo al reiniciar; guardar una conversación no conserva los procesos en marcha.
 
-Los nombres de sesión autogenerados siguen `YYMMDD-<project-basename>-HHMM-sessionN`. Los procesos que comparten un directorio de datos
-reservan números distintos. Un `--name` que pases sustituye el nombre generado; las sesiones existentes no se renombran.
+`octomind run` y `/new` generan nombres como `261226-project-1539-red-power` con el formato
+`YYMMDD-<basename>-HHMM-<word>-<word>`. `basename` es el nombre del directorio de trabajo. Usa `--name` para elegir
+el nombre. Los scripts pueden pasar el `session_id` devuelto a `--resume`. Los nombres antiguos siguen siendo
+válidos sin cambios.
 
 Al copiar o mover sesiones, incluye `sessions/handles/` (los contadores de asignación) y `sessions/archive/`
 (los mensajes archivados, índices y mapas de nombres de bloque). Son estado persistente, no cachés desechables.

@@ -175,14 +175,10 @@ ACP 客户端会得知汇总中的每一个命令（不含别名 `/?` 和 `/quit
 
 ### `/new [TITLE]`
 
-- `/new`（无参数）创建一个**新**会话，生成名称格式与 `octomind run` 相同：`YYMMDD-basename-HHMM-sessionN`。
-- `/new <title...>` 创建新会话并设置给定标题（同 `/rename`）。标题可含空格（所有参数拼接）。
+- `/new` 新建会话，名称格式与 `octomind run` 相同，均为 `YYMMDD-<basename>-HHMM-<word>-<word>`。
+- `/new Auth Refactor` 将新会话的显示标题设为 `Auth Refactor`，保留自动生成的会话名。
 
 该命令**不**显示当前会话信息——用 [`/info`](#info)。
-
-```text
-/new Authentication review
-```
 
 ### `/rename [TITLE]`
 

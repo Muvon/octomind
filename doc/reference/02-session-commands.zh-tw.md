@@ -162,14 +162,10 @@ debug 輸出偏好每個供應商回應、用量更新和工具分派各一行�
 
 ### `/new [TITLE]`
 
-- `/new`（不帶參數）建立一個**新的**工作階段，名稱以和 `octomind run` 相同的格式產生：`YYMMDD-basename-HHMM-sessionN`。
-- `/new <title...>` 建立新工作階段並設定標題（等同 `/rename`）。標題可以含空格（所有參數會串接起來）。
+- `/new` 建立工作階段，名稱格式與 `octomind run` 相同，均為 `YYMMDD-<basename>-HHMM-<word>-<word>`。
+- `/new Auth Refactor` 將新工作階段的顯示標題設為 `Auth Refactor`，保留自動產生的名稱。
 
 這個指令**不會**顯示目前工作階段的資訊，要看請用 [`/info`](#info)。
-
-```text
-/new Authentication review
-```
 
 ### `/rename [TITLE]`
 

@@ -95,7 +95,9 @@ async fn test_lists_sessions_with_metadata() {
 	let data = SharedDataDir::new();
 	write_session_file(&data.path().join("sessions"), "alpha", &session_info("alpha", 2_000));
 	write_session_file(&data.path().join("sessions"), "beta", &session_info("beta", 1_000));
-	let session = ChatSession::for_tests(Vec::new());
+	let mut session = ChatSession::for_tests(Vec::new());
+	// A matching name alone does not bind the session to a file.
+	session.session.info.name = "alpha".into();
 	let config = test_config();
 
 	let output = run(&session, &config, &[]);
@@ -171,12 +173,14 @@ async fn test_page_out_of_range() {
 async fn test_pagination_splits_pages_and_renders_navigation() {
 	let _guard = crate::session::chat::test_support::ENV_LOCK.lock().await;
 	let data = SharedDataDir::new();
-	// 16 sessions: s01 oldest … s16 newest; 15 per page → 2 pages
+	// 16 sessions: s.01 oldest … s.16 newest; 15 per page → 2 pages
 	for i in 1..=16 {
-		let name = format!("s{i:02}");
+		let name = format!("s.{i:02}");
 		write_session_file(&data.path().join("sessions"), &name, &session_info(&name, i * 100));
 	}
-	let session = ChatSession::for_tests(Vec::new());
+	let mut session = ChatSession::for_tests(Vec::new());
+	session.session.info.name = "s.01".into();
+	session.session.session_file = Some(data.path().join("sessions/s.01.jsonl.zst"));
 	let config = test_config();
 
 	let first = run(&session, &config, &["1"]);
@@ -193,7 +197,9 @@ async fn test_pagination_splits_pages_and_renders_navigation() {
 	assert_eq!(total_sessions, 16);
 	assert_eq!(total_pages, 2);
 	assert_eq!(sessions.len(), 15);
+	assert!(sessions.iter().all(|row| row["is_current"] == false));
 	let text = plain_text.expect("markdown");
+	assert!(!text.contains("*(current)*"), "text: {text}");
 	assert!(text.contains("Showing 15 of 16 sessions"), "text: {text}");
 	assert!(text.contains("- Next: `/list 2`"), "text: {text}");
 	assert!(!text.contains("Previous"), "text: {text}");
@@ -206,8 +212,10 @@ async fn test_pagination_splits_pages_and_renders_navigation() {
 		panic!("expected List output");
 	};
 	assert_eq!(sessions.len(), 1);
-	assert_eq!(sessions[0]["name"], "s01", "oldest session lands on page 2");
+	assert_eq!(sessions[0]["name"], "s.01", "oldest session lands on page 2");
+	assert_eq!(sessions[0]["is_current"], true);
 	let text = plain_text.expect("markdown");
+	assert!(text.contains("**s.01** *(current)*"), "text: {text}");
 	assert!(text.contains("Showing 1 of 16 sessions"), "text: {text}");
 	assert!(text.contains("- Previous: `/list 1`"), "text: {text}");
 	assert!(!text.contains("- Next:"), "text: {text}");
@@ -221,10 +229,8 @@ async fn test_current_session_is_marked() {
 	write_session_file(&data.path().join("sessions"), "alpha", &session_info("alpha", 2_000));
 	write_session_file(&data.path().join("sessions"), "beta", &session_info("beta", 1_000));
 	let mut session = ChatSession::for_tests(Vec::new());
-	// handle_list marks the session whose file_stem equals the scanned name
-	// ("alpha" from "alpha.jsonl.zst"), so the current-session path must stem
-	// to "alpha".
-	session.session.session_file = Some(data.path().join("sessions").join("alpha.jsonl"));
+	session.session.info.name = "alpha".into();
+	session.session.session_file = Some(data.path().join("sessions/alpha.jsonl.zst"));
 	let config = test_config();
 
 	let output = run(&session, &config, &[]);

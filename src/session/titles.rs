@@ -89,18 +89,21 @@ fn quarantine(path: &Path) -> Result<PathBuf> {
 	Ok(aside)
 }
 
-/// Look up metadata for a session. Takes no lock: the store is only ever
-/// replaced whole, so a reader sees one complete version of it. A store that
-/// does not parse is reported at debug only — this runs for every session in
-/// the picker and `/list`, and the first session start quarantines the file.
-pub fn get_session_meta(session_name: &str) -> Option<SessionMeta> {
-	match titles_file().and_then(|path| atomic_file::read_json_map::<SessionMeta>(&path)) {
-		Ok(mut map) => map.remove(session_name),
+/// Read one snapshot without locking. Writers replace the whole store and
+/// quarantine corrupt files on the next update.
+pub(super) fn session_meta_snapshot() -> HashMap<String, SessionMeta> {
+	match titles_file().and_then(|path| atomic_file::read_json_map(&path)) {
+		Ok(map) => map,
 		Err(e) => {
 			crate::log_debug!("Session titles unreadable: {:#}", e);
-			None
+			HashMap::new()
 		}
 	}
+}
+
+/// Look up metadata for a single session.
+pub fn get_session_meta(session_name: &str) -> Option<SessionMeta> {
+	session_meta_snapshot().remove(session_name)
 }
 
 /// Set (or clear with None) the display title of a session, capped at

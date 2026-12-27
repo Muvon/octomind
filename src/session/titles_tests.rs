@@ -59,6 +59,18 @@ fn missing_session_has_no_meta() {
 
 #[tokio::test]
 #[serial_test::serial]
+async fn a_new_snapshot_picks_up_renames() {
+	let _guard = SharedDataDir::new();
+	set_session_title("s", Some("before"), None, None).await.unwrap();
+	let snapshot = session_meta_snapshot();
+	set_session_title("s", Some("after"), None, None).await.unwrap();
+
+	assert_eq!(snapshot["s"].title.as_deref(), Some("before"));
+	assert_eq!(session_meta_snapshot()["s"].title.as_deref(), Some("after"));
+}
+
+#[tokio::test]
+#[serial_test::serial]
 async fn set_session_title_trims_whitespace() {
 	let _guard = SharedDataDir::new();
 	let applied = set_session_title("s", Some("  hello world  "), None, None)

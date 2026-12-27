@@ -103,18 +103,19 @@ pub fn pick_session() -> Result<SessionChoice> {
 	let current_dir = crate::mcp::get_thread_working_directory();
 	let current_project = current_dir.file_name().and_then(|name| name.to_str());
 	let entries = crate::session::list_available_sessions().map(|sessions| {
+		let metadata = crate::session::titles::session_meta_snapshot();
 		sessions
 			.into_iter()
 			.map(|(name, info)| {
-				let meta = crate::session::titles::get_session_meta(&name);
+				let meta = metadata.get(&name).cloned().unwrap_or_default();
 				let in_current_project = current_project.is_some()
 					&& crate::session::persistence::transcript_project(&name) == current_project;
 				PickerEntry {
 					in_current_project,
 					name,
-					title: meta.as_ref().and_then(|m| m.title.clone()),
-					role: meta.as_ref().and_then(|m| m.role.clone()).or(Some(info.role.clone())),
-					model: meta.as_ref().and_then(|m| m.model.clone()).or(Some(info.model.clone())),
+					title: meta.title,
+					role: meta.role.or(Some(info.role)),
+					model: meta.model.or(Some(info.model)),
 					created_at: info.created_at,
 				}
 			})

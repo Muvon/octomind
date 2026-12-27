@@ -482,8 +482,8 @@ octomind completion zsh > ~/.zfunc/_octomind
 
 셸 설정에서 `compinit` 전에 `~/.zfunc`를 Zsh의 `fpath`에 추가하십시오.
 
-**bash**, **zsh**, **fish** 스크립트만 `octomind run <TAB>`의 에이전트 태그, `octomind workflow <TAB>`의 tap 워크플로,
-`octomind untap <TAB>`의 설치한 tap을 완성합니다. 이름은 숨겨진 `complete` 명령에서 가져옵니다. PowerShell과 Elvish
+**bash**, **zsh**, **fish**, **PowerShell** 스크립트는 `octomind run <TAB>`의 에이전트 태그와 역할 이름, `octomind workflow <TAB>`의 tap 워크플로,
+`octomind untap <TAB>`의 설치한 tap을 완성합니다. 이름은 숨겨진 `complete` 명령에서 가져옵니다. Elvish
 스크립트는 이 이름들을 완성하지 않습니다.
 
 ## 숨겨진 내부 명령

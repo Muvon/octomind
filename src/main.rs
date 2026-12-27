@@ -376,9 +376,36 @@ fn patch_completion_script(script: &str, shell: Shell) -> String {
 			let s = patch_fish(&s, "workflow", "Workflow name");
 			patch_fish(&s, "untap", "Installed tap name")
 		}
-		// PowerShell and Elvish: emit as-is (no dynamic patching needed for now)
+		Shell::PowerShell => patch_powershell(script),
 		_ => script.to_string(),
 	}
+}
+
+/// Match the raw name before quoting it for insertion. Leave clap's fixed completions intact.
+fn patch_powershell(script: &str) -> String {
+	let marker = "    $completions = @(switch ($command)";
+	let dynamic = r#"
+    if (($commandElements.Count -eq 2 -or ($commandElements.Count -eq 3 -and $wordToComplete)) -and
+        $wordToComplete -notlike '-*') {
+        $names = switch ($command) {
+            'octomind;run'      { octomind complete run 2>$null }
+            'octomind;workflow' { octomind complete workflow 2>$null }
+            'octomind;untap'    { octomind complete untap 2>$null }
+        }
+        if ($names -and $LASTEXITCODE -eq 0) {
+            foreach ($name in $names) {
+                if (!$name.StartsWith($wordToComplete, [StringComparison]::OrdinalIgnoreCase)) { continue }
+                $text = $name
+                if ($name -match '[^a-zA-Z0-9_./:-]') {
+                    $text = "'" + [CodeGeneration]::EscapeSingleQuotedStringContent($name) + "'"
+                }
+                [CompletionResult]::new($text, $name, [CompletionResultType]::ParameterValue, $name)
+            }
+        }
+    }
+
+"#;
+	script.replacen(marker, &format!("{dynamic}{marker}"), 1)
 }
 
 /// Bash: patch the `octomind__subcmd__<sub>)` block so its positional gets dynamic

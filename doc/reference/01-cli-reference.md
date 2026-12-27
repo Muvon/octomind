@@ -486,9 +486,9 @@ octomind completion zsh > ~/.zfunc/_octomind
 
 Add `~/.zfunc` to Zsh’s `fpath` before `compinit` in your shell configuration.
 
-Only the **bash**, **zsh**, and **fish** scripts complete agent tags for `octomind run <TAB>`, tap workflows for
+The **bash**, **zsh**, **fish**, and **PowerShell** scripts complete agent tags and role names for `octomind run <TAB>`, tap workflows for
 `octomind workflow <TAB>`, and installed taps for `octomind untap <TAB>`. They get the names from the hidden
-`complete` command. PowerShell and Elvish scripts do not complete these names.
+`complete` command. The Elvish script does not complete these names.
 
 ## Hidden internal commands
 

@@ -38,9 +38,11 @@ octomind run --resume feature-auth
 # Resume most recent
 octomind run --resume-recent
 
-# Pick a recent session interactively; Escape starts a new one
+# Pick a recent session interactively
 octomind run --resume
 ```
+
+選択画面でEnterを押すと、選択したセッションを再開します。Escを押すと、セッションログを作成せず、モデルにもリクエストを送らずに正常終了します。保存済みのセッションがなければ、`--resume`は選択画面を開かずに新しいセッションを開始します。
 
 `--name feature-auth`は、そのセッションがすでにあれば再開します。タグを明示しないと再開したセッションは保存されたロールを保ち、明示すると別のロールを選びます。`--resume-recent`は現在の作業ディレクトリのセッションを検索します。引数なしの`--resume`は対話ターミナルが必要で、スクリプトはセッション名を指定する必要があります。
 
@@ -388,7 +390,7 @@ octomind server --allow-origin http://localhost:3000
 
 `OCTOMIND_DATA_DIR`は親のデータディレクトリを変えます。実行中のプロセス、モニター、MCP接続は再起動で初期化し直す必要があります。会話の保存は実行中のプロセスを保ちません。
 
-自動生成のセッション名は`YYMMDD-<project-basename>-HHMM-sessionN`です。データディレクトリを共有するプロセスは異なる番号を予約します。渡した`--name`は生成名を置き換え、既存のセッションは名前を変えません。
+`octomind run`と`/new`は、`261226-project-1539-red-power`のような名前を`YYMMDD-<basename>-HHMM-<word>-<word>`の形式で生成します。`basename`は作業ディレクトリ名です。名前を指定するには`--name`を使います。スクリプトでは返された`session_id`を`--resume`に渡せます。旧形式の名前もそのまま使えます。
 
 セッションをバックアップや移動するときは、`sessions/handles/`(割り当てカウンター)と`sessions/archive/`(アーカイブしたメッセージ、索引、ブロック名の対応)も含めてください。これらは使い捨てのキャッシュではなく永続状態です。
 

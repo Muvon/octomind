@@ -47,9 +47,12 @@ octomind run --resume feature-auth
 # Resume most recent
 octomind run --resume-recent
 
-# Pick a recent session interactively; Escape starts a new one
+# Pick a recent session interactively
 octomind run --resume
 ```
+
+선택기에서 Enter를 누르면 선택한 세션을 재개합니다. Esc를 누르면 세션 로그를 만들거나 모델에 요청을 보내지 않고 정상 종료합니다. 저장된 세션이 없으면 `--resume`은 바로 새 세션을
+시작합니다.
 
 `--name feature-auth`는 세션이 이미 있으면 재개합니다. 태그를 명시하지 않으면 재개한 세션은 저장된 역할을 유지하고,
 명시한 태그는 다른 역할을 선택합니다. `--resume-recent`는 현재 작업 디렉터리의 세션을 검색합니다. 인수 없는
@@ -469,8 +472,9 @@ octomind server --allow-origin http://localhost:3000
 `OCTOMIND_DATA_DIR`은 상위 데이터 디렉터리를 바꿉니다. 런타임 프로세스, 모니터, MCP 연결은 재시작 때 다시 초기화해야
 하며, 대화 저장이 실행 중 프로세스를 보존하지는 않습니다.
 
-자동 생성 세션 이름은 `YYMMDD-<project-basename>-HHMM-sessionN` 형식입니다. 데이터 디렉터리를 공유하는 프로세스는 서로
-다른 번호를 예약합니다. 직접 넘긴 `--name`이 생성 이름을 대체하며, 기존 세션은 이름을 바꾸지 않습니다.
+`octomind run`과 `/new`는 `YYMMDD-<basename>-HHMM-<word>-<word>` 형식으로 `261226-project-1539-red-power` 같은 이름을 생성합니다.
+`basename`은 작업 디렉터리 이름입니다. 이름을 직접 지정하려면 `--name`을 사용하세요. 스크립트에서는 반환된 `session_id`를 `--resume`에 전달할 수 있습니다. 이전 형식의
+이름도 그대로 사용할 수 있습니다.
 
 세션을 백업하거나 옮길 때는 `sessions/handles/`(할당 카운터)와 `sessions/archive/`(보관 메시지, 색인, 블록 이름
 맵)도 포함하십시오. 이는 일회용 캐시가 아니라 영속 상태입니다.

@@ -187,14 +187,10 @@ tienen 15 sesiones; por defecto la 1. Una página cero, inválida o fuera de ran
 
 ### `/new [TITLE]`
 
-- `/new` (sin argumento) crea una sesión **nueva** con un nombre generado en el mismo formato que `octomind run`: `YYMMDD-basename-HHMM-sessionN`.
-- `/new <title...>` crea una sesión nueva y le pone el título dado (como `/rename`). El título puede tener espacios (se unen todos los argumentos).
+- `/new` inicia una sesión con el mismo formato de nombre que `octomind run` (`YYMMDD-<basename>-HHMM-<word>-<word>`).
+- `/new Auth Refactor` asigna el título visible `Auth Refactor` a la nueva sesión y conserva el nombre generado.
 
 Este comando **no** muestra información de la sesión actual; usa [`/info`](#info) para eso.
-
-```text
-/new Authentication review
-```
 
 ### `/rename [TITLE]`
 

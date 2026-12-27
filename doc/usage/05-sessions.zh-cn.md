@@ -45,9 +45,11 @@ octomind run --resume feature-auth
 # Resume most recent
 octomind run --resume-recent
 
-# Pick a recent session interactively; Escape starts a new one
+# Pick a recent session interactively
 octomind run --resume
 ```
+
+在选择器中按 Enter 恢复选中的会话。按 Esc 正常退出，不会新增会话日志，也不会向模型发送请求。没有已保存的会话时，`--resume` 会跳过选择器，直接新建会话。
 
 如果会话已存在，`--name feature-auth` 会恢复它。没有显式标签时，恢复的会话保留其保存的角色；显式标签会选用另一个角色。
 `--resume-recent` 搜索当前工作目录的会话。单独的 `--resume` 需要交互终端；脚本必须提供会话名。
@@ -437,8 +439,7 @@ octomind server --allow-origin http://localhost:3000
 
 `OCTOMIND_DATA_DIR` 更改父级数据目录。重启后，运行时进程、monitor 和 MCP 连接必须重新初始化；保存对话不会保留运行中的进程。
 
-自动生成的会话名遵循 `YYMMDD-<project-basename>-HHMM-sessionN`。共享数据目录的进程会预留不同编号。
-你传入的 `--name` 替换生成的名称；现有会话不会改名。
+`octomind run` 和 `/new` 按 `YYMMDD-<basename>-HHMM-<word>-<word>` 格式生成会话名，例如 `261226-project-1539-red-power`。其中 `basename` 是工作目录的最后一级目录名。可用 `--name` 指定名称。脚本可将返回的 `session_id` 传给 `--resume`。旧会话名保持不变，仍可使用。
 
 备份或迁移会话时，要包含 `sessions/handles/`（分配计数器）和 `sessions/archive/`（归档消息、索引和块名映射）。
 它们是持久状态，不是可丢弃的缓存。

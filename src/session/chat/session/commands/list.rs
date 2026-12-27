@@ -70,14 +70,7 @@ pub fn handle_list(session: &ChatSession, _config: &Config, params: &[&str]) -> 
 			let end_idx = std::cmp::min(start_idx + SESSIONS_PER_PAGE, total_sessions);
 			let page_sessions = &sessions[start_idx..end_idx];
 
-			// Get current session name
-			let current_session_name = session
-				.session
-				.session_file
-				.as_ref()
-				.and_then(|path| path.file_stem())
-				.and_then(|s| s.to_str())
-				.map(|s| s.to_string());
+			let is_current = |name: &str| session.session.session_file.is_some() && session.session.info.name == name;
 
 			// Build JSON output with session data
 			let sessions_json: Vec<serde_json::Value> = page_sessions
@@ -87,7 +80,6 @@ pub fn handle_list(session: &ChatSession, _config: &Config, params: &[&str]) -> 
 						.map(|dt| dt.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M").to_string())
 						.unwrap_or_default();
 
-					let is_current = current_session_name.as_ref().map(|s| s == name).unwrap_or(false);
 					let total_tokens = info.total_tokens();
 
 					serde_json::json!({
@@ -99,7 +91,7 @@ pub fn handle_list(session: &ChatSession, _config: &Config, params: &[&str]) -> 
 						"model": info.model,
 						"tokens": total_tokens,
 						"cost": info.total_cost,
-						"is_current": is_current
+						"is_current": is_current(name)
 					})
 				})
 				.collect();
@@ -126,13 +118,7 @@ pub fn handle_list(session: &ChatSession, _config: &Config, params: &[&str]) -> 
 					.map(|dt| dt.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M").to_string())
 					.unwrap_or_default();
 
-				// Determine if this is the current session
-				let is_current = match &session.session.session_file {
-					Some(path) => path.file_stem().and_then(|s| s.to_str()).unwrap_or("") == name,
-					None => false,
-				};
-
-				let name_display = if is_current {
+				let name_display = if is_current(name) {
 					format!("**{}** *(current)*", name)
 				} else {
 					name.clone()

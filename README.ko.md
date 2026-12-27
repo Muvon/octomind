@@ -40,10 +40,10 @@ octomind run developer
 Codex CLI와 같은 모델에서 Octomind는 해결한 작업당 토큰을 gpt-6.1-sol에서는 약 3분의 1 적게, gpt-6.2-astra에서는 절반만 썼어요. Microsoft의 도구 하나짜리 에이전트인 [Freehand](https://github.com/microsoft/FreeHand)와는 gpt-6.3-astra에서 비교했는데, 단발 작업 해결 수가 같았고 해결당 토큰도 거의 같았어요.
 
 <p align="center">
-  <a href="https://github.com/Muvon/octobench/blob/0cb33dad4f6f36f5c92d0c05705c345885e916ad/BENCHMARK.md#gold--13-one-shots--2-long-run-sequences">
+  <a href="https://github.com/Muvon/octobench/blob/156068ba43ecccffd3182f81b329b2aaaa2633d2/BENCHMARK.md#gold--13-one-shots--2-long-run-sequences">
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset="assets/bench-tokens-dark.svg">
-      <img src="assets/bench-tokens-light.svg" width="100%" alt="같은 모델에서 Octomind와 Codex CLI, Freehand, Pi 비교. octobench GOLD 스위트, 클라이언트당 5라운드. gpt-6.1-sol: 단발 실행은 둘 다 65개 중 38개 해결, 해결당 토큰은 Codex CLI 3.4M, Octomind 2.2M, 해결당 비용은 $0.59와 $0.45. gpt-6.2-astra: 해결은 Codex CLI 65개 중 56개, Octomind 65개 중 53개, 해결당 토큰은 3.0M과 1.5M, 해결당 비용은 $1.85와 $1.15. gpt-6.3-astra: Freehand와 Octomind 모두 65개 중 54개 해결, 해결당 토큰은 둘 다 1.7M, 해결당 비용은 Freehand $1.45, Octomind $1.37. Pi는 65개 중 56개, Codex CLI는 65개 중 53개 해결, 해결당 토큰은 3.1M과 2.9M, 해결당 비용은 $1.88와 $1.81">
+      <img src="assets/bench-tokens-light.svg" width="100%" alt="같은 모델에서 Octomind와 Codex CLI, Freehand, Pi 비교. octobench GOLD 스위트, 클라이언트당 5라운드. gpt-6.1-sol: 단발 실행은 둘 다 65개 중 38개 해결, 해결당 토큰은 Codex CLI 3.4M, Octomind 2.2M, 해결당 비용은 $0.59와 $0.45. gpt-6.2-astra: 해결은 Codex CLI 65개 중 56개, Octomind 65개 중 53개, 해결당 토큰은 3.0M과 1.5M, 해결당 비용은 $1.85와 $1.15. gpt-6.3-astra: Freehand와 Octomind 모두 65개 중 54개 해결, 해결당 토큰은 Freehand 1.7M, Octomind 1.6M, 해결당 비용은 $1.44와 $1.36. Pi는 65개 중 56개, Codex CLI는 65개 중 53개 해결, 해결당 토큰은 3.1M과 2.9M, 해결당 비용은 $1.88와 $1.81">
     </picture>
   </a>
 </p>
@@ -166,7 +166,7 @@ octomind run developer
 
 ### 같은 모델에서 비교한 Octomind, Codex CLI, Freehand, Pi
 
-octobench의 GOLD 스위트는 단발 작업 13개와, 모델의 컨텍스트 창을 넘어서는 15턴 시퀀스 두 개예요. 모델마다 Octomind와 다른 클라이언트 하나가 같은 reasoning effort와 컨텍스트 창으로 스위트를 다섯 번 실행했어요. 기간은 2026년 11월 8일부터 12월 23일까지예요. Pi와 Codex CLI도 gpt-6.3-astra에서 다섯 번 실행했어요. 기간은 12월 23일부터 27일까지예요. 해결이란 통과한 단발 작업 또는 통과한 시퀀스 턴이에요.
+octobench의 GOLD 스위트는 단발 작업 13개와, 모델의 컨텍스트 창을 넘어서는 15턴 시퀀스 두 개예요. 모델마다 Octomind와 다른 클라이언트 하나가 같은 reasoning effort와 컨텍스트 창으로 스위트를 다섯 번 실행했어요. 기간은 2026년 11월 8일부터 12월 27일까지예요. Pi와 Codex CLI도 gpt-6.3-astra에서 다섯 번 실행했어요. 기간은 12월 23일부터 27일까지예요. 해결이란 통과한 단발 작업 또는 통과한 시퀀스 턴이에요.
 
 | 모델 | 클라이언트 | 해결한 단발 실행 | 통과한 시퀀스 턴 | 해결당 토큰 | 해결당 비용 |
 |---|---|---|---|---|---|
@@ -175,16 +175,16 @@ octobench의 GOLD 스위트는 단발 작업 13개와, 모델의 컨텍스트 �
 | gpt-6.2-astra | Codex CLI | 56/65 | 136/140 | 3.0M | $1.85 |
 | | Octomind | 53/65 | 134/140 | 1.5M | $1.15 |
 | gpt-6.3-astra | Codex CLI | 53/65 | 140/140 | 2.9M | $1.81 |
-| | Freehand | 54/65 | 140/140 | 1.7M | $1.45 |
+| | Freehand | 54/65 | 140/140 | 1.7M | $1.44 |
 | | Pi | 56/65 | 140/140 | 3.1M | $1.88 |
-| | Octomind | 54/65 | 137/140 | 1.7M | $1.37 |
+| | Octomind | 54/65 | 140/140 | 1.6M | $1.36 |
 
 - **Codex CLI와 해결 수는 같고 토큰은 적어요.** gpt-6.1-sol에서 두 클라이언트 모두 단발 실행 65개 중 38개를 해결했고 채점한 시퀀스 턴 140개를 모두 통과했어요. 한 라운드에 Octomind는 76.6M, Codex CLI는 122.4M 토큰을 썼어요.
 - **gpt-6.2-astra의 해결 수 차이는 뚜렷한 차이가 아니에요.** 단발 실행을 Codex CLI는 56개, Octomind는 53개 해결했어요. octobench의 대응 검정에서 p=0.45예요. 한 라운드에 Octomind는 54.5M, Codex CLI는 114.8M 토큰을 썼어요.
-- **gpt-6.3-astra에서는 Freehand와 비슷해요.** 둘 다 단발 실행 65개 중 54개를 해결했어요. 한 라운드 비용은 Octomind $52.47, Freehand $56.05였어요. 총 토큰은 비슷했지만 Freehand는 입력 전액을 내는 토큰이 더 많았고 출력도 더 많이 썼어요([비용이 다른 이유](https://octomind.run/blog/octomind-vs-freehand)). Octomind는 시퀀스 턴 세 개를 놓쳤고 Freehand는 하나도 놓치지 않았어요. 세 번 모두 원래 프롬프트에 없던 확인에서 실패했어요([프로토콜 수정](https://github.com/Muvon/octobench/blob/0cb33dad4f6f36f5c92d0c05705c345885e916ad/docs/gold/PROTOCOL.md#amendments)).
-- **가장 긴 시퀀스에서는 Octomind가, 그 밖의 대부분 항목에서는 Freehand가 토큰을 적게 썼어요.** DuckDB 시퀀스의 중앙값은 Octomind 16.3M, Freehand 29.9M이었어요. ESLint 시퀀스(2.4M 대 5.6M)와 단발 작업 13개 중 12개에서는 Freehand가 적었어요. 둘 다 해결한 작업을 항목별로 보면 Freehand가 비용도 쌌고(상대 비용 지수 0.82 대 1.09), 라운드당 에이전트 시간도 적었어요(2.8시간 대 3.6시간).
-- **gpt-6.3-astra에서 Pi와 Codex CLI는 토큰을 더 많이 썼어요.** 단발 실행 65개 중 [Pi](https://www.npmjs.com/package/@earendil-works/pi-coding-agent)는 56개, Codex CLI는 53개를 해결했고, 뚜렷한 차이는 아니에요. 채점한 시퀀스 턴 140개는 둘 다 모두 통과했어요. 한 라운드에 Pi는 120.9M, Codex CLI는 110.8M 토큰을 썼는데 거의 전부 캐시 읽기였고, 에이전트 시간은 4.3시간과 3.1시간이었어요. 한 라운드에 Octomind는 63.2M, Freehand는 64.8M 토큰을 썼어요.
-- **모든 라운드를 공개했어요.** 점수표: [gpt-6.1-sol](https://github.com/Muvon/octobench/blob/0cb33dad4f6f36f5c92d0c05705c345885e916ad/BENCHMARK.md#gpt-61-sol) · [gpt-6.2-astra](https://github.com/Muvon/octobench/blob/0cb33dad4f6f36f5c92d0c05705c345885e916ad/BENCHMARK.md#gpt-62-astra) · [gpt-6.3-astra](https://github.com/Muvon/octobench/blob/2b627ec09400fb374710970292862595e08f0fc4/BENCHMARK.md#gpt-63-astra). 라운드별 기록: Codex CLI [gpt-6.1-sol](https://github.com/Muvon/octobench/blob/0cb33dad4f6f36f5c92d0c05705c345885e916ad/docs/gold/results/codex-gpt-6.1-sol.md) · [gpt-6.2-astra](https://github.com/Muvon/octobench/blob/0cb33dad4f6f36f5c92d0c05705c345885e916ad/docs/gold/results/codex-gpt-6.2-astra.md) · [gpt-6.3-astra](https://github.com/Muvon/octobench/blob/2b627ec09400fb374710970292862595e08f0fc4/docs/gold/results/codex-gpt-6.3-astra.md), Freehand [gpt-6.3-astra](https://github.com/Muvon/octobench/blob/0cb33dad4f6f36f5c92d0c05705c345885e916ad/docs/gold/results/freehand-gpt-6.3-astra.md), Pi [gpt-6.3-astra](https://github.com/Muvon/octobench/blob/2b627ec09400fb374710970292862595e08f0fc4/docs/gold/results/pi-gpt-6.3-astra.md), Octomind [gpt-6.1-sol](https://github.com/Muvon/octobench/blob/0cb33dad4f6f36f5c92d0c05705c345885e916ad/docs/gold/results/octomind-gpt-6.1-sol.md) · [gpt-6.2-astra](https://github.com/Muvon/octobench/blob/0cb33dad4f6f36f5c92d0c05705c345885e916ad/docs/gold/results/octomind-gpt-6.2-astra.md) · [gpt-6.3-astra](https://github.com/Muvon/octobench/blob/0cb33dad4f6f36f5c92d0c05705c345885e916ad/docs/gold/results/octomind-gpt-6.3-astra.md). 스위트를 고른 방법: [GOLD.md](https://github.com/Muvon/octobench/blob/0cb33dad4f6f36f5c92d0c05705c345885e916ad/docs/GOLD.md).
+- **gpt-6.3-astra에서는 Freehand와 비슷해요.** 둘 다 단발 실행 65개 중 54개를 해결했고 채점한 시퀀스 턴 140개를 모두 통과했어요. 한 라운드 비용은 Octomind $52.78, Freehand $55.94였어요. 총 토큰은 비슷했지만 Freehand는 입력 전액을 내는 토큰이 더 많았고 출력도 더 많이 썼어요([비용이 다른 이유](https://octomind.run/blog/octomind-vs-freehand)).
+- **가장 긴 시퀀스에서는 Octomind가, 그 밖의 대부분 항목에서는 Freehand가 토큰을 적게 썼어요.** DuckDB 시퀀스의 중앙값은 Octomind 16.3M, Freehand 29.9M이었어요. ESLint 시퀀스(2.2M 대 6.4M)와 단발 작업 13개 중 12개에서는 Freehand가 적었어요. 둘 다 해결한 작업을 항목별로 보면 Freehand가 비용도 쌌고(상대 비용 지수 0.80 대 1.11), 라운드당 에이전트 시간도 적었어요(2.8시간 대 3.6시간).
+- **gpt-6.3-astra에서 Pi와 Codex CLI는 토큰을 더 많이 썼어요.** 단발 실행 65개 중 [Pi](https://www.npmjs.com/package/@earendil-works/pi-coding-agent)는 56개, Codex CLI는 53개를 해결했고, 뚜렷한 차이는 아니에요. 채점한 시퀀스 턴 140개는 둘 다 모두 통과했어요. 한 라운드에 Pi는 120.9M, Codex CLI는 110.8M 토큰을 썼는데 거의 전부 캐시 읽기였고, 에이전트 시간은 4.3시간과 3.1시간이었어요. 한 라운드에 Octomind는 63.9M, Freehand는 64.6M 토큰을 썼어요.
+- **모든 라운드를 공개했어요.** 점수표: [gpt-6.1-sol](https://github.com/Muvon/octobench/blob/156068ba43ecccffd3182f81b329b2aaaa2633d2/BENCHMARK.md#gpt-61-sol) · [gpt-6.2-astra](https://github.com/Muvon/octobench/blob/156068ba43ecccffd3182f81b329b2aaaa2633d2/BENCHMARK.md#gpt-62-astra) · [gpt-6.3-astra](https://github.com/Muvon/octobench/blob/156068ba43ecccffd3182f81b329b2aaaa2633d2/BENCHMARK.md#gpt-63-astra). 라운드별 기록: Codex CLI [gpt-6.1-sol](https://github.com/Muvon/octobench/blob/156068ba43ecccffd3182f81b329b2aaaa2633d2/docs/gold/results/codex-gpt-6.1-sol.md) · [gpt-6.2-astra](https://github.com/Muvon/octobench/blob/156068ba43ecccffd3182f81b329b2aaaa2633d2/docs/gold/results/codex-gpt-6.2-astra.md) · [gpt-6.3-astra](https://github.com/Muvon/octobench/blob/156068ba43ecccffd3182f81b329b2aaaa2633d2/docs/gold/results/codex-gpt-6.3-astra.md), Freehand [gpt-6.3-astra](https://github.com/Muvon/octobench/blob/156068ba43ecccffd3182f81b329b2aaaa2633d2/docs/gold/results/freehand-gpt-6.3-astra.md), Pi [gpt-6.3-astra](https://github.com/Muvon/octobench/blob/156068ba43ecccffd3182f81b329b2aaaa2633d2/docs/gold/results/pi-gpt-6.3-astra.md), Octomind [gpt-6.1-sol](https://github.com/Muvon/octobench/blob/156068ba43ecccffd3182f81b329b2aaaa2633d2/docs/gold/results/octomind-gpt-6.1-sol.md) · [gpt-6.2-astra](https://github.com/Muvon/octobench/blob/156068ba43ecccffd3182f81b329b2aaaa2633d2/docs/gold/results/octomind-gpt-6.2-astra.md) · [gpt-6.3-astra](https://github.com/Muvon/octobench/blob/156068ba43ecccffd3182f81b329b2aaaa2633d2/docs/gold/results/octomind-gpt-6.3-astra.md). 스위트를 고른 방법: [GOLD.md](https://github.com/Muvon/octobench/blob/156068ba43ecccffd3182f81b329b2aaaa2633d2/docs/GOLD.md).
 
 ### 작업 25개에서의 에이전트 네 종
 

@@ -63,8 +63,8 @@
 <text x="358.6" y="262" font-size="12" fill="#1f2328">54/65</text>
 <path d="M478 250h81a4 4 0 0 1 4 4v8a4 4 0 0 1 -4 4h-81z" fill="#d97706"/>
 <text x="571" y="262" font-size="12" fill="#1f2328">1.7M</text>
-<path d="M722 250h121.4a4 4 0 0 1 4 4v8a4 4 0 0 1 -4 4h-121.4z" fill="#d97706"/>
-<text x="855.4" y="262" font-size="12" fill="#1f2328">$1.45</text>
+<path d="M722 250h120.5a4 4 0 0 1 4 4v8a4 4 0 0 1 -4 4h-120.5z" fill="#d97706"/>
+<text x="854.5" y="262" font-size="12" fill="#1f2328">$1.44</text>
 <text x="140" y="280" font-size="12" fill="#57606a">Pi</text>
 <path d="M226 268h125.2a4 4 0 0 1 4 4v8a4 4 0 0 1 -4 4h-125.2z" fill="#0d9488"/>
 <text x="363.2" y="280" font-size="12" fill="#1f2328">56/65</text>
@@ -75,10 +75,10 @@
 <text x="140" y="298" font-size="12" fill="#57606a">Octomind</text>
 <path d="M226 286h120.6a4 4 0 0 1 4 4v8a4 4 0 0 1 -4 4h-120.6z" fill="#7c3aed"/>
 <text x="358.6" y="298" font-size="12" font-weight="600" fill="#1f2328">54/65</text>
-<path d="M478 286h81a4 4 0 0 1 4 4v8a4 4 0 0 1 -4 4h-81z" fill="#7c3aed"/>
-<text x="571" y="298" font-size="12" font-weight="600" fill="#1f2328">1.7M</text>
-<path d="M722 286h114.5a4 4 0 0 1 4 4v8a4 4 0 0 1 -4 4h-114.5z" fill="#7c3aed"/>
-<text x="848.5" y="298" font-size="12" font-weight="600" fill="#1f2328">$1.37</text>
+<path d="M478 286h76a4 4 0 0 1 4 4v8a4 4 0 0 1 -4 4h-76z" fill="#7c3aed"/>
+<text x="566" y="298" font-size="12" font-weight="600" fill="#1f2328">1.6M</text>
+<path d="M722 286h113.6a4 4 0 0 1 4 4v8a4 4 0 0 1 -4 4h-113.6z" fill="#7c3aed"/>
+<text x="847.6" y="298" font-size="12" font-weight="600" fill="#1f2328">$1.36</text>
 <path d="M225.5 228V306" stroke="#afb8c1"/>
 <path d="M477.5 228V306" stroke="#afb8c1"/>
 <path d="M721.5 228V306" stroke="#afb8c1"/>

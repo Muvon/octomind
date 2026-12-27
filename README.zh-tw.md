@@ -40,10 +40,10 @@ octomind run developer
 與 Codex CLI 使用同一個模型時，Octomind 在 gpt-6.1-sol 上每解出一項任務少用約三分之一的 token，在 gpt-6.2-astra 上少用一半。與微軟的單工具代理 [Freehand](https://github.com/microsoft/FreeHand) 在 gpt-6.3-astra 上比較，它解出的單次任務一樣多，每解出一項所用的 token 也差不多：
 
 <p align="center">
-  <a href="https://github.com/Muvon/octobench/blob/0cb33dad4f6f36f5c92d0c05705c345885e916ad/BENCHMARK.md#gold--13-one-shots--2-long-run-sequences">
+  <a href="https://github.com/Muvon/octobench/blob/156068ba43ecccffd3182f81b329b2aaaa2633d2/BENCHMARK.md#gold--13-one-shots--2-long-run-sequences">
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset="assets/bench-tokens-dark.svg">
-      <img src="assets/bench-tokens-light.svg" width="100%" alt="Octomind 與 Codex CLI、Freehand、Pi 在同一模型上的比較，octobench GOLD 測試集，每個客戶端 5 輪。gpt-6.1-sol：兩者的單次任務執行都在 65 次中解出 38 次，每解出一項的 token 為 Codex CLI 3.4M、Octomind 2.2M，每解出一項的成本為 $0.59 與 $0.45。gpt-6.2-astra：Codex CLI 在 65 次中解出 56 次，Octomind 53 次，每解出一項的 token 為 3.0M 與 1.5M，每解出一項的成本為 $1.85 與 $1.15。gpt-6.3-astra：Freehand 和 Octomind 都在 65 次中解出 54 次，兩者每解出一項的 token 都是 1.7M，每解出一項的成本為 Freehand $1.45、Octomind $1.37。Pi 在 65 次中解出 56 次，Codex CLI 53 次，每解出一項的 token 為 3.1M 與 2.9M，每解出一項的成本為 $1.88 與 $1.81">
+      <img src="assets/bench-tokens-light.svg" width="100%" alt="Octomind 與 Codex CLI、Freehand、Pi 在同一模型上的比較，octobench GOLD 測試集，每個客戶端 5 輪。gpt-6.1-sol：兩者的單次任務執行都在 65 次中解出 38 次，每解出一項的 token 為 Codex CLI 3.4M、Octomind 2.2M，每解出一項的成本為 $0.59 與 $0.45。gpt-6.2-astra：Codex CLI 在 65 次中解出 56 次，Octomind 53 次，每解出一項的 token 為 3.0M 與 1.5M，每解出一項的成本為 $1.85 與 $1.15。gpt-6.3-astra：Freehand 和 Octomind 都在 65 次中解出 54 次，每解出一項的 token 為 Freehand 1.7M、Octomind 1.6M，每解出一項的成本為 $1.44 與 $1.36。Pi 在 65 次中解出 56 次，Codex CLI 53 次，每解出一項的 token 為 3.1M 與 2.9M，每解出一項的成本為 $1.88 與 $1.81">
     </picture>
   </a>
 </p>
@@ -166,7 +166,7 @@ octomind run developer
 
 ### 同一模型上的 Octomind 對比 Codex CLI、Freehand 與 Pi
 
-octobench 的 GOLD 測試集包含 13 個單次任務和兩段 15 回合、超出模型脈絡視窗的序列。針對每個模型，Octomind 和另一個客戶端在 2026 年 11 月 8 日至 12 月 23 日之間，以相同的推理強度和脈絡視窗把整套測試各跑五次。Pi 和 Codex CLI 也在 gpt-6.3-astra 上各跑五次，時間為 12 月 23 日至 27 日。一次「解出」指通過一個單次任務或通過一個序列回合。
+octobench 的 GOLD 測試集包含 13 個單次任務和兩段 15 回合、超出模型脈絡視窗的序列。針對每個模型，Octomind 和另一個客戶端在 2026 年 11 月 8 日至 12 月 27 日之間，以相同的推理強度和脈絡視窗把整套測試各跑五次。Pi 和 Codex CLI 也在 gpt-6.3-astra 上各跑五次，時間為 12 月 23 日至 27 日。一次「解出」指通過一個單次任務或通過一個序列回合。
 
 | 模型 | 客戶端 | 解出的單次任務執行 | 通過的序列回合 | 每解出一項的 token | 每解出一項的成本 |
 |---|---|---|---|---|---|
@@ -175,16 +175,16 @@ octobench 的 GOLD 測試集包含 13 個單次任務和兩段 15 回合、超�
 | gpt-6.2-astra | Codex CLI | 56/65 | 136/140 | 3.0M | $1.85 |
 | | Octomind | 53/65 | 134/140 | 1.5M | $1.15 |
 | gpt-6.3-astra | Codex CLI | 53/65 | 140/140 | 2.9M | $1.81 |
-| | Freehand | 54/65 | 140/140 | 1.7M | $1.45 |
+| | Freehand | 54/65 | 140/140 | 1.7M | $1.44 |
 | | Pi | 56/65 | 140/140 | 3.1M | $1.88 |
-| | Octomind | 54/65 | 137/140 | 1.7M | $1.37 |
+| | Octomind | 54/65 | 140/140 | 1.6M | $1.36 |
 
 - **解出數相同，token 比 Codex CLI 少。** 在 gpt-6.1-sol 上，兩個客戶端都在 65 次單次任務執行中解出 38 次，並通過全部 140 個計分序列回合。一輪中 Octomind 用了 76.6M token，Codex CLI 用了 122.4M。
 - **gpt-6.2-astra 上的解出數差距並非明顯差異。** Codex CLI 解出 56 次單次任務執行，Octomind 53 次；octobench 的配對檢定得出 p=0.45。一輪中 Octomind 用了 54.5M token，Codex CLI 用了 114.8M。
-- **在 gpt-6.3-astra 上與 Freehand 接近。** 兩者都在 65 次單次任務執行中解出 54 次。一輪的成本 Octomind 為 $52.47，Freehand 為 $56.05：token 總量接近，但 Freehand 有更多 token 按輸入全價計費，輸出也更多（[成本為何不同](https://octomind.run/blog/octomind-vs-freehand)）。Octomind 漏掉三個序列回合，Freehand 一個也沒漏；這三次失誤都出在原始提示詞沒有提到的檢查上（[協定修訂](https://github.com/Muvon/octobench/blob/0cb33dad4f6f36f5c92d0c05705c345885e916ad/docs/gold/PROTOCOL.md#amendments)）。
-- **最長的序列上 Octomind 用的 token 較少，其他多數項目上 Freehand 較少。** DuckDB 序列的 token 中位數 Octomind 為 16.3M，Freehand 為 29.9M。在 ESLint 序列（2.4M 對 5.6M）和 13 個單次任務中的 12 個上，Freehand 用的 token 較少。在兩者都解出的工作上逐項比較，Freehand 也較便宜（相對成本指數 0.82 對 1.09），它的各輪所花的代理時間也較短（2.8 小時對 3.6 小時）。
-- **在 gpt-6.3-astra 上，Pi 和 Codex CLI 用的 token 較多。** 65 次單次任務執行中，[Pi](https://www.npmjs.com/package/@earendil-works/pi-coding-agent) 解出 56 次，Codex CLI 53 次，並非明顯差異；兩者都通過全部 140 個計分序列回合。一輪中 Pi 用了 120.9M token，Codex CLI 用了 110.8M，幾乎全是快取讀取；代理時間分別為 4.3 小時和 3.1 小時。一輪中 Octomind 用了 63.2M token，Freehand 用了 64.8M。
-- **每一輪都公開。** 計分卡：[gpt-6.1-sol](https://github.com/Muvon/octobench/blob/0cb33dad4f6f36f5c92d0c05705c345885e916ad/BENCHMARK.md#gpt-61-sol) · [gpt-6.2-astra](https://github.com/Muvon/octobench/blob/0cb33dad4f6f36f5c92d0c05705c345885e916ad/BENCHMARK.md#gpt-62-astra) · [gpt-6.3-astra](https://github.com/Muvon/octobench/blob/2b627ec09400fb374710970292862595e08f0fc4/BENCHMARK.md#gpt-63-astra)。每輪紀錄：Codex CLI [gpt-6.1-sol](https://github.com/Muvon/octobench/blob/0cb33dad4f6f36f5c92d0c05705c345885e916ad/docs/gold/results/codex-gpt-6.1-sol.md) · [gpt-6.2-astra](https://github.com/Muvon/octobench/blob/0cb33dad4f6f36f5c92d0c05705c345885e916ad/docs/gold/results/codex-gpt-6.2-astra.md) · [gpt-6.3-astra](https://github.com/Muvon/octobench/blob/2b627ec09400fb374710970292862595e08f0fc4/docs/gold/results/codex-gpt-6.3-astra.md)，Freehand [gpt-6.3-astra](https://github.com/Muvon/octobench/blob/0cb33dad4f6f36f5c92d0c05705c345885e916ad/docs/gold/results/freehand-gpt-6.3-astra.md)，Pi [gpt-6.3-astra](https://github.com/Muvon/octobench/blob/2b627ec09400fb374710970292862595e08f0fc4/docs/gold/results/pi-gpt-6.3-astra.md)，Octomind [gpt-6.1-sol](https://github.com/Muvon/octobench/blob/0cb33dad4f6f36f5c92d0c05705c345885e916ad/docs/gold/results/octomind-gpt-6.1-sol.md) · [gpt-6.2-astra](https://github.com/Muvon/octobench/blob/0cb33dad4f6f36f5c92d0c05705c345885e916ad/docs/gold/results/octomind-gpt-6.2-astra.md) · [gpt-6.3-astra](https://github.com/Muvon/octobench/blob/0cb33dad4f6f36f5c92d0c05705c345885e916ad/docs/gold/results/octomind-gpt-6.3-astra.md)。測試集如何挑選：[GOLD.md](https://github.com/Muvon/octobench/blob/0cb33dad4f6f36f5c92d0c05705c345885e916ad/docs/GOLD.md)。
+- **在 gpt-6.3-astra 上與 Freehand 接近。** 兩者都在 65 次單次任務執行中解出 54 次，並通過全部 140 個計分序列回合。一輪的成本 Octomind 為 $52.78，Freehand 為 $55.94：token 總量接近，但 Freehand 有更多 token 按輸入全價計費，輸出也更多（[成本為何不同](https://octomind.run/blog/octomind-vs-freehand)）。
+- **最長的序列上 Octomind 用的 token 較少，其他多數項目上 Freehand 較少。** DuckDB 序列的 token 中位數 Octomind 為 16.3M，Freehand 為 29.9M。在 ESLint 序列（2.2M 對 6.4M）和 13 個單次任務中的 12 個上，Freehand 用的 token 較少。在兩者都解出的工作上逐項比較，Freehand 也較便宜（相對成本指數 0.80 對 1.11），它的各輪所花的代理時間也較短（2.8 小時對 3.6 小時）。
+- **在 gpt-6.3-astra 上，Pi 和 Codex CLI 用的 token 較多。** 65 次單次任務執行中，[Pi](https://www.npmjs.com/package/@earendil-works/pi-coding-agent) 解出 56 次，Codex CLI 53 次，並非明顯差異；兩者都通過全部 140 個計分序列回合。一輪中 Pi 用了 120.9M token，Codex CLI 用了 110.8M，幾乎全是快取讀取；代理時間分別為 4.3 小時和 3.1 小時。一輪中 Octomind 用了 63.9M token，Freehand 用了 64.6M。
+- **每一輪都公開。** 計分卡：[gpt-6.1-sol](https://github.com/Muvon/octobench/blob/156068ba43ecccffd3182f81b329b2aaaa2633d2/BENCHMARK.md#gpt-61-sol) · [gpt-6.2-astra](https://github.com/Muvon/octobench/blob/156068ba43ecccffd3182f81b329b2aaaa2633d2/BENCHMARK.md#gpt-62-astra) · [gpt-6.3-astra](https://github.com/Muvon/octobench/blob/156068ba43ecccffd3182f81b329b2aaaa2633d2/BENCHMARK.md#gpt-63-astra)。每輪紀錄：Codex CLI [gpt-6.1-sol](https://github.com/Muvon/octobench/blob/156068ba43ecccffd3182f81b329b2aaaa2633d2/docs/gold/results/codex-gpt-6.1-sol.md) · [gpt-6.2-astra](https://github.com/Muvon/octobench/blob/156068ba43ecccffd3182f81b329b2aaaa2633d2/docs/gold/results/codex-gpt-6.2-astra.md) · [gpt-6.3-astra](https://github.com/Muvon/octobench/blob/156068ba43ecccffd3182f81b329b2aaaa2633d2/docs/gold/results/codex-gpt-6.3-astra.md)，Freehand [gpt-6.3-astra](https://github.com/Muvon/octobench/blob/156068ba43ecccffd3182f81b329b2aaaa2633d2/docs/gold/results/freehand-gpt-6.3-astra.md)，Pi [gpt-6.3-astra](https://github.com/Muvon/octobench/blob/156068ba43ecccffd3182f81b329b2aaaa2633d2/docs/gold/results/pi-gpt-6.3-astra.md)，Octomind [gpt-6.1-sol](https://github.com/Muvon/octobench/blob/156068ba43ecccffd3182f81b329b2aaaa2633d2/docs/gold/results/octomind-gpt-6.1-sol.md) · [gpt-6.2-astra](https://github.com/Muvon/octobench/blob/156068ba43ecccffd3182f81b329b2aaaa2633d2/docs/gold/results/octomind-gpt-6.2-astra.md) · [gpt-6.3-astra](https://github.com/Muvon/octobench/blob/156068ba43ecccffd3182f81b329b2aaaa2633d2/docs/gold/results/octomind-gpt-6.3-astra.md)。測試集如何挑選：[GOLD.md](https://github.com/Muvon/octobench/blob/156068ba43ecccffd3182f81b329b2aaaa2633d2/docs/GOLD.md)。
 
 ### 四個代理跑 25 個任務
 

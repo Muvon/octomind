@@ -40,10 +40,10 @@ octomind run developer
 Codex CLIと同じモデルで比べると、Octomindが解決タスク1件あたりに使ったトークンは、gpt-6.1-solで約3分の1少なく、gpt-6.2-astraでは半分でした。Microsoftのツール1つのエージェントである[Freehand](https://github.com/microsoft/FreeHand)とは、gpt-6.3-astraで比べました。1回完結のタスクの解決数は同じで、解決あたりのトークン数もほぼ同じでした。
 
 <p align="center">
-  <a href="https://github.com/Muvon/octobench/blob/0cb33dad4f6f36f5c92d0c05705c345885e916ad/BENCHMARK.md#gold--13-one-shots--2-long-run-sequences">
+  <a href="https://github.com/Muvon/octobench/blob/156068ba43ecccffd3182f81b329b2aaaa2633d2/BENCHMARK.md#gold--13-one-shots--2-long-run-sequences">
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset="assets/bench-tokens-dark.svg">
-      <img src="assets/bench-tokens-light.svg" width="100%" alt="同じモデルでのOctomindとCodex CLI、Freehand、Piの比較。octobench GOLDスイート、クライアントごとに5周。gpt-6.1-sol: 1回完結の実行はどちらも65件中38件を解決、解決あたりのトークンはCodex CLIが3.4M、Octomindが2.2M、解決あたりの費用は$0.59と$0.45。gpt-6.2-astra: 解決はCodex CLIが65件中56件、Octomindが53件、解決あたりのトークンは3.0Mと1.5M、解決あたりの費用は$1.85と$1.15。gpt-6.3-astra: FreehandとOctomindはどちらも65件中54件を解決、解決あたりのトークンはどちらも1.7M、解決あたりの費用はFreehandが$1.45、Octomindが$1.37。Piは65件中56件、Codex CLIは53件を解決、解決あたりのトークンは3.1Mと2.9M、解決あたりの費用は$1.88と$1.81">
+      <img src="assets/bench-tokens-light.svg" width="100%" alt="同じモデルでのOctomindとCodex CLI、Freehand、Piの比較。octobench GOLDスイート、クライアントごとに5周。gpt-6.1-sol: 1回完結の実行はどちらも65件中38件を解決、解決あたりのトークンはCodex CLIが3.4M、Octomindが2.2M、解決あたりの費用は$0.59と$0.45。gpt-6.2-astra: 解決はCodex CLIが65件中56件、Octomindが53件、解決あたりのトークンは3.0Mと1.5M、解決あたりの費用は$1.85と$1.15。gpt-6.3-astra: FreehandとOctomindはどちらも65件中54件を解決、解決あたりのトークンはFreehandが1.7M、Octomindが1.6M、解決あたりの費用は$1.44と$1.36。Piは65件中56件、Codex CLIは53件を解決、解決あたりのトークンは3.1Mと2.9M、解決あたりの費用は$1.88と$1.81">
     </picture>
   </a>
 </p>
@@ -166,7 +166,7 @@ octomind run developer
 
 ### 同じモデルで比べるOctomindとCodex CLI、Freehand、Pi
 
-octobenchのGOLDスイートは、13の1回完結のタスクと、モデルのコンテキストウィンドウを超える15ターンの系列2つです。モデルごとに、Octomindともう1つのクライアントが、同じ思考の強度とコンテキストウィンドウでスイートを5回実行しました。期間は2026年11月8日から12月23日です。PiとCodex CLIも、gpt-6.3-astraで5回実行しました。期間は12月23日から27日です。解決とは、合格した1回完結のタスク、または合格した系列のターンです。
+octobenchのGOLDスイートは、13の1回完結のタスクと、モデルのコンテキストウィンドウを超える15ターンの系列2つです。モデルごとに、Octomindともう1つのクライアントが、同じ思考の強度とコンテキストウィンドウでスイートを5回実行しました。期間は2026年11月8日から12月27日です。PiとCodex CLIも、gpt-6.3-astraで5回実行しました。期間は12月23日から27日です。解決とは、合格した1回完結のタスク、または合格した系列のターンです。
 
 | モデル | クライアント | 1回完結の解決 | 合格した系列ターン | 解決あたりのトークン | 解決あたりの費用 |
 |---|---|---|---|---|---|
@@ -175,16 +175,16 @@ octobenchのGOLDスイートは、13の1回完結のタスクと、モデルの�
 | gpt-6.2-astra | Codex CLI | 56/65 | 136/140 | 3.0M | $1.85 |
 | | Octomind | 53/65 | 134/140 | 1.5M | $1.15 |
 | gpt-6.3-astra | Codex CLI | 53/65 | 140/140 | 2.9M | $1.81 |
-| | Freehand | 54/65 | 140/140 | 1.7M | $1.45 |
+| | Freehand | 54/65 | 140/140 | 1.7M | $1.44 |
 | | Pi | 56/65 | 140/140 | 3.1M | $1.88 |
-| | Octomind | 54/65 | 137/140 | 1.7M | $1.37 |
+| | Octomind | 54/65 | 140/140 | 1.6M | $1.36 |
 
 - **Codex CLIと同じ解決数で、トークンは少ない**。gpt-6.1-solでは、どちらのクライアントも1回完結の実行65件中38件を解決し、採点した系列ターン140すべてに合格しました。1周で使ったトークンは、Octomindが76.6M、Codex CLIが122.4Mでした。
 - **gpt-6.2-astraの解決数の差は、明確な差ではない**。1回完結の実行の解決は、Codex CLIが56件、Octomindが53件でした。octobenchの対になった検定ではp=0.45です。1周で使ったトークンは、Octomindが54.5M、Codex CLIが114.8Mでした。
-- **gpt-6.3-astraではFreehandに近い**。どちらも1回完結の実行65件中54件を解決しました。1周の費用はOctomindが$52.47、Freehandが$56.05でした。合計トークンは近いものの、Freehandは入力の全額料金を払うトークンが多く、出力も多く書きました([費用が違う理由](https://octomind.run/blog/octomind-vs-freehand))。Octomindは系列の3ターンを落とし、Freehandは1つも落としませんでした。3つの失敗はいずれも、元の依頼が触れていない確認でのものでした([プロトコルの修正](https://github.com/Muvon/octobench/blob/0cb33dad4f6f36f5c92d0c05705c345885e916ad/docs/gold/PROTOCOL.md#amendments))。
-- **最も長い系列ではOctomindが、他の大半の項目ではFreehandがトークンが少ない**。DuckDBの系列の中央値は、Octomindが16.3M、Freehandが29.9Mでした。ESLintの系列(2.4M対5.6M)と、13の1回完結のタスクのうち12では、Freehandが少なくなりました。両者が解決した仕事を項目ごとに見ると、Freehandは費用も安く(相対費用指数0.82対1.09)、1周のエージェント時間も短くなりました(2.8時間対3.6時間)。
-- **gpt-6.3-astraでは、PiとCodex CLIのほうがトークンが多い**。1回完結の実行65件のうち、[Pi](https://www.npmjs.com/package/@earendil-works/pi-coding-agent)は56件、Codex CLIは53件を解決しました。明確な差ではありません。採点した系列ターン140は、どちらもすべて合格しました。1周で使ったトークンはPiが120.9M、Codex CLIが110.8Mで、ほとんどがキャッシュの読み取りです。エージェント時間は4.3時間と3.1時間でした。1周のトークンは、Octomindが63.2M、Freehandが64.8Mでした。
-- **すべての周を公開しています**。スコアカード: [gpt-6.1-sol](https://github.com/Muvon/octobench/blob/0cb33dad4f6f36f5c92d0c05705c345885e916ad/BENCHMARK.md#gpt-61-sol) · [gpt-6.2-astra](https://github.com/Muvon/octobench/blob/0cb33dad4f6f36f5c92d0c05705c345885e916ad/BENCHMARK.md#gpt-62-astra) · [gpt-6.3-astra](https://github.com/Muvon/octobench/blob/2b627ec09400fb374710970292862595e08f0fc4/BENCHMARK.md#gpt-63-astra)。周ごとの記録: Codex CLI [gpt-6.1-sol](https://github.com/Muvon/octobench/blob/0cb33dad4f6f36f5c92d0c05705c345885e916ad/docs/gold/results/codex-gpt-6.1-sol.md) · [gpt-6.2-astra](https://github.com/Muvon/octobench/blob/0cb33dad4f6f36f5c92d0c05705c345885e916ad/docs/gold/results/codex-gpt-6.2-astra.md) · [gpt-6.3-astra](https://github.com/Muvon/octobench/blob/2b627ec09400fb374710970292862595e08f0fc4/docs/gold/results/codex-gpt-6.3-astra.md)、Freehand [gpt-6.3-astra](https://github.com/Muvon/octobench/blob/0cb33dad4f6f36f5c92d0c05705c345885e916ad/docs/gold/results/freehand-gpt-6.3-astra.md)、Pi [gpt-6.3-astra](https://github.com/Muvon/octobench/blob/2b627ec09400fb374710970292862595e08f0fc4/docs/gold/results/pi-gpt-6.3-astra.md)、Octomind [gpt-6.1-sol](https://github.com/Muvon/octobench/blob/0cb33dad4f6f36f5c92d0c05705c345885e916ad/docs/gold/results/octomind-gpt-6.1-sol.md) · [gpt-6.2-astra](https://github.com/Muvon/octobench/blob/0cb33dad4f6f36f5c92d0c05705c345885e916ad/docs/gold/results/octomind-gpt-6.2-astra.md) · [gpt-6.3-astra](https://github.com/Muvon/octobench/blob/0cb33dad4f6f36f5c92d0c05705c345885e916ad/docs/gold/results/octomind-gpt-6.3-astra.md)。スイートの選び方: [GOLD.md](https://github.com/Muvon/octobench/blob/0cb33dad4f6f36f5c92d0c05705c345885e916ad/docs/GOLD.md)。
+- **gpt-6.3-astraではFreehandに近い**。どちらも1回完結の実行65件中54件を解決し、採点した系列ターン140すべてに合格しました。1周の費用はOctomindが$52.78、Freehandが$55.94でした。合計トークンは近いものの、Freehandは入力の全額料金を払うトークンが多く、出力も多く書きました([費用が違う理由](https://octomind.run/blog/octomind-vs-freehand))。
+- **最も長い系列ではOctomindが、他の大半の項目ではFreehandがトークンが少ない**。DuckDBの系列の中央値は、Octomindが16.3M、Freehandが29.9Mでした。ESLintの系列(2.2M対6.4M)と、13の1回完結のタスクのうち12では、Freehandが少なくなりました。両者が解決した仕事を項目ごとに見ると、Freehandは費用も安く(相対費用指数0.80対1.11)、1周のエージェント時間も短くなりました(2.8時間対3.6時間)。
+- **gpt-6.3-astraでは、PiとCodex CLIのほうがトークンが多い**。1回完結の実行65件のうち、[Pi](https://www.npmjs.com/package/@earendil-works/pi-coding-agent)は56件、Codex CLIは53件を解決しました。明確な差ではありません。採点した系列ターン140は、どちらもすべて合格しました。1周で使ったトークンはPiが120.9M、Codex CLIが110.8Mで、ほとんどがキャッシュの読み取りです。エージェント時間は4.3時間と3.1時間でした。1周のトークンは、Octomindが63.9M、Freehandが64.6Mでした。
+- **すべての周を公開しています**。スコアカード: [gpt-6.1-sol](https://github.com/Muvon/octobench/blob/156068ba43ecccffd3182f81b329b2aaaa2633d2/BENCHMARK.md#gpt-61-sol) · [gpt-6.2-astra](https://github.com/Muvon/octobench/blob/156068ba43ecccffd3182f81b329b2aaaa2633d2/BENCHMARK.md#gpt-62-astra) · [gpt-6.3-astra](https://github.com/Muvon/octobench/blob/156068ba43ecccffd3182f81b329b2aaaa2633d2/BENCHMARK.md#gpt-63-astra)。周ごとの記録: Codex CLI [gpt-6.1-sol](https://github.com/Muvon/octobench/blob/156068ba43ecccffd3182f81b329b2aaaa2633d2/docs/gold/results/codex-gpt-6.1-sol.md) · [gpt-6.2-astra](https://github.com/Muvon/octobench/blob/156068ba43ecccffd3182f81b329b2aaaa2633d2/docs/gold/results/codex-gpt-6.2-astra.md) · [gpt-6.3-astra](https://github.com/Muvon/octobench/blob/156068ba43ecccffd3182f81b329b2aaaa2633d2/docs/gold/results/codex-gpt-6.3-astra.md)、Freehand [gpt-6.3-astra](https://github.com/Muvon/octobench/blob/156068ba43ecccffd3182f81b329b2aaaa2633d2/docs/gold/results/freehand-gpt-6.3-astra.md)、Pi [gpt-6.3-astra](https://github.com/Muvon/octobench/blob/156068ba43ecccffd3182f81b329b2aaaa2633d2/docs/gold/results/pi-gpt-6.3-astra.md)、Octomind [gpt-6.1-sol](https://github.com/Muvon/octobench/blob/156068ba43ecccffd3182f81b329b2aaaa2633d2/docs/gold/results/octomind-gpt-6.1-sol.md) · [gpt-6.2-astra](https://github.com/Muvon/octobench/blob/156068ba43ecccffd3182f81b329b2aaaa2633d2/docs/gold/results/octomind-gpt-6.2-astra.md) · [gpt-6.3-astra](https://github.com/Muvon/octobench/blob/156068ba43ecccffd3182f81b329b2aaaa2633d2/docs/gold/results/octomind-gpt-6.3-astra.md)。スイートの選び方: [GOLD.md](https://github.com/Muvon/octobench/blob/156068ba43ecccffd3182f81b329b2aaaa2633d2/docs/GOLD.md)。
 
 ### 25タスクでの4つのエージェント
 

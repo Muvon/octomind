@@ -69,6 +69,10 @@ impl ImageProcessor {
 	pub const MAX_WIDTH: u32 = 1568;
 	pub const MAX_HEIGHT: u32 = 1568;
 	const MAX_FILE_SIZE: u64 = 5 * 1024 * 1024; // 5MB
+	/// Longest side of an image a tool returned. Anthropic refuses a request with a
+	/// side over 8000 px, or over 3000 px once it holds more than 20 images. Its
+	/// models read at most 2576 px, so this cap costs them no detail.
+	const MAX_TOOL_IMAGE_SIDE: u32 = 3000;
 
 	/// Load image from file path
 	pub fn load_from_path(path: &Path) -> Result<ImageAttachment> {
@@ -246,6 +250,27 @@ impl ImageProcessor {
 		let new_height = (height as f32 * ratio) as u32;
 
 		img.resize(new_width, new_height, image::imageops::FilterType::Lanczos3)
+	}
+
+	/// Scale an encoded tool image down to `MAX_TOOL_IMAGE_SIDE`, in its own format.
+	/// `None` when it already fits or cannot be decoded: it is then sent as it came.
+	pub fn shrink_tool_image(bytes: &[u8]) -> Option<Vec<u8>> {
+		let (width, height) = dimensions_from_bytes(bytes)?;
+		if width.max(height) <= Self::MAX_TOOL_IMAGE_SIDE {
+			return None;
+		}
+		let format = image::guess_format(bytes).ok()?;
+		let mut shrunk = std::io::Cursor::new(Vec::new());
+		image::load_from_memory_with_format(bytes, format)
+			.ok()?
+			.resize(
+				Self::MAX_TOOL_IMAGE_SIDE,
+				Self::MAX_TOOL_IMAGE_SIDE,
+				image::imageops::FilterType::Lanczos3,
+			)
+			.write_to(&mut shrunk, format)
+			.ok()?;
+		Some(shrunk.into_inner())
 	}
 
 	/// Encode image to base64

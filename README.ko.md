@@ -392,7 +392,7 @@ export OCTOMIND_TELEMETRY=0    # 이 셸의 이후 명령에 적용
 가장 도움이 되는 것은 **에이전트와 스킬**이에요. 심장 전문의는 `doctor-medication-info` 스킬을, 세무 변호사는 `lawyer-us-law`를, 보안 연구자는 `security-code-review`를 게시할 수 있어요. `SKILL.md` 파일 하나면, 같은 문제를 가진 누구나 그 분야를 아는 에이전트를 얻어요.
 
 - [tap 에이전트 작성 방법](https://github.com/muvon/octomind-tap)
-- [열린 이슈](https://github.com/muvon/octomind/issues)
+- [열린 이슈](https://github.com/Muvon/octomind/issues/171)
 
 코드 기여도 환영해요. 훅을 설정하고 push하기 전에 게이트를 실행하세요.
 

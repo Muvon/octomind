@@ -392,7 +392,7 @@ export OCTOMIND_TELEMETRY=0    # 对此 shell 中后续的命令生效
 最有帮助的是**智能体和技能**。一位心脏科医生可以发布 `doctor-medication-info` 技能，一位税务律师可以发布 `lawyer-us-law`，一位安全研究员可以发布 `security-code-review`。只需一个 `SKILL.md` 文件，所有遇到同类问题的人就能得到一个懂这个领域的智能体。
 
 - [如何编写 tap 智能体](https://github.com/muvon/octomind-tap)
-- [待解决的 issue](https://github.com/muvon/octomind/issues)
+- [待解决的 issue](https://github.com/Muvon/octomind/issues/171)
 
 也欢迎代码贡献。推送之前请设置好 hook 并跑一遍检查：
 

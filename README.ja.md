@@ -392,7 +392,7 @@ export OCTOMIND_TELEMETRY=0    # このシェルの以降のコマンド向け
 いちばん助けになるのは、**エージェントとスキル**です。心臓専門医なら`doctor-medication-info`スキル、税務弁護士なら`lawyer-us-law`、セキュリティ研究者なら`security-code-review`を公開できます。必要なのは`SKILL.md`ファイル1つで、同じ問題を抱える誰もが、その分野を知るエージェントを使えます。
 
 - [tapエージェントの書き方](https://github.com/muvon/octomind-tap)
-- [未解決のIssue](https://github.com/muvon/octomind/issues)
+- [未解決のIssue](https://github.com/Muvon/octomind/issues/171)
 
 コードの貢献も歓迎します。フックを設定し、pushする前にゲートを実行してください。
 

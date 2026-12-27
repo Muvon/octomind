@@ -392,7 +392,7 @@ export OCTOMIND_TELEMETRY=0    # 對此 shell 之後的指令生效
 最有幫助的是**代理和技能**。心臟科醫師可以發布 `doctor-medication-info` 技能，稅務律師可以發布 `lawyer-us-law`，安全研究員可以發布 `security-code-review`。只要一個 `SKILL.md` 檔案，所有遇到同類問題的人就能得到一個懂這個領域的代理。
 
 - [如何撰寫 tap 代理](https://github.com/muvon/octomind-tap)
-- [待處理的 issue](https://github.com/muvon/octomind/issues)
+- [待處理的 issue](https://github.com/Muvon/octomind/issues/171)
 
 也歡迎程式碼貢獻。推送之前請設好 hook 並跑一遍檢查：
 

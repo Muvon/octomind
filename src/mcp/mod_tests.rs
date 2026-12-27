@@ -1104,6 +1104,35 @@ fn extract_images_preserves_mixed_and_image_only_payloads() {
 		.is_empty());
 }
 
+/// A full-page screenshot of a long page: sent at full size, Anthropic refuses the request.
+#[test]
+fn extract_images_shrinks_a_screenshot_over_the_provider_limit() {
+	use base64::{engine::general_purpose::STANDARD, Engine as _};
+	let mut png = std::io::Cursor::new(Vec::new());
+	image::DynamicImage::ImageRgb8(image::RgbImage::new(400, 12_000))
+		.write_to(&mut png, image::ImageFormat::Png)
+		.unwrap();
+	let result = McpToolResult {
+		tool_name: "view".into(),
+		tool_id: "call-tall".into(),
+		script_calls: Vec::new(),
+		async_call: None,
+		result: serde_json::from_value(json!({"content": [
+			{"type": "image", "data": STANDARD.encode(png.get_ref()), "mimeType": "image/png"}
+		]}))
+		.unwrap(),
+	};
+
+	let images = result.extract_images();
+	let crate::session::image::ImageData::Base64(data) = &images[0].data else {
+		panic!("a tool image is sent as base64");
+	};
+	let sent = STANDARD.decode(data).unwrap();
+	assert_eq!(crate::session::image::dimensions_from_bytes(&sent), Some((100, 3000)));
+	assert_eq!(images[0].dimensions, Some((100, 3000)));
+	assert_eq!(images[0].size_bytes, Some(sent.len() as u64));
+}
+
 fn server_allowing(name: &str, tools: &[&str]) -> McpServerConfig {
 	McpServerConfig::builtin(name, 30, tools.iter().map(|tool| tool.to_string()).collect())
 }

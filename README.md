@@ -392,7 +392,7 @@ Full index: [doc/README.md](doc/README.md) · Hosted: [octomind.run/docs](https:
 What helps most is **agents and skills**. A cardiologist could publish the `doctor-medication-info` skill, a tax attorney `lawyer-us-law`, a security researcher `security-code-review`. It takes one `SKILL.md` file, and everyone with that problem gets an agent that knows the field.
 
 - [How to write a tap agent](https://github.com/muvon/octomind-tap)
-- [Open issues](https://github.com/muvon/octomind/issues)
+- [Open issues](https://github.com/Muvon/octomind/issues/171)
 
 Code contributions are welcome too. Set up the hooks and run the gate before you push:
 

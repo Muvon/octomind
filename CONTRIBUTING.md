@@ -24,13 +24,16 @@ Please follow the [Code of Conduct](CODE_OF_CONDUCT.md). Report security vulnera
 - [Testing](#testing)
 - [Pre-Commit Checks](#pre-commit-checks)
 - [Commit Messages](#commit-messages)
+- [AI-Assisted Contributions](#ai-assisted-contributions)
 - [Validation Checklist](#validation-checklist)
 
 ---
 
 ## Development Setup
 
-In the auto-synced setup, run builds and validation on the [dev host](AGENTS.md#validation-on-dev).
+You can build and test everything on your own machine. The tests need no API key.
+
+Maintainers whose working tree auto-syncs to a dev host run builds and validation [on that host](AGENTS.md#validation-on-dev) instead.
 
 ```bash
 # Clone and build
@@ -329,6 +332,18 @@ feat(usage)!: support pricing v2 allowances
 docs: add CONTRIBUTING.md
 refactor(config): consolidate merge logic into load()
 ```
+
+---
+
+## AI-Assisted Contributions
+
+You may use AI tools. You are responsible for every line you submit.
+
+- Say in the pull request description what the AI tool did.
+- Understand and test your change. You should be able to explain it without the tool.
+- Do not let an agent claim issues, open pull requests or post comments on its own.
+- `good first issue` issues are for people learning the codebase. Comment to claim one before you open a pull request.
+- Maintainers may close pull requests that look unreviewed.
 
 ---
 

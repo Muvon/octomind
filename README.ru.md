@@ -392,7 +392,7 @@ export OCTOMIND_TELEMETRY=0    # для следующих команд в эт�
 Больше всего помогают **агенты и навыки**. Кардиолог мог бы опубликовать навык `doctor-medication-info`, налоговый юрист — `lawyer-us-law`, исследователь безопасности — `security-code-review`. Для этого нужен один файл `SKILL.md`, и каждый с такой задачей получает агента, который знает эту область.
 
 - [Как написать агента для tap](https://github.com/muvon/octomind-tap)
-- [Открытые issues](https://github.com/muvon/octomind/issues)
+- [Открытые issues](https://github.com/Muvon/octomind/issues/171)
 
 Вклад в код тоже приветствуется. Настройте хуки и перед отправкой прогоните все проверки:
 

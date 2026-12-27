@@ -391,7 +391,7 @@ Lista exata de campos: [Telemetria](doc/reference/04-environment-variables.pt-br
 O que mais ajuda são **agentes e skills**. Um cardiologista poderia publicar a skill `doctor-medication-info`, um advogado tributarista `lawyer-us-law`, um pesquisador de segurança `security-code-review`. Basta um arquivo `SKILL.md`, e todo mundo com aquele problema ganha um agente que conhece a área.
 
 - [Como escrever um agente de tap](https://github.com/muvon/octomind-tap)
-- [Issues abertas](https://github.com/muvon/octomind/issues)
+- [Issues abertas](https://github.com/Muvon/octomind/issues/171)
 
 Contribuições de código também são bem-vindas. Configure os hooks e rode a validação antes de dar push:
 

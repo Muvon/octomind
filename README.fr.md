@@ -392,7 +392,7 @@ Index complet : [doc/README.md](doc/README.fr.md) · En ligne : [octomind.run/do
 Ce qui aide le plus, ce sont **les agents et les compétences**. Une cardiologue pourrait publier la compétence `doctor-medication-info`, un avocat fiscaliste `lawyer-us-law`, une chercheuse en sécurité `security-code-review`. Il suffit d’un fichier `SKILL.md`, et toute personne confrontée à ce problème dispose d’un agent qui connaît le domaine.
 
 - [Comment écrire un agent de tap](https://github.com/muvon/octomind-tap)
-- [Issues ouvertes](https://github.com/muvon/octomind/issues)
+- [Issues ouvertes](https://github.com/Muvon/octomind/issues/171)
 
 Les contributions de code sont aussi les bienvenues. Installez les hooks et lancez la vérification complète avant de pousser :
 

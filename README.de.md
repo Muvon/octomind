@@ -392,7 +392,7 @@ Vollständiger Index: [doc/README.md](doc/README.de.md) · Online: [octomind.run
 Am meisten helfen **Agenten und Skills**. Eine Kardiologin könnte den Skill `doctor-medication-info` veröffentlichen, ein Steueranwalt `lawyer-us-law`, eine Sicherheitsforscherin `security-code-review`. Es braucht nur eine `SKILL.md`-Datei, und alle mit diesem Problem bekommen einen Agenten, der das Fachgebiet kennt.
 
 - [So schreibst du einen Tap-Agenten](https://github.com/muvon/octomind-tap)
-- [Offene Issues](https://github.com/muvon/octomind/issues)
+- [Offene Issues](https://github.com/Muvon/octomind/issues/171)
 
 Code-Beiträge sind ebenfalls willkommen. Richte die Hooks ein und führe das Gate aus, bevor du pushst:
 

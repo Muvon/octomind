@@ -51,7 +51,7 @@ pub async fn create_system_prompt(project_dir: &Path, config: &crate::config::Co
 			Never substitute another role or the CLI for a named role.\n\
 			Assign the desired result directly. For example, ‘fix search ignoring accents’ becomes ‘Make search respect accents.’ \
 			Keep essential facts (including symptoms for diagnosis), exact checks and every restriction. Skip the backstory.\n\
-			Resume with `session`, not `role`. Set `readonly=true` on new read-only runs. \
+			Resume with `session`, not `role`. Set `readonly=true` on new read-only runs that need no browser: a read-only run cannot open pages. \
 			If a required session is writable but enforced read-only access is required, report the conflict without calling Tap.\n\
 			While a run is active, wait for its reply without polling or relaunching. \
 			After failure, correct bad input or retry a transient error when safe. \

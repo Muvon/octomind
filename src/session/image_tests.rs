@@ -227,6 +227,35 @@ fn test_resize_if_needed_shrinks_oversized_dimensions() {
 }
 
 #[test]
+fn test_shrink_tool_image_caps_the_longest_side_and_keeps_the_format() {
+	let encoded = |width, height, format| {
+		let mut bytes = std::io::Cursor::new(Vec::new());
+		DynamicImage::ImageRgb8(image::RgbImage::new(width, height))
+			.write_to(&mut bytes, format)
+			.expect("encode image");
+		bytes.into_inner()
+	};
+	const CAP: u32 = ImageProcessor::MAX_TOOL_IMAGE_SIDE;
+
+	assert_eq!(
+		ImageProcessor::shrink_tool_image(&encoded(40, CAP, ImageFormat::Png)),
+		None
+	);
+	assert_eq!(ImageProcessor::shrink_tool_image(b"not an image"), None);
+	assert_eq!(ImageProcessor::shrink_tool_image(&[]), None);
+
+	for (width, height, format, expected) in [
+		(40, CAP + 1, ImageFormat::Png, (40, CAP)),
+		(400, 12_000, ImageFormat::Jpeg, (100, CAP)),
+		(12_000, 400, ImageFormat::WebP, (CAP, 100)),
+	] {
+		let shrunk = ImageProcessor::shrink_tool_image(&encoded(width, height, format)).expect("over the cap");
+		assert_eq!(dimensions_from_bytes(&shrunk), Some(expected));
+		assert_eq!(image::guess_format(&shrunk).unwrap(), format);
+	}
+}
+
+#[test]
 fn test_format_to_media_type_rejects_unsupported() {
 	assert!(ImageProcessor::format_to_media_type(ImageFormat::Bmp).is_err());
 	assert!(ImageProcessor::media_type_to_format("image/bmp").is_err());

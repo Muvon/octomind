@@ -137,6 +137,7 @@ fn write_sandbox_config(home: &std::path::Path) {
 	config.model = "ollama:fake-model".to_string();
 	config.default = "assistant".to_string();
 	config.telemetry = false;
+	config.plugins.clear(); // Avoid downloading Besydr on first use.
 	config.auto_capabilities = false;
 	config.skills.auto_activation = false;
 	config.skills.auto_validation = false;
@@ -169,6 +170,10 @@ impl AcpClient {
 			.unwrap_or_default()
 	}
 	async fn spawn(home: &std::path::Path, stub_url: &str) -> Self {
+		Self::spawn_with_args(home, stub_url, &[]).await
+	}
+
+	async fn spawn_with_args(home: &std::path::Path, stub_url: &str, args: &[&str]) -> Self {
 		let mut child = tokio::process::Command::new(env!("CARGO_BIN_EXE_octomind"))
 			.env("HOME", home)
 			.env("OCTOMIND_DATA_DIR", home.join(".local/share/octomind"))
@@ -177,6 +182,7 @@ impl AcpClient {
 			.env_remove("RUST_LOG")
 			.current_dir(home)
 			.arg("acp")
+			.args(args)
 			.stdin(Stdio::piped())
 			.stdout(Stdio::piped())
 			.stderr(Stdio::piped())
@@ -263,6 +269,7 @@ impl AcpClient {
 			}
 			let msg: serde_json::Value =
 				serde_json::from_str(trimmed).unwrap_or_else(|e| panic!("bad json {trimmed}: {e}"));
+			assert_eq!(msg["jsonrpc"], "2.0", "{msg}");
 			if msg.get("id").and_then(|v| v.as_u64()) == Some(id) {
 				assert!(msg.get("error").is_none(), "{method} returned error: {msg}");
 				return (msg["result"].clone(), notifications);
@@ -270,6 +277,39 @@ impl AcpClient {
 			// Everything else is a notification (session/update etc.)
 			notifications.push(msg);
 		}
+	}
+}
+
+#[tokio::test]
+async fn test_acp_role_switch_keeps_stdout_json_rpc() {
+	use serde_json::json;
+
+	let home = tempfile::tempdir().expect("temp home");
+	write_sandbox_config(home.path());
+	let mut client = AcpClient::spawn_with_args(home.path(), "", &["task_refiner"]).await;
+	client
+		.request("initialize", json!({"protocolVersion": 1, "clientCapabilities": {}}))
+		.await;
+
+	for method in ["session/prompt", "_octomind/command"] {
+		let (session, _) = client
+			.request("session/new", json!({"cwd": home.path(), "mcpServers": []}))
+			.await;
+		let id = &session["sessionId"];
+		if method == "session/prompt" {
+			let prompt = json!([{"type": "text", "text": "/role task_researcher"}]);
+			let (result, _) = client.request(method, json!({"sessionId": id, "prompt": prompt})).await;
+			assert_eq!(result["stopReason"], "end_turn");
+		} else {
+			let params = json!({"session_id": id, "command": "/role", "args": ["task_researcher"]});
+			let (result, _) = client.request(method, params).await;
+			assert_eq!(result["output"]["changed"], true, "{result}");
+		}
+
+		let (role, _) = client
+			.request("_octomind/command", json!({"session_id": id, "command": "/role"}))
+			.await;
+		assert_eq!(role["output"]["current_role"], "task_researcher", "{method}: {role}");
 	}
 }
 

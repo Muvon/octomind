@@ -319,7 +319,13 @@ octomind run developer
 | `add` | `message` 或 `tool_call` 恰好一个 | 安排消息或工具调用。`when` 默认 `"idle"`。`description` 和 `every` 可选。 |
 | `list` | -- | 显示待定条目及其载荷和倒计时 |
 | `remove` | `id` | 按 ID 取消将来的触发，不影响已启动的工作 |
-| `edit` | `id` | 更新 `when`、`description` 或 `every`；提供 `message` 或 `tool_call` 会替换整个载荷（从不合并参数）。最多提供一个载荷。不能在空闲与时间模式间切换；要换模式请删除再添加。 |
+| `edit` | `id` | 更新 `when`、`description` 或 `every`；提供 `message` 或 `tool_call` 会替换整个载荷（从不合并参数）。最多提供一个载荷。修改 `when` 可在定时触发和空闲触发之间切换，ID 不变。 |
+
+- 单次定时提醒改为下次空闲时触发 — `/schedule edit <id> when="idle"`
+- 重复定时提醒改为每次进入空闲时触发 — `/schedule edit <id> when="idle" every="idle"`
+- 重复空闲提醒改为每 10 分钟触发 — `/schedule edit <id> when="in 10m" every="10m"`
+
+切换重复提醒的触发模式时，需同时将 `every` 设为与新模式匹配的值，或用 `every="none"` 取消重复。若重复间隔与新模式冲突，原条目保持不变。
 
 一次性条目触发一次后移除；重复条目（设了 `every`）每次触发后自动重新安排。空闲条目只在响应循环空闲且没有 tap 运行或分离 shell 任务时触发，
 因此消息不会打断进行中的工作。定时任务保存在会话日志中，会话恢复时还原；进程停止期间不触发。

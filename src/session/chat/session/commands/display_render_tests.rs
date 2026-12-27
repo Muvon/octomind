@@ -653,6 +653,13 @@ fn render_case(case: &str) {
 			saved: Some(false),
 			save_error: Some("could not persist".to_string()),
 		}),
+		"effort-saved" => display_effort(&CommandOutput::Effort {
+			old_effort: Some("low".to_string()),
+			new_effort: "high".to_string(),
+			changed: true,
+			saved: Some(true),
+			save_error: None,
+		}),
 		"role-changed" => display_role(&CommandOutput::Role {
 			old_role: Some("assistant".to_string()),
 			new_role: "task_refiner".to_string(),
@@ -661,6 +668,15 @@ fn render_case(case: &str) {
 			changed: true,
 			saved: Some(false),
 			save_error: Some("could not persist".to_string()),
+		}),
+		"role-saved" => display_role(&CommandOutput::Role {
+			old_role: Some("assistant".to_string()),
+			new_role: "task_refiner".to_string(),
+			current_role: None,
+			available_roles: None,
+			changed: true,
+			saved: Some(true),
+			save_error: None,
 		}),
 		"role-available" => display_role(&CommandOutput::Role {
 			old_role: None,
@@ -1871,7 +1887,9 @@ fn test_render_change_variants_model_effort_role() {
 		"model-changed",
 		"model-set-unsaved",
 		"effort-changed",
+		"effort-saved",
 		"role-changed",
+		"role-saved",
 		"role-available",
 	]);
 
@@ -1890,6 +1908,15 @@ fn test_render_change_variants_model_effort_role() {
 	assert!(!unsaved.contains("note"), "{unsaved}");
 	assert!(!unsaved.contains("warning"), "{unsaved}");
 	assert!(unsaved.contains("╰ ✓ /model · ollama:new"), "{unsaved}");
+
+	for case in ["effort-saved", "role-saved"] {
+		let saved = frame(&frames, case);
+		assert!(
+			row(saved, "note").contains("saved to session; config unchanged"),
+			"{saved}"
+		);
+		assert!(!saved.contains("runtime only"), "{saved}");
+	}
 
 	let effort = frame(&frames, "effort-changed");
 	assert!(row(effort, "from").contains("low"), "{effort}");

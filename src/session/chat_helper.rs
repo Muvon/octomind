@@ -21,6 +21,8 @@ use lazy_static::lazy_static;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+#[cfg(test)]
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
 #[derive(Clone, Debug)]
@@ -31,6 +33,42 @@ pub struct Pair {
 
 lazy_static! {
 	static ref FILE_CACHE: Mutex<Option<Vec<String>>> = Mutex::new(None);
+}
+
+#[cfg(test)]
+static RG_CALL_COUNT: AtomicUsize = AtomicUsize::new(0);
+
+#[cfg(test)]
+static FILE_LIST_DIR_OVERRIDE: Mutex<Option<PathBuf>> = Mutex::new(None);
+
+/// Clear the cached `@` file list so the next completion rescans from disk.
+/// Called at the start of each prompt rather than on every keystroke.
+pub(crate) fn clear_file_cache() {
+	*FILE_CACHE.lock().expect("file cache lock") = None;
+}
+
+#[cfg(test)]
+pub(crate) struct FileListDirGuard;
+
+#[cfg(test)]
+impl FileListDirGuard {
+	pub(crate) fn new(dir: &Path) -> Self {
+		*FILE_LIST_DIR_OVERRIDE.lock().expect("file list dir lock") = Some(dir.to_path_buf());
+		clear_file_cache();
+		Self
+	}
+}
+
+#[cfg(test)]
+impl Drop for FileListDirGuard {
+	fn drop(&mut self) {
+		if let Ok(mut guard) = FILE_LIST_DIR_OVERRIDE.lock() {
+			*guard = None;
+		}
+		if let Ok(mut cache) = FILE_CACHE.lock() {
+			*cache = None;
+		}
+	}
 }
 /// Which media kind a file-completion arm accepts.
 #[derive(Clone, Copy)]
@@ -235,7 +273,16 @@ impl<'a> CommandCompleter<'a> {
 			return files.clone();
 		}
 
-		let output = Command::new("rg").args(["--files", "--hidden"]).output();
+		#[cfg(test)]
+		RG_CALL_COUNT.fetch_add(1, Ordering::SeqCst);
+
+		let mut command = Command::new("rg");
+		command.args(["--files", "--hidden"]);
+		#[cfg(test)]
+		if let Some(dir) = FILE_LIST_DIR_OVERRIDE.lock().expect("file list dir lock").as_ref() {
+			command.current_dir(dir);
+		}
+		let output = command.output();
 
 		let files = match output {
 			Ok(output) if output.status.success() => {

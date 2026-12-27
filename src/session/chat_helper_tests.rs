@@ -135,8 +135,10 @@ fn test_complete_file_path_directory_listing() {
 }
 
 /// Cache-dependent assertions live in ONE test: FILE_CACHE is a process
-/// global, and parallel tests mutating it would race each other.
+/// global, and parallel tests mutating it would race each other. Serialized
+/// alongside `tui::session_tests`, which also clears FILE_CACHE on new prompts.
 #[test]
+#[serial_test::serial]
 fn test_fuzzy_match_and_at_dispatch() {
 	*FILE_CACHE.lock().expect("file cache lock") = Some(vec!["src/main.rs".to_string(), "README.md".to_string()]);
 
@@ -157,10 +159,55 @@ fn test_fuzzy_match_and_at_dispatch() {
 
 	// Cache-miss path: clear the cache and re-run — `rg --files` in the
 	// process cwd (the crate root during tests) repopulates it from disk.
-	*FILE_CACHE.lock().expect("file cache lock") = None;
+	clear_file_cache();
 	let disk = CC::fuzzy_match_files("main", 10);
 	assert!(!disk.is_empty(), "rg must list src/main.rs from the crate root");
 	assert!(disk.iter().all(|p| p.replacement.starts_with('@')));
+
+	// Per-prompt refresh & single-`rg`-per-prompt behavior in an isolated directory.
+	let tmp = tempfile::tempdir().expect("tempdir");
+	let existing = tmp.path().join("seed_existing.txt");
+	let dynamic = tmp.path().join("created_during_turn.txt");
+	std::fs::write(&existing, b"x").expect("write seed file");
+
+	let _dir_guard = FileListDirGuard::new(tmp.path());
+	let rg_before = RG_CALL_COUNT.load(Ordering::SeqCst);
+
+	// First completion in prompt 1 populates the cache with one `rg` invocation.
+	let (_, first_prompt_a) = completer.complete("see @seed", 9);
+	assert!(first_prompt_a.iter().any(|p| p.replacement == "@seed_existing.txt"));
+	assert_eq!(RG_CALL_COUNT.load(Ordering::SeqCst), rg_before + 1);
+
+	// A file created mid-prompt is not re-scanned on the second completion of
+	// the same prompt, so two completions in one prompt run `rg` only once.
+	std::fs::write(&dynamic, b"new").expect("create file during turn");
+	let (_, first_prompt_b) = completer.complete("see @created_during_turn", 24);
+	assert!(!first_prompt_b
+		.iter()
+		.any(|p| p.replacement == "@created_during_turn.txt"));
+	assert_eq!(RG_CALL_COUNT.load(Ordering::SeqCst), rg_before + 1);
+
+	// Starting a new prompt invalidates the cache lazily (no eager `rg` call).
+	clear_file_cache();
+	assert_eq!(RG_CALL_COUNT.load(Ordering::SeqCst), rg_before + 1);
+
+	// Prompt 2 offers the newly created file and reuses the refreshed cache.
+	let (_, second_prompt_a) = completer.complete("see @created_during_turn", 24);
+	assert!(second_prompt_a
+		.iter()
+		.any(|p| p.replacement == "@created_during_turn.txt"));
+	assert_eq!(RG_CALL_COUNT.load(Ordering::SeqCst), rg_before + 2);
+
+	let (_, second_prompt_b) = completer.complete("see @seed", 9);
+	assert!(second_prompt_b.iter().any(|p| p.replacement == "@seed_existing.txt"));
+	assert_eq!(RG_CALL_COUNT.load(Ordering::SeqCst), rg_before + 2);
+
+	// Deleting the file and starting a new prompt removes it from suggestions.
+	std::fs::remove_file(&dynamic).expect("delete file");
+	clear_file_cache();
+	let (_, third_prompt) = completer.complete("see @created_during_turn", 24);
+	assert!(!third_prompt.iter().any(|p| p.replacement == "@created_during_turn.txt"));
+	assert_eq!(RG_CALL_COUNT.load(Ordering::SeqCst), rg_before + 3);
 }
 
 #[test]

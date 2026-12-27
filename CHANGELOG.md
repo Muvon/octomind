@@ -1,5 +1,39 @@
 # Changelog
 
+## [0.86.2] - 2026-12-27
+
+Session listings show saved usage and the active session; effort survives resumes, workflow branches clear skipped outputs, and oversized tool images are shrunk.
+
+### 🔧 Improvements & Optimizations
+
+- **session**: separate summary lookup from directory enumeration `fae6bb5d`
+- **tests**: gate empty replies on the server feature `e0b8f0a6`
+- **workflow**: clear RUST_BACKTRACE in run limits tests `698feddd`
+
+### 🐛 Bug Fixes & Stability
+
+- **mcp**: shrink oversized tool images `db79877a`
+- **session**: show saved token usage and cost in /list `131ea11b`
+- **session**: mark the current session in /list `cebbe947`
+- **session**: stop empty-completion retries at turn cost limit `1eb202f7`
+- **workflow**: clear skipped outputs before running the selected branch `d2b50fb2`
+- **session**: preserve /effort across session resumes `9bb84f9b`
+- **websocket**: keep model and effort when /model does not finish `706230d3`
+- **websocket**: keep the saved effort when /model's re-apply fails for a stop `842babe0`
+
+### 📚 Documentation & Examples
+
+- **session**: polish translations of the resume picker and session names `b53d3d3c`
+- **session**: polish translations of piped command results `951c315b`
+- **session**: correct resume picker behavior and generated names `f416a2ed`
+- **session**: explain piped JSONL command results and cumulative costs `929b59ad`
+- **benchmark**: group benchmark clients in a shared comparison `7a91cae8`
+- **benchmark**: document Pi and Codex CLI benchmark results `bac55aa1`
+- exercise keyword calls in the skill validation tutorial `6872f839`
+- fix section links in the translated engine guides `add88c3f`
+- scope dev-host validation to auto-synced checkouts `482f1bba`
+- validate release notes against the commits used for drafting `07c7b39c`
+
 ## [0.86.1] - 2026-12-26
 
 Workflows can now enforce shared run cost limits.

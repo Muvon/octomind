@@ -99,6 +99,7 @@ fn write_sandbox_config(home: &std::path::Path) {
 	config.model = "ollama:fake-model".to_string();
 	config.default = "assistant".to_string();
 	config.telemetry = false;
+	config.plugins.clear(); // Avoid downloading Besydr on first use.
 	config.auto_capabilities = false;
 	config.skills.auto_activation = false;
 	config.skills.auto_validation = false;
@@ -1022,6 +1023,22 @@ fn assert_stdout_is_jsonl(stdout: &str, stderr: &str) {
 			)
 		});
 	}
+}
+
+#[test]
+fn test_run_jsonl_role_switch_emits_only_command_result() {
+	let home = tempfile::tempdir().expect("temp home");
+	write_sandbox_config(home.path());
+	let stdout = run_session(
+		octomind_cmd(home.path(), ""),
+		&["task_refiner", "--format", "jsonl", "--name", "switch"],
+		"/role task_researcher\n",
+	);
+	assert_stdout_is_jsonl(&stdout, "");
+	let result: serde_json::Value = serde_json::from_str(&stdout).expect("one command result");
+	assert_eq!(result["command_type"], "role");
+	assert_eq!(result["changed"], true);
+	assert_eq!(result["new_role"], "task_researcher");
 }
 
 /// A tool round whose spend crosses the request threshold, answering in

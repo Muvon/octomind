@@ -1385,7 +1385,8 @@ impl ChatSession {
 		}
 		// Merge only after revocation; otherwise an old skill's overlay can be
 		// baked into the destination role's allowed_tools.
-		*config = if config.output_mode().is_interactive() {
+		let mode = config.output_mode();
+		*config = if mode.is_interactive() {
 			resolved.get_merged_config_for_interactive_role(&new_role)
 		} else {
 			resolved.get_merged_config_for_role(&new_role)
@@ -1396,11 +1397,15 @@ impl ChatSession {
 
 		// Use the destination's tools, but leave shared MCP processes running.
 		if let Err(e) = crate::mcp::initialize_mcp_for_role(&new_role, config).await {
-			println!(
-				"{}",
-				format!("Warning: Failed to initialize MCP for new role: {}", e).bright_yellow()
-			);
-		} else {
+			if mode.is_terminal_mode() {
+				println!(
+					"{}",
+					format!("Warning: Failed to initialize MCP for new role: {}", e).bright_yellow()
+				);
+			} else {
+				crate::log_info!("Failed to initialize MCP for new role: {}", e);
+			}
+		} else if mode.is_terminal_mode() {
 			println!("{}", "✓ MCP servers and tools updated for new role".bright_green());
 		}
 		if namespace_changed {
@@ -1416,7 +1421,9 @@ impl ChatSession {
 		if let Some(generation) = config.reload_generation() {
 			self.reload_profile = Some((generation, Default::default()));
 		}
-		println!("{}", "✓ System prompt updated with new role's tools".bright_green());
+		if mode.is_terminal_mode() {
+			println!("{}", "✓ System prompt updated with new role's tools".bright_green());
+		}
 		Ok(())
 	}
 

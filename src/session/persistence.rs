@@ -32,6 +32,14 @@ pub fn get_sessions_dir() -> Result<PathBuf, anyhow::Error> {
 
 // Get a list of available sessions
 pub fn list_available_sessions() -> Result<Vec<(String, SessionInfo)>, anyhow::Error> {
+	Ok(list_session_files()?
+		.into_iter()
+		.map(|(name, info, _)| (name, info))
+		.collect())
+}
+
+/// Keep the original path so /list can read just the displayed files after sorting and pagination.
+pub(crate) fn list_session_files() -> Result<Vec<(String, SessionInfo, PathBuf)>> {
 	let sessions_dir = get_sessions_dir()?;
 	let mut sessions = Vec::new();
 
@@ -50,25 +58,18 @@ pub fn list_available_sessions() -> Result<Vec<(String, SessionInfo)>, anyhow::E
 				let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or_default();
 				let name = stem.strip_suffix(".jsonl").unwrap_or(stem).to_string();
 
-				for line in log.take(10) {
-					let Ok(line) = line else { break };
-
-					// Try new JSON format first
-					if let Ok(json_value) = serde_json::from_str::<serde_json::Value>(&line) {
-						if json_value.get("type").and_then(|t| t.as_str()) == Some("SUMMARY") {
-							if let Some(session_info_value) = json_value.get("session_info") {
-								if let Ok(info) = serde_json::from_value::<SessionInfo>(session_info_value.clone()) {
-									sessions.push((name.clone(), info));
-									break;
-								}
-							}
-						}
-					} else if let Some(content) = line.strip_prefix("SUMMARY: ") {
-						// Fallback to legacy format
-						if let Ok(info) = serde_json::from_str::<SessionInfo>(content) {
-							sessions.push((name.clone(), info));
-							break;
-						}
+				for line in log.take(10).map_while(Result::ok) {
+					let info = match entry_kind(&line) {
+						Some("SUMMARY") => serde_json::from_str::<SummaryEntry>(&line)
+							.ok()
+							.and_then(|entry| entry.session_info),
+						_ => line
+							.strip_prefix("SUMMARY: ")
+							.and_then(|content| serde_json::from_str(content).ok()),
+					};
+					if let Some(info) = info {
+						sessions.push((name, info, path));
+						break;
 					}
 				}
 			}
@@ -258,12 +259,9 @@ pub fn clean_interrupted_tool_calls(messages: &mut Vec<Message>, context: &str) 
 // Helper function to load a session from file - optimized to use streams
 /// Intermediate result of parsing a session log file line by line.
 struct ParsedLogLines {
-	total_cost: f64,
-	saved_supervisor: crate::session::accounting::SupervisorAccounting,
-	main_cost: Option<Option<f64>>,
+	usage: SavedUsage,
 	unpriced: bool,
 	agent_runs: Vec<crate::session::tap_runs::TapJobInfo>,
-	background_supervisor: Vec<(String, crate::session::accounting::SupervisorAccounting)>,
 	session_info: Option<SessionInfo>,
 	messages: Vec<Message>,
 	restoration_messages: Vec<Message>,
@@ -386,6 +384,91 @@ impl StatsEntry {
 	}
 }
 
+/// Usage shared by session restoration and the read-only list view.
+#[derive(Default)]
+struct SavedUsage {
+	last_summary_timestamp: u64,
+	main_cost: Option<Option<f64>>,
+	total_cost: f64,
+	saved_supervisor: crate::session::accounting::SupervisorAccounting,
+	background_supervisor: Vec<BackgroundSupervisorEntry>,
+}
+
+impl SavedUsage {
+	fn summary(&mut self, line: &str) -> Result<Option<SessionInfo>> {
+		let entry: SummaryEntry = serde_json::from_str(line)?;
+		if let Some(info) = &entry.session_info {
+			let presence: SummaryPresence = serde_json::from_str(line)?;
+			self.last_summary_timestamp = entry.timestamp.unwrap_or(0);
+			self.total_cost = self.total_cost.max(info.total_cost);
+			if presence.session_info.supervisor_accounting.is_some() {
+				self.saved_supervisor.merge_max(&info.supervisor_accounting);
+			}
+			fold_main_cost(&mut self.main_cost, presence.session_info.main_cost);
+		}
+		Ok(entry.session_info)
+	}
+
+	fn stats(&mut self, info: Option<&mut SessionInfo>, stats: &StatsEntry) {
+		fold_main_cost(&mut self.main_cost, stats.main_cost);
+		// Cost is cumulative across all snapshots, even when a stale checkpoint
+		// cannot raise the latest summary's token counters.
+		self.total_cost = self.total_cost.max(stats.total_cost.unwrap_or_default());
+		if let Some(accounting) = &stats.supervisor_accounting {
+			self.saved_supervisor.merge_max(accounting);
+		}
+		if stats.timestamp.unwrap_or(0) > self.last_summary_timestamp {
+			if let Some(info) = info {
+				stats.raise_counters(info);
+			}
+		}
+	}
+
+	fn finish(self, info: &mut SessionInfo) {
+		if let Some(main_cost) = self.main_cost {
+			info.main_cost = main_cost;
+		}
+		info.total_cost = info.total_cost.max(self.total_cost);
+		info.supervisor_accounting.merge_max(&self.saved_supervisor);
+		for entry in self.background_supervisor {
+			info.apply_background_usage(entry.id, &entry.accounting);
+		}
+	}
+}
+
+/// Read complete checkpoints only, without reconstructing messages or repairing the file.
+pub(crate) fn listed_session_info(path: &Path) -> Option<SessionInfo> {
+	let mut usage = SavedUsage::default();
+	let mut info = None;
+	for line in SessionLog::open(path).ok()?.map_while(Result::ok) {
+		match entry_kind(&line) {
+			Some("SUMMARY") => {
+				if let Ok(Some(snapshot)) = usage.summary(&line) {
+					info = Some(snapshot);
+				}
+			}
+			Some("STATS") => {
+				if let Ok(stats) = serde_json::from_str(&line) {
+					usage.stats(info.as_mut(), &stats);
+				}
+			}
+			Some("BACKGROUND_SUPERVISOR") => {
+				if let Ok(entry) = serde_json::from_str(&line) {
+					usage.background_supervisor.push(entry);
+				}
+			}
+			_ => {
+				if let Some(Ok(snapshot)) = line.strip_prefix("SUMMARY: ").map(serde_json::from_str) {
+					info = Some(snapshot);
+				}
+			}
+		}
+	}
+	let mut info = info?;
+	usage.finish(&mut info);
+	Some(info)
+}
+
 #[derive(Deserialize)]
 struct CompressionPointEntry {
 	#[serde(default, deserialize_with = "lenient")]
@@ -469,11 +552,7 @@ fn parse_log_lines<R: BufRead + Seek>(
 ) -> Result<ParsedLogLines> {
 	let mut active_positions = Vec::new();
 	let mut session_info: Option<SessionInfo> = None;
-	let mut last_summary_timestamp: u64 = 0;
-	let mut background_supervisor = Vec::new();
-	let mut total_cost: f64 = 0.0;
-	let mut saved_supervisor = crate::session::accounting::SupervisorAccounting::default();
-	let mut main_cost: Option<Option<f64>> = None;
+	let mut usage = SavedUsage::default();
 	let mut unpriced = false;
 	let mut agent_runs = Vec::new();
 	let mut messages: Vec<Message> = Vec::new();
@@ -497,24 +576,15 @@ fn parse_log_lines<R: BufRead + Seek>(
 				"BACKGROUND_SUPERVISOR" => {
 					let entry: BackgroundSupervisorEntry =
 						serde_json::from_str(&line).context("BACKGROUND_SUPERVISOR entry malformed")?;
-					background_supervisor.push((entry.id, entry.accounting));
+					usage.background_supervisor.push(entry);
 				}
 				"SUMMARY" => {
 					// SUMMARY is the source of truth - it contains complete session state
-					let entry: SummaryEntry = serde_json::from_str(&line)?;
-					if let Some(mut info) = entry.session_info {
-						let presence: SummaryPresence = serde_json::from_str(&line)?;
-						total_cost = total_cost.max(info.total_cost);
-						if presence.session_info.supervisor_accounting.is_some() {
-							saved_supervisor.merge_max(&info.supervisor_accounting);
-						}
-						fold_main_cost(&mut main_cost, presence.session_info.main_cost);
+					if let Some(mut info) = usage.summary(&line)? {
 						// Moved, not copied: the load merges the folded history back into the
 						// session, and a snapshot's own list is only part of it.
 						crate::session::tap_runs::merge_history(&mut agent_runs, std::mem::take(&mut info.agent_runs));
 						session_info = Some(info);
-						// Track SUMMARY timestamp to ignore older STATS entries
-						last_summary_timestamp = entry.timestamp.unwrap_or(0);
 					}
 				}
 				"RESTORATION_POINT" => {
@@ -602,23 +672,10 @@ fn parse_log_lines<R: BufRead + Seek>(
 				"STATS" => {
 					// STATS entries provide incremental updates during a session
 					let mut stats: StatsEntry = serde_json::from_str(&line)?;
-					if let Some(stats_total_cost) = stats.total_cost {
-						total_cost = total_cost.max(stats_total_cost);
-					}
-					if let Some(accounting) = &stats.supervisor_accounting {
-						saved_supervisor.merge_max(accounting);
-					}
-					fold_main_cost(&mut main_cost, stats.main_cost);
+					usage.stats(session_info.as_mut(), &stats);
 					unpriced |= stats.unpriced == Some(true);
 					if let Some(runs) = stats.agent_runs.take() {
 						crate::session::tap_runs::merge_history(&mut agent_runs, runs);
-					}
-					// Only apply STATS that are NEWER than the last SUMMARY: SUMMARY (written
-					// on save/exit) is the source of truth, and old STATS must not overwrite it.
-					if stats.timestamp.unwrap_or(0) > last_summary_timestamp {
-						if let Some(info) = &mut session_info {
-							stats.raise_counters(info);
-						}
 					}
 				}
 				"TOOL_CALL" => {
@@ -804,12 +861,9 @@ fn parse_log_lines<R: BufRead + Seek>(
 	}
 
 	Ok(ParsedLogLines {
-		total_cost,
-		saved_supervisor,
-		main_cost,
+		usage,
 		unpriced,
 		agent_runs,
-		background_supervisor,
 		session_info,
 		messages,
 		restoration_messages,
@@ -990,16 +1044,9 @@ pub fn load_session_with_runtime_state(session_file: &PathBuf) -> Result<LoadedS
 	} else {
 		restore_session_info(final_messages, session_file, &parsed.runtime_state)?
 	};
-	session.info.total_cost = session.info.total_cost.max(parsed.total_cost);
+	parsed.usage.finish(&mut session.info);
 	session.info.unpriced |= parsed.unpriced;
-	session.info.supervisor_accounting.merge_max(&parsed.saved_supervisor);
-	if let Some(main_cost) = parsed.main_cost {
-		session.info.main_cost = main_cost;
-	}
 	crate::session::tap_runs::merge_history(&mut session.info.agent_runs, parsed.agent_runs);
-	for (id, accounting) in parsed.background_supervisor {
-		session.info.apply_background_usage(id, &accounting);
-	}
 	Ok(LoadedSession {
 		session,
 		runtime_state: parsed.runtime_state,

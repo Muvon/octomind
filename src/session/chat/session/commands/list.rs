@@ -18,7 +18,7 @@ use super::super::core::ChatSession;
 use super::utils::format_number;
 use super::{CommandOutput, CommandResult};
 use crate::config::Config;
-use crate::session::list_available_sessions;
+use crate::session::persistence::{list_session_files, listed_session_info};
 use anyhow::Result;
 use chrono::{DateTime, Utc};
 
@@ -38,7 +38,7 @@ pub fn handle_list(session: &ChatSession, _config: &Config, params: &[&str]) -> 
 		1 // Default to page 1
 	};
 
-	match list_available_sessions() {
+	match list_session_files() {
 		Ok(sessions) => {
 			if sessions.is_empty() {
 				return Ok(CommandResult::HandledWithOutput(Box::new(CommandOutput::List {
@@ -68,19 +68,24 @@ pub fn handle_list(session: &ChatSession, _config: &Config, params: &[&str]) -> 
 			// Calculate pagination bounds
 			let start_idx = (page - 1) * SESSIONS_PER_PAGE;
 			let end_idx = std::cmp::min(start_idx + SESSIONS_PER_PAGE, total_sessions);
-			let page_sessions = &sessions[start_idx..end_idx];
+			let page_sessions: Vec<_> = sessions[start_idx..end_idx]
+				.iter()
+				.map(|(name, info, path)| {
+					let latest = listed_session_info(path);
+					let usage = latest.as_ref().unwrap_or(info);
+					(name, info, usage.total_tokens(), usage.total_cost)
+				})
+				.collect();
 
 			let is_current = |name: &str| session.session.session_file.is_some() && session.session.info.name == name;
 
 			// Build JSON output with session data
 			let sessions_json: Vec<serde_json::Value> = page_sessions
 				.iter()
-				.map(|(name, info)| {
+				.map(|&(name, info, total_tokens, cost)| {
 					let created_time = DateTime::<Utc>::from_timestamp(info.created_at as i64, 0)
 						.map(|dt| dt.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M").to_string())
 						.unwrap_or_default();
-
-					let total_tokens = info.total_tokens();
 
 					serde_json::json!({
 						"name": name,
@@ -90,7 +95,7 @@ pub fn handle_list(session: &ChatSession, _config: &Config, params: &[&str]) -> 
 						"created_timestamp": info.created_at,
 						"model": info.model,
 						"tokens": total_tokens,
-						"cost": info.total_cost,
+						"cost": cost,
 						"is_current": is_current(name)
 					})
 				})
@@ -112,7 +117,7 @@ pub fn handle_list(session: &ChatSession, _config: &Config, params: &[&str]) -> 
 			markdown_content.push_str("|------|---------|-------|--------|------|\n");
 
 			// Add table rows
-			for (name, info) in page_sessions {
+			for (name, info, total_tokens, cost) in page_sessions {
 				// Format date from timestamp
 				let created_time = DateTime::<Utc>::from_timestamp(info.created_at as i64, 0)
 					.map(|dt| dt.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M").to_string())
@@ -132,17 +137,13 @@ pub fn handle_list(session: &ChatSession, _config: &Config, params: &[&str]) -> 
 					&info.model
 				};
 
-				// Calculate total tokens
-				// Calculate total tokens
-				let total_tokens = info.total_tokens();
-
 				markdown_content.push_str(&format!(
 					"| {} | {} | {} | {} | ${:.5} |\n",
 					name_display,
 					created_time,
 					model_name,
 					format_number(total_tokens),
-					info.total_cost
+					cost
 				));
 			}
 

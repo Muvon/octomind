@@ -170,6 +170,68 @@ pub(crate) fn fake_provider_config() -> Config {
 	merged
 }
 
+/// Both transports run the same two turns against role-specific shell scripts.
+#[cfg(unix)]
+pub(crate) async fn role_guardrails(config: &mut Config) -> (tempfile::TempDir, CapturedRequests) {
+	let mut reviewer = config.role_map["assistant"].clone();
+	reviewer.name = "reviewer".into();
+	config.roles.push(reviewer);
+	config.build_role_map();
+
+	let dir = tempfile::tempdir().expect("workdir");
+	let agents = dir.path().join(".agents");
+	std::fs::create_dir(&agents).expect("agents dir");
+	let mut rules = String::new();
+	for role in ["assistant", "reviewer"] {
+		rules.push_str(&format!(
+			r#"
+[[pipe]]
+name = "prefix-{role}"
+roles = ["{role}"]
+command = ".agents/{role}-pipe.sh"
+
+[[validator]]
+name = "log-{role}"
+roles = ["{role}"]
+script = ".agents/{role}-validator.sh"
+"#
+		));
+		std::fs::write(
+			agents.join(format!("{role}-pipe.sh")),
+			format!("#!/bin/sh\nprintf '[{role}] '\ncat\n"),
+		)
+		.expect("pipe");
+		std::fs::write(
+			agents.join(format!("{role}-validator.sh")),
+			format!("#!/bin/sh\necho {role} >> validators.log\n"),
+		)
+		.expect("validator");
+	}
+	std::fs::write(agents.join("guardrails.toml"), rules).expect("guardrails");
+	let (url, requests) = spawn_recording_stub(vec![final_response("first"), final_response("second")]).await;
+	std::env::set_var("OLLAMA_API_URL", url);
+	(dir, requests)
+}
+
+#[cfg(unix)]
+pub(crate) fn assert_role_guardrails(dir: &std::path::Path, requests: CapturedRequests) {
+	let requests = requests.lock().expect("requests");
+	let inputs: Vec<_> = requests
+		.iter()
+		.map(|request| {
+			let messages = request["messages"].as_array().expect("messages");
+			&messages.last().expect("last message")["content"]
+		})
+		.collect();
+	let validators = std::fs::read_to_string(dir.join("validators.log")).expect("validator log");
+	assert_eq!(
+		inputs,
+		["[assistant] before", "[reviewer] after"],
+		"validators: {validators}"
+	);
+	assert_eq!(validators, "assistant\nreviewer\n");
+}
+
 pub(crate) fn fake_session(user_input: &str) -> ChatSession {
 	let mut session = ChatSession::for_tests(Vec::new());
 	session.model = "ollama:fake-model".to_string();

@@ -1426,6 +1426,40 @@ async fn new_session_creates_and_registers_a_session_with_cancellation() {
 	context::cleanup_session(&session_id);
 }
 
+// The guardrail scripts use /bin/sh.
+#[cfg(unix)]
+#[tokio::test(flavor = "current_thread")]
+#[serial_test::serial]
+async fn role_switch_updates_pipes_and_validators() {
+	use crate::session::chat::test_support::{assert_role_guardrails, role_guardrails};
+
+	let _data = SharedDataDir::new();
+	let _env = StubEnv {
+		_guard: ENV_LOCK.lock().await,
+	};
+	let mut config = acp_fake_config();
+	let (dir, requests) = role_guardrails(&mut config).await;
+	let agent = acp_agent_with_config(config);
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			let new = agent
+				.new_session(NewSessionRequest::new(dir.path()))
+				.await
+				.expect("new session");
+			let id = new.session_id.to_string();
+			for input in ["before", "/role reviewer", "/role", "after"] {
+				agent
+					.prompt(PromptRequest::new(id.clone(), vec![input.into()]))
+					.await
+					.expect("prompt");
+			}
+			assert_eq!(agent.sessions.borrow()[&id].0.role, "reviewer");
+			context::cleanup_session(&id);
+		})
+		.await;
+	assert_role_guardrails(dir.path(), requests);
+}
+
 #[tokio::test(flavor = "current_thread")]
 #[serial_test::serial]
 async fn prompt_runs_a_full_turn_against_the_scripted_provider() {

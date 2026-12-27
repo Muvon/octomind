@@ -1564,10 +1564,11 @@ fn ensure_session_monitor(server: &ServerState, session_id: &str) {
 					};
 					crate::mcp::process::set_notification_sender(Some(session_id.clone()), ws_sink.clone());
 
+					let role = chat_session.role.clone();
 					let result = crate::session::accounting::background(execute_api_call_and_process_response(
 						&mut chat_session,
 						&config_for_role,
-						&server.role,
+						&role,
 						op_rx,
 						OutputMode::WebSocket,
 						ws_sink,
@@ -2739,6 +2740,7 @@ async fn handle_user_message(msg: UserMessage, ws_sender: &WsSender, server: &Se
 	let cancellation = SessionCancellation::new();
 	let operation_rx = cancellation.operation_receiver();
 	let _turn = TurnGuard::register(server, &session_id, &cancellation);
+	let role = chat_session.role.clone();
 	let config_for_role = session_config(&server.config, &server.role_configs, &chat_session).await;
 	let notice = chat_session.adopt_reload(&config_for_role).notice_text();
 	emit_reload_notice(&stream, &session_id, notice);
@@ -2816,7 +2818,7 @@ async fn handle_user_message(msg: UserMessage, ws_sender: &WsSender, server: &Se
 			let result = execute_api_call_and_process_response(
 				&mut chat_session,
 				&config_for_role,
-				&server.role,
+				&role,
 				op_rx,
 				OutputMode::WebSocket,
 				sink,
@@ -2863,7 +2865,7 @@ async fn handle_user_message(msg: UserMessage, ws_sender: &WsSender, server: &Se
 	)
 	.await;
 
-	let processed_input = match run_pipe_if_enabled(&input, &server.role, first_message_processed).await {
+	let processed_input = match run_pipe_if_enabled(&input, &role, first_message_processed).await {
 		Ok(input) => input,
 		Err(e) => {
 			let error = format!("Error: {}", e);
@@ -2973,7 +2975,7 @@ async fn handle_user_message(msg: UserMessage, ws_sender: &WsSender, server: &Se
 	let api_result = execute_api_call_and_process_response(
 		&mut chat_session,
 		&config_for_role,
-		&server.role,
+		&role,
 		operation_rx.clone(),
 		OutputMode::WebSocket,
 		ws_sink,

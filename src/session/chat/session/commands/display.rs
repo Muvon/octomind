@@ -209,6 +209,19 @@ fn effort_levels() -> String {
 		.join(", ")
 }
 
+fn display_session_save(saved: Option<bool>, save_error: Option<&str>, kw: usize) {
+	match saved {
+		Some(true) => block_row("note", &"saved to session; config unchanged".dimmed().to_string(), kw),
+		Some(false) => {
+			block_row("note", &"runtime only — not saved".dimmed().to_string(), kw);
+			if let Some(err) = save_error {
+				block_row("warning", &err.bright_red().to_string(), kw);
+			}
+		}
+		None => {}
+	}
+}
+
 pub fn display_effort(output: &CommandOutput) {
 	if let CommandOutput::Effort {
 		old_effort,
@@ -227,12 +240,7 @@ pub fn display_effort(output: &CommandOutput) {
 			} else {
 				block_row("set to", &new_effort.bright_green().to_string(), kw);
 			}
-			block_row("note", &"runtime only — not saved".dimmed().to_string(), kw);
-			if let Some(false) = saved {
-				if let Some(err) = save_error {
-					block_row("warning", &err.bright_red().to_string(), kw);
-				}
-			}
+			display_session_save(*saved, save_error.as_deref(), kw);
 			let suffix = old_effort
 				.as_ref()
 				.map(|o| format!("{} → {}", o, new_effort))
@@ -269,12 +277,7 @@ pub fn display_role(output: &CommandOutput) {
 			} else {
 				block_row("set to", &new_role.bright_green().to_string(), kw);
 			}
-			block_row("note", &"runtime only — not saved".dimmed().to_string(), kw);
-			if let Some(false) = saved {
-				if let Some(err) = save_error {
-					block_row("warning", &err.bright_red().to_string(), kw);
-				}
-			}
+			display_session_save(*saved, save_error.as_deref(), kw);
 			let suffix = old_role
 				.as_ref()
 				.map(|o| format!("{} → {}", o, new_role))

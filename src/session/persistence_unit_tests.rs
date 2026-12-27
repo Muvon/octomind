@@ -760,6 +760,40 @@ fn list_available_sessions_collects_json_and_legacy_summaries_newest_first() {
 }
 
 #[test]
+fn listed_usage_follows_saved_checkpoints_without_repairing_a_torn_tail() {
+	let dir = tempfile::tempdir().unwrap();
+	let path = dir.path().join("orchid.jsonl.zst");
+	let mut info = test_session_info("orchid");
+	append_to_session_file(&path, &format!("SUMMARY: {}", serde_json::to_string(&info).unwrap())).unwrap();
+	assert_eq!(listed_session_info(&path).unwrap().total_tokens(), 0);
+
+	info.input_tokens = 10;
+	info.output_tokens = 8;
+	info.total_cost = 0.01;
+	for _ in 0..10 {
+		append_to_session_file(&path, &msg_json_line("user", "question")).unwrap();
+	}
+	append_to_session_file(&path, &summary_json_line(&info, 20)).unwrap();
+	for stats in [
+		json!({"type":"STATS", "timestamp":19, "input_tokens":99, "total_cost":0.03}),
+		json!({"type":"STATS", "timestamp":20, "output_tokens":99}),
+		json!({"type":"STATS", "timestamp":21, "input_tokens":5, "output_tokens":16, "total_cost":0.02}),
+	] {
+		append_to_session_file(&path, &stats.to_string()).unwrap();
+	}
+	let complete = log_with_torn_final_frame(&path);
+	let listed = listed_session_info(&path).unwrap();
+	assert!(std::fs::metadata(&path).unwrap().len() > complete);
+	assert_eq!(
+		(listed.input_tokens, listed.output_tokens, listed.total_cost),
+		(10, 16, 0.03)
+	);
+	let resumed = load_session(&path).unwrap().info;
+	assert_eq!(listed.total_tokens(), resumed.total_tokens());
+	assert_eq!(listed.total_cost, resumed.total_cost);
+}
+
+#[test]
 #[serial_test::serial]
 fn list_available_sessions_skips_summaries_that_do_not_deserialize() {
 	let _guard = SharedDataDir::new();
@@ -1105,6 +1139,7 @@ fn detached_supervisor_usage_survives_resume_and_is_not_replayed_after_save() {
 	);
 	let delta = json!({"type": "BACKGROUND_SUPERVISOR", "id":"worker-a", "accounting": accounting});
 	append_to_session_file(&file, &delta.to_string()).unwrap();
+	assert_eq!(listed_session_info(&file).unwrap().total_cost, 0.25);
 	let resumed = load_session(&file).unwrap();
 	assert_eq!(resumed.info.total_cost, 0.25);
 	assert_eq!(
@@ -1117,6 +1152,7 @@ fn detached_supervisor_usage_survives_resume_and_is_not_replayed_after_save() {
 	let resumed = load_session(&file).unwrap();
 	assert_eq!(resumed.info.total_cost, 0.25);
 	resumed.save().unwrap();
+	assert_eq!(listed_session_info(&file).unwrap().total_cost, 0.25);
 	let twice = load_session(&file).unwrap();
 	assert_eq!(twice.info.total_cost, 0.25);
 	assert_eq!(twice.info.supervisor_accounting.kinds[&CallKind::Distill].calls, 2);

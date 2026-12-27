@@ -176,11 +176,18 @@ async fn test_pagination_splits_pages_and_renders_navigation() {
 	// 16 sessions: s.01 oldest … s.16 newest; 15 per page → 2 pages
 	for i in 1..=16 {
 		let name = format!("s.{i:02}");
-		write_session_file(&data.path().join("sessions"), &name, &session_info(&name, i * 100));
+		let mut info = session_info(&name, i * 100);
+		info.input_tokens = 0;
+		info.output_tokens = 0;
+		info.total_cost = 0.0;
+		write_session_file(&data.path().join("sessions"), &name, &info);
 	}
+	let path = data.path().join("sessions/s.01.jsonl.zst");
+	let saved = crate::session::persistence::summary_entry_of(&session_info("s.01", 100));
+	crate::session::persistence::append_to_session_file(&path, &saved.to_string()).unwrap();
 	let mut session = ChatSession::for_tests(Vec::new());
 	session.session.info.name = "s.01".into();
-	session.session.session_file = Some(data.path().join("sessions/s.01.jsonl.zst"));
+	session.session.session_file = Some(path);
 	let config = test_config();
 
 	let first = run(&session, &config, &["1"]);
@@ -214,8 +221,11 @@ async fn test_pagination_splits_pages_and_renders_navigation() {
 	assert_eq!(sessions.len(), 1);
 	assert_eq!(sessions[0]["name"], "s.01", "oldest session lands on page 2");
 	assert_eq!(sessions[0]["is_current"], true);
+	assert_eq!(sessions[0]["tokens"], 1_801);
+	assert_eq!(sessions[0]["cost"], 0.5);
 	let text = plain_text.expect("markdown");
 	assert!(text.contains("**s.01** *(current)*"), "text: {text}");
+	assert!(text.contains("| 1,801 | $0.50000 |"), "text: {text}");
 	assert!(text.contains("Showing 1 of 16 sessions"), "text: {text}");
 	assert!(text.contains("- Previous: `/list 1`"), "text: {text}");
 	assert!(!text.contains("- Next:"), "text: {text}");

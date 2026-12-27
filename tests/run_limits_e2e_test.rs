@@ -38,6 +38,7 @@ enum Reply {
 	/// A tool call, so the turn needs another request.
 	Tool(Option<f64>),
 	/// A paid response without anything in it.
+	#[cfg(feature = "server")]
 	Empty(f64),
 	/// The provider refuses the request.
 	Fail,
@@ -115,6 +116,7 @@ async fn stub(script: impl Fn(usize) -> Reply + Send + Sync + 'static) -> Stub {
 						"tool_calls",
 						cost,
 					),
+					#[cfg(feature = "server")]
 					Reply::Empty(cost) => (
 						"200 OK",
 						json!({"role": "assistant", "content": ""}),

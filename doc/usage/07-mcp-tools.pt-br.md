@@ -336,7 +336,13 @@ atual — num horário específico ou na próxima ociosidade. O comando com barr
 | `add` | exatamente um de `message` ou `tool_call` | Agenda uma mensagem ou chamada de ferramenta. `when` é `"idle"` por padrão. `description` e `every` são opcionais. |
 | `list` | -- | Mostra as entradas pendentes com payloads e contagem regressiva |
 | `remove` | `id` | Cancela disparos futuros por ID, não o trabalho já iniciado |
-| `edit` | `id` | Atualiza `when`, `description` ou `every`; informar `message` ou `tool_call` substitui o payload inteiro (nunca mescla argumentos). Informe no máximo um payload. Não troca uma entrada entre os modos idle e de horário; remova e adicione para mudar de modo. |
+| `edit` | `id` | Atualiza `when`, `description` ou `every`; informar `message` ou `tool_call` substitui o payload inteiro (nunca mescla argumentos). Informe no máximo um payload. Altere `when` para alternar entre disparos por tempo e por inatividade sem mudar o ID. |
+
+- De um temporizador de disparo único para a próxima entrada em inatividade — `/schedule edit <id> when="idle"`
+- De um temporizador periódico para cada entrada em inatividade — `/schedule edit <id> when="idle" every="idle"`
+- De cada entrada em inatividade para um lembrete a cada 10 minutos — `/schedule edit <id> when="in 10m" every="10m"`
+
+Ao mudar o modo de uma entrada recorrente, ajuste `every` ao novo modo ou use `every="none"` para cancelar a repetição. Se o intervalo for incompatível, a entrada permanecerá inalterada.
 
 Entradas de disparo único disparam uma vez e são removidas; entradas repetidas (`every` definido) se reagendam automaticamente depois de cada disparo.
 Entradas idle só disparam quando o loop de resposta está ocioso E nenhum tap-run nem job de shell destacado está

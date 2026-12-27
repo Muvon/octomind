@@ -334,7 +334,13 @@ actual, a una hora concreta o en la siguiente inactividad. El comando de barra p
 | `add` | exactamente uno de `message` o `tool_call` | Programa un mensaje o llamada. `when` por defecto es `"idle"`. `description` y `every` opcionales. |
 | `list` | -- | Muestra las entradas pendientes con sus cargas y cuenta atrás |
 | `remove` | `id` | Cancela disparos futuros por ID, no el trabajo ya lanzado |
-| `edit` | `id` | Actualiza `when`, `description` o `every`; aportar `message` o `tool_call` sustituye la carga entera (nunca fusiona argumentos). Aporta como mucho una carga. No puede pasar una entrada entre modos idle y horario; quítala y añade otra. |
+| `edit` | `id` | Actualiza `when`, `description` o `every`; aportar `message` o `tool_call` sustituye la carga entera (nunca fusiona argumentos). Aporta como mucho una carga. Cambia `when` para alternar entre la activación por tiempo y por inactividad sin cambiar el ID. |
+
+- De un temporizador de un solo uso a la próxima inactividad — `/schedule edit <id> when="idle"`
+- De un temporizador periódico a cada inicio de inactividad — `/schedule edit <id> when="idle" every="idle"`
+- De cada inicio de inactividad a cada 10 minutos — `/schedule edit <id> when="in 10m" every="10m"`
+
+Al cambiar de modo una entrada periódica, ajusta `every` al nuevo modo o usa `every="none"` para cancelar la repetición. Si el intervalo es incompatible, la entrada queda intacta.
 
 Las entradas puntuales se disparan una vez y se quitan; las repetitivas (`every` definido) se reprograman solas tras cada disparo.
 Las entradas idle se disparan solo cuando el bucle de respuesta está inactivo Y no hay ejecuciones de tap ni trabajos de shell desacoplados,

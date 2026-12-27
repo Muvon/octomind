@@ -340,7 +340,13 @@ octomind run developer
 | `add` | `message`나 `tool_call` 중 정확히 하나 | 메시지나 도구 호출 예약. `when` 기본 `"idle"`. `description`과 `every`는 선택. |
 | `list` | -- | 대기 항목과 페이로드, 남은 시간 표시 |
 | `remove` | `id` | ID로 이후 발동 취소(이미 시작한 작업은 아님) |
-| `edit` | `id` | `when`, `description`, `every` 갱신. `message`나 `tool_call`을 주면 페이로드 전체 대체(인수 병합 없음). 페이로드는 최대 하나. 유휴 모드와 시간 모드 전환 불가. 모드를 바꾸려면 제거 후 추가. |
+| `edit` | `id` | `when`, `description`, `every` 갱신. `message`나 `tool_call`을 주면 페이로드 전체 대체(인수 병합 없음). 페이로드는 최대 하나. `when`을 변경하면 ID를 유지한 채 시간 기반 실행과 유휴 상태 진입 시 실행을 전환할 수 있습니다. |
+
+- 일회성 타이머를 다음 유휴 상태 진입 시 실행하도록 변경 — `/schedule edit <id> when="idle"`
+- 반복 타이머를 유휴 상태에 진입할 때마다 실행하도록 변경 — `/schedule edit <id> when="idle" every="idle"`
+- 유휴 상태에 진입할 때마다 실행하던 알림을 10분마다 실행하도록 변경 — `/schedule edit <id> when="in 10m" every="10m"`
+
+반복 항목의 모드를 전환할 때는 `every`를 새 모드에 맞추거나 `every="none"`으로 반복을 해제하세요. 간격이 모드와 맞지 않으면 기존 항목은 변경되지 않습니다.
 
 일회성 항목은 한 번 발동 후 제거되고, 반복 항목(`every` 설정)은 발동마다 자동으로 다시 예약합니다. 유휴 항목은 응답
 루프가 유휴이고 tap 실행이나 분리된 셸 작업이 없을 때만 발동하므로 진행 중 작업을 방해하지 않습니다. 예약은 세션 로그에

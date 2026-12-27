@@ -337,7 +337,13 @@ bleibt nur für Nachrichten.
 | `add` | genau eines von `message` oder `tool_call` | Nachricht oder Tool-Aufruf planen. `when` standardmäßig `"idle"`. `description` und `every` optional. |
 | `list` | -- | Offene Einträge mit Nutzlasten und Countdown zeigen |
 | `remove` | `id` | Künftige Auslösungen per ID abbrechen, nicht schon gestartete Arbeit |
-| `edit` | `id` | `when`, `description` oder `every` ändern; `message` oder `tool_call` ersetzt die ganze Nutzlast (führt Argumente nie zusammen). Höchstens eine Nutzlast. Ein Eintrag kann nicht zwischen idle- und Zeitmodus wechseln; entferne und füge neu hinzu. |
+| `edit` | `id` | `when`, `description` oder `every` ändern; `message` oder `tool_call` ersetzt die ganze Nutzlast (führt Argumente nie zusammen). Höchstens eine Nutzlast. Mit `when` wechselst du zwischen Zeit- und Leerlaufmodus. Die ID bleibt gleich. |
+
+- Einmaliger Timer auf Leerlauf — `/schedule edit <id> when="idle"`
+- Wiederholter Timer auf jeden Wechsel in den Leerlauf — `/schedule edit <id> when="idle" every="idle"`
+- Wiederholte Leerlauferinnerung auf einen 10-Minuten-Takt — `/schedule edit <id> when="in 10m" every="10m"`
+
+Passe beim Moduswechsel für einen wiederkehrenden Eintrag `every` an den neuen Modus an oder beende die Wiederholung mit `every="none"`. Bei einem unpassenden Intervall bleibt der Eintrag unverändert.
 
 Einmalige Einträge lösen einmal aus und verschwinden; wiederholende (`every` gesetzt) planen sich nach jedem Auslösen neu. Idle-Einträge lösen nur
 aus, wenn die Antwortschleife im Leerlauf ist UND keine Tap-Läufe oder abgekoppelten Shell-Jobs laufen, Nachrichten unterbrechen also keine laufende

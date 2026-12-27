@@ -334,7 +334,13 @@ session — at a specific time or the next idle. The user-facing
 | `add` | exactly one of `message` or `tool_call` | Schedule a message or tool call. `when` defaults to `"idle"`. `description` and `every` optional. |
 | `list` | -- | Show pending entries with payloads and countdown |
 | `remove` | `id` | Cancel future firings by ID, not work already launched |
-| `edit` | `id` | Update `when`, `description`, or `every`; supplying `message` or `tool_call` replaces the whole payload (never merges arguments). Supply at most one payload. Cannot switch an entry between idle and time modes; remove and add to change modes. |
+| `edit` | `id` | Update `when`, `description`, or `every`; supplying `message` or `tool_call` replaces the whole payload (never merges arguments). Supply at most one payload. Change `when` to switch between timed and idle triggers without changing the ID. |
+
+- One-shot timer to idle — `/schedule edit <id> when="idle"`
+- Repeating timer to every idle transition — `/schedule edit <id> when="idle" every="idle"`
+- Repeating idle reminder to every 10 minutes — `/schedule edit <id> when="in 10m" every="10m"`
+
+When switching modes on a repeating entry, set `every` to match the new mode or use `every="none"` to stop repeating. A conflicting interval leaves the entry unchanged.
 
 One-shot entries fire once and are removed; repeating entries (`every` set) re-schedule automatically after each firing.
 Idle entries fire only when the response loop is idle AND no tap-runs or detached shell jobs are

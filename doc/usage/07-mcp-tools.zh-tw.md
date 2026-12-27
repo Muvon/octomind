@@ -281,7 +281,13 @@ octomind run developer
 | `add` | `message` 或 `tool_call` 剛好一個 | 排定訊息或工具呼叫。`when` 預設 `"idle"`。`description` 和 `every` 選填。 |
 | `list` | -- | 顯示待處理項目、內容和倒數 |
 | `remove` | `id` | 依 ID 取消未來的觸發，不影響已啟動的工作 |
-| `edit` | `id` | 更新 `when`、`description` 或 `every`；提供 `message` 或 `tool_call` 會取代整個內容（不合併參數）。最多提供一個內容。無法在閒置和時間模式之間切換，要改模式請移除後重新新增。 |
+| `edit` | `id` | 更新 `when`、`description` 或 `every`；提供 `message` 或 `tool_call` 會取代整個內容（不合併參數）。最多提供一個內容。修改 `when` 可在定時觸發與閒置觸發之間切換，ID 不變。 |
+
+- 單次定時提醒改為下次閒置時觸發 — `/schedule edit <id> when="idle"`
+- 重複定時提醒改為每次進入閒置時觸發 — `/schedule edit <id> when="idle" every="idle"`
+- 重複閒置提醒改為每 10 分鐘觸發 — `/schedule edit <id> when="in 10m" every="10m"`
+
+切換重複提醒的觸發模式時，需同時將 `every` 設為與新模式相符的值，或用 `every="none"` 取消重複。若重複間隔與新模式衝突，原項目維持不變。
 
 一次性項目觸發一次之後就會移除；重複項目（設有 `every`）在每次觸發後會自動排定下一次。閒置項目只有在回應迴圈閒置、而且沒有任何 tap 執行或分離的 shell 工作時才會觸發，因此訊息不會打斷進行中的工作。排程儲存在工作階段記錄中，續接該工作階段時會一併還原；行程停止期間不會觸發任何排程。
 

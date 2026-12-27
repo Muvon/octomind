@@ -334,7 +334,13 @@ courante, à un moment précis ou à la prochaine inactivité. La commande slash
 | `add` | exactement `message` ou `tool_call` | Planifier un message ou un appel d’outil. `when` vaut `"idle"` par défaut. `description` et `every` optionnels. |
 | `list` | -- | Montrer les entrées en attente avec leurs charges et le compte à rebours |
 | `remove` | `id` | Annuler les déclenchements futurs par ID, pas le travail déjà lancé |
-| `edit` | `id` | Mettre à jour `when`, `description` ou `every` ; fournir `message` ou `tool_call` remplace toute la charge (jamais de fusion d’arguments). Au plus une charge. Ne peut pas faire passer une entrée du mode inactivité au mode temporel ; retirez-la et ajoutez-en une. |
+| `edit` | `id` | Mettre à jour `when`, `description` ou `every` ; fournir `message` ou `tool_call` remplace toute la charge (jamais de fusion d’arguments). Au plus une charge. Modifiez `when` pour passer d’un déclenchement programmé à un déclenchement sur inactivité ou inversement, sans changer d’identifiant. |
+
+- D’un déclenchement programmé unique à la prochaine période d’inactivité — `/schedule edit <id> when="idle"`
+- D’un déclenchement périodique à chaque début d’inactivité — `/schedule edit <id> when="idle" every="idle"`
+- De chaque début d’inactivité à un rappel toutes les 10 minutes — `/schedule edit <id> when="in 10m" every="10m"`
+
+Si l’entrée se répète, adaptez `every` au nouveau mode ou utilisez `every="none"` pour arrêter la répétition. Si l’intervalle est incompatible, l’entrée reste inchangée.
 
 Les entrées uniques se déclenchent une fois puis sont retirées ; les répétées (avec `every`) se replanifient après chaque déclenchement.
 Les entrées d’inactivité ne se déclenchent que lorsque la boucle de réponse est inactive ET qu’aucune exécution de tap ni job shell détaché

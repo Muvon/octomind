@@ -93,8 +93,8 @@ Fehler vor der Sitzungsinitialisierung können auf stderr erscheinen.
 
 ### Slash-Befehle per Pipe
 
-Nutze beide Felder zur Zuordnung. Bei einer neuen Sitzung `notes` mit einer Modellanfrage erscheint hier
-`assistant`, `cost`, `cost`, dann `list` und `effort`.
+Werte beide Felder aus, um die Zeilen zuzuordnen. Bei einer neuen Sitzung `notes` mit einer Modellanfrage gibt
+dieses Beispiel `assistant`, `cost`, `cost` und danach `list` und `effort` aus.
 
 ```bash
 echo 'hello' | octomind run --format jsonl --name notes > notes.jsonl
@@ -103,8 +103,8 @@ echo '/list' | octomind run --format jsonl --resume notes | jq -r '.type // .com
 echo '/effort' | octomind run --format jsonl --resume notes | jq -r '.type // .command_type'
 ```
 
-Beide Befehle enden nach der Ausgabe. Warte nicht auf ein abschließendes `cost`-Ereignis. Über WebSocket stehen
-Befehlsergebnisse in `status.data`. Hier ein Auszug aus den CLI-Ergebnissen.
+Beide Befehle enden nach der Ausgabe ihres Ergebnisses. Warte also nicht auf ein abschließendes `cost`-Ereignis.
+Über WebSocket stehen Befehlsergebnisse in `status.data`. Hier ein Auszug aus den CLI-Ergebnissen:
 
 ```jsonl
 {"command_type":"list","sessions":[{"name":"notes"}],"total_sessions":1}
@@ -113,16 +113,16 @@ Befehlsergebnisse in `status.data`. Hier ein Auszug aus den CLI-Ergebnissen.
 
 ### Gesamtkosten der Sitzung ablesen
 
-Ein einmaliger Lauf kann beim Beenden ein weiteres `cost`-Ereignis ausgeben. Lies am Dateiende für jede
-`session_id` den letzten Wert von `session_cost` aus. Addiere die Zwischenstände nicht. Für die einzelne Sitzung
-oben genügt dieser Filter.
+Ein einmaliger Lauf kann beim Beenden ein weiteres `cost`-Ereignis ausgeben. Lies die Datei bis zum Ende und nimm
+für jede `session_id` den letzten Wert von `session_cost`. Addiere die Zwischenstände nicht. Für die eine Sitzung
+oben genügt dieser Filter:
 
 ```bash
 jq -s 'map(select(.type == "cost")) | last.session_cost // empty' notes.jsonl
 ```
 
-Kostet die Anfrage 0,01 USD, ergeben zwei Zwischenstände von `0.01` insgesamt 0,01 USD. Ziehe nach `--resume`
-den bisherigen Gesamtbetrag ab, um die Kosten der neuen Runde zu schätzen (`0.02 - 0.01 = 0.01` USD).
+Kostet die Anfrage 0,01 USD, bedeuten zwei Zwischenstände von `0.01` weiterhin insgesamt 0,01 USD. Ziehe nach
+`--resume` den bisherigen Gesamtbetrag ab, um die Kosten des neuen Zugs zu schätzen (`0.02 - 0.01 = 0.01` USD).
 
 ## Schema-Durchsetzung (`--schema`)
 

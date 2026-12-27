@@ -33,7 +33,7 @@ echo "Summarize recent changes" | octomind run --format jsonl
 
 ## JSONL 流包含什么
 
-每行是一个 JSON 对象。会话事件用 `type` 标识，管道传入的斜杠命令则可能直接返回带有顶层 `command_type` 的结果。下表列出会话事件。
+每行是一个 JSON 对象。会话事件用 `type` 标识；通过管道传入的斜杠命令，其结果则可能改用顶层的 `command_type` 标识。下表列出会话事件。
 
 | `type` | 含义 | 关键字段 |
 |--------|---------|-----------|
@@ -82,7 +82,7 @@ printf '%s\n' 'Summarize recent changes' | octomind run --format jsonl \
 
 ### 通过管道执行斜杠命令
 
-按这两个字段分流。假设新会话 `notes` 只发出一次模型请求，下面的示例会依次输出 `assistant`、`cost`、`cost`，然后是 `list` 和 `effort`。
+根据这两个字段区分各行。假设新会话 `notes` 只发出一次模型请求，下面的示例会依次输出 `assistant`、`cost`、`cost`，然后是 `list` 和 `effort`。
 
 ```bash
 echo 'hello' | octomind run --format jsonl --name notes > notes.jsonl
@@ -106,7 +106,7 @@ echo '/effort' | octomind run --format jsonl --resume notes | jq -r '.type // .c
 jq -s 'map(select(.type == "cost")) | last.session_cost // empty' notes.jsonl
 ```
 
-如果这次请求花费 0.01 美元，两帧 `0.01` 仍只计 0.01 美元。用 `--resume` 恢复会话后，需减去此前的累计费用，才能估算本轮费用（`0.02 - 0.01 = 0.01` 美元）。
+如果这次请求花费 0.01 美元，出现两次 `0.01` 时总费用仍是 0.01 美元。用 `--resume` 恢复会话后，减去此前的累计费用即可估算本回合的费用（`0.02 - 0.01 = 0.01` 美元）。
 
 ## Schema 强制（`--schema`）
 

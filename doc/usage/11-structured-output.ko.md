@@ -41,8 +41,8 @@ echo "Summarize recent changes" | octomind run --format jsonl
 
 ## JSONL 스트림의 내용
 
-각 줄은 JSON 객체 하나입니다. 세션 이벤트는 `type`으로 구분합니다. 파이프로 전달한 슬래시 명령의 결과에는 그 대신 최상위에 `command_type`이 올 수 있습니다. 다음 표는 세션
-이벤트 목록입니다.
+각 줄은 JSON 객체 하나입니다. 세션 이벤트는 `type`으로 구분합니다. 파이프로 전달한 슬래시 명령의 결과에는 `type` 대신
+최상위에 `command_type`이 있을 수 있습니다. 다음 표는 세션 이벤트 목록입니다.
 
 | `type` | 의미 | 주요 필드 |
 |--------|---------|-----------|
@@ -93,7 +93,8 @@ printf '%s\n' 'Summarize recent changes' | octomind run --format jsonl \
 
 ### 파이프로 전달한 슬래시 명령
 
-두 필드를 사용해 각 줄을 분류합니다. 새 세션 `notes`에서 모델에 한 번 요청하면 이 예제는 `assistant`, `cost`, `cost`에 이어 `list`, `effort`를 출력합니다.
+두 필드를 모두 확인해 각 줄을 구분합니다. 새 세션 `notes`에서 모델에 한 번 요청하면 이 예제는 `assistant`, `cost`,
+`cost`에 이어 `list`, `effort`를 출력합니다.
 
 ```bash
 echo 'hello' | octomind run --format jsonl --name notes > notes.jsonl
@@ -102,8 +103,8 @@ echo '/list' | octomind run --format jsonl --resume notes | jq -r '.type // .com
 echo '/effort' | octomind run --format jsonl --resume notes | jq -r '.type // .command_type'
 ```
 
-두 명령 모두 결과를 출력하고 종료합니다. 뒤에 `cost` 이벤트가 오기를 기다리지 마세요. WebSocket은 명령 결과를 `status.data`에 담습니다. 다음은 CLI 결과에서 일부 필드만
-추린 예입니다.
+두 명령 모두 결과를 출력하고 종료하므로 뒤따르는 `cost` 이벤트를 기다리지 마십시오. WebSocket은 명령 결과를
+`status.data`에 담습니다. 다음은 CLI 결과에서 일부 필드만 추린 예입니다.
 
 ```jsonl
 {"command_type":"list","sessions":[{"name":"notes"}],"total_sessions":1}
@@ -112,8 +113,9 @@ echo '/effort' | octomind run --format jsonl --resume notes | jq -r '.type // .c
 
 ### 세션 누적 비용 읽기
 
-일회성 실행은 종료 시 `cost` 이벤트를 한 번 더 보낼 수 있습니다. 파일 끝에서 각 `session_id`의 마지막 `session_cost`를 읽으세요. 누적값을 더하지 마세요. 위 예제처럼
-세션이 하나라면 다음 필터를 사용하세요.
+일회성 실행은 종료 시 `cost` 이벤트를 한 번 더 보낼 수 있습니다. 파일을 끝까지 읽고 각 `session_id`의 마지막
+`session_cost`를 사용하십시오. 누적값이므로 서로 더하지 마십시오. 위 예제처럼 세션이 하나라면 다음 필터를
+사용하십시오.
 
 ```bash
 jq -s 'map(select(.type == "cost")) | last.session_cost // empty' notes.jsonl

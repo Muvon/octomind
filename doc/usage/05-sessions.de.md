@@ -51,9 +51,9 @@ octomind run --resume-recent
 octomind run --resume
 ```
 
-Mit Enter setzt du die ausgewählte Sitzung fort. Esc beendet Octomind regulär, ohne ein Sitzungsprotokoll anzulegen
-oder eine Modellanfrage zu senden. Gibt es keine gespeicherten Sitzungen, startet `--resume` direkt eine neue
-Sitzung.
+Mit Enter setzt du die ausgewählte Sitzung fort. Esc beendet Octomind regulär, ohne eine Sitzung zu
+starten, ein Sitzungsprotokoll anzulegen oder eine Modellanfrage zu senden. Gibt es keine gespeicherten Sitzungen,
+startet `--resume` direkt eine neue Sitzung.
 
 `--name feature-auth` setzt die Sitzung fort, wenn sie existiert. Ohne ausdrückliches Tag behält eine fortgesetzte Sitzung ihre gespeicherte Rolle;
 ein ausdrückliches Tag wählt eine andere. `--resume-recent` durchsucht die Sitzungen des aktuellen Arbeitsverzeichnisses. Bloßes `--resume` braucht

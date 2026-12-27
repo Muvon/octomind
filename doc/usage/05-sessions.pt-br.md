@@ -47,9 +47,9 @@ octomind run --resume-recent
 octomind run --resume
 ```
 
-No seletor, pressione Enter para retomar a sessão selecionada. Esc encerra o Octomind normalmente sem criar um log
-de sessão nem enviar uma solicitação ao modelo. Se não houver sessões salvas, `--resume` inicia uma nova sessão
-diretamente.
+No seletor, pressione Enter para retomar a sessão selecionada. Esc encerra o Octomind sem erro, sem iniciar uma
+sessão, criar um log de sessão nem enviar uma solicitação ao modelo. Se não houver sessões salvas, `--resume` inicia
+uma nova sessão diretamente.
 
 `--name feature-auth` retoma essa sessão se ela já existir. Sem uma tag explícita, uma sessão retomada mantém o
 papel salvo; uma tag explícita escolhe outro papel. `--resume-recent` procura nas sessões do diretório de trabalho
@@ -478,8 +478,7 @@ inicializados de novo ao reiniciar; salvar uma conversa não preserva processos 
 
 `octomind run` e `/new` geram nomes como `261226-project-1539-red-power` no formato
 `YYMMDD-<basename>-HHMM-<word>-<word>`. `basename` é o nome do diretório de trabalho. Use `--name` para escolher o
-nome. Scripts podem passar o `session_id` retornado para `--resume`. Os nomes antigos continuam válidos e
-inalterados.
+nome. Scripts podem passar para `--resume` o `session_id` retornado. Os nomes antigos não mudam e continuam válidos.
 
 Ao fazer backup ou mover sessões, inclua `sessions/handles/` (os contadores de alocação) e `sessions/archive/`
 (as mensagens arquivadas, índices e mapas de nomes de bloco). Isso é estado persistente, não cache descartável.

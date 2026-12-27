@@ -39,8 +39,9 @@ Hinweise:
 
 ## Was der JSONL-Strom enthält
 
-Jede Zeile ist ein JSON-Objekt mit einem Feld `"type"`, das die Ereignisart nennt. Der WebSocket-Server sendet dieselben Ereignisse.
-Die Typen sind:
+Jede Zeile enthält ein JSON-Objekt. Sitzungsereignisse verwenden `type`. Ein per Pipe übergebener Slash-Befehl
+kann stattdessen ein Ergebnis mit `command_type` auf oberster Ebene liefern. Die Tabelle zeigt die
+Sitzungsereignisse.
 
 | `type` | Bedeutung | Wichtige Felder |
 |--------|---------|-----------|
@@ -49,7 +50,7 @@ Die Typen sind:
 | `tool_use` | Der Agent ruft gleich ein Tool auf | `tool`, `tool_id`, `server`, `params`, `session_id` |
 | `tool_result` | Ergebnis eines Tool-Aufrufs | `tool`, `tool_id`, `server`, `content`, `success`, `session_id` |
 | `cost` | Token- und Kostenabrechnung | `session_tokens`, `session_cost`, `input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_write_tokens`, `reasoning_tokens`, `session_id` |
-| `status` | Unkritischer Status bzw. Info (trägt auch Befehlsergebnisse in `data`) | `message`, `session_id?`, `data?` |
+| `status` | Nicht kritische Statusmeldungen oder Hinweise | `message`, `session_id?`, `data?` |
 | `error` | Fehlermeldung | `message`, `request_id?` |
 | `retry` | Ein fehlgeschlagener Modellaufruf wird gleich wiederholt; der Zug ist nicht vorbei | `purpose`, `provider`, `model`, `attempt`, `max_retries`, `delay_ms`, `reason`, `message`, `session_id?` |
 | `mcp_notification` | Von einem MCP-Server weitergereichte Meldung | `server`, `method`, `params`, `tool_id?` |
@@ -89,6 +90,39 @@ printf '%s\n' 'Summarize recent changes' | octomind run --format jsonl \
 
 Das wartet auf EOF, nutze also für Daemon-Sitzungen den Streaming-Filter. Prüfe den Exit-Status des Erzeugers und etwaige `error`-Ereignisse;
 Fehler vor der Sitzungsinitialisierung können auf stderr erscheinen.
+
+### Slash-Befehle per Pipe
+
+Nutze beide Felder zur Zuordnung. Bei einer neuen Sitzung `notes` mit einer Modellanfrage erscheint hier
+`assistant`, `cost`, `cost`, dann `list` und `effort`.
+
+```bash
+echo 'hello' | octomind run --format jsonl --name notes > notes.jsonl
+jq -r '.type // .command_type' notes.jsonl
+echo '/list' | octomind run --format jsonl --resume notes | jq -r '.type // .command_type'
+echo '/effort' | octomind run --format jsonl --resume notes | jq -r '.type // .command_type'
+```
+
+Beide Befehle enden nach der Ausgabe. Warte nicht auf ein abschließendes `cost`-Ereignis. Über WebSocket stehen
+Befehlsergebnisse in `status.data`. Hier ein Auszug aus den CLI-Ergebnissen.
+
+```jsonl
+{"command_type":"list","sessions":[{"name":"notes"}],"total_sessions":1}
+{"command_type":"effort","new_effort":"medium","changed":false}
+```
+
+### Gesamtkosten der Sitzung ablesen
+
+Ein einmaliger Lauf kann beim Beenden ein weiteres `cost`-Ereignis ausgeben. Lies am Dateiende für jede
+`session_id` den letzten Wert von `session_cost` aus. Addiere die Zwischenstände nicht. Für die einzelne Sitzung
+oben genügt dieser Filter.
+
+```bash
+jq -s 'map(select(.type == "cost")) | last.session_cost // empty' notes.jsonl
+```
+
+Kostet die Anfrage 0,01 USD, ergeben zwei Zwischenstände von `0.01` insgesamt 0,01 USD. Ziehe nach `--resume`
+den bisherigen Gesamtbetrag ab, um die Kosten der neuen Runde zu schätzen (`0.02 - 0.01 = 0.01` USD).
 
 ## Schema-Durchsetzung (`--schema`)
 

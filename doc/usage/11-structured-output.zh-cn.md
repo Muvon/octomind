@@ -33,7 +33,7 @@ echo "Summarize recent changes" | octomind run --format jsonl
 
 ## JSONL 流包含什么
 
-每一行是一个 JSON 对象，其中的 `"type"` 字段说明事件的种类。WebSocket 服务器发送同样的事件。类型如下：
+每行是一个 JSON 对象。会话事件用 `type` 标识，管道传入的斜杠命令则可能直接返回带有顶层 `command_type` 的结果。下表列出会话事件。
 
 | `type` | 含义 | 关键字段 |
 |--------|---------|-----------|
@@ -42,7 +42,7 @@ echo "Summarize recent changes" | octomind run --format jsonl
 | `tool_use` | 智能体即将调用工具 | `tool`、`tool_id`、`server`、`params`、`session_id` |
 | `tool_result` | 工具调用结果 | `tool`、`tool_id`、`server`、`content`、`success`、`session_id` |
 | `cost` | token/费用核算 | `session_tokens`、`session_cost`、`input_tokens`、`output_tokens`、`cache_read_tokens`、`cache_write_tokens`、`reasoning_tokens`、`session_id` |
-| `status` | 非关键状态/信息（命令结果也放在 `data` 中） | `message`、`session_id?`、`data?` |
+| `status` | 非关键状态或信息 | `message`、`session_id?`、`data?` |
 | `error` | 错误消息 | `message`、`request_id?` |
 | `retry` | 失败的模型调用即将重试；回合尚未结束 | `purpose`、`provider`、`model`、`attempt`、`max_retries`、`delay_ms`、`reason`、`message`、`session_id?` |
 | `mcp_notification` | 从 MCP 服务器转发的通知 | `server`、`method`、`params`、`tool_id?` |
@@ -79,6 +79,34 @@ printf '%s\n' 'Summarize recent changes' | octomind run --format jsonl \
 ```
 
 这种方式要等到 EOF 才有结果，因此守护会话应使用流式过滤。请同时检查生产方进程的退出状态和所有 `error` 事件；会话初始化之前发生的失败可能只出现在 stderr 上。
+
+### 通过管道执行斜杠命令
+
+按这两个字段分流。假设新会话 `notes` 只发出一次模型请求，下面的示例会依次输出 `assistant`、`cost`、`cost`，然后是 `list` 和 `effort`。
+
+```bash
+echo 'hello' | octomind run --format jsonl --name notes > notes.jsonl
+jq -r '.type // .command_type' notes.jsonl
+echo '/list' | octomind run --format jsonl --resume notes | jq -r '.type // .command_type'
+echo '/effort' | octomind run --format jsonl --resume notes | jq -r '.type // .command_type'
+```
+
+这两条命令输出结果后就退出，无需等待后续的 `cost` 事件。WebSocket 将命令结果放在 `status.data` 中。以下仅列出 CLI 结果中的部分字段。
+
+```jsonl
+{"command_type":"list","sessions":[{"name":"notes"}],"total_sessions":1}
+{"command_type":"effort","new_effort":"medium","changed":false}
+```
+
+### 读取会话累计费用
+
+单次运行退出时可能再发一帧 `cost`。读到文件末尾后，对每个 `session_id` 取最后一帧 `cost` 的 `session_cost`，不要累加各帧的值。上例只有一个会话，可以用下面的过滤器。
+
+```bash
+jq -s 'map(select(.type == "cost")) | last.session_cost // empty' notes.jsonl
+```
+
+如果这次请求花费 0.01 美元，两帧 `0.01` 仍只计 0.01 美元。用 `--resume` 恢复会话后，需减去此前的累计费用，才能估算本轮费用（`0.02 - 0.01 = 0.01` 美元）。
 
 ## Schema 强制（`--schema`）
 

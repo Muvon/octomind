@@ -41,8 +41,9 @@ Notas:
 
 ## Qué contiene el flujo JSONL
 
-Cada línea es un único objeto JSON con un campo `"type"` que dice qué clase de evento es. El servidor
-WebSocket envía los mismos eventos. Los tipos son:
+Cada línea contiene un objeto JSON. Los eventos de sesión usan `type`. Un comando con barra enviado por una
+tubería puede devolver un resultado con `command_type` en el nivel superior en su lugar. La tabla recoge los
+eventos de sesión.
 
 | `type` | Significado | Campos clave |
 |--------|---------|-----------|
@@ -51,7 +52,7 @@ WebSocket envía los mismos eventos. Los tipos son:
 | `tool_use` | El agente va a llamar una herramienta | `tool`, `tool_id`, `server`, `params`, `session_id` |
 | `tool_result` | Resultado de una llamada | `tool`, `tool_id`, `server`, `content`, `success`, `session_id` |
 | `cost` | Contabilidad de tokens y costo | `session_tokens`, `session_cost`, `input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_write_tokens`, `reasoning_tokens`, `session_id` |
-| `status` | Estado o información no crítica (lleva también resultados de comandos en `data`) | `message`, `session_id?`, `data?` |
+| `status` | Estado o información no crítica | `message`, `session_id?`, `data?` |
 | `error` | Mensaje de error | `message`, `request_id?` |
 | `retry` | Se va a reintentar una llamada al modelo que falló; el turno no ha terminado | `purpose`, `provider`, `model`, `attempt`, `max_retries`, `delay_ms`, `reason`, `message`, `session_id?` |
 | `mcp_notification` | Notificación reenviada de un servidor MCP | `server`, `method`, `params`, `tool_id?` |
@@ -91,6 +92,39 @@ printf '%s\n' 'Summarize recent changes' | octomind run --format jsonl \
 
 Esto espera a EOF, así que en sesiones daemon usa el filtro en streaming. Comprueba el estado de salida del productor además de los
 eventos `error`; los fallos anteriores a la inicialización de la sesión pueden salir por stderr.
+
+### Comandos con barra por tubería
+
+Usa ambos campos para clasificar las líneas. Para una sesión nueva `notes` con una solicitud al modelo, este
+ejemplo imprime `assistant`, `cost`, `cost`, luego `list` y `effort`.
+
+```bash
+echo 'hello' | octomind run --format jsonl --name notes > notes.jsonl
+jq -r '.type // .command_type' notes.jsonl
+echo '/list' | octomind run --format jsonl --resume notes | jq -r '.type // .command_type'
+echo '/effort' | octomind run --format jsonl --resume notes | jq -r '.type // .command_type'
+```
+
+Ambos comandos terminan tras imprimir el resultado. No esperes un evento `cost` al final. WebSocket entrega los
+resultados en `status.data`. Aquí se muestran solo algunos campos de los resultados de la CLI.
+
+```jsonl
+{"command_type":"list","sessions":[{"name":"notes"}],"total_sessions":1}
+{"command_type":"effort","new_effort":"medium","changed":false}
+```
+
+### Cómo leer el coste total de la sesión
+
+Una ejecución única puede emitir otro evento `cost` al salir. Al final del archivo, toma el último valor de
+`session_cost` por cada `session_id`. No sumes los valores acumulados. Para la única sesión del ejemplo basta
+este filtro.
+
+```bash
+jq -s 'map(select(.type == "cost")) | last.session_cost // empty' notes.jsonl
+```
+
+Si la solicitud cuesta 0,01 USD, dos lecturas de `0.01` siguen indicando un total de 0,01 USD. Tras `--resume`,
+resta el total anterior para estimar el coste del nuevo turno (`0.02 - 0.01 = 0.01` USD).
 
 ## Imposición de esquema (`--schema`)
 

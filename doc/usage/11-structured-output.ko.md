@@ -41,8 +41,8 @@ echo "Summarize recent changes" | octomind run --format jsonl
 
 ## JSONL 스트림의 내용
 
-각 줄은 이벤트 종류를 알려 주는 `"type"` 필드가 있는 JSON 객체 하나입니다. WebSocket 서버도 같은 이벤트를
-보냅니다. 종류는 다음과 같습니다.
+각 줄은 JSON 객체 하나입니다. 세션 이벤트는 `type`으로 구분합니다. 파이프로 전달한 슬래시 명령의 결과에는 그 대신 최상위에 `command_type`이 올 수 있습니다. 다음 표는 세션
+이벤트 목록입니다.
 
 | `type` | 의미 | 주요 필드 |
 |--------|---------|-----------|
@@ -51,7 +51,7 @@ echo "Summarize recent changes" | octomind run --format jsonl
 | `tool_use` | 에이전트가 도구를 호출하기 직전 | `tool`, `tool_id`, `server`, `params`, `session_id` |
 | `tool_result` | 도구 호출 결과 | `tool`, `tool_id`, `server`, `content`, `success`, `session_id` |
 | `cost` | 토큰/비용 회계 | `session_tokens`, `session_cost`, `input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_write_tokens`, `reasoning_tokens`, `session_id` |
-| `status` | 중요하지 않은 상태/정보(`data`에 명령 결과도 담음) | `message`, `session_id?`, `data?` |
+| `status` | 중요하지 않은 상태나 정보 | `message`, `session_id?`, `data?` |
 | `error` | 오류 메시지 | `message`, `request_id?` |
 | `retry` | 실패한 모델 호출을 곧 재시도함. 턴은 끝나지 않음 | `purpose`, `provider`, `model`, `attempt`, `max_retries`, `delay_ms`, `reason`, `message`, `session_id?` |
 | `mcp_notification` | MCP 서버에서 전달한 알림 | `server`, `method`, `params`, `tool_id?` |
@@ -90,6 +90,37 @@ printf '%s\n' 'Summarize recent changes' | octomind run --format jsonl \
 
 이는 EOF를 기다리므로 데몬 세션에는 스트리밍 필터를 쓰십시오. 앞 단계 명령(생산자)의 종료 상태와 `error` 이벤트를 모두 확인하십시오.
 세션 초기화 전 실패는 stderr에 나타날 수 있습니다.
+
+### 파이프로 전달한 슬래시 명령
+
+두 필드를 사용해 각 줄을 분류합니다. 새 세션 `notes`에서 모델에 한 번 요청하면 이 예제는 `assistant`, `cost`, `cost`에 이어 `list`, `effort`를 출력합니다.
+
+```bash
+echo 'hello' | octomind run --format jsonl --name notes > notes.jsonl
+jq -r '.type // .command_type' notes.jsonl
+echo '/list' | octomind run --format jsonl --resume notes | jq -r '.type // .command_type'
+echo '/effort' | octomind run --format jsonl --resume notes | jq -r '.type // .command_type'
+```
+
+두 명령 모두 결과를 출력하고 종료합니다. 뒤에 `cost` 이벤트가 오기를 기다리지 마세요. WebSocket은 명령 결과를 `status.data`에 담습니다. 다음은 CLI 결과에서 일부 필드만
+추린 예입니다.
+
+```jsonl
+{"command_type":"list","sessions":[{"name":"notes"}],"total_sessions":1}
+{"command_type":"effort","new_effort":"medium","changed":false}
+```
+
+### 세션 누적 비용 읽기
+
+일회성 실행은 종료 시 `cost` 이벤트를 한 번 더 보낼 수 있습니다. 파일 끝에서 각 `session_id`의 마지막 `session_cost`를 읽으세요. 누적값을 더하지 마세요. 위 예제처럼
+세션이 하나라면 다음 필터를 사용하세요.
+
+```bash
+jq -s 'map(select(.type == "cost")) | last.session_cost // empty' notes.jsonl
+```
+
+요청 비용이 0.01달러라면 `0.01`이 두 번 나와도 합계는 0.01달러입니다.
+`--resume`으로 재개한 뒤에는 이전 누적 비용을 빼면 이번 턴의 비용을 추정할 수 있습니다(`0.02 - 0.01 = 0.01` USD).
 
 ## 스키마 강제(`--schema`)
 

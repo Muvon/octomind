@@ -41,8 +41,9 @@ echo "Summarize recent changes" | octomind run --format jsonl
 
 ## Что содержит поток JSONL
 
-Каждая строка — отдельный JSON-объект с полем `"type"`, которое говорит, какого рода это событие. WebSocket-сервер
-отправляет те же события. Типы:
+Каждая строка содержит один объект JSON. События сеанса различаются по полю `type`. У результата команды со
+слешем, переданной через конвейер, вместо него может быть поле `command_type` верхнего уровня. В таблице
+перечислены события сеанса.
 
 | `type` | Значение | Ключевые поля |
 |--------|---------|-----------|
@@ -51,7 +52,7 @@ echo "Summarize recent changes" | octomind run --format jsonl
 | `tool_use` | Агент собирается вызвать инструмент | `tool`, `tool_id`, `server`, `params`, `session_id` |
 | `tool_result` | Результат вызова инструмента | `tool`, `tool_id`, `server`, `content`, `success`, `session_id` |
 | `cost` | Учёт токенов и стоимости | `session_tokens`, `session_cost`, `input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_write_tokens`, `reasoning_tokens`, `session_id` |
-| `status` | Некритичный статус или информация (в `data` также приходят результаты команд) | `message`, `session_id?`, `data?` |
+| `status` | Некритичные сообщения о состоянии или справочная информация | `message`, `session_id?`, `data?` |
 | `error` | Сообщение об ошибке | `message`, `request_id?` |
 | `retry` | Неудачный вызов модели сейчас будет повторён; ход не окончен | `purpose`, `provider`, `model`, `attempt`, `max_retries`, `delay_ms`, `reason`, `message`, `session_id?` |
 | `mcp_notification` | Уведомление, пересланное от MCP-сервера | `server`, `method`, `params`, `tool_id?` |
@@ -91,6 +92,39 @@ printf '%s\n' 'Summarize recent changes' | octomind run --format jsonl \
 
 Такая команда ждёт EOF, поэтому для демон-сессий используйте потоковый фильтр. Проверяйте код завершения процесса-источника
 наравне с событиями `error`: сбои до инициализации сессии могут попасть в stderr.
+
+### Команды со слешем в конвейере
+
+Для разбора строк используйте оба поля. Для нового сеанса `notes` с одним запросом к модели этот пример выводит
+`assistant`, `cost`, `cost`, затем `list` и `effort`.
+
+```bash
+echo 'hello' | octomind run --format jsonl --name notes > notes.jsonl
+jq -r '.type // .command_type' notes.jsonl
+echo '/list' | octomind run --format jsonl --resume notes | jq -r '.type // .command_type'
+echo '/effort' | octomind run --format jsonl --resume notes | jq -r '.type // .command_type'
+```
+
+Обе команды завершаются сразу после вывода результата. Не ждите следующего события `cost`. WebSocket передаёт
+результаты команд в `status.data`. Ниже показаны отдельные поля результатов CLI.
+
+```jsonl
+{"command_type":"list","sessions":[{"name":"notes"}],"total_sessions":1}
+{"command_type":"effort","new_effort":"medium","changed":false}
+```
+
+### Как узнать общую стоимость сеанса
+
+При завершении однократного запуска может появиться ещё одно событие `cost`. В конце файла возьмите последнее
+значение `session_cost` для каждого `session_id`. Не суммируйте промежуточные итоги. Для одного сеанса из
+примера подойдёт такой фильтр.
+
+```bash
+jq -s 'map(select(.type == "cost")) | last.session_cost // empty' notes.jsonl
+```
+
+Если запрос стоит 0,01 доллара США, два значения `0.01` по-прежнему означают итог в 0,01 доллара. После
+`--resume` вычтите прежний итог, чтобы оценить стоимость нового хода (`0.02 - 0.01 = 0.01` USD).
 
 ## Принудительная схема (`--schema`)
 

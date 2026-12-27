@@ -429,7 +429,7 @@ octomind completion zsh > ~/.zfunc/_octomind
 
 シェル設定の`compinit`より前で、`~/.zfunc`をZshの`fpath`に追加します。
 
-`octomind run <TAB>`でのエージェントタグ、`octomind workflow <TAB>`でのtapワークフロー、`octomind untap <TAB>`でのインストール済みtapを補完するのは、**bash**、**zsh**、**fish**のスクリプトだけです。名前は隠しコマンド`complete`から取得します。PowerShellとElvishのスクリプトは、これらの名前を補完しません。
+`octomind run <TAB>`でのエージェントタグとロール名、`octomind workflow <TAB>`でのtapワークフロー、`octomind untap <TAB>`でのインストール済みtapを補完するのは、**bash**、**zsh**、**fish**、**PowerShell**のスクリプトです。名前は隠しコマンド`complete`から取得します。Elvishのスクリプトは、これらの名前を補完しません。
 
 ## 隠しの内部コマンド
 

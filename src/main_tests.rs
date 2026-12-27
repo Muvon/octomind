@@ -136,6 +136,9 @@ fn completion_scripts_complete_dynamic_positionals_in_every_shell() {
 	let bash = completion_script(Shell::Bash);
 	let zsh = completion_script(Shell::Zsh);
 	let fish = completion_script(Shell::Fish);
+	let powershell = completion_script(Shell::PowerShell);
+	assert!(powershell.contains("[CompletionResult]::new('run',"));
+	assert!(powershell.contains("[CompletionResult]::new('--resume',"));
 	for sub in ["run", "workflow", "untap"] {
 		assert!(
 			bash.contains(&format!("compgen -W \"$(octomind complete {sub} 2>/dev/null)\"")),
@@ -148,6 +151,10 @@ fn completion_scripts_complete_dynamic_positionals_in_every_shell() {
 		assert!(
 			fish.contains(&format!("-a '(octomind complete {sub} 2>/dev/null)'")),
 			"fish completes `{sub}` dynamically"
+		);
+		assert!(
+			powershell.contains(&format!("octomind complete {sub} 2>$null")),
+			"PowerShell completes `{sub}` dynamically"
 		);
 	}
 }

@@ -426,7 +426,7 @@ octomind completion zsh > ~/.zfunc/_octomind
 
 在 shell 設定檔中，請在 `compinit` 之前把 `~/.zfunc` 加入 Zsh 的 `fpath`。
 
-只有 **bash**、**zsh** 和 **fish** 的腳本會補全 `octomind run <TAB>` 的代理標籤、`octomind workflow <TAB>` 的 tap 工作流程，以及 `octomind untap <TAB>` 的已安裝 tap。這些名稱來自隱藏的 `complete` 指令。PowerShell 和 Elvish 的腳本不會補全這些名稱。
+**bash**、**zsh**、**fish** 和 **PowerShell** 的腳本會補全 `octomind run <TAB>` 的代理標籤和角色名稱、`octomind workflow <TAB>` 的 tap 工作流程，以及 `octomind untap <TAB>` 的已安裝 tap。這些名稱來自隱藏的 `complete` 指令。Elvish 的腳本不會補全這些名稱。
 
 ## 隱藏內部指令
 

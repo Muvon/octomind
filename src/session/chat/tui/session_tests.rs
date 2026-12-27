@@ -220,3 +220,52 @@ async fn an_inbox_message_waits_until_the_box_is_clear() {
 	assert!(matches!(result, InputResult::Text(text, _) if text.is_empty()));
 	clearer.await.expect("clearer");
 }
+
+#[tokio::test]
+#[serial]
+async fn starting_a_new_prompt_refreshes_the_at_file_cache() {
+	let tmp = tempfile::tempdir().expect("tempdir");
+	std::fs::write(tmp.path().join("before.txt"), b"x").expect("write initial file");
+	let _dir_guard = crate::session::chat_helper::FileListDirGuard::new(tmp.path());
+
+	let config = config();
+	let completer = crate::session::chat_helper::CommandCompleter::new(&config, "assistant");
+
+	// Populate the cache during the first prompt.
+	let (_, before) = completer.complete("@after_turn", 11);
+	assert!(!before.iter().any(|p| p.replacement == "@after_turn.txt"));
+
+	// A file appears during the turn, then the next prompt begins.
+	let created = tmp.path().join("after_turn.txt");
+	std::fs::write(&created, b"new").expect("write file during turn");
+
+	let (mut tui, submit, _changed) = tui();
+	install_screen();
+	submit.send(Submission::Cancelled).expect("send cancelled");
+	let (_inbox_tx, inbox) = tokio::sync::oneshot::channel();
+	let result = tokio::time::timeout(Duration::from_secs(5), tui.next_input(next_input(&config, None), inbox))
+		.await
+		.expect("the prompt returned")
+		.expect("next input");
+	assert!(matches!(result, InputResult::Cancelled));
+
+	// The new prompt's `@` search sees the created file.
+	let (_, after_create) = completer.complete("@after_turn", 11);
+	assert!(after_create.iter().any(|p| p.replacement == "@after_turn.txt"));
+
+	// Deleting the file and starting another prompt drops it from `@` search.
+	std::fs::remove_file(&created).expect("remove file");
+	submit.send(Submission::Cancelled).expect("send cancelled");
+	let (_inbox_tx2, inbox2) = tokio::sync::oneshot::channel();
+	let result2 = tokio::time::timeout(
+		Duration::from_secs(5),
+		tui.next_input(next_input(&config, None), inbox2),
+	)
+	.await
+	.expect("the prompt returned")
+	.expect("next input");
+	assert!(matches!(result2, InputResult::Cancelled));
+
+	let (_, after_delete) = completer.complete("@after_turn", 11);
+	assert!(!after_delete.iter().any(|p| p.replacement == "@after_turn.txt"));
+}

@@ -142,6 +142,7 @@ impl Tui {
 		mut inbox: tokio::sync::oneshot::Receiver<String>,
 	) -> Result<InputResult> {
 		print_status_line(&input);
+		crate::session::chat_helper::clear_file_cache();
 
 		let queued = screen::with_screen(|screen| {
 			screen.completion = Completion::new(Arc::new(input.config.clone()), input.role, input.reply.replies);

@@ -1710,7 +1710,8 @@ impl OctomindAgent {
 			// Restore this session's working directory for tool calls
 			crate::mcp::set_session_working_directory(session_cwd.clone());
 
-			let config_for_role = request_config.get_merged_config_for_role(&chat_session.role);
+			let role = chat_session.role.clone();
+			let config_for_role = request_config.get_merged_config_for_role(&role);
 			let notice = chat_session.adopt_reload(&config_for_role).notice_text();
 			notify_reload(self.conn.borrow().as_ref(), &session_id, notice);
 			chat_session.acp_config = Some(Box::new(request_config));
@@ -1830,7 +1831,7 @@ impl OctomindAgent {
 					let result = execute_api_call_and_process_response(
 						&mut chat_session,
 						&config_for_role,
-						&self.role,
+						&role,
 						op_rx,
 						OutputMode::WebSocket,
 						sink,
@@ -1876,7 +1877,7 @@ impl OctomindAgent {
 				&config_for_role,
 			)
 			.await;
-			let pipe_result = run_pipe_if_enabled(&input, &self.role, first_message_processed).await;
+			let pipe_result = run_pipe_if_enabled(&input, &role, first_message_processed).await;
 			let processed_input = match pipe_result {
 				Ok(v) => v,
 				Err(e) => {
@@ -2039,7 +2040,7 @@ impl OctomindAgent {
 			let api_result = execute_api_call_and_process_response(
 				&mut chat_session,
 				&config_for_role,
-				&self.role,
+				&role,
 				operation_rx.clone(),
 				// Reuse WebSocket output mode — ACP and WebSocket both use the same
 				// channel-based ServerMessage sink; the transport layer differs, not the pipeline.

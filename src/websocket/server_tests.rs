@@ -2135,6 +2135,53 @@ async fn api_failure_surfaces_as_an_error_frame() {
 	crate::session::context::cleanup_session(&session_id);
 }
 
+// The guardrail scripts use /bin/sh.
+#[cfg(unix)]
+#[tokio::test]
+#[serial_test::serial]
+async fn role_switch_updates_pipes_and_validators() {
+	use crate::session::chat::test_support::{assert_role_guardrails, role_guardrails};
+
+	let _data = SharedDataDir::new();
+	let _env = StubEnv {
+		_guard: ENV_LOCK.lock().await,
+	};
+	let mut config = ws_fake_config();
+	let (dir, requests) = role_guardrails(&mut config).await;
+	let server = LoopbackServer::start(Arc::new(config)).await;
+	let mut ws = connect_ws(server.addr).await;
+	let _welcome = read_json(&mut ws).await;
+	let id = "role-guardrails".to_string();
+	send_json(
+		&mut ws,
+		serde_json::json!({"type": "session", "session_id": id, "cwd": dir.path()}),
+	)
+	.await;
+	read_until(&mut ws, |v| v["type"] == "status").await;
+
+	let turn = async |ws: &mut ClientWs, input: &str| {
+		send_json(
+			ws,
+			serde_json::json!({"type": "message", "session_id": id, "content": input}),
+		)
+		.await;
+		read_until(ws, |v| v["type"] == "cost").await;
+	};
+	turn(&mut ws, "before").await;
+	for args in [vec!["reviewer"], vec![]] {
+		send_json(
+			&mut ws,
+			serde_json::json!({"type": "command", "session_id": id, "command": "role", "args": args}),
+		)
+		.await;
+		let status = read_until(&mut ws, |v| v["type"] == "status").await;
+		assert_eq!(status["data"]["new_role"], "reviewer", "got: {status}");
+	}
+	turn(&mut ws, "after").await;
+	crate::session::context::cleanup_session(&id);
+	assert_role_guardrails(dir.path(), requests);
+}
+
 #[tokio::test]
 #[serial_test::serial]
 async fn failing_pipe_blocks_the_user_message_with_an_error() {

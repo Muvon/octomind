@@ -40,9 +40,8 @@ Notas:
 
 ## O que o stream JSONL contém
 
-Cada linha contém um objeto JSON. Os eventos de sessão usam `type`. Um comando de barra enviado por pipe pode
-retornar um resultado com `command_type` no nível superior em vez de `type`. A tabela lista os eventos de
-sessão.
+Cada linha contém um objeto JSON. Os eventos de sessão usam `type`. Um comando com barra enviado por pipe pode
+retornar um resultado com `command_type` no nível superior em vez de `type`. A tabela lista os eventos de sessão.
 
 | `type` | Significado | Campos principais |
 |--------|---------|-----------|
@@ -92,10 +91,10 @@ printf '%s\n' 'Summarize recent changes' | octomind run --format jsonl \
 Isso espera o EOF, então use o filtro em streaming em sessões daemon. Confira o status de saída do produtor, além de eventos
 `error`; falhas antes da inicialização da sessão podem aparecer no stderr.
 
-### Comandos de barra enviados por pipe
+### Comandos com barra enviados por pipe
 
 Use os dois campos para classificar as linhas. Para uma nova sessão `notes` com uma solicitação ao modelo, este
-exemplo imprime `assistant`, `cost`, `cost`, depois `list` e `effort`.
+exemplo imprime `assistant`, `cost`, `cost` e depois `list` e `effort`.
 
 ```bash
 echo 'hello' | octomind run --format jsonl --name notes > notes.jsonl
@@ -104,8 +103,8 @@ echo '/list' | octomind run --format jsonl --resume notes | jq -r '.type // .com
 echo '/effort' | octomind run --format jsonl --resume notes | jq -r '.type // .command_type'
 ```
 
-Os dois comandos terminam após imprimir o resultado. Não espere um evento `cost` final. O WebSocket envia os
-resultados em `status.data`. Veja alguns campos dos resultados da CLI.
+Os dois comandos terminam após imprimir o resultado, então não espere um evento `cost` no final. O WebSocket envia
+os resultados em `status.data`. Veja alguns campos dos resultados da CLI:
 
 ```jsonl
 {"command_type":"list","sessions":[{"name":"notes"}],"total_sessions":1}
@@ -114,8 +113,8 @@ resultados em `status.data`. Veja alguns campos dos resultados da CLI.
 
 ### Como ler o custo total da sessão
 
-Uma execução avulsa pode emitir outro evento `cost` ao sair. No fim do arquivo, leia o último valor de
-`session_cost` de cada `session_id`. Não some os valores acumulados. Para a única sessão acima, use este filtro.
+Uma execução avulsa pode emitir outro evento `cost` ao sair. Leia o arquivo até o fim e use o último valor de
+`session_cost` de cada `session_id`. Não some os valores acumulados. Para a única sessão acima, use este filtro:
 
 ```bash
 jq -s 'map(select(.type == "cost")) | last.session_cost // empty' notes.jsonl

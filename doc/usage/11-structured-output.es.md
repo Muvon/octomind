@@ -41,9 +41,9 @@ Notas:
 
 ## Qué contiene el flujo JSONL
 
-Cada línea contiene un objeto JSON. Los eventos de sesión usan `type`. Un comando con barra enviado por una
-tubería puede devolver un resultado con `command_type` en el nivel superior en su lugar. La tabla recoge los
-eventos de sesión.
+Cada línea contiene un objeto JSON. Los eventos de sesión usan `type`. Un comando de barra enviado por una tubería
+puede devolver en su lugar un resultado con `command_type` en el nivel superior. La tabla recoge los eventos de
+sesión.
 
 | `type` | Significado | Campos clave |
 |--------|---------|-----------|
@@ -93,10 +93,10 @@ printf '%s\n' 'Summarize recent changes' | octomind run --format jsonl \
 Esto espera a EOF, así que en sesiones daemon usa el filtro en streaming. Comprueba el estado de salida del productor además de los
 eventos `error`; los fallos anteriores a la inicialización de la sesión pueden salir por stderr.
 
-### Comandos con barra por tubería
+### Comandos de barra por tubería
 
 Usa ambos campos para clasificar las líneas. Para una sesión nueva `notes` con una solicitud al modelo, este
-ejemplo imprime `assistant`, `cost`, `cost`, luego `list` y `effort`.
+ejemplo imprime `assistant`, `cost`, `cost` y luego `list` y `effort`.
 
 ```bash
 echo 'hello' | octomind run --format jsonl --name notes > notes.jsonl
@@ -105,26 +105,26 @@ echo '/list' | octomind run --format jsonl --resume notes | jq -r '.type // .com
 echo '/effort' | octomind run --format jsonl --resume notes | jq -r '.type // .command_type'
 ```
 
-Ambos comandos terminan tras imprimir el resultado. No esperes un evento `cost` al final. WebSocket entrega los
-resultados en `status.data`. Aquí se muestran solo algunos campos de los resultados de la CLI.
+Ambos comandos terminan tras imprimir el resultado, así que no esperes un evento `cost` al final. WebSocket entrega
+los resultados en `status.data`. Aquí se muestran solo algunos campos de los resultados de la CLI:
 
 ```jsonl
 {"command_type":"list","sessions":[{"name":"notes"}],"total_sessions":1}
 {"command_type":"effort","new_effort":"medium","changed":false}
 ```
 
-### Cómo leer el coste total de la sesión
+### Cómo leer el costo total de la sesión
 
-Una ejecución única puede emitir otro evento `cost` al salir. Al final del archivo, toma el último valor de
-`session_cost` por cada `session_id`. No sumes los valores acumulados. Para la única sesión del ejemplo basta
-este filtro.
+Una ejecución única puede emitir otro evento `cost` al salir. Lee el archivo hasta el final y toma el último valor de
+`session_cost` de cada `session_id`. No sumes los valores acumulados. Para la única sesión del ejemplo basta este
+filtro:
 
 ```bash
 jq -s 'map(select(.type == "cost")) | last.session_cost // empty' notes.jsonl
 ```
 
 Si la solicitud cuesta 0,01 USD, dos lecturas de `0.01` siguen indicando un total de 0,01 USD. Tras `--resume`,
-resta el total anterior para estimar el coste del nuevo turno (`0.02 - 0.01 = 0.01` USD).
+resta el total anterior para estimar el costo del nuevo turno (`0.02 - 0.01 = 0.01` USD).
 
 ## Imposición de esquema (`--schema`)
 

@@ -41,9 +41,9 @@ Remarques :
 
 ## Ce que contient le flux JSONL
 
-Chaque ligne contient un objet JSON. Les événements de session utilisent `type`. Une commande à barre oblique
-passée par un tube peut renvoyer à la place un résultat avec `command_type` à la racine. Le tableau répertorie
-les événements de session.
+Chaque ligne contient un objet JSON. Les événements de session utilisent `type`. Une commande slash envoyée par pipe
+peut renvoyer à la place un résultat avec `command_type` au premier niveau. Le tableau répertorie les événements de
+session.
 
 | `type` | Signification | Champs principaux |
 |--------|---------|-----------|
@@ -93,7 +93,7 @@ printf '%s\n' 'Summarize recent changes' | octomind run --format jsonl \
 Cela attend EOF, utilisez donc le filtre en flux pour les sessions démon. Vérifiez le code de sortie du producteur ainsi que les
 éventuels événements `error` ; les échecs avant l’initialisation de la session peuvent apparaître sur stderr.
 
-### Commandes à barre oblique passées par un tube
+### Commandes slash envoyées par pipe
 
 Utilisez les deux champs pour classer les lignes. Pour une nouvelle session `notes` avec une requête au modèle,
 cet exemple affiche `assistant`, `cost`, `cost`, puis `list` et `effort`.
@@ -105,8 +105,8 @@ echo '/list' | octomind run --format jsonl --resume notes | jq -r '.type // .com
 echo '/effort' | octomind run --format jsonl --resume notes | jq -r '.type // .command_type'
 ```
 
-Les deux commandes se terminent dès que le résultat est affiché. N’attendez pas d’événement `cost` final.
-WebSocket place les résultats dans `status.data`. Voici quelques champs des résultats de la CLI.
+Les deux commandes se terminent dès que le résultat est affiché. N’attendez donc pas d’événement `cost` final.
+WebSocket place les résultats dans `status.data`. Voici quelques champs des résultats de la CLI :
 
 ```jsonl
 {"command_type":"list","sessions":[{"name":"notes"}],"total_sessions":1}
@@ -115,9 +115,9 @@ WebSocket place les résultats dans `status.data`. Voici quelques champs des ré
 
 ### Lire le coût total de la session
 
-Une exécution ponctuelle peut émettre un autre événement `cost` en se terminant. En fin de fichier, retenez la
-dernière valeur de `session_cost` pour chaque `session_id`. N’additionnez pas les cumuls. Pour la session unique
-ci-dessus, utilisez ce filtre.
+Une exécution ponctuelle peut émettre un autre événement `cost` en se terminant. Lisez le fichier jusqu’au bout et
+retenez la dernière valeur de `session_cost` pour chaque `session_id`. N’additionnez pas ces cumuls. Pour l’unique
+session ci-dessus, ce filtre suffit :
 
 ```bash
 jq -s 'map(select(.type == "cost")) | last.session_cost // empty' notes.jsonl

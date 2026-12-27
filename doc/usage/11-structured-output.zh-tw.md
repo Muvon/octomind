@@ -33,7 +33,7 @@ echo "Summarize recent changes" | octomind run --format jsonl
 
 ## JSONL 串流的內容
 
-每行是一個 JSON 物件。工作階段事件以 `type` 識別，透過管線傳入的斜線指令則可能直接傳回含有頂層 `command_type` 的結果。下表列出工作階段事件。
+每一行都是一個 JSON 物件。工作階段事件以 `type` 識別；透過管線傳入的斜線指令，其結果則可能改用頂層的 `command_type` 識別。下表列出工作階段事件。
 
 | `type` | 意義 | 主要欄位 |
 |--------|---------|-----------|
@@ -82,7 +82,7 @@ printf '%s\n' 'Summarize recent changes' | octomind run --format jsonl \
 
 ### 透過管線執行斜線指令
 
-依這兩個欄位分流。假設新的工作階段 `notes` 只向模型發出一次請求，以下範例會依序輸出 `assistant`、`cost`、`cost`，接著是 `list` 和 `effort`。
+依這兩個欄位區分各行。假設新的工作階段 `notes` 只向模型發出一次請求，以下範例會依序輸出 `assistant`、`cost`、`cost`，接著是 `list` 和 `effort`。
 
 ```bash
 echo 'hello' | octomind run --format jsonl --name notes > notes.jsonl
@@ -106,7 +106,7 @@ echo '/effort' | octomind run --format jsonl --resume notes | jq -r '.type // .c
 jq -s 'map(select(.type == "cost")) | last.session_cost // empty' notes.jsonl
 ```
 
-若這次請求花費 0.01 美元，兩次讀到 `0.01` 仍只計 0.01 美元。使用 `--resume` 恢復工作階段後，需扣除先前的累計費用，才能估算本輪費用（`0.02 - 0.01 = 0.01` 美元）。
+若這次請求花費 0.01 美元，出現兩次 `0.01` 時總費用仍是 0.01 美元。使用 `--resume` 接續工作階段後，扣除先前的累計費用即可估算本回合的費用（`0.02 - 0.01 = 0.01` 美元）。
 
 ## 強制回答符合結構定義（`--schema`）
 

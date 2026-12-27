@@ -48,38 +48,36 @@ pub(crate) fn list_session_files() -> Result<Vec<(String, SessionInfo, PathBuf)>
 	}
 
 	for entry in std_fs::read_dir(sessions_dir)? {
-		let entry = entry?;
-		let path = entry.path();
-
-		if path.is_file() && path.extension().is_some_and(|ext| ext == "zst") {
-			// Scan first few lines for SUMMARY entry (may not be line 1 in older files)
-			if let Ok(log) = SessionLog::open(&path) {
-				// file_stem() gives "name.jsonl" for "name.jsonl.zst"; strip the .jsonl suffix
-				let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or_default();
-				let name = stem.strip_suffix(".jsonl").unwrap_or(stem).to_string();
-
-				for line in log.take(10).map_while(Result::ok) {
-					let info = match entry_kind(&line) {
-						Some("SUMMARY") => serde_json::from_str::<SummaryEntry>(&line)
-							.ok()
-							.and_then(|entry| entry.session_info),
-						_ => line
-							.strip_prefix("SUMMARY: ")
-							.and_then(|content| serde_json::from_str(content).ok()),
-					};
-					if let Some(info) = info {
-						sessions.push((name, info, path));
-						break;
-					}
-				}
-			}
+		let path = entry?.path();
+		if path.extension() != Some("zst".as_ref()) || !path.is_file() {
+			continue;
 		}
+		let Some(info) = first_session_summary(&path) else {
+			continue;
+		};
+
+		// file_stem() leaves "name.jsonl" for "name.jsonl.zst".
+		let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or_default();
+		let name = stem.strip_suffix(".jsonl").unwrap_or(stem);
+		sessions.push((name.to_owned(), info, path));
 	}
 
 	// Sort sessions by creation time (newest first)
 	sessions.sort_by_key(|b| std::cmp::Reverse(b.1.created_at));
 
 	Ok(sessions)
+}
+
+/// Older logs can have a few entries before the first summary.
+fn first_session_summary(path: &Path) -> Option<SessionInfo> {
+	let log = SessionLog::open(path).ok()?;
+	log.take(10).map_while(Result::ok).find_map(|line| {
+		if entry_kind(&line) == Some("SUMMARY") {
+			serde_json::from_str::<SummaryEntry>(&line).ok()?.session_info
+		} else {
+			serde_json::from_str(line.strip_prefix("SUMMARY: ")?).ok()
+		}
+	})
 }
 
 // Generated names use YYMMDD-project-HHMM-<word>-<word> (see scoped_id::strip_name).

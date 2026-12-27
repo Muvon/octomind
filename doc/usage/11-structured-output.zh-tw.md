@@ -33,7 +33,7 @@ echo "Summarize recent changes" | octomind run --format jsonl
 
 ## JSONL 串流的內容
 
-每一行都是一個 JSON 物件，並以 `"type"` 欄位標示事件種類。WebSocket 伺服器送出的是同一組事件。類型如下：
+每行是一個 JSON 物件。工作階段事件以 `type` 識別，透過管線傳入的斜線指令則可能直接傳回含有頂層 `command_type` 的結果。下表列出工作階段事件。
 
 | `type` | 意義 | 主要欄位 |
 |--------|---------|-----------|
@@ -42,7 +42,7 @@ echo "Summarize recent changes" | octomind run --format jsonl
 | `tool_use` | 代理即將呼叫某個工具 | `tool`、`tool_id`、`server`、`params`、`session_id` |
 | `tool_result` | 工具呼叫的結果 | `tool`、`tool_id`、`server`、`content`、`success`、`session_id` |
 | `cost` | token 與費用統計 | `session_tokens`、`session_cost`、`input_tokens`、`output_tokens`、`cache_read_tokens`、`cache_write_tokens`、`reasoning_tokens`、`session_id` |
-| `status` | 不影響執行的狀態或資訊（指令結果也放在 `data` 裡） | `message`、`session_id?`、`data?` |
+| `status` | 不影響執行的狀態或資訊 | `message`、`session_id?`、`data?` |
 | `error` | 錯誤訊息 | `message`、`request_id?` |
 | `retry` | 一次失敗的模型呼叫即將重試；回合尚未結束 | `purpose`、`provider`、`model`、`attempt`、`max_retries`、`delay_ms`、`reason`、`message`、`session_id?` |
 | `mcp_notification` | 從 MCP 伺服器轉送的通知 | `server`、`method`、`params`、`tool_id?` |
@@ -79,6 +79,34 @@ printf '%s\n' 'Summarize recent changes' | octomind run --format jsonl \
 ```
 
 這個做法要等到 EOF 才會有結果，因此常駐工作階段請改用串流篩選。除了留意 `error` 事件，也要檢查產生輸出的行程的結束狀態；在工作階段初始化之前發生的失敗，可能只會出現在 stderr。
+
+### 透過管線執行斜線指令
+
+依這兩個欄位分流。假設新的工作階段 `notes` 只向模型發出一次請求，以下範例會依序輸出 `assistant`、`cost`、`cost`，接著是 `list` 和 `effort`。
+
+```bash
+echo 'hello' | octomind run --format jsonl --name notes > notes.jsonl
+jq -r '.type // .command_type' notes.jsonl
+echo '/list' | octomind run --format jsonl --resume notes | jq -r '.type // .command_type'
+echo '/effort' | octomind run --format jsonl --resume notes | jq -r '.type // .command_type'
+```
+
+這兩個指令輸出結果後就結束，無須等待後續的 `cost` 事件。WebSocket 將指令結果放在 `status.data` 中。以下僅列出 CLI 結果的部分欄位。
+
+```jsonl
+{"command_type":"list","sessions":[{"name":"notes"}],"total_sessions":1}
+{"command_type":"effort","new_effort":"medium","changed":false}
+```
+
+### 讀取工作階段累計費用
+
+單次執行結束時可能再送出一個 `cost` 事件。讀到檔案結尾後，對每個 `session_id` 取最後一個 `cost` 事件的 `session_cost`，不要加總各次的累計值。上例只有一個工作階段，可以使用以下篩選器。
+
+```bash
+jq -s 'map(select(.type == "cost")) | last.session_cost // empty' notes.jsonl
+```
+
+若這次請求花費 0.01 美元，兩次讀到 `0.01` 仍只計 0.01 美元。使用 `--resume` 恢復工作階段後，需扣除先前的累計費用，才能估算本輪費用（`0.02 - 0.01 = 0.01` 美元）。
 
 ## 強制回答符合結構定義（`--schema`）
 

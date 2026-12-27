@@ -33,7 +33,7 @@ echo "Summarize recent changes" | octomind run --format jsonl
 
 ## JSONLストリームの内容
 
-各行は、イベントの種類を示す`"type"`項目を持つ単一のJSONオブジェクトです。WebSocketサーバーも同じイベントを送ります。種類は次のとおりです：
+各行は1つのJSONオブジェクトです。セッションイベントは`type`で識別します。パイプで渡したスラッシュコマンドの結果には、代わりに最上位に`command_type`が入ることがあります。次の表はセッションイベントの一覧です。
 
 | `type` | 意味 | 主な項目 |
 |--------|---------|-----------|
@@ -42,7 +42,7 @@ echo "Summarize recent changes" | octomind run --format jsonl
 | `tool_use` | エージェントがツールを呼び出す直前 | `tool`、`tool_id`、`server`、`params`、`session_id` |
 | `tool_result` | ツール呼び出しの結果 | `tool`、`tool_id`、`server`、`content`、`success`、`session_id` |
 | `cost` | トークンと費用の計算 | `session_tokens`、`session_cost`、`input_tokens`、`output_tokens`、`cache_read_tokens`、`cache_write_tokens`、`reasoning_tokens`、`session_id` |
-| `status` | 重要でない状態や情報(コマンドの結果も`data`で運ぶ) | `message`、`session_id?`、`data?` |
+| `status` | 緊急性の低いステータスや情報 | `message`、`session_id?`、`data?` |
 | `error` | エラーメッセージ | `message`、`request_id?` |
 | `retry` | 失敗したモデル呼び出しを再試行するところ。ターンはまだ終わっていない | `purpose`、`provider`、`model`、`attempt`、`max_retries`、`delay_ms`、`reason`、`message`、`session_id?` |
 | `mcp_notification` | MCPサーバーから転送された通知 | `server`、`method`、`params`、`tool_id?` |
@@ -79,6 +79,34 @@ printf '%s\n' 'Summarize recent changes' | octomind run --format jsonl \
 ```
 
 これはEOFを待つため、デーモンのセッションではストリーム版の絞り込みを使ってください。`error`イベントに加えて、生成側の終了ステータスも確認してください。セッション初期化前の失敗はstderrに出ることがあります。
+
+### パイプで渡すスラッシュコマンド
+
+行の判別には両方のフィールドを使います。新しいセッション`notes`でモデルへのリクエストが1回の場合、この例では`assistant`、`cost`、`cost`、続いて`list`、`effort`が出力されます。
+
+```bash
+echo 'hello' | octomind run --format jsonl --name notes > notes.jsonl
+jq -r '.type // .command_type' notes.jsonl
+echo '/list' | octomind run --format jsonl --resume notes | jq -r '.type // .command_type'
+echo '/effort' | octomind run --format jsonl --resume notes | jq -r '.type // .command_type'
+```
+
+どちらのコマンドも結果を出力すると終了します。後続の`cost`イベントを待つ必要はありません。WebSocketでは結果が`status.data`に入ります。以下はCLIの結果から一部のフィールドを抜き出したものです。
+
+```jsonl
+{"command_type":"list","sessions":[{"name":"notes"}],"total_sessions":1}
+{"command_type":"effort","new_effort":"medium","changed":false}
+```
+
+### セッションの累計費用を読み取る
+
+単発実行では終了時にもう一度`cost`イベントが出ることがあります。ファイル末尾で`session_id`ごとに最後の`session_cost`を読み取ります。累計値を足し合わせないでください。上の例は1セッションなので次のフィルターを使えます。
+
+```bash
+jq -s 'map(select(.type == "cost")) | last.session_cost // empty' notes.jsonl
+```
+
+リクエストの費用が0.01米ドルなら、`0.01`が2回出ても合計は0.01米ドルです。`--resume`で再開した場合は、以前の累計額を引くと今回のターンの費用を見積もれます（`0.02 - 0.01 = 0.01` 米ドル）。
 
 ## スキーマの適用(`--schema`)
 

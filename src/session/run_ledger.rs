@@ -140,7 +140,8 @@ pub struct Budget {
 impl Budget {
 	/// Whether no further request may go out.
 	pub fn reached(&self) -> bool {
-		self.spent + COST_TOLERANCE >= self.limit
+		// With no spend, there is no rounding error to tolerate.
+		self.spent >= self.limit || (self.spent != 0.0 && self.spent + COST_TOLERANCE >= self.limit)
 	}
 
 	/// Spending exactly the limit and finishing is within it.

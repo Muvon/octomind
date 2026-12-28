@@ -57,7 +57,7 @@ octomind config --validate
 | `log_level` | string | `"info"` | 日志详细程度：`"none"`、`"info"`、`"debug"` |
 | `default` | string | `"assistant"` | 不带参数的 `run`、`acp` 和 `server` 使用的默认智能体。见下面说明。 |
 | `sandbox` | bool | `false` | 限制 `run`、`acp` 和 `server` 的写入；这些命令也接受 `--sandbox`。 |
-| `telemetry` | bool | `true` | 匿名用量遥测。单次运行可被 `OCTOMIND_TELEMETRY` 覆盖，`DO_NOT_TRACK=1` 优先于两者。确切字段清单见[遥测](04-environment-variables.zh-cn.md#遥测)。 |
+| `telemetry` | bool | `true` | 用量遥测，除非你登录了 Octomind hub，否则是匿名的。单次运行可被 `OCTOMIND_TELEMETRY` 覆盖，`DO_NOT_TRACK=1` 优先于两者。确切字段清单见[遥测](04-environment-variables.zh-cn.md#遥测)。 |
 | `commit_attribution` | string | `"Co-Authored-By: Octomind <345424151+octomindat3am@users.noreply.github.com>"` | 智能体附加到所写提交的 Git 尾注，除非用户对署名另有要求。`""` = 无尾注且无系统提示词指令。 |
 
 > **关于 `default` 值：**`"assistant"` 是内置默认 tap `muvon/tap`（解析到 GitHub 仓库 `github.com/muvon/octomind-tap`）提供的 **tap 智能体**——*不是*本配置文件中定义的角色。它是全局助手。名称先对照本地 `[[roles]]` 解析，因此与 tap 智能体同名的本地角色优先；否则启动该名称的 tap 智能体。该值是标签：`<namespace>` 表示命名空间的基础智能体，`<namespace>:<variant>` 表示私有 tap 中的变体；`<namespace>:default` 是基础智能体。

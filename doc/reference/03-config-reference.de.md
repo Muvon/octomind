@@ -68,7 +68,7 @@ octomind config --validate
 | `log_level` | string | `"info"` | Ausführlichkeit: `"none"`, `"info"`, `"debug"` |
 | `default` | string | `"assistant"` | Standard-Agent für `run`, `acp` und `server` ohne Angabe. Siehe Hinweis unten. |
 | `sandbox` | bool | `false` | Schreibzugriffe für `run`, `acp` und `server` beschränken; diese Befehle nehmen auch `--sandbox`. |
-| `telemetry` | bool | `true` | Anonyme Nutzungstelemetrie. Je Lauf durch `OCTOMIND_TELEMETRY` überschrieben, davor durch `DO_NOT_TRACK=1`. Die exakte Feldliste steht unter [Telemetrie](04-environment-variables.de.md#telemetrie). |
+| `telemetry` | bool | `true` | Nutzungstelemetrie, anonym, außer du bist beim Octomind-Hub angemeldet. Je Lauf durch `OCTOMIND_TELEMETRY` überschrieben, davor durch `DO_NOT_TRACK=1`. Die exakte Feldliste steht unter [Telemetrie](04-environment-variables.de.md#telemetrie). |
 | `commit_attribution` | string | `"Co-Authored-By: Octomind <345424151+octomindat3am@users.noreply.github.com>"` | Git-Trailer, den der Agent an von ihm geschriebene Commits hängt, sofern der Nutzer zur Zuordnung nichts anderes sagt. `""` = kein Trailer und keine Anweisung im System-Prompt. |
 
 > **Zum Wert `default`:** `"assistant"` ist ein **Tap-Agent** aus dem eingebauten Standard-Tap `muvon/tap` (GitHub-Repo `github.com/muvon/octomind-tap`) — *keine* in dieser Datei definierte Rolle. Er ist der globale Assistent. Ein Name wird zuerst gegen deine lokalen `[[roles]]` aufgelöst, eine gleichnamige lokale Rolle hat also Vorrang; sonst startet der gleichnamige Tap-Agent. Der Wert ist ein Tag: `<namespace>` für den Basis-Agenten eines Namensraums oder `<namespace>:<variant>` für eine Variante eines privaten Taps; `<namespace>:default` ist der Basis-Agent.

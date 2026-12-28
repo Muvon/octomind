@@ -247,7 +247,7 @@ Do not infer one observability sink's contents from another:
   compression, shown in `/info` and in the cost record's `supervisor_accounting` section.
 - **Persistence:** `SessionInfo` in `src/session/mod.rs` is the persisted session record. Add a metric there only
   if it must survive restart; use `#[serde(default)]` and cover resume. Ephemeral state can stay session-keyed.
-- **Telemetry:** `Event` in `src/telemetry.rs` defines the anonymous wire schema. Use `record_count` with a fixed
+- **Telemetry:** `Event` in `src/telemetry.rs` defines the wire schema. Use `record_count` with a fixed
   `Count` variant, not a string from user config. A `SessionScope::Served` row takes its task-local session's
   counts in `record_session`; the `Process` row takes the rest. For a new wire field, check the producer and the receiver's field
   allowlist in `../octomind-api/app/src/Telemetry/EventModel.php`. Audit the CLI exit and session switch, ACP

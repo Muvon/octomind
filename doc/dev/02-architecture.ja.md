@@ -157,7 +157,7 @@ Octomindは`max_identical_rounds`による強制停止、ガードレール、�
 
 - **会計：** `src/session/accounting/`は、プラグインとバックグラウンドの圧縮がセッションに代わって使った利用額を追跡し、`/info`と費用記録の`supervisor_accounting`セクションに表示します。
 - **永続化：** `src/session/mod.rs`の`SessionInfo`が保存されるセッション記録です。再起動をまたいで必要な指標だけを追加し、`#[serde(default)]`を使い、再開もテストしてください。一時的な状態はセッションをキーにしたままで構いません。
-- **テレメトリー：** `src/telemetry.rs`の`Event`が匿名の通信スキーマを定義します。ユーザーの設定の文字列ではなく、固定の`Count`の値を`record_count`に使ってください。`SessionScope::Served`の行は`record_session`でタスクローカルなセッションの件数を取り、`Process`の行が残りを取ります。通信項目を追加するときは、送信側と、`../octomind-api/app/src/Telemetry/EventModel.php`の受信側の許可リストを確認してください。CLIの終了とセッション切り替え、ACPの切断、WebSocketのclose、exit、サーバーの停止、ワークフローのテレメトリー(`record_workflow`)を点検してください。panicフックは、`error_kind = "panic"`とソースのみの`location`を持つエラー行を`telemetry-crashes.jsonl`に書き、次の実行が送ります。そこにユーザーのパスを記録しないでください。
+- **テレメトリー：** `src/telemetry.rs`の`Event`が通信スキーマを定義します。ユーザーの設定の文字列ではなく、固定の`Count`の値を`record_count`に使ってください。`SessionScope::Served`の行は`record_session`でタスクローカルなセッションの件数を取り、`Process`の行が残りを取ります。通信項目を追加するときは、送信側と、`../octomind-api/app/src/Telemetry/EventModel.php`の受信側の許可リストを確認してください。CLIの終了とセッション切り替え、ACPの切断、WebSocketのclose、exit、サーバーの停止、ワークフローのテレメトリー(`record_workflow`)を点検してください。panicフックは、`error_kind = "panic"`とソースのみの`location`を持つエラー行を`telemetry-crashes.jsonl`に書き、次の実行が送ります。そこにユーザーのパスを記録しないでください。
 
 ```text
 /info

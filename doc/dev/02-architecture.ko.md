@@ -244,7 +244,7 @@ Octomind는 `max_identical_rounds` 강제 중지, 가드레일, 압축, 계획 �
   `/info`와 비용 기록의 `supervisor_accounting` 섹션에 표시합니다.
 - **Persistence:** `src/session/mod.rs`의 `SessionInfo`가 영속 세션 기록입니다. 재시작 후에도 남아야 하는 지표만
   여기에 추가하고, `#[serde(default)]`를 사용하며 resume을 검증하십시오. 일시 상태는 세션 키로 둘 수 있습니다.
-- **Telemetry:** `src/telemetry.rs`의 `Event`가 익명 전송 스키마를 정의합니다. 사용자 설정의 문자열이 아니라 고정된
+- **Telemetry:** `src/telemetry.rs`의 `Event`가 전송 스키마를 정의합니다. 사용자 설정의 문자열이 아니라 고정된
   `Count` 변형과 `record_count`를 사용하십시오. `SessionScope::Served` 행은 `record_session`에서 자기 태스크 로컬
   세션의 횟수를 가져가고, `Process` 행은 나머지를 가져갑니다. 새 전송 필드는
   `../octomind-api/app/src/Telemetry/EventModel.php`에서 생산자와 수신자의 필드 허용 목록을 확인하십시오. CLI 종료와

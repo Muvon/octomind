@@ -207,7 +207,7 @@ octomind run --model cli:codex/gpt-5
 | `OCTOMIND_PANEL_URL` | 로그인 링크를 만들 때 읽음. `/app` 앞의 접두부를 설정한 패널 URL로 대체. 미설정이거나 `/app`이 없는 URL은 그대로. |
 | `OCTOMIND_MEDIA_ROOT` | 첨부를 해석할 때마다 읽음. WebSocket 서버가 이름이 `<id>.`로 시작하는 첨부 파일 정확히 하나를 찾는 디렉터리. 기본 `/home/octo/.octomind/media`. [WebSocket 서버](../integration/01-websocket-server.ko.md) 참고. |
 | `OCTOMIND_SHARE_URL` | 공유/분석할 때 읽음. `/share`(업로드 엔드포인트)와 `/analyze`(뷰어 링크)가 쓰는 웹 뷰어 기본 URL. 기본 `https://octomind.run`. 셀프 호스팅 인스턴스나 로컬 개발 서버를 가리킬 때만 재정의. |
-| `OCTOMIND_TELEMETRY` | 텔레메트리 초기화 시 읽음. 이번 실행의 익명 사용 텔레메트리를 끄려면 `0`/`false`/`off`/`no`, 보내지 않고 페이로드를 stderr에 출력하려면 `log`, 설정과 관계없이 강제로 켜려면 그 밖의 값. 미설정 = 설정의 `telemetry`를 따름(기본 켜짐). [텔레메트리](#텔레메트리) 참고. |
+| `OCTOMIND_TELEMETRY` | 텔레메트리 초기화 시 읽음. 이번 실행의 사용 텔레메트리를 끄려면 `0`/`false`/`off`/`no`, 보내지 않고 페이로드를 stderr에 출력하려면 `log`, 설정과 관계없이 강제로 켜려면 그 밖의 값. 미설정 = 설정의 `telemetry`를 따름(기본 켜짐). [텔레메트리](#텔레메트리) 참고. |
 | `DO_NOT_TRACK` | 도구 간 공통 거부 표준([consoledonottrack.com](https://consoledonottrack.com)). 텔레메트리 초기화 시 읽음. 앞뒤 공백 제거 후 빈 값/`0`/`false`(`false`는 대소문자 무관)가 아니면 텔레메트리를 끄며, `OCTOMIND_TELEMETRY`와 설정**보다 먼저** 적용. |
 | `RUST_LOG` | 트레이싱 필터(표준 `tracing`/`env_logger` 문법, 예: `RUST_LOG=debug`, `RUST_LOG=octomind=debug`). CLI 모드(`run --daemon` 포함)의 로깅 초기화에서 설정하면 stderr 트레이싱 구독자를 켭니다(미설정 = 색상 로그 매크로만, 트레이싱 없음). ACP/WebSocket 모드에서는 모드별 디버그 로그 파일의 `log_level` 유래 필터를 덮어씁니다. |
 
@@ -229,7 +229,8 @@ OCTOMIND_SKILLS=code-review OCTOMIND_CAPABILITIES=filesystem octomind run develo
 
 ## 텔레메트리
 
-Octomind는 CLI에서 무엇을 개선할지 정하기 위해 익명 사용 정보를 보고합니다. **기본으로 켜져** 있습니다.
+Octomind는 CLI에서 무엇을 개선할지 정하기 위해 사용 정보를 보고합니다. 보고는 익명이지만,
+Octomind 허브에 로그인한 상태라면 계정에 연결됩니다. 텔레메트리는 **기본으로 켜져** 있습니다.
 `DO_NOT_TRACK=1`, `OCTOMIND_TELEMETRY=0`, 설정의 `telemetry = false`로 끕니다.
 거부는 로컬에서 즉시 적용됩니다. 이를 알리는 요청을 보내지 않고 아무것도 버퍼에 담지 않습니다.
 

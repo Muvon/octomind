@@ -248,7 +248,7 @@ No deduzcas el contenido de un destino de observabilidad a partir de otro:
   en segundo plano, mostrado en `/info` y en la sección `supervisor_accounting` del registro de costos.
 - **Persistencia:** `SessionInfo` en `src/session/mod.rs` es el registro persistido de la sesión. Añade allí una métrica solo
   si debe sobrevivir a un reinicio; usa `#[serde(default)]` y cubre la reanudación. El estado efímero puede seguir indexado por sesión.
-- **Telemetría:** `Event` en `src/telemetry.rs` define el esquema anónimo del protocolo. Usa `record_count` con una
+- **Telemetría:** `Event` en `src/telemetry.rs` define el esquema del protocolo. Usa `record_count` con una
   variante fija de `Count`, no una cadena de la configuración del usuario. Una fila `SessionScope::Served` toma los recuentos de la sesión
   local a su tarea en `record_session`; la fila `Process` toma el resto. Para un campo nuevo, comprueba el productor y la lista de campos permitidos
   del receptor en `../octomind-api/app/src/Telemetry/EventModel.php`. Audita la salida de la CLI y el cambio de sesión, la desconexión

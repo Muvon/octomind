@@ -230,7 +230,7 @@ Octomind 保留了 `max_identical_rounds` 硬性停止、护栏、压缩和计�
   `supervisor_accounting` 部分中。
 - **持久化：** `src/session/mod.rs` 中的 `SessionInfo` 是持久化的会话记录。只有必须在重启后保留的指标才加在那里；
   使用 `#[serde(default)]` 并覆盖恢复场景。临时状态可以继续按会话索引。
-- **遥测：** `src/telemetry.rs` 中的 `Event` 定义匿名的传输 schema。用 `record_count` 配固定的
+- **遥测：** `src/telemetry.rs` 中的 `Event` 定义传输 schema。用 `record_count` 配固定的
   `Count` 变体，不要用来自用户配置的字符串。`SessionScope::Served` 行在 `record_session` 中取其任务本地会话的
   计数；`Process` 行取其余部分。新增传输字段时，检查发送方，以及
   `../octomind-api/app/src/Telemetry/EventModel.php` 中接收方的字段白名单。审查 CLI 退出和会话切换、ACP

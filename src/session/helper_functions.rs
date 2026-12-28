@@ -20,6 +20,7 @@ use futures::future::join_all;
 use std::collections::HashMap;
 use std::env;
 use std::path::Path;
+use std::process::{Output, Stdio};
 use tokio::process::Command;
 
 // System prompts are now fully controlled by configuration files
@@ -56,6 +57,15 @@ pub struct SystemInfo {
 	pub binaries: String,
 }
 
+/// Runs a probe command and captures its output, with stdin closed.
+///
+/// Unlike std, tokio's `output()` lets the child inherit stdin. Under `octomind acp` that is
+/// the client's JSON-RPC pipe: a probe could read a request meant for us, and on Windows a child
+/// that touches the pipe blocks until our own pending read on it returns.
+async fn probe_output(command: &str, args: &[&str]) -> std::io::Result<Output> {
+	Command::new(command).args(args).stdin(Stdio::null()).output().await
+}
+
 // Async function to get the version of a command
 async fn get_command_version(command: &str) -> String {
 	let version_flags = match command {
@@ -86,7 +96,7 @@ async fn get_command_version(command: &str) -> String {
 
 	// First, try to get version information
 	for flag in version_flags {
-		match Command::new(command).arg(flag).output().await {
+		match probe_output(command, &[flag]).await {
 			Ok(output) => {
 				if output.status.success() {
 					let stdout = String::from_utf8_lossy(&output.stdout);
@@ -117,7 +127,7 @@ async fn get_command_version(command: &str) -> String {
 	];
 
 	for args in existence_checks {
-		match Command::new(command).args(&args).output().await {
+		match probe_output(command, &args).await {
 			Ok(_) => {
 				// If command runs (regardless of exit code), it exists
 				return "version unknown".to_string();
@@ -195,7 +205,7 @@ async fn get_os_info() -> String {
 
 	// Try to get more detailed system information
 	if cfg!(target_os = "macos") {
-		if let Ok(output) = Command::new("sw_vers").output().await {
+		if let Ok(output) = probe_output("sw_vers", &[]).await {
 			if output.status.success() {
 				let sw_vers = String::from_utf8_lossy(&output.stdout);
 				let mut version_info = Vec::new();
@@ -216,7 +226,7 @@ async fn get_os_info() -> String {
 		}
 	} else if cfg!(target_os = "linux") {
 		// Try to get Linux distribution info
-		if let Ok(output) = Command::new("lsb_release").args(["-a"]).output().await {
+		if let Ok(output) = probe_output("lsb_release", &["-a"]).await {
 			if output.status.success() {
 				let lsb_info = String::from_utf8_lossy(&output.stdout);
 				for line in lsb_info.lines() {
@@ -230,7 +240,7 @@ async fn get_os_info() -> String {
 		}
 
 		// Try /etc/os-release as fallback
-		if let Ok(output) = Command::new("cat").arg("/etc/os-release").output().await {
+		if let Ok(output) = probe_output("cat", &["/etc/os-release"]).await {
 			if output.status.success() {
 				let os_release = String::from_utf8_lossy(&output.stdout);
 				for line in os_release.lines() {
@@ -243,11 +253,7 @@ async fn get_os_info() -> String {
 			}
 		}
 	} else if cfg!(target_os = "windows") {
-		if let Ok(output) = Command::new("wmic")
-			.args(["os", "get", "Caption,Version", "/format:list"])
-			.output()
-			.await
-		{
+		if let Ok(output) = probe_output("wmic", &["os", "get", "Caption,Version", "/format:list"]).await {
 			if output.status.success() {
 				let wmic_info = String::from_utf8_lossy(&output.stdout);
 				for line in wmic_info.lines() {
@@ -263,7 +269,7 @@ async fn get_os_info() -> String {
 	}
 
 	// Get kernel version if available
-	if let Ok(output) = Command::new("uname").args(["-r"]).output().await {
+	if let Ok(output) = probe_output("uname", &["-r"]).await {
 		if output.status.success() {
 			let kernel = String::from_utf8_lossy(&output.stdout).trim().to_string();
 			os_parts.push(format!("kernel: {}", kernel));

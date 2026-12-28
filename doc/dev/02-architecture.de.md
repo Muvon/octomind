@@ -250,7 +250,7 @@ Schließe nicht vom Inhalt eines Beobachtungsziels auf ein anderes:
 - **Persistenz:** `SessionInfo` in `src/session/mod.rs` ist der dauerhafte Sitzungseintrag. Füge dort nur eine Metrik hinzu,
   wenn sie einen Neustart überstehen muss; nutze `#[serde(default)]` und decke das Fortsetzen ab. Flüchtiger Zustand kann
   nach Sitzung geschlüsselt bleiben.
-- **Telemetrie:** `Event` in `src/telemetry.rs` definiert das anonyme Übertragungsschema. Nutze `record_count` mit einer
+- **Telemetrie:** `Event` in `src/telemetry.rs` definiert das Übertragungsschema. Nutze `record_count` mit einer
   festen `Count`-Variante, nicht einen String aus der Nutzerkonfiguration. Eine Zeile `SessionScope::Served` übernimmt in
   `record_session` die Zähler ihrer task-lokalen Sitzung; die Zeile `Process` übernimmt den Rest. Bei einem neuen
   Übertragungsfeld prüfe den Erzeuger und die Feld-Allowlist des Empfängers in

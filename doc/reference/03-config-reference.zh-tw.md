@@ -55,7 +55,7 @@ octomind config --validate
 | `log_level` | 字串 | `"info"` | 記錄詳細程度：`"none"`、`"info"`、`"debug"` |
 | `default` | 字串 | `"assistant"` | 單獨執行 `run`、`acp`、`server` 時的預設代理。見下方說明。 |
 | `sandbox` | 布林 | `false` | 限制 `run`、`acp`、`server` 的寫入；這些指令也接受 `--sandbox`。 |
-| `telemetry` | 布林 | `true` | 匿名用量遙測。每次執行可用 `OCTOMIND_TELEMETRY` 覆寫，而 `DO_NOT_TRACK=1` 優先於兩者。確切的欄位清單見[遙測](04-environment-variables.zh-tw.md#遙測)。 |
+| `telemetry` | 布林 | `true` | 用量遙測，除非你登入了 Octomind hub，否則是匿名的。每次執行可用 `OCTOMIND_TELEMETRY` 覆寫，而 `DO_NOT_TRACK=1` 優先於兩者。確切的欄位清單見[遙測](04-environment-variables.zh-tw.md#遙測)。 |
 | `commit_attribution` | 字串 | `"Co-Authored-By: Octomind <345424151+octomindat3am@users.noreply.github.com>"` | 代理在它撰寫的提交上附加的 Git 尾註，除非使用者另有關於署名的指示。`""` 表示不加尾註，也不給系統提示詞指示。 |
 
 > **關於 `default` 的值**：`"assistant"` 是內建預設 tap `muvon/tap`（解析到 GitHub 儲存庫 `github.com/muvon/octomind-tap`）提供的 **tap 代理**，*不是*這個設定檔裡定義的角色。它是全域助理。名稱會先對照你本機的 `[[roles]]` 解析，所以和某個 tap 代理同名的本機角色優先；否則就啟動該名稱的 tap 代理。這個值是一個標籤：`<namespace>` 代表命名空間的基本代理，`<namespace>:<variant>` 代表私有 tap 的變體，而 `<namespace>:default` 就是基本代理。

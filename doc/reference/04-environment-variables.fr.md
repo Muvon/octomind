@@ -208,7 +208,7 @@ octomind run --model cli:codex/gpt-5
 | `OCTOMIND_PANEL_URL` | Lue à la construction des liens de connexion ; remplace le préfixe avant `/app` par l’URL configurée du panneau. Non définie, ou URL sans `/app` : inchangée. |
 | `OCTOMIND_MEDIA_ROOT` | Lue à chaque résolution de pièce jointe ; répertoire où le serveur WebSocket cherche exactement un fichier joint dont le nom commence par `<id>.`. Défaut : `/home/octo/.octomind/media`. Voir [Serveur WebSocket](../integration/01-websocket-server.fr.md). |
 | `OCTOMIND_SHARE_URL` | Lue au partage et à l’analyse ; URL de base de la visionneuse web utilisée par `/share` (point d’envoi) et `/analyze` (lien de la visionneuse). Vaut `https://octomind.run` par défaut. Ne la remplacez que pour viser une instance auto-hébergée ou un serveur de développement local. |
-| `OCTOMIND_TELEMETRY` | Lue à l’initialisation de la télémétrie. Mettez `0`/`false`/`off`/`no` pour désactiver la télémétrie d’utilisation anonyme pour cette exécution, `log` pour afficher la charge sur stderr au lieu de l’envoyer, ou toute autre valeur pour la forcer quelle que soit la configuration. Non définie = suivre `telemetry` de la configuration (activée par défaut). Voir [Télémétrie](#télémétrie). |
+| `OCTOMIND_TELEMETRY` | Lue à l’initialisation de la télémétrie. Mettez `0`/`false`/`off`/`no` pour désactiver la télémétrie d’utilisation pour cette exécution, `log` pour afficher la charge sur stderr au lieu de l’envoyer, ou toute autre valeur pour la forcer quelle que soit la configuration. Non définie = suivre `telemetry` de la configuration (activée par défaut). Voir [Télémétrie](#télémétrie). |
 | `DO_NOT_TRACK` | La norme de refus commune aux outils ([consoledonottrack.com](https://consoledonottrack.com)). Lue à l’initialisation de la télémétrie. Toute valeur, espaces retirés, autre que vide, `0` ou `false` (sans égard à la casse pour `false`) désactive la télémétrie, et elle est respectée **avant** `OCTOMIND_TELEMETRY` et la configuration. |
 | `RUST_LOG` | Filtre de traçage (syntaxe `tracing`/`env_logger` habituelle, par exemple `RUST_LOG=debug` ou `RUST_LOG=octomind=debug`). À l’initialisation de la journalisation en mode CLI (y compris `run --daemon`), la définir active l’abonné de traçage sur stderr (non définie : seulement les macros de journal en couleur, aucun traçage). En modes ACP/WebSocket, elle remplace le filtre dérivé de `log_level` pour le fichier de journal de débogage propre à chaque mode. |
 
@@ -230,7 +230,8 @@ OCTOMIND_SKILLS=code-review OCTOMIND_CAPABILITIES=filesystem octomind run develo
 
 ## Télémétrie
 
-Octomind rapporte un usage anonyme pour que nous puissions décider quoi améliorer dans la CLI. C’est **activé par défaut**. Désactivez avec
+Octomind transmet des données d’utilisation pour que nous puissions décider quoi améliorer dans la CLI. Les rapports sont
+anonymes, sauf si vous êtes connecté au hub Octomind ; ils sont alors liés à votre compte. La télémétrie est **activée par défaut**. Désactivez avec
 `DO_NOT_TRACK=1`, `OCTOMIND_TELEMETRY=0` ou `telemetry = false` dans la configuration.
 Le refus est local et immédiat : aucune requête ne l’annonce et rien n’est mis en tampon.
 

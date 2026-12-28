@@ -55,7 +55,7 @@ octomind config --validate
 | `log_level` | string | `"info"` | ログの詳しさ：`"none"`、`"info"`、`"debug"` |
 | `default` | string | `"assistant"` | 引数なしの`run`、`acp`、`server`の既定エージェント。下の注記を参照。 |
 | `sandbox` | bool | `false` | `run`、`acp`、`server`の書き込みを制限。これらのコマンドは`--sandbox`も受ける。 |
-| `telemetry` | bool | `true` | 匿名の利用テレメトリー。実行ごとに`OCTOMIND_TELEMETRY`で上書きし、それより前に`DO_NOT_TRACK=1`が優先。正確な項目一覧は[テレメトリー](04-environment-variables.ja.md#テレメトリー)を参照。 |
+| `telemetry` | bool | `true` | 利用テレメトリー。Octomind hubにサインインしていなければ匿名。実行ごとに`OCTOMIND_TELEMETRY`で上書きし、それより前に`DO_NOT_TRACK=1`が優先。正確な項目一覧は[テレメトリー](04-environment-variables.ja.md#テレメトリー)を参照。 |
 | `commit_attribution` | string | `"Co-Authored-By: Octomind <345424151+octomindat3am@users.noreply.github.com>"` | ユーザーが帰属について別に指示しない限り、エージェントが書くコミットに付けるGitのtrailer。`""`はtrailerもシステムプロンプトの指示もなし。 |
 
 > **`default`の値について：** `"assistant"`は組み込みの既定tap `muvon/tap`(GitHubのリポジトリ`github.com/muvon/octomind-tap`に解決)が提供する**tapエージェント**で、この設定ファイルで定義するロールでは*ありません*。グローバルのアシスタントです。名前はまずローカルの`[[roles]]`で解決するため、tapエージェントと同名のローカルロールが優先します。そうでなければその名前のtapエージェントを起動します。値はタグで、namespaceの基本エージェントは`<namespace>`、非公開tapのバリアントは`<namespace>:<variant>`です。`<namespace>:default`は基本エージェントです。

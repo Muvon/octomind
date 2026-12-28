@@ -210,7 +210,7 @@ octomind run --model cli:codex/gpt-5
 | `OCTOMIND_PANEL_URL` | Lida ao montar links de login; substitui o prefixo antes de `/app` pela URL do painel configurada. Sem definir, ou em URLs sem `/app`, nada muda. |
 | `OCTOMIND_MEDIA_ROOT` | Lida a cada resolução de anexo; diretório em que o servidor WebSocket procura exatamente um arquivo de anexo cujo nome começa com `<id>.`. Padrão: `/home/octo/.octomind/media`. Veja [Servidor WebSocket](../integration/01-websocket-server.pt-br.md). |
 | `OCTOMIND_SHARE_URL` | Lida ao compartilhar/analisar; URL base do visualizador web usada por `/share` (endpoint de envio) e `/analyze` (link do visualizador). O padrão é `https://octomind.run`. Sobrescreva só para apontar a uma instância auto-hospedada ou um servidor local de desenvolvimento. |
-| `OCTOMIND_TELEMETRY` | Lida na inicialização da telemetria. Defina `0`/`false`/`off`/`no` para desativar a telemetria anônima nesta execução, `log` para imprimir o payload no stderr em vez de enviá-lo, ou qualquer outro valor para forçá-la ligada seja qual for a configuração. Sem definir = segue `telemetry` na configuração (ligada por padrão). Veja [Telemetria](#telemetria). |
+| `OCTOMIND_TELEMETRY` | Lida na inicialização da telemetria. Defina `0`/`false`/`off`/`no` para desativar a telemetria de uso nesta execução, `log` para imprimir o payload no stderr em vez de enviá-lo, ou qualquer outro valor para forçá-la ligada seja qual for a configuração. Sem definir = segue `telemetry` na configuração (ligada por padrão). Veja [Telemetria](#telemetria). |
 | `DO_NOT_TRACK` | O padrão de opt-out entre ferramentas ([consoledonottrack.com](https://consoledonottrack.com)). Lida na inicialização da telemetria. Qualquer valor aparado diferente de vazio/`0`/`false` (sem diferenciar maiúsculas em `false`) desativa a telemetria, e é respeitada **antes** de `OCTOMIND_TELEMETRY` e da configuração. |
 | `RUST_LOG` | Filtro de tracing (sintaxe padrão de `tracing`/`env_logger`, por exemplo `RUST_LOG=debug` ou `RUST_LOG=octomind=debug`). Na inicialização de logs no modo CLI (inclusive `run --daemon`), defini-la liga o subscriber de tracing no stderr (sem definir = só as macros de log coloridas, sem tracing). Nos modos ACP/WebSocket, sobrescreve o filtro derivado de `log_level` no arquivo de log de debug de cada modo. |
 
@@ -232,7 +232,8 @@ OCTOMIND_SKILLS=code-review OCTOMIND_CAPABILITIES=filesystem octomind run develo
 
 ## Telemetria
 
-O Octomind informa uso anônimo para que possamos decidir o que melhorar na CLI. Vem **ligado por padrão**. Desligue com
+O Octomind envia relatórios de uso para que possamos decidir o que melhorar na CLI. Os relatórios são anônimos, a menos que
+você esteja logado no Octomind hub; nesse caso, ficam vinculados à sua conta. A telemetria vem **ligada por padrão**. Desligue com
 `DO_NOT_TRACK=1`, `OCTOMIND_TELEMETRY=0` ou `telemetry = false` na configuração.
 Desativar a telemetria é local e imediato: nenhuma requisição é feita para anunciar isso, e nada é guardado em buffer.
 

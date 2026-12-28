@@ -68,7 +68,7 @@ octomind config --validate
 | `log_level` | string | `"info"` | 로깅 상세도: `"none"`, `"info"`, `"debug"` |
 | `default` | string | `"assistant"` | 인수 없는 `run`, `acp`, `server`의 기본 에이전트. 아래 참고. |
 | `sandbox` | bool | `false` | `run`, `acp`, `server`의 쓰기 제한. 이 명령은 `--sandbox`도 받습니다. |
-| `telemetry` | bool | `true` | 익명 사용 텔레메트리. 실행마다 `OCTOMIND_TELEMETRY`로, 그보다 먼저 `DO_NOT_TRACK=1`로 재정의됩니다. 정확한 필드 목록은 [텔레메트리](04-environment-variables.ko.md#텔레메트리) 참고. |
+| `telemetry` | bool | `true` | 사용 텔레메트리. Octomind 허브에 로그인하지 않았으면 익명. 실행마다 `OCTOMIND_TELEMETRY`로, 그보다 먼저 `DO_NOT_TRACK=1`로 재정의됩니다. 정확한 필드 목록은 [텔레메트리](04-environment-variables.ko.md#텔레메트리) 참고. |
 | `commit_attribution` | string | `"Co-Authored-By: Octomind <345424151+octomindat3am@users.noreply.github.com>"` | 사용자가 귀속에 대해 달리 말하지 않는 한 에이전트가 작성하는 커밋에 붙이는 Git 트레일러. `""`이면 트레일러도 시스템 프롬프트 지시도 없음. |
 
 > **`default` 값에 대해:** `"assistant"`는 내장 기본 tap `muvon/tap`(GitHub 저장소 `github.com/muvon/octomind-tap`으로 해석)이 제공하는 **tap 에이전트**이며 이 설정 파일의 역할이 *아닙니다*. 전역 어시스턴트입니다. 이름은 먼저 로컬 `[[roles]]`에서 해석하므로 tap 에이전트와 같은 이름의 로컬 역할이 우선하며, 아니면 그 이름의 tap 에이전트를 시작합니다. 값은 태그입니다. 네임스페이스의 기본 에이전트는 `<namespace>`, 비공개 tap의 변형은 `<namespace>:<variant>`이고, `<namespace>:default`는 기본 에이전트입니다.

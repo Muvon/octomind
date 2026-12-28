@@ -207,7 +207,7 @@ octomind run --model cli:codex/gpt-5
 | `OCTOMIND_PANEL_URL` | Beim Bauen von Anmeldelinks gelesen; ersetzt den Teil vor `/app` durch die konfigurierte Panel-URL. Ungesetzt, oder URLs ohne `/app`, bleiben unverändert. |
 | `OCTOMIND_MEDIA_ROOT` | Je Auflösung eines Anhangs gelesen; Verzeichnis, in dem der WebSocket-Server genau eine Anhangdatei sucht, deren Name mit `<id>.` beginnt. Standard: `/home/octo/.octomind/media`. Siehe [WebSocket-Server](../integration/01-websocket-server.de.md). |
 | `OCTOMIND_SHARE_URL` | Beim Teilen und Analysieren gelesen; Basis-URL des Web-Viewers für `/share` (Upload-Endpunkt) und `/analyze` (Viewer-Link). Standard `https://octomind.run`. Nur für eine selbst gehostete Instanz oder einen lokalen Entwicklungsserver ändern. |
-| `OCTOMIND_TELEMETRY` | Beim Start der Telemetrie gelesen. `0`/`false`/`off`/`no` schaltet die anonyme Nutzungstelemetrie für diesen Lauf ab, `log` gibt die Nutzlast auf stderr aus statt sie zu senden, jeder andere Wert erzwingt sie unabhängig von der Konfiguration. Ungesetzt = `telemetry` der Konfiguration (Standard an). Siehe [Telemetrie](#telemetrie). |
+| `OCTOMIND_TELEMETRY` | Beim Start der Telemetrie gelesen. `0`/`false`/`off`/`no` schaltet die Nutzungstelemetrie für diesen Lauf ab, `log` gibt die Nutzlast auf stderr aus statt sie zu senden, jeder andere Wert erzwingt sie unabhängig von der Konfiguration. Ungesetzt = `telemetry` der Konfiguration (Standard an). Siehe [Telemetrie](#telemetrie). |
 | `DO_NOT_TRACK` | Der toolübergreifende Widerspruchsstandard ([consoledonottrack.com](https://consoledonottrack.com)). Beim Start der Telemetrie gelesen. Jeder getrimmte Wert außer leer/`0`/`false` (bei `false` ohne Groß-/Kleinschreibung) schaltet die Telemetrie ab und wird **vor** `OCTOMIND_TELEMETRY` und der Konfiguration beachtet. |
 | `RUST_LOG` | Tracing-Filter (Standardsyntax von `tracing`/`env_logger`, z. B. `RUST_LOG=debug` oder `RUST_LOG=octomind=debug`). Beim Start des Loggings im CLI-Modus (auch `run --daemon`) schaltet er den Tracing-Subscriber auf stderr ein (ungesetzt = nur die farbigen Log-Makros, kein Tracing). In ACP-/WebSocket-Modi überschreibt er den aus `log_level` abgeleiteten Filter der Debug-Logdatei je Modus. |
 
@@ -229,7 +229,8 @@ OCTOMIND_SKILLS=code-review OCTOMIND_CAPABILITIES=filesystem octomind run develo
 
 ## Telemetrie
 
-Octomind meldet anonyme Nutzung, damit wir entscheiden können, was wir an der CLI verbessern. Sie ist **standardmäßig an**.
+Octomind meldet die Nutzung, damit wir entscheiden können, was wir an der CLI verbessern. Die Berichte sind anonym, außer du
+bist beim Octomind-Hub angemeldet; dann werden sie mit deinem Konto verknüpft. Die Telemetrie ist **standardmäßig an**.
 Schalte sie mit `DO_NOT_TRACK=1`, `OCTOMIND_TELEMETRY=0` oder `telemetry = false` in der Konfiguration ab. Der Widerspruch wirkt lokal und sofort: keine
 Anfrage kündigt ihn an, und nichts wird gepuffert.
 

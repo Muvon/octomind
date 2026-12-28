@@ -157,7 +157,7 @@ Octomind 保留了 `max_identical_rounds` 這個強制停止上限、防護規�
 
 - **費用記帳：** `src/session/accounting/` 追蹤外掛和背景壓縮代替工作階段花掉的費用，這些費用會顯示在 `/info`，以及費用紀錄的 `supervisor_accounting` 區段中。
 - **持久化：** `src/session/mod.rs` 中的 `SessionInfo` 是會持久化的工作階段紀錄。只有在某項指標必須在重新啟動後仍然存在時，才把它加在這裡；加入時請使用 `#[serde(default)]`，並為續接工作階段補上測試。暫時性的狀態可以繼續以工作階段為鍵存放在記憶體中。
-- **遙測：** `src/telemetry.rs` 中的 `Event` 定義了匿名傳輸資料的結構描述（schema）。呼叫 `record_count` 時請使用固定的 `Count` 變體，不要使用來自使用者設定的字串。`SessionScope::Served` 的資料列在 `record_session` 中取用其任務本地（task-local）工作階段的計數；其餘的計數歸到 `Process` 資料列。新增傳輸欄位時，請同時檢查產生端，以及接收端 `../octomind-api/app/src/Telemetry/EventModel.php` 中的欄位允許清單。另外要逐一檢查 CLI 結束和切換工作階段、ACP 中斷連線、WebSocket 關閉、結束和伺服器關閉，以及工作流程遙測（`record_workflow`）。panic 掛鉤會把一筆錯誤資料寫入 `telemetry-crashes.jsonl`，其中包含 `error_kind = "panic"` 和只指向原始碼的 `location`，留待下次執行時送出；絕對不要在那裡記錄使用者的路徑。
+- **遙測：** `src/telemetry.rs` 中的 `Event` 定義了傳輸資料的結構描述（schema）。呼叫 `record_count` 時請使用固定的 `Count` 變體，不要使用來自使用者設定的字串。`SessionScope::Served` 的資料列在 `record_session` 中取用其任務本地（task-local）工作階段的計數；其餘的計數歸到 `Process` 資料列。新增傳輸欄位時，請同時檢查產生端，以及接收端 `../octomind-api/app/src/Telemetry/EventModel.php` 中的欄位允許清單。另外要逐一檢查 CLI 結束和切換工作階段、ACP 中斷連線、WebSocket 關閉、結束和伺服器關閉，以及工作流程遙測（`record_workflow`）。panic 掛鉤會把一筆錯誤資料寫入 `telemetry-crashes.jsonl`，其中包含 `error_kind = "panic"` 和只指向原始碼的 `location`，留待下次執行時送出；絕對不要在那裡記錄使用者的路徑。
 
 ```text
 /info

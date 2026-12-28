@@ -249,7 +249,7 @@ Ne déduisez pas le contenu d’un puits d’observabilité à partir d’un aut
   compressions en arrière-plan, affichées dans `/info` et dans la section `supervisor_accounting` de l’enregistrement de coût.
 - **Persistance :** `SessionInfo` dans `src/session/mod.rs` est l’enregistrement de session persisté. N’y ajoutez une métrique que
   si elle doit survivre à un redémarrage ; utilisez `#[serde(default)]` et couvrez la reprise. L’état éphémère peut rester indexé par session.
-- **Télémétrie :** `Event` dans `src/telemetry.rs` définit le schéma anonyme sur le réseau. Utilisez `record_count` avec une variante
+- **Télémétrie :** `Event` dans `src/telemetry.rs` définit le schéma sur le réseau. Utilisez `record_count` avec une variante
   `Count` fixe, pas une chaîne de la configuration utilisateur. Une ligne `SessionScope::Served` prend les compteurs de sa session locale à la tâche
   dans `record_session` ; la ligne `Process` prend le reste. Pour un nouveau champ, vérifiez le producteur et la liste d’autorisation
   des champs côté récepteur dans `../octomind-api/app/src/Telemetry/EventModel.php`. Auditez la sortie de la CLI et le changement de session, la

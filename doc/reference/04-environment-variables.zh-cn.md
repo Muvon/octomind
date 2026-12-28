@@ -197,7 +197,7 @@ octomind run --model cli:codex/gpt-5
 | `OCTOMIND_PANEL_URL` | 构造登录链接时读取；用配置的面板 URL 替换 `/app` 之前的前缀。未设置或不含 `/app` 的 URL 保持不变。 |
 | `OCTOMIND_MEDIA_ROOT` | 每次附件解析时读取；WebSocket 服务器在此目录中查找唯一一个名称以 `<id>.` 开头的附件文件。默认：`/home/octo/.octomind/media`。见 [WebSocket 服务器](../integration/01-websocket-server.zh-cn.md)。 |
 | `OCTOMIND_SHARE_URL` | 分享/分析时读取；`/share`（上传端点）和 `/analyze`（查看器链接）使用的网页查看器基础 URL。默认 `https://octomind.run`。仅在指向自托管实例或本地开发服务器时覆盖。 |
-| `OCTOMIND_TELEMETRY` | 遥测初始化时读取。设为 `0`/`false`/`off`/`no` 关闭本次运行的匿名用量遥测，设为 `log` 把载荷打印到 stderr 而不发送，其他任意值则无视配置强制开启。未设置 = 遵从配置中的 `telemetry`（默认开启）。见[遥测](#遥测)。 |
+| `OCTOMIND_TELEMETRY` | 遥测初始化时读取。设为 `0`/`false`/`off`/`no` 关闭本次运行的用量遥测，设为 `log` 把载荷打印到 stderr 而不发送，其他任意值则无视配置强制开启。未设置 = 遵从配置中的 `telemetry`（默认开启）。见[遥测](#遥测)。 |
 | `DO_NOT_TRACK` | 跨工具的退出标准（[consoledonottrack.com](https://consoledonottrack.com)）。遥测初始化时读取。修剪后除空/`0`/`false`（`false` 不区分大小写）外的任何值都关闭遥测，且在 `OCTOMIND_TELEMETRY` 和配置**之前**生效。 |
 | `RUST_LOG` | 追踪过滤器（标准 `tracing`/`env_logger` 语法，例如 `RUST_LOG=debug` 或 `RUST_LOG=octomind=debug`）。CLI 模式（含 `run --daemon`）日志初始化时，设置它会打开 stderr 追踪订阅器（未设置 = 只有彩色日志宏，不输出追踪）。ACP/WebSocket 模式下它覆盖由 `log_level` 推导的各模式调试日志文件过滤器。 |
 
@@ -218,7 +218,7 @@ OCTOMIND_SKILLS=code-review OCTOMIND_CAPABILITIES=filesystem octomind run develo
 
 ## 遥测
 
-Octomind 上报匿名用量，使 CLI 依据证据而非猜测来改进。它**默认开启**——用 `DO_NOT_TRACK=1`、`OCTOMIND_TELEMETRY=0`
+Octomind 上报用量，使 CLI 依据证据而非猜测来改进。除非你登录了 Octomind hub，否则上报是匿名的；登录后，上报会关联到你的账户。遥测**默认开启**——用 `DO_NOT_TRACK=1`、`OCTOMIND_TELEMETRY=0`
 或配置中的 `telemetry = false` 关闭。退出是本地且即时的：不发请求告知，也不缓冲任何内容。
 
 首次在 stderr 为终端的运行中打印一次三行提示：发送什么、如何关闭、如何查看载荷。配置目录中名为 `telemetry-notice` 的文件记录它已显示过。

@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Anonymous usage telemetry — which commands, tools, slash commands and models
+//! Usage telemetry — which commands, tools, slash commands and models
 //! people actually use, so the CLI gets shaped by evidence instead of guesses.
 //!
 //! Three rules, enforced by types rather than by filtering:
@@ -77,8 +77,9 @@ const LOG_MODE: &str = "log";
 /// File in the config directory that says the notice below was shown.
 const NOTICE_MARKER: &str = "telemetry-notice";
 /// Shown once, on the first run in a terminal, before anything is sent.
-const NOTICE: &str = "Octomind sends anonymous usage data: commands, tools, models, timings and where a crash \
-	happened in its own code. Never your code, prompts or file paths.\n\
+const NOTICE: &str = "Octomind sends usage data: commands, tools, models, timings and where a crash \
+	happened in its own code. Never your code, prompts or file paths. \
+	It is anonymous unless you are signed in to the Octomind hub.\n\
 	Turn it off with OCTOMIND_TELEMETRY=0 or DO_NOT_TRACK=1. See what is sent with OCTOMIND_TELEMETRY=log.\n\
 	Details: https://github.com/Muvon/octomind/blob/master/doc/reference/04-environment-variables.md#telemetry";
 /// Set inside the Windows Subsystem for Linux.

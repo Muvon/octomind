@@ -208,7 +208,7 @@ octomind run --model cli:codex/gpt-5
 | `OCTOMIND_PANEL_URL` | Read when constructing login links; replaces the prefix before `/app` with the configured panel URL. Unset, or URLs without `/app`, remain unchanged. |
 | `OCTOMIND_MEDIA_ROOT` | Read per attachment resolution; directory the WebSocket server searches for exactly one attachment file whose name starts with `<id>.`. Default: `/home/octo/.octomind/media`. See [WebSocket Server](../integration/01-websocket-server.md). |
 | `OCTOMIND_SHARE_URL` | Read when sharing/analyzing; base URL of the web viewer used by `/share` (upload endpoint) and `/analyze` (viewer link). Defaults to `https://octomind.run`. Override only when pointing at a self-hosted instance or a local dev server. |
-| `OCTOMIND_TELEMETRY` | Read at telemetry initialization. Set to `0`/`false`/`off`/`no` to disable anonymous usage telemetry for this run, to `log` to print the payload to stderr instead of sending it, or to any other value to force it on regardless of the config. Unset = follow `telemetry` in the config (default on). See [Telemetry](#telemetry). |
+| `OCTOMIND_TELEMETRY` | Read at telemetry initialization. Set to `0`/`false`/`off`/`no` to disable usage telemetry for this run, to `log` to print the payload to stderr instead of sending it, or to any other value to force it on regardless of the config. Unset = follow `telemetry` in the config (default on). See [Telemetry](#telemetry). |
 | `DO_NOT_TRACK` | The cross-tool opt-out standard ([consoledonottrack.com](https://consoledonottrack.com)). Read at telemetry initialization. Any trimmed value other than empty/`0`/`false` (case-insensitive for `false`) disables telemetry, and is honoured **before** `OCTOMIND_TELEMETRY` and the config. |
 | `RUST_LOG` | Tracing filter (standard `tracing`/`env_logger` syntax, e.g. `RUST_LOG=debug` or `RUST_LOG=octomind=debug`). At logging initialization in CLI mode (including `run --daemon`), setting it turns on the stderr tracing subscriber (unset = only the colored log macros, no tracing emitted). In ACP/WebSocket modes it overrides the `log_level`-derived filter for the per-mode debug log file. |
 
@@ -230,7 +230,8 @@ OCTOMIND_SKILLS=code-review OCTOMIND_CAPABILITIES=filesystem octomind run develo
 
 ## Telemetry
 
-Octomind reports anonymous usage so we can decide what to improve in the CLI. It is **on by default**. Turn it off with
+Octomind reports usage so we can decide what to improve in the CLI. The reports are anonymous unless you are signed in
+to the Octomind hub; then they are linked to your account. Telemetry is **on by default**. Turn it off with
 `DO_NOT_TRACK=1`, `OCTOMIND_TELEMETRY=0`, or `telemetry = false` in the config.
 Opting out is local and instant: no request is made to announce it, and nothing is buffered.
 

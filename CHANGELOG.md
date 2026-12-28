@@ -1,5 +1,33 @@
 # Changelog
 
+## [0.86.3] - 2026-12-28
+
+PowerShell completion adds agent, role, workflow, and tap names; file suggestions refresh each prompt, and active-role guardrails and command save feedback are corrected.
+
+### ✨ New Features & Enhancements
+
+- **commands**: complete agent, role, workflow and tap names in PowerShell `1047c539`
+
+### 🔧 Improvements & Optimizations
+
+- **session**: read session titles once per resume picker `89506fbc`
+
+### 🐛 Bug Fixes & Stability
+
+- **session**: refresh @ file completion cache on each new prompt `ed4f4747`
+- **session**: keep role switch notices out of JSONL and ACP responses `920a608a`
+- **session**: report save results for /effort and /role `e692a35d`
+- **session**: apply WebSocket and ACP guardrails to the active role `734c77b9`
+
+### 📚 Documentation & Examples
+
+- **schedule**: show how to switch trigger modes with edit `e2c7bdc7`
+- **benchmarks**: refresh localized benchmark results `f6fb589a`
+
+### 🔄 Other Changes
+
+1 maintenance, dependency, and tooling update not listed individually.
+
 ## [0.86.2] - 2026-12-27
 
 Session listings show saved usage and the active session; effort survives resumes, workflow branches clear skipped outputs, and oversized tool images are shrunk.

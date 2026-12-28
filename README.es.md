@@ -1,9 +1,9 @@
 <div align="center">
   <a href="https://octomind.run">
-    <img src="assets/logo.svg" width="560" alt="Octomind — arnés de código abierto para agentes de programación" />
+    <img src="assets/logo.svg" width="560" alt="Octomind, el agente de programación con IA de código abierto" />
   </a>
 
-  <h3>Un agente de programación de código abierto para tu terminal. Úsalo con el modelo que elijas.</h3>
+  <h3>El agente de programación con IA de código abierto que gasta menos tokens.</h3>
 
   [![CI](https://github.com/Muvon/octomind/actions/workflows/ci.yml/badge.svg)](https://github.com/Muvon/octomind/actions/workflows/ci.yml)
   [![Crates.io](https://img.shields.io/crates/v/octomind?style=flat-square&color=7c3aed)](https://crates.io/crates/octomind)
@@ -27,17 +27,7 @@
 
 ---
 
-Octomind lee y edita tu código, ejecuta comandos y busca en tu repositorio. Funciona con OpenAI, Anthropic, OpenRouter, DeepSeek, Ollama y otros proveedores. No te pide aprobar cada llamada a una herramienta: escribes en un archivo [reglas](#guardrails-políticas-como-código) sobre lo que no debe hacer, así que el mismo agente puede ejecutarse en CI sin nadie mirando. Por defecto ese archivo no existe, y puede usar todas las herramientas que su rol permite.
-
-Instálalo en macOS (Apple Silicon) o Linux y arráncalo en tu proyecto. La primera ejecución pregunta qué proveedor de modelos usar. [Windows, Homebrew y otras opciones](#instalación).
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/muvon/octomind/master/install.sh | bash
-cd ~/your/project
-octomind run developer
-```
-
-Con el mismo modelo que Codex CLI, Octomind usó cerca de un tercio menos de tokens por tarea resuelta con gpt-6.1-sol y la mitad con gpt-6.2-astra. Frente a [Freehand](https://github.com/microsoft/FreeHand), el agente de una sola herramienta de Microsoft, con gpt-6.3-astra, resolvió el mismo número de tareas sueltas con aproximadamente los mismos tokens por resolución:
+Octomind lee y edita tu código, y ejecuta comandos y pruebas, en tu terminal o en CI. Con el mismo modelo, gpt-6.3-astra, usó 1.6M de tokens por tarea resuelta. Codex CLI usó 2.9M, Pi 3.1M y [Freehand](https://github.com/microsoft/FreeHand), el agente de Microsoft con una sola herramienta, 1.7M. Cada uno resolvió entre 53 y 56 de 65 ejecuciones sueltas, en las que el agente recibe una única petición. Octomind es nuestro y la prueba la hicimos nosotros, y [todas las rondas están publicadas](#octomind-frente-a-codex-cli-freehand-y-pi-con-el-mismo-modelo).
 
 <p align="center">
   <a href="https://github.com/Muvon/octobench/blob/156068ba43ecccffd3182f81b329b2aaaa2633d2/BENCHMARK.md#gold--13-one-shots--2-long-run-sequences">
@@ -48,7 +38,52 @@ Con el mismo modelo que Codex CLI, Octomind usó cerca de un tercio menos de tok
   </a>
 </p>
 
-Las tasas de resolución en tareas sueltas fueron iguales con gpt-6.1-sol y, frente a Freehand, con gpt-6.3-astra, y no mostraron una diferencia clara con gpt-6.2-astra (56 de 65 para Codex CLI, 53 de 65 para Octomind). Con gpt-6.3-astra, Pi resolvió 56 y Codex CLI 53 de 65. [Cifras y registros por ronda](#octomind-frente-a-codex-cli-freehand-y-pi-con-el-mismo-modelo).
+El gráfico muestra los tres modelos que probamos. Octomind usó aproximadamente un tercio menos de tokens por resolución que Codex CLI con gpt-6.1-sol, y aproximadamente la mitad con gpt-6.2-astra. Las diferencias en tareas resueltas son demasiado pequeñas para declarar un ganador.
+
+Octomind interviene en tres momentos:
+
+- **El contexto se llena.** Los mensajes antiguos se sustituyen por un resumen, y el agente puede recuperar los originales palabra por palabra. [Compresión](doc/usage/08-compression.es.md)
+- **Un comando incumple tus reglas.** Octomind lo bloquea antes de que se ejecute. Las reglas las escribes tú en un archivo, y no hay ninguna hasta que lo hagas. [Guardrails](#guardrails-reglas-en-un-archivo)
+- **Un «listo» que no lo está.** [Besydr](#besydr), un plugin que viene con la configuración por defecto, contrasta el trabajo con tu petición y devuelve al agente si falta algo. Es de código cerrado y por ahora gratis.
+
+Úsalo con tu plan de ChatGPT, con una clave de API de OpenAI, Anthropic, OpenRouter, DeepSeek u otro proveedor, o con un modelo en tu propia máquina. Octomind en sí es de código abierto bajo Apache 2.0.
+
+## Inicio rápido
+
+**1. Instala** (macOS en Apple Silicon, Linux):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/muvon/octomind/master/install.sh | bash
+```
+
+Para Windows, Homebrew y otras opciones, consulta [Instalación](#instalación).
+
+**2. Elige de dónde vienen los modelos.** Arranca octomind una vez en una terminal:
+
+```bash
+octomind
+```
+
+Antes de escribir una configuración, la primera ejecución interactiva pregunta de dónde obtener los modelos:
+
+- **Octomind hub** (recomendado): nuestro servicio de modelos de pago. Un solo inicio de sesión en el navegador, `auto` elige un modelo para cada trabajo y se paga con créditos que compras.
+- **Tu propio proveedor**: OpenRouter, OpenAI, Anthropic, DeepSeek, Ollama Cloud y todos los demás proveedores que admite octomind. Octomind pide la clave con entrada oculta, la guarda en su propio `.env` (que solo tú puedes leer) y lista los modelos del proveedor para que elijas. Un mismo modelo puede servir al agente principal y a la compresión, o puedes elegir cada uno.
+- **Tu plan de ChatGPT**: elige `chatgpt` e inicia sesión en el navegador. No necesita clave de API.
+- **En este equipo**: elige `local` para cualquier servidor de modelos que ejecutes. No necesita clave y lista los modelos que tiene ese servidor. La dirección por defecto es `localhost:11434`, la que usa Ollama; define `LOCAL_API_URL` para otro servidor.
+- **Omitir**: conserva los valores incluidos (`octohub:auto`).
+
+Ejecuta `octomind configure` para cambiarlo más adelante. Los scripts, la entrada por tubería y las ejecuciones con `--format` nunca ven esta pregunta; usan la configuración por defecto. Besydr tiene sus propios ajustes de modelos, que esta elección no cambia.
+
+**3. Ejecuta un agente** en tu proyecto:
+
+```bash
+cd ~/your/project
+octomind run developer
+```
+
+Ya estás en una sesión con el agente `developer`. Escribe lo que quieres que haga. Lee tu código y ejecuta comandos sin preguntar antes. La primera vez que ejecutas un agente, puede instalar sus herramientas y pedir credenciales. La interfaz es un simple prompt de línea con salida en Markdown, así que también funciona por SSH, en `tmux` y en los logs de CI.
+
+> `developer` viene de [`muvon/tap`](https://github.com/muvon/octomind-tap), el tap por defecto (un repositorio git compartido de agentes), no de tu configuración local. Sin un nombre, `octomind run` inicia el `default` de tu configuración: `assistant`, un asistente general. Un rol de tu configuración con el mismo nombre que un agente del tap tiene prioridad sobre ese agente.
 
 <p align="center">
   <a href="examples/fix-a-bug">
@@ -58,7 +93,12 @@ Las tasas de resolución en tareas sueltas fueron iguales con gpt-6.1-sol y, fre
 
 La [demo grabada de corrección de un error](examples/fix-a-bug): dos pruebas que fallan, un arreglo del agente y una nueva ejecución independiente de las pruebas.
 
-Octomind es de código abierto bajo Apache 2.0. La instalación por defecto también descarga [Besydr](#besydr), un plugin gratuito y de código cerrado que planifica el trabajo, lo revisa y aprende de él. Una línea de configuración lo desactiva.
+## Valores por defecto que conviene conocer
+
+- **No pregunta antes de ejecutar un comando.** Hasta que escribas [reglas](#guardrails-reglas-en-un-archivo), un agente puede hacer todo lo que sus herramientas permitan. En macOS y Linux, `--sandbox` bloquea las escrituras fuera de tu proyecto, salvo en unas pocas rutas como `~/.local/share` y las carpetas temporales. En Linux necesita un kernel con Landlock (5.13 o posterior); sin él, no se bloquea nada. El sandbox no bloquea el acceso a la red ni la mayor parte de las lecturas. `--readonly` inicia un agente que solo puede usar herramientas marcadas como de solo lectura.
+- **No hay límite de gasto hasta que definas uno.** `max_request_spending_threshold` limita una petición y `max_session_spending_threshold` limita la sesión completa, ambos en dólares estadounidenses. Al llegar al límite de la petición, la petición se detiene. Al llegar al límite de la sesión, una sesión en terminal pregunta si debe continuar. Una ejecución no interactiva se detiene con código de salida 75 en cualquiera de los dos límites.
+- **Una parte es de código cerrado.** Octomind descarga [Besydr](#besydr) en el primer uso. Pon `enabled = false` en su entrada de la configuración para funcionar sin él.
+- **Los informes de uso están activados.** Nunca incluyen tu código ni tus prompts. [Qué se envía y cómo desactivarlo](#telemetría).
 
 ## Cómo funciona
 
@@ -70,7 +110,7 @@ El diagrama sigue un turno, desde tu mensaje hasta la respuesta: qué llega a ve
 </picture>
 
 - **Lo que ve el modelo** se construye una vez por cada mensaje del usuario, no en cada ronda de herramientas: `AGENTS.md`, las habilidades cuyas reglas coinciden con el prompt (carpetas `SKILL.md` estándar) y los paquetes de herramientas que esas habilidades necesitan (arrancan sus propios servidores MCP bajo demanda). Besydr añade las pocas lecciones pasadas que coinciden y tus reglas permanentes. [Habilidades](doc/usage/15-skills.es.md) · [Aprendizaje](doc/usage/13-learning.es.md)
-- **La compresión** sustituye los turnos antiguos por un resumen cuando la conversación se alarga. Los mensajes originales se quedan en el archivo de la sesión, y el resumen dice de qué bloque del archivo salió cada parte. El agente puede recuperar cualquier bloque palabra por palabra con la herramienta `recall`. Llega como un resultado de herramienta normal, así que los mensajes anteriores no cambian y la caché de prompts sigue siendo válida. [Compresión](doc/usage/08-compression.es.md)
+- **La compresión** sustituye los turnos antiguos por un resumen cuando la conversación se alarga, y conserva la tarea y tus últimos mensajes. Los mensajes originales se quedan en el historial archivado de la sesión, y el resumen dice de qué bloque de ese historial salió cada parte. El agente puede recuperar cualquier bloque palabra por palabra con la herramienta `recall`. Llega como un resultado de herramienta normal, así que los mensajes anteriores no cambian y la caché de prompts sigue siendo válida. [Compresión](doc/usage/08-compression.es.md)
 - **Las guardas, los hooks y los validadores** son reglas en `.agents/guardrails.toml` y los scripts que estas invocan. Ningún modelo decide si se aplican, y se ejecutan antes que las comprobaciones de Besydr. [Guardrails](doc/usage/18-guardrails.es.md)
 - **Las rondas de herramientas repetidas** terminan el turno con un aviso cuando se han ejecutado `max_identical_rounds` (por defecto 10) rondas idénticas seguidas. Octomind lo hace por sí mismo, con o sin Besydr.
 
@@ -90,17 +130,44 @@ Octomind ejecuta Besydr como plugin. En puntos fijos del bucle, Octomind le env�
 
 Besydr también crea y avanza el plan que muestra `/plan`. Una configuración nueva incluye Besydr, y Octomind lo descarga en el primer uso; un solo servidor Besydr atiende después todas tus sesiones. Pon `enabled = false` en su entrada para ejecutar un bucle de agente simple sin él. [Cómo ejecuta Octomind Besydr](doc/usage/14-supervisor.es.md) · [Protocolo de plugins](doc/integration/05-plugins.es.md) · [Aprendizaje](doc/usage/13-learning.es.md) · [Documentación de Besydr](https://besydr.com/docs)
 
-## Por qué Octomind
+## Guardrails: reglas en un archivo
 
-Octomind está hecho para tareas largas y para ejecuciones que nadie está mirando:
+Pon un `.agents/guardrails.toml` en tu repositorio y Octomind aplica sus reglas a cada sesión que inicies ahí. No hay código que compilar ni plugin que instalar. Nadie tiene que hacer clic en nada, así que las reglas también funcionan en CI, en un daemon y en ejecuciones programadas.
 
-- **Reglas en un archivo en lugar de ventanas de aprobación.** Los [guardrails](doc/usage/18-guardrails.es.md) son reglas TOML y scripts: las guardas se ejecutan antes de una llamada a herramienta, los hooks después de su resultado y los validadores después de un turno. Nadie tiene que hacer clic en nada, así que también funcionan en CI, en daemons y en ejecuciones programadas.
-- **Benchmarks publicados.** Las tareas, los registros por ronda y una guía de reproducción están enlazados desde los [benchmarks](#benchmarks).
-- **Agentes listos para usar.** `octomind run developer` descarga un agente empaquetado (prompt, modelo, servidores MCP, permisos de herramientas) desde un [tap](doc/integration/04-tap-system.es.md). Un agente es un archivo, `agents/<name>/default.toml`, y sus especialidades son habilidades que se cargan cuando tu petición coincide con ellas; un tap privado puede añadir variantes como `acme:reviewer`. Publica los tuyos con un solo repositorio.
-- **Sesiones largas.** La [compresión](doc/usage/08-compression.es.md) acorta la parte antigua de una conversación larga y conserva la tarea y tus últimos mensajes.
-- **Aprende el proyecto mientras trabajas.** A través de [Besydr](https://besydr.com), las correcciones y reglas que expresas se convierten en lecciones, citadas con tus propias palabras y limitadas al proyecto y al rol, y vuelven en sesiones posteriores. [Aprendizaje](doc/usage/13-learning.es.md)
-- **Cualquier modelo, cualquier presupuesto.** Usa el hub de Octomind o tu propia clave (OpenRouter, Anthropic, OpenAI, DeepSeek, Ollama y más), elige un modelo por rol y limita el gasto por petición y por sesión. Al llegar al límite de sesión, una sesión de terminal pregunta y/N; al llegar al límite de petición, detiene la petición. Una ejecución no interactiva se detiene con el código de salida 75 en cualquiera de los dos límites.
-- **Configuración en TOML simple.** Defines modelos, herramientas, roles, guardrails y presupuestos en archivos TOML, sin escribir código.
+```toml
+# Bloquea un tipo de comando antes de que se ejecute
+[[guard]]
+match   = "shell(command=^rm\\s+-rf?)"
+message = "rm -rf blocked."
+
+# Bloquea un push hasta que el agente haya ejecutado git status en esta sesión
+[[guard]]
+match   = "shell(command=git push)"
+when    = ["-shell(command=git status)"]
+message = "Ejecuta git status y revisa los cambios antes de hacer push."
+```
+
+| Capa | Cuándo se ejecuta | Qué hace |
+|---|---|---|
+| **Guardas** | Antes de una llamada a herramienta | Bloquean una llamada según su capacidad (el tipo de herramienta, como `shell`), sus argumentos (regex) y lo que ya se ejecutó en la sesión. El agente recibe tu mensaje en lugar de un resultado. |
+| **Hooks** | Después del resultado de una herramienta | Ejecutan tu script. Si sale con un código distinto de cero, el agente recibe su stdout como mensaje y puede corregir un error de lint o de formato en el mismo turno. |
+| **Validadores** | Después de un turno | Ejecutan tu script cuando el agente termina. Si sale con un código distinto de cero, el agente recibe su stdout y empieza otro turno, así que nadie tiene que aprobar el cambio a mano. |
+
+Si conoces los hooks de Claude Code: una guarda es una denegación `PreToolUse` escrita en TOML, sin script. Los hooks de esta tabla equivalen a `PostToolUse`, y los validadores, a `Stop`.
+
+Ejemplos de scripts de hooks y validadores: [guía de guardrails](doc/usage/18-guardrails.es.md).
+
+## Dónde se ejecuta
+
+Hay cinco formas de iniciarlo. Tus roles, herramientas y guardrails funcionan igual en todas.
+
+| Interfaz | Úsala para | Documentación |
+|---|---|---|
+| CLI interactiva | Trabajo diario, cualquier ámbito | [Sesiones](doc/usage/05-sessions.es.md) |
+| No interactiva (`--format plain` / `jsonl`) | CI, scripts, tareas programadas | [Referencia de la CLI](doc/reference/01-cli-reference.es.md) |
+| Daemon + `send` | Agentes en segundo plano, monitorización continua | [Daemon y hooks](doc/integration/03-daemon-and-hooks.es.md) |
+| WebSocket (`octomind server`) | Plugins de IDE, paneles, integraciones | [Servidor WebSocket](doc/integration/01-websocket-server.es.md) |
+| ACP (`octomind acp`) | El agente dentro de Zed, JetBrains, VS Code, Neovim o cualquier editor con ACP | [Protocolo ACP](doc/integration/02-acp-protocol.es.md) |
 
 ```bash
 # Interactivo
@@ -114,50 +181,47 @@ echo "watch the build" | octomind run --name watcher --daemon --format jsonl
 octomind send --name watcher "run the test suite"
 ```
 
-## Inicio rápido
+¿Necesitas resultados legibles por máquina? Pasa `--schema schema.json` para restringir la respuesta final a un JSON Schema (requiere un modelo con soporte de salida estructurada). Consulta [Salida estructurada](doc/usage/11-structured-output.es.md).
 
-**1. Instala** (macOS, Linux):
+## Funciones
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/muvon/octomind/master/install.sh | bash
-```
+| Función | Qué obtienes | Más información |
+|---|---|---|
+| **Agentes y taps** | Agentes empaquetados con modelo, prompt, servidores MCP y permisos; instalan las dependencias de sus herramientas en el primer uso | [Sistema de taps](doc/integration/04-tap-system.es.md) |
+| **Modelos** | El Octomind hub, tu plan de ChatGPT, tu propia clave de API o un modelo local; si quieres, uno distinto para cada rol | [Proveedores y modelos](doc/usage/04-providers.es.md) |
+| **Roles** | Modelo, prompt de sistema y herramientas por rol | [Roles](doc/usage/06-roles.es.md) |
+| **Workflows** | Flujos de varios pasos, cada uno con su modelo y conjunto de herramientas | [Workflows](doc/usage/09-workflows.es.md) |
+| **Cliente MCP** | Servidores stdio y Streamable HTTP, con OAuth; activa o desactiva servidores a mitad de sesión | [Herramientas MCP](doc/usage/07-mcp-tools.es.md) |
+| **Agent Skills** | Habilidades `SKILL.md` estándar del espacio de nombres del tap de la sesión, del `.agents/skills/` del proyecto y de `~/.agents/skills/`, en ese orden. Se activan bajo demanda, así que tu contexto se mantiene pequeño | [Habilidades](doc/usage/15-skills.es.md) |
+| **Herramientas locales del proyecto** | Los scripts ejecutables en `.agents/tools/` se registran automáticamente como herramientas | [Herramientas locales](doc/usage/17-local-tools.es.md) |
+| **Plugins y `AGENTS.md`** | Plugins de agente (`plugin.json` + habilidades + `mcp.json`) desde taps, `.agents/plugins/` o `~/.config/agents/plugins/`; el `AGENTS.md` del proyecto se carga al iniciar la sesión | [Configuración](doc/usage/03-configuration.es.md) |
+| **Besydr** | Planifica el trabajo, comprueba que está terminado, acorta las salidas largas de herramientas y guarda lecciones por proyecto y rol | [Besydr](#besydr) |
+| **Sandbox** | `--sandbox` bloquea las escrituras fuera del directorio de trabajo, salvo en unas pocas rutas como `~/.local/share` y las carpetas temporales. Usa Landlock (Linux) o Seatbelt (macOS), y lo heredan cada shell, servidor MCP y subagente | [Referencia de configuración](doc/reference/03-config-reference.es.md) |
+| **Eficiencia de tokens** | Costos calculados con los precios de la caché de prompts, y compresión que se ejecuta cuando debería ahorrar más de lo que cuesta | [Eficiencia de tokens](doc/usage/16-token-efficiency.es.md) |
 
-En Windows, en PowerShell:
+### Agentes
 
-```powershell
-irm https://raw.githubusercontent.com/muvon/octomind/master/install.ps1 | iex
-```
-En macOS, también puedes instalarlo con Homebrew:
-
-```bash
-brew install muvon/tap/octomind
-```
-
-**2. Elige de dónde vienen los modelos.** Arranca octomind una vez en una terminal:
-
-```bash
-octomind
-```
-
-Antes de escribir una configuración, la primera ejecución interactiva pregunta de dónde obtener los modelos:
-
-- **Octomind hub** (recomendado): un solo inicio de sesión en el navegador, `auto` elige un modelo para cada trabajo y se paga con créditos que compras.
-- **Tu propio proveedor**: OpenRouter, OpenAI, Anthropic, DeepSeek, Ollama Cloud y todos los demás proveedores que admite octomind. Octomind pide la clave con entrada oculta, la guarda en su propio `.env` (que solo tú puedes leer) y lista los modelos del proveedor para que elijas. Un mismo modelo puede servir al agente principal y a la compresión, o puedes elegir cada uno.
-- **En este equipo**: elige `local` para cualquier servidor de modelos que ejecutes. No necesita clave y lista los modelos que tiene ese servidor. La dirección por defecto es `localhost:11434`, la que usa Ollama; define `LOCAL_API_URL` para otro servidor. Besydr tiene sus propios ajustes de modelos.
-- **Omitir**: conserva los valores incluidos (`octohub:auto`).
-
-Ejecuta `octomind configure` para cambiarlo más adelante. Los scripts, la entrada por tubería y las ejecuciones con `--format` nunca ven esta pantalla; usan la configuración por defecto.
-
-**3. Ejecuta un agente** en tu proyecto:
+Un agente es un solo archivo, `agents/<name>/default.toml`. Contiene el prompt, el modelo, los servidores MCP y los permisos de herramientas, y no escribes código. El conocimiento especializado viene de las habilidades, que se cargan cuando tu petición coincide con ellas. Los agentes se comparten mediante un [tap](doc/integration/04-tap-system.es.md), un repositorio git que otras personas pueden añadir. Un tap privado puede añadir tus propias variantes de un agente, como `acme:reviewer`.
 
 ```bash
-cd ~/your/project
-octomind run developer
+octomind run developer            # trabajo de ingeniería
+octomind run doctor               # preguntas de salud
+octomind run lawyer               # preguntas legales; los procedimientos de cada jurisdicción son habilidades
+OCTOMIND_SKILLS=doctor-blood-tests octomind run doctor   # precarga una habilidad especializada
+octomind run developer --readonly # solo pueden ejecutarse las herramientas marcadas como de solo lectura
 ```
 
-Ya estás en una sesión con el agente `developer`. Lee tu código y ejecuta comandos por sí mismo. La interfaz es un prompt de línea simple con renderizado de markdown: no hay TUI que aprender, así que funciona por SSH, en `tmux` y en los logs de CI. La primera vez que ejecutas un agente, puede instalar sus herramientas y pedir credenciales.
+Al ejecutar un agente, se descarga su archivo del tap, se instalan los programas que necesita, se recogen sus credenciales, se arrancan los servidores MCP adecuados y se abre la sesión.
 
-> `developer` viene del tap por defecto [`muvon/tap`](https://github.com/muvon/octomind-tap), no de tu configuración local. `octomind run` a secas inicia el `default` de la configuración, `assistant`, el asistente global. Un rol de tu configuración con el mismo nombre que un agente del tap tiene prioridad sobre ese agente.
+Crea y registra el tuyo:
+
+```bash
+octomind tap init yourteam/my-tap   # genera la estructura, valida, hace git init y registra en local
+octomind tap yourteam/my-tap        # en otra máquina, después de publicarlo en GitHub
+```
+
+El prefijo `octomind-` se añade automáticamente: `yourteam/my-tap` corresponde al repositorio
+`yourteam/octomind-my-tap`.
 
 ## Benchmarks
 
@@ -200,84 +264,6 @@ La ejecución del 30 de julio de 2026: **25 tareas extraídas de pull requests f
 - **Sin caché de prompts para glm-5.2.** Pagó el precio de entrada completo, mientras Opus facturó ~97% de sus relecturas de contexto a tarifa de caché. Aun así, octomind superó a claude code en resoluciones, costo y tiempo total. codex fue más barato y rápido, y resolvió menos tareas.
 - **Reproducible.** Tabla por caso, artefactos y guía de reproducción: [BENCHMARK.md](https://github.com/Muvon/octobench/blob/8aa39684ff6103782aacb1bd79ea98e96e50d6cf/BENCHMARK.md). Contexto: [entrada del blog](https://octomind.run/blog/coding-agent-benchmark-real-prs).
 
-## Guardrails: políticas como código
-
-Pon un `.agents/guardrails.toml` en tu repositorio y Octomind aplica sus reglas a cada sesión que inicies ahí. No hay código que compilar ni plugin que instalar.
-
-```toml
-# Denegación previa: bloquea un tipo de llamadas antes de que se ejecuten
-[[guard]]
-match   = "shell(command=^rm\\s+-rf?)"
-message = "rm -rf blocked."
-
-# Regla condicional: solo se activa después de que el agente haya ejecutado git status en esta sesión
-[[guard]]
-match   = "shell(command=git push)"
-when    = ["+shell(command=git status)"]
-message = "Review changes before pushing."
-```
-
-| Capa | Cuándo se ejecuta | Qué hace |
-|---|---|---|
-| **Guardas** | Antes de una llamada a herramienta | Bloquean una llamada según su capacidad (el tipo de herramienta, como `shell`), sus argumentos (regex) y lo que ya se ejecutó en la sesión. El agente recibe tu mensaje en lugar de un resultado. |
-| **Hooks** | Después del resultado de una herramienta | Ejecutan tu script. Si sale con un código distinto de cero, el agente recibe su stdout como mensaje y puede corregir un error de lint o de formato en el mismo turno. |
-| **Validadores** | Después de un turno | Ejecutan tu script cuando el agente termina. Si sale con un código distinto de cero, el agente recibe su stdout y empieza otro turno, así que nadie tiene que aprobar el cambio a mano. |
-
-Si conoces los hooks de Claude Code: las guardas son denegaciones `PreToolUse` declaradas en TOML, los hooks son `PostToolUse`, los validadores son `Stop`; no hacen falta scripts para los casos comunes.
-
-Ejemplos de scripts de hooks y validadores: [guía de guardrails](doc/usage/18-guardrails.es.md).
-
-## Un arnés, cinco interfaces
-
-Tus roles, herramientas y guardrails funcionan igual en las cinco.
-
-| Interfaz | Úsala para | Documentación |
-|---|---|---|
-| CLI interactiva | Trabajo diario, cualquier ámbito | [Sesiones](doc/usage/05-sessions.es.md) |
-| No interactiva (`--format plain` / `jsonl`) | CI, scripts, tareas programadas | [Referencia de la CLI](doc/reference/01-cli-reference.es.md) |
-| Daemon + `send` | Agentes en segundo plano, monitorización continua | [Daemon y hooks](doc/integration/03-daemon-and-hooks.es.md) |
-| WebSocket (`octomind server`) | Plugins de IDE, paneles, integraciones | [Servidor WebSocket](doc/integration/01-websocket-server.es.md) |
-| ACP (`octomind acp`) | El agente dentro de Zed, JetBrains, VS Code, Neovim o cualquier editor con ACP | [Protocolo ACP](doc/integration/02-acp-protocol.es.md) |
-
-¿Necesitas resultados legibles por máquina? Pasa `--schema schema.json` para restringir la respuesta final a un JSON Schema (requiere un modelo con soporte de salida estructurada). Consulta [Salida estructurada](doc/usage/11-structured-output.es.md).
-
-## Funciones
-
-| Función | Qué obtienes | Más información |
-|---|---|---|
-| **Agentes y taps** | Agentes empaquetados con modelo, prompt, servidores MCP y permisos; instalan las dependencias de sus herramientas en el primer uso | [Sistema de taps](doc/integration/04-tap-system.es.md) |
-| **Roles** | Modelo, prompt de sistema y herramientas por rol | [Roles](doc/usage/06-roles.es.md) |
-| **Workflows** | Flujos de varios pasos, cada uno con su modelo y conjunto de herramientas | [Workflows](doc/usage/09-workflows.es.md) |
-| **Cliente MCP** | Servidores stdio y Streamable HTTP, con OAuth; activa o desactiva servidores a mitad de sesión | [Herramientas MCP](doc/usage/07-mcp-tools.es.md) |
-| **Agent Skills** | Habilidades `SKILL.md` estándar del espacio de nombres del tap de la sesión, del `.agents/skills/` del proyecto y de `~/.agents/skills/`, en ese orden. Se activan bajo demanda, así que tu contexto se mantiene pequeño | [Habilidades](doc/usage/15-skills.es.md) |
-| **Herramientas locales del proyecto** | Los scripts ejecutables en `.agents/tools/` se registran automáticamente como herramientas | [Herramientas locales](doc/usage/17-local-tools.es.md) |
-| **Plugins y `AGENTS.md`** | Plugins de agente (`plugin.json` + habilidades + `mcp.json`) desde taps, `.agents/plugins/` o `~/.config/agents/plugins/`; el `AGENTS.md` del proyecto se carga al iniciar la sesión | [Configuración](doc/usage/03-configuration.es.md) |
-| **Besydr** | Planifica el trabajo, comprueba que está terminado, acorta las salidas largas de herramientas y guarda lecciones por proyecto y rol. Es un programa aparte de código cerrado, por ahora gratis con Octomind, que Octomind ejecuta como plugin; `enabled = false` lo desactiva | [besydr.com](https://besydr.com), [Cómo lo ejecuta Octomind](doc/usage/14-supervisor.es.md), [Aprendizaje](doc/usage/13-learning.es.md) |
-| **Sandbox** | `--sandbox` bloquea las escrituras fuera del directorio de trabajo, salvo en unas pocas rutas como `~/.local/share` y las carpetas temporales. Usa Landlock (Linux) o Seatbelt (macOS), y lo heredan cada shell, servidor MCP y subagente | [Referencia de configuración](doc/reference/03-config-reference.es.md) |
-| **Eficiencia de tokens** | Costos calculados con los precios de la caché de prompts, y compresión que se ejecuta cuando debería ahorrar más de lo que cuesta | [Eficiencia de tokens](doc/usage/16-token-efficiency.es.md) |
-
-### Agentes
-
-```bash
-octomind run developer            # trabajo de ingeniería
-octomind run doctor               # preguntas de salud
-octomind run lawyer               # preguntas legales; los procedimientos de cada jurisdicción son habilidades
-OCTOMIND_SKILLS=doctor-blood-tests octomind run doctor   # precarga una habilidad especializada
-octomind run developer --readonly # solo pueden ejecutarse las herramientas marcadas como de solo lectura
-```
-
-Al ejecutar un agente se obtiene su manifiesto del registro de taps, se instalan los binarios necesarios, se resuelven las credenciales, se arrancan los servidores MCP adecuados y después se abre la sesión.
-
-Crea y registra el tuyo:
-
-```bash
-octomind tap init yourteam/my-tap   # genera la estructura, valida, hace git init y registra en local
-octomind tap yourteam/my-tap        # en otra máquina, después de publicarlo en GitHub
-```
-
-El prefijo `octomind-` se añade automáticamente: `yourteam/my-tap` corresponde al repositorio
-`yourteam/octomind-my-tap`.
-
 ## Instalación
 
 | Método | Comando |
@@ -316,7 +302,9 @@ Ejecuta `octomind configure` en cualquier momento para cambiar entre el hub y tu
 
 **Octomind hub**: elige el hub en `octomind configure`, o ejecuta `octomind login` (confirmas un código en el navegador, como con `gh auth login`). De las dos formas, la clave del hub se guarda en tu máquina. La configuración por defecto ya usa `octohub:auto`. [Más información](https://octomind.run/hub).
 
-**Usa tu propia clave**: elige tu proveedor en `octomind configure`. Para configurarlo a mano, define la variable de entorno del proveedor (`OPENROUTER_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `DEEPSEEK_API_KEY`, …) y apunta las tablas de modelos hacia él. El perfil de compresión también usa `octohub:auto` por defecto, así que actualiza ambos:
+**Plan de ChatGPT**: elige `chatgpt` en `octomind configure` e inicia sesión en el navegador. A partir de ahí, Octomind usa tu plan en lugar de una clave de API.
+
+**Usa tu propia clave**: elige tu proveedor en `octomind configure`. Para configurarlo a mano, define la variable de entorno del proveedor (`OPENROUTER_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `DEEPSEEK_API_KEY`, …) y pon los modelos de ese proveedor en la configuración. El modelo de compresión también usa `octohub:auto` por defecto, así que cambia ambos:
 
 ```toml
 [model]
@@ -365,7 +353,7 @@ Lista completa: [Comandos de sesión](doc/reference/02-session-commands.es.md).
 
 ### Telemetría
 
-Octomind envía datos de uso anónimos: qué comandos, herramientas y modelos se usan, además de tiempos, recuentos de tokens, tipos de error y el archivo y la línea de código de Octomind donde se produjo un panic. Nunca envía tu código, prompts, rutas de archivos, argumentos de herramientas ni valores de entorno. La primera ejecución en una terminal avisa una vez de que la telemetría está activada, y `OCTOMIND_TELEMETRY=log` imprime el contenido en lugar de enviarlo. Puedes desactivarla de tres formas:
+Octomind envía informes de uso: qué comandos, herramientas y modelos se usan, además de tiempos, recuentos de tokens, tipos de error y el archivo y la línea de código de Octomind donde se produjo un panic. Los informes son anónimos, salvo que hayas iniciado sesión en el Octomind hub; en ese caso quedan vinculados a tu cuenta. Nunca incluyen tu código, prompts, rutas de archivos, argumentos de herramientas ni valores de entorno. La primera ejecución en una terminal avisa una vez de que la telemetría está activada, y `OCTOMIND_TELEMETRY=log` imprime el contenido en lugar de enviarlo. Puedes desactivarla de tres formas:
 
 ```bash
 export DO_NOT_TRACK=1          # el estándar común entre herramientas, se respeta primero

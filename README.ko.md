@@ -1,9 +1,9 @@
 <div align="center">
   <a href="https://octomind.run">
-    <img src="assets/logo.svg" width="560" alt="Octomind — 오픈 소스 코딩 에이전트 하네스" />
+    <img src="assets/logo.svg" width="560" alt="Octomind, 오픈 소스 AI 코딩 에이전트" />
   </a>
 
-  <h3>터미널에서 쓰는 오픈 소스 코딩 에이전트. 원하는 모델과 함께 쓰세요.</h3>
+  <h3>토큰을 덜 쓰는 오픈 소스 AI 코딩 에이전트.</h3>
 
   [![CI](https://github.com/Muvon/octomind/actions/workflows/ci.yml/badge.svg)](https://github.com/Muvon/octomind/actions/workflows/ci.yml)
   [![Crates.io](https://img.shields.io/crates/v/octomind?style=flat-square&color=7c3aed)](https://crates.io/crates/octomind)
@@ -27,17 +27,7 @@
 
 ---
 
-Octomind는 코드를 읽고 고치며, 명령을 실행하고, 저장소를 검색해요. OpenAI, Anthropic, OpenRouter, DeepSeek, Ollama 등 여러 제공업체와 작동해요. 도구를 호출할 때마다 승인을 묻지 않아요. 해서는 안 되는 일을 파일에 [규칙](#가드레일-코드로-쓰는-정책)으로 적어 두므로, 같은 에이전트를 아무도 지켜보지 않는 CI에서도 돌릴 수 있어요. 기본적으로는 그런 파일이 없어서, 역할이 허용하는 모든 도구를 쓸 수 있어요.
-
-macOS(Apple Silicon)나 Linux에 설치한 다음 프로젝트에서 시작하세요. 첫 실행 때 어떤 모델 제공업체를 쓸지 물어봐요. [Windows, Homebrew 및 다른 방법](#설치).
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/muvon/octomind/master/install.sh | bash
-cd ~/your/project
-octomind run developer
-```
-
-Codex CLI와 같은 모델에서 Octomind는 해결한 작업당 토큰을 gpt-6.1-sol에서는 약 3분의 1 적게, gpt-6.2-astra에서는 절반만 썼어요. Microsoft의 도구 하나짜리 에이전트인 [Freehand](https://github.com/microsoft/FreeHand)와는 gpt-6.3-astra에서 비교했는데, 단발 작업 해결 수가 같았고 해결당 토큰도 거의 같았어요.
+Octomind는 터미널이나 CI에서 코드를 읽고 수정하며 명령과 테스트를 실행해요. 같은 모델 gpt-6.3-astra에서 해결한 작업당 1.6M 토큰을 썼어요. Codex CLI는 2.9M, Pi는 3.1M, Microsoft의 단일 도구 에이전트 [Freehand](https://github.com/microsoft/FreeHand)는 1.7M을 썼어요. 에이전트가 요청을 한 번만 받는 단발 실행 65건 중 각각 53~56건을 해결했어요. Octomind는 저희가 만들었고 테스트도 직접 돌렸으며, [모든 라운드를 공개해 두었어요](#같은-모델에서-비교한-octomind-codex-cli-freehand-pi).
 
 <p align="center">
   <a href="https://github.com/Muvon/octobench/blob/156068ba43ecccffd3182f81b329b2aaaa2633d2/BENCHMARK.md#gold--13-one-shots--2-long-run-sequences">
@@ -48,7 +38,52 @@ Codex CLI와 같은 모델에서 Octomind는 해결한 작업당 토큰을 gpt-6
   </a>
 </p>
 
-단발 작업 해결률은 gpt-6.1-sol에서, 그리고 Freehand와 비교한 gpt-6.3-astra에서 같았고, gpt-6.2-astra에서는 뚜렷한 차이가 없었어요(65개 중 Codex CLI 56개, Octomind 53개). gpt-6.3-astra에서 Pi는 65개 중 56개, Codex CLI는 53개를 해결했어요. [수치와 라운드별 기록](#같은-모델에서-비교한-octomind-codex-cli-freehand-pi).
+차트는 테스트한 모델 세 가지를 모두 보여 줘요. Octomind는 해결한 작업당 토큰을 Codex CLI보다 gpt-6.1-sol에서는 약 3분의 1 덜, gpt-6.2-astra에서는 약 절반만큼 썼어요. 해결한 작업 수의 차이는 너무 작아서 승자를 가릴 수 없어요.
+
+Octomind는 세 가지 순간에 나서요.
+
+- **컨텍스트가 꽉 차 갈 때.** 오래된 메시지는 요약으로 바뀌고, 에이전트는 원본을 글자 그대로 다시 가져올 수 있어요. [압축](doc/usage/08-compression.ko.md)
+- **명령이 규칙에 어긋날 때.** Octomind가 실행 전에 차단해요. 규칙은 파일에 직접 적으며, 적기 전에는 규칙이 하나도 없어요. [가드레일](#가드레일-파일에-적는-규칙)
+- **다 했다는데 덜 끝났을 때.** 기본 설정에 포함된 플러그인 [Besydr](#besydr)가 작업 결과를 요청과 대조하고, 빠진 것이 있으면 에이전트를 다시 작업시켜요. 비공개 소스이며 지금까지는 무료예요.
+
+ChatGPT 요금제, OpenAI, Anthropic, OpenRouter, DeepSeek 등 제공업체의 API 키, 또는 내 컴퓨터의 모델로 쓸 수 있어요. Octomind 자체는 Apache 2.0 라이선스의 오픈 소스예요.
+
+## 빠른 시작
+
+**1. 설치** (Apple Silicon macOS, Linux):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/muvon/octomind/master/install.sh | bash
+```
+
+Windows, Homebrew와 그 밖의 방법은 [설치](#설치)를 보세요.
+
+**2. 모델을 어디에서 가져올지 고르세요.** 터미널에서 octomind를 한 번 실행하세요.
+
+```bash
+octomind
+```
+
+첫 대화형 실행은 설정을 쓰기 전에 모델을 어디에서 가져올지 물어봐요.
+
+- **Octomind hub**(권장): 저희가 운영하는 유료 모델 서비스예요. 브라우저 로그인 한 번이면 `auto`가 작업마다 모델을 골라요. 구매한 크레딧으로 결제해요.
+- **직접 사용하는 제공업체**: OpenRouter, OpenAI, Anthropic, DeepSeek, Ollama Cloud를 비롯해 octomind가 지원하는 모든 제공업체예요. Octomind는 입력이 보이지 않게 키를 묻고, 자체 `.env`(여러분만 읽을 수 있어요)에 저장한 뒤, 제공업체의 모델 목록에서 고르게 해요. 모델 하나로 메인 에이전트와 압축을 모두 처리하거나 각각 고를 수 있어요.
+- **ChatGPT 요금제**: `chatgpt`를 고르고 브라우저로 로그인하세요. API 키가 필요 없어요.
+- **이 컴퓨터**: 직접 실행하는 모델 서버에는 `local`을 고르세요. 키가 필요 없고 그 서버의 모델을 보여 줘요. 기본 주소는 Ollama가 쓰는 `localhost:11434`예요. 다른 서버는 `LOCAL_API_URL`을 설정하세요.
+- **건너뛰기**: 기본 제공 설정(`octohub:auto`)을 유지해요.
+
+나중에 바꾸려면 `octomind configure`를 실행하세요. 스크립트, 파이프 입력, `--format` 실행에는 이 질문이 나오지 않고 기본 설정을 써요. Besydr는 자체 모델 설정이 있고, 이 선택으로는 바뀌지 않아요.
+
+**3. 프로젝트에서 에이전트를 실행하세요.**
+
+```bash
+cd ~/your/project
+octomind run developer
+```
+
+이제 `developer` 에이전트와의 세션에 들어왔어요. 원하는 작업을 입력하세요. 에이전트는 먼저 묻지 않고 코드를 읽고 명령을 실행해요. 에이전트를 처음 실행하면 도구를 설치하고 자격 증명을 물어볼 수 있어요. 인터페이스는 마크다운 출력을 지원하는 단순한 한 줄 입력 프롬프트라서 SSH, `tmux`, CI 로그에서도 작동해요.
+
+> `developer`는 로컬 설정이 아니라 기본 tap(에이전트를 공유하는 git 저장소)인 [`muvon/tap`](https://github.com/muvon/octomind-tap)에서 와요. 이름 없이 `octomind run`을 실행하면 설정의 `default`인 `assistant`(범용 어시스턴트)를 시작해요. 설정에 tap 에이전트와 같은 이름의 역할이 있으면 그 역할이 우선해요.
 
 <p align="center">
   <a href="examples/fix-a-bug">
@@ -58,7 +93,12 @@ Codex CLI와 같은 모델에서 Octomind는 해결한 작업당 토큰을 gpt-6
 
 [녹화한 버그 수정 데모](examples/fix-a-bug): 실패하는 테스트 두 개, 에이전트의 수정, 그리고 독립적인 테스트 재실행이에요.
 
-Octomind는 Apache 2.0 오픈 소스예요. 기본 설치는 [Besydr](#besydr)도 내려받아요. Besydr는 작업을 계획하고 확인하며 거기서 배우는 무료 비공개 소스 플러그인이에요. 설정 한 줄로 끌 수 있어요.
+## 알아 둘 기본 동작
+
+- **명령을 실행하기 전에 묻지 않아요.** [규칙](#가드레일-파일에-적는-규칙)을 적기 전까지 에이전트는 도구가 허용하는 모든 일을 할 수 있어요. macOS와 Linux에서 `--sandbox`는 `~/.local/share`나 임시 폴더 같은 몇몇 경로를 제외하고 프로젝트 밖의 쓰기를 차단해요. Linux에서는 Landlock을 지원하는 커널(5.13 이상)이 필요하고, 없으면 아무것도 차단되지 않아요. 샌드박스는 네트워크 접근이나 대부분의 읽기는 차단하지 않아요. `--readonly`는 읽기 전용으로 표시된 도구만 쓸 수 있는 에이전트를 시작해요.
+- **지출 한도는 직접 설정하기 전까지 없어요.** `max_request_spending_threshold`는 요청 하나를, `max_session_spending_threshold`는 세션 전체를 제한하며, 둘 다 미국 달러 기준이에요. 요청 한도에 이르면 그 요청이 멈춰요. 세션 한도에 이르면 터미널 세션은 계속할지 물어봐요. 비대화형 실행은 어느 한도에서든 종료 코드 75로 멈춰요.
+- **일부는 비공개 소스예요.** Octomind는 처음 사용할 때 [Besydr](#besydr)를 내려받아요. Besydr 없이 실행하려면 설정의 해당 항목에 `enabled = false`를 지정하세요.
+- **사용 정보 보고가 켜져 있어요.** 코드나 프롬프트는 절대 포함되지 않아요. [무엇을 보내고 어떻게 끄는지](#텔레메트리).
 
 ## 작동 방식
 
@@ -70,7 +110,7 @@ Octomind는 Apache 2.0 오픈 소스예요. 기본 설치는 [Besydr](#besydr)�
 </picture>
 
 - **모델이 보는 것**은 도구 라운드마다가 아니라 사용자 메시지마다 한 번 만들어요. `AGENTS.md`, 규칙이 프롬프트와 맞는 스킬(표준 `SKILL.md` 폴더), 그 스킬에 필요한 도구 묶음(필요할 때 자체 MCP 서버를 시작해요)이에요. Besydr는 맞는 과거 교훈 몇 개와 상시 규칙을 더해요. [스킬](doc/usage/15-skills.ko.md) · [학습](doc/usage/13-learning.ko.md)
-- **압축**은 대화가 길어지면 오래된 턴을 요약으로 바꿔요. 원본 메시지는 세션 보관소에 남고, 요약에는 각 부분이 보관소의 어느 블록에서 왔는지 적혀요. 에이전트는 `recall` 도구로 어떤 블록이든 글자 그대로 다시 가져올 수 있어요. 일반 도구 결과로 도착하므로 앞의 메시지는 바뀌지 않고 프롬프트 캐시가 유지돼요. [압축](doc/usage/08-compression.ko.md)
+- **압축**은 대화가 길어지면 오래된 턴을 요약으로 바꾸고, 작업과 마지막 메시지 몇 개는 그대로 남겨요. 원본 메시지는 세션 보관소에 남고, 요약에는 각 부분이 보관소의 어느 블록에서 왔는지 적혀요. 에이전트는 `recall` 도구로 어떤 블록이든 글자 그대로 다시 가져올 수 있어요. 가져온 블록은 일반 도구 결과로 들어오므로 앞의 메시지는 바뀌지 않고 프롬프트 캐시가 유지돼요. [압축](doc/usage/08-compression.ko.md)
 - **가드, 훅, 검증기**는 `.agents/guardrails.toml`의 규칙과 그 규칙이 호출하는 스크립트예요. 적용 여부는 모델이 결정하지 않으며, Besydr의 검사보다 먼저 실행돼요. [가드레일](doc/usage/18-guardrails.ko.md)
 - **반복되는 도구 라운드**는 똑같은 라운드가 연속 `max_identical_rounds`번(기본 10) 실행되면 알림과 함께 턴을 끝내요. Besydr가 있든 없든 Octomind가 직접 해요.
 
@@ -90,17 +130,44 @@ Octomind는 Besydr를 플러그인으로 실행해요. 루프의 정해진 지�
 
 Besydr는 `/plan`이 보여 주는 계획도 만들고 진행해요. 새 설정에는 Besydr가 들어 있고 Octomind가 처음 쓸 때 내려받아요. 그 뒤에는 Besydr 서버 하나가 모든 세션을 처리해요. Besydr 없이 단순한 에이전트 루프를 돌리려면 해당 항목에 `enabled = false`를 설정하세요. [Octomind가 Besydr를 실행하는 방식](doc/usage/14-supervisor.ko.md) · [플러그인 프로토콜](doc/integration/05-plugins.ko.md) · [학습](doc/usage/13-learning.ko.md) · [Besydr 문서](https://besydr.com/docs)
 
-## Octomind를 쓰는 이유
+## 가드레일: 파일에 적는 규칙
 
-Octomind는 긴 작업과 아무도 지켜보지 않는 실행을 위해 만들었어요.
+저장소에 `.agents/guardrails.toml`을 넣으면 Octomind가 거기서 시작하는 모든 세션에 규칙을 적용해요. 컴파일할 코드도, 설치할 플러그인도 없어요. 누가 클릭할 필요가 없어서 CI, 데몬, 예약 실행에서도 규칙이 작동해요.
 
-- **승인 프롬프트 대신 파일에 쓰는 규칙.** [가드레일](doc/usage/18-guardrails.ko.md)은 TOML 규칙과 스크립트예요. 가드는 도구 호출 전에, 훅은 결과 뒤에, 검증기는 턴 뒤에 실행돼요. 아무도 클릭할 필요가 없으므로 CI, 데몬, 예약 실행에서도 작동해요.
-- **공개 벤치마크.** 작업, 라운드별 기록, 재현 안내는 [벤치마크](#벤치마크)에 링크해 뒀어요.
-- **바로 쓰는 에이전트.** `octomind run developer`는 [tap](doc/integration/04-tap-system.ko.md)에서 패키지된 에이전트(프롬프트, 모델, MCP 서버, 도구 권한)를 가져와요. 에이전트는 파일 하나, `agents/<name>/default.toml`이고, 전문 분야는 요청이 맞을 때 로드되는 스킬이에요. 비공개 tap에는 `acme:reviewer` 같은 변형을 추가할 수 있어요. 저장소 하나로 직접 게시하세요.
-- **긴 세션.** [압축](doc/usage/08-compression.ko.md)은 긴 대화의 오래된 부분을 줄이고 작업과 최근 메시지 몇 개는 남겨 둬요.
-- **일하면서 프로젝트를 배워요.** [Besydr](https://besydr.com)를 통해, 여러분이 바로잡은 것과 말한 규칙이 여러분의 말을 인용한 교훈이 되어 프로젝트와 역할 범위에 저장되고, 이후 세션에서 다시 나와요. [학습](doc/usage/13-learning.ko.md)
-- **어떤 모델이든, 어떤 예산이든.** Octomind 허브나 직접 발급한 키(OpenRouter, Anthropic, OpenAI, DeepSeek, Ollama 등)를 쓰고, 역할마다 모델을 고르고, 요청별·세션별 지출 상한을 둘 수 있어요. 세션 상한에 도달하면 터미널 세션은 y/N을 묻고, 요청 상한에 도달하면 해당 요청을 멈춰요. 비대화형 실행은 어느 상한이든 종료 코드 75로 멈춰요.
-- **단순한 TOML 설정.** 모델, 도구, 역할, 가드레일, 예산을 코드를 쓰지 않고 TOML 파일에서 설정해요.
+```toml
+# 특정 종류의 명령을 실행 전에 차단
+[[guard]]
+match   = "shell(command=^rm\\s+-rf?)"
+message = "rm -rf blocked."
+
+# 이 세션에서 에이전트가 git status를 실행하기 전까지 push를 차단
+[[guard]]
+match   = "shell(command=git push)"
+when    = ["-shell(command=git status)"]
+message = "push하기 전에 git status를 실행하고 변경 사항을 검토하세요."
+```
+
+| 계층 | 실행 시점 | 하는 일 |
+|---|---|---|
+| **가드** | 도구 호출 전 | capability(`shell` 같은 도구 종류), 인자(정규식), 세션에서 이미 실행한 것으로 호출을 차단해요. 에이전트는 결과 대신 여러분의 메시지를 받아요. |
+| **훅** | 도구 결과 후 | 스크립트를 실행해요. 0이 아닌 코드로 종료하면 에이전트가 표준 출력을 메시지로 받아 같은 턴에서 린트나 포맷 오류를 고칠 수 있어요. |
+| **검증기** | 턴 후 | 에이전트가 끝나면 스크립트를 실행해요. 0이 아닌 코드로 종료하면 에이전트가 표준 출력을 받고 새 턴을 시작하므로, 사람이 직접 변경을 승인할 필요가 없어요. |
+
+Claude Code 훅을 안다면, 가드는 스크립트 없이 TOML로 적는 `PreToolUse` 거부예요. 이 표의 훅은 `PostToolUse`에, 검증기는 `Stop`에 해당해요.
+
+훅과 검증기 스크립트 예시: [가드레일 안내](doc/usage/18-guardrails.ko.md).
+
+## 실행 환경
+
+시작하는 방법은 다섯 가지예요. 역할, 도구, 가드레일은 어느 방법에서든 똑같이 동작해요.
+
+| 인터페이스 | 용도 | 문서 |
+|---|---|---|
+| 대화형 CLI | 모든 분야의 일상 작업 | [세션](doc/usage/05-sessions.ko.md) |
+| 비대화형(`--format plain` / `jsonl`) | CI, 스크립트, 예약 작업 | [CLI 레퍼런스](doc/reference/01-cli-reference.ko.md) |
+| 데몬 + `send` | 백그라운드 에이전트, 지속 모니터링 | [데몬과 훅](doc/integration/03-daemon-and-hooks.ko.md) |
+| WebSocket(`octomind server`) | IDE 플러그인, 대시보드, 연동 | [WebSocket 서버](doc/integration/01-websocket-server.ko.md) |
+| ACP(`octomind acp`) | Zed, JetBrains, VS Code, Neovim 등 ACP 에디터 안의 에이전트 | [ACP 프로토콜](doc/integration/02-acp-protocol.ko.md) |
 
 ```bash
 # 대화형
@@ -114,51 +181,47 @@ echo "watch the build" | octomind run --name watcher --daemon --format jsonl
 octomind send --name watcher "run the test suite"
 ```
 
-## 빠른 시작
+기계가 읽을 결과가 필요한가요? `--schema schema.json`을 넘기면 최종 응답을 JSON Schema로 제한해요(구조화 출력을 지원하는 모델이 필요해요). [구조화 출력](doc/usage/11-structured-output.ko.md)을 참고하세요.
 
-**1. 설치** (macOS, Linux):
+## 기능
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/muvon/octomind/master/install.sh | bash
-```
+| 기능 | 얻는 것 | 더 알아보기 |
+|---|---|---|
+| **에이전트와 tap** | 모델, 프롬프트, MCP 서버, 권한이 묶인 에이전트. 도구 의존성은 처음 쓸 때 설치해요 | [tap 시스템](doc/integration/04-tap-system.ko.md) |
+| **모델** | Octomind hub, ChatGPT 요금제, 직접 발급한 API 키 또는 로컬 모델. 원하면 역할마다 다른 모델을 쓸 수 있어요 | [제공업체와 모델](doc/usage/04-providers.ko.md) |
+| **역할** | 역할별 모델, 시스템 프롬프트, 도구 | [역할](doc/usage/06-roles.ko.md) |
+| **워크플로** | 여러 단계의 파이프라인. 단계마다 모델과 도구 모음이 따로 있어요 | [워크플로](doc/usage/09-workflows.ko.md) |
+| **MCP 클라이언트** | stdio와 Streamable HTTP 서버, OAuth 지원. 세션 중에 서버를 켜고 끌 수 있어요 | [MCP 도구](doc/usage/07-mcp-tools.ko.md) |
+| **Agent Skills** | 표준 `SKILL.md` 스킬. 세션의 tap 네임스페이스, 프로젝트 `.agents/skills/`, `~/.agents/skills/` 순서로 읽어요. 필요할 때 활성화되므로 컨텍스트가 작게 유지돼요 | [스킬](doc/usage/15-skills.ko.md) |
+| **로컬 프로젝트 도구** | `.agents/tools/`의 실행 가능한 스크립트는 자동으로 도구로 등록돼요 | [로컬 도구](doc/usage/17-local-tools.ko.md) |
+| **플러그인과 `AGENTS.md`** | tap, `.agents/plugins/`, `~/.config/agents/plugins/`의 Agent Plugins(`plugin.json` + 스킬 + `mcp.json`). 프로젝트 `AGENTS.md`는 세션 시작 때 로드돼요 | [설정](doc/usage/03-configuration.ko.md) |
+| **Besydr** | 작업을 계획하고, 완료를 확인하고, 긴 도구 출력을 줄이고, 프로젝트와 역할별로 교훈을 보관해요 | [Besydr](#besydr) |
+| **샌드박스** | `--sandbox`는 `~/.local/share`나 임시 폴더 같은 몇몇 경로를 제외하고 작업 디렉터리 밖의 쓰기를 차단해요. Landlock(Linux)이나 Seatbelt(macOS)를 사용하며, 모든 셸, MCP 서버, 하위 에이전트가 물려받아요 | [설정 레퍼런스](doc/reference/03-config-reference.ko.md) |
+| **토큰 효율** | 프롬프트 캐시 요금을 반영한 비용 계산과, 드는 비용보다 많이 절약할 것으로 보일 때 실행하는 압축 | [토큰 효율](doc/usage/16-token-efficiency.ko.md) |
 
-Windows에서는 PowerShell에서 실행해요.
+### 에이전트
 
-```powershell
-irm https://raw.githubusercontent.com/muvon/octomind/master/install.ps1 | iex
-```
-
-macOS에서는 Homebrew로도 설치할 수 있어요.
-
-```bash
-brew install muvon/tap/octomind
-```
-
-**2. 모델을 어디에서 가져올지 고르세요.** 터미널에서 octomind를 한 번 실행하세요.
-
-```bash
-octomind
-```
-
-첫 대화형 실행은 설정을 쓰기 전에 모델을 어디에서 가져올지 물어봐요.
-
-- **Octomind hub**(권장): 브라우저 로그인 한 번이면 `auto`가 작업마다 모델을 골라요. 구매한 크레딧으로 결제해요.
-- **직접 사용하는 제공업체**: OpenRouter, OpenAI, Anthropic, DeepSeek, Ollama Cloud를 비롯해 octomind가 지원하는 모든 제공업체예요. Octomind는 입력이 보이지 않게 키를 묻고, 자체 `.env`(여러분만 읽을 수 있어요)에 저장한 뒤, 제공업체의 모델 목록에서 고르게 해요. 모델 하나로 메인 에이전트와 압축을 모두 처리하거나 각각 고를 수 있어요.
-- **이 컴퓨터**: 직접 실행하는 모델 서버에는 `local`을 고르세요. 키가 필요 없고 그 서버의 모델을 보여 줘요. 기본 주소는 Ollama가 쓰는 `localhost:11434`예요. 다른 서버는 `LOCAL_API_URL`을 설정하세요. Besydr는 자체 모델 설정이 있어요.
-- **건너뛰기**: 기본 제공 설정(`octohub:auto`)을 유지해요.
-
-나중에 바꾸려면 `octomind configure`를 실행하세요. 스크립트, 파이프 입력, `--format` 실행에는 이 화면이 나오지 않고 기본 설정을 써요.
-
-**3. 프로젝트에서 에이전트를 실행하세요.**
+에이전트는 파일 하나, `agents/<name>/default.toml`이에요. 프롬프트, 모델, MCP 서버, 도구 권한이 담겨 있고, 코드를 작성할 필요가 없어요. 전문 지식은 스킬에서 오며, 스킬은 요청 내용과 맞으면 로드돼요. 에이전트는 다른 사람도 추가할 수 있는 git 저장소인 [tap](doc/integration/04-tap-system.ko.md)으로 공유해요. 비공개 tap에는 `acme:reviewer`처럼 나만의 에이전트 변형을 추가할 수 있어요.
 
 ```bash
-cd ~/your/project
-octomind run developer
+octomind run developer            # 개발 작업
+octomind run doctor               # 건강 질문
+octomind run lawyer               # 법률 질문. 관할별 절차는 스킬
+OCTOMIND_SKILLS=doctor-blood-tests octomind run doctor   # 전문 스킬 하나를 미리 로드
+octomind run developer --readonly # 읽기 전용 도구만 실행 가능
 ```
 
-이제 `developer` 에이전트와의 세션에 들어왔어요. 에이전트가 직접 코드를 읽고 명령을 실행해요. 인터페이스는 마크다운을 렌더링하는 단순한 줄 프롬프트라서 배울 TUI가 없고, SSH, `tmux`, CI 로그에서도 작동해요. 에이전트를 처음 실행하면 도구를 설치하고 자격 증명을 물어볼 수 있어요.
+에이전트를 실행하면 tap에서 파일을 내려받고, 필요한 프로그램을 설치하고, 자격 증명을 받고, 알맞은 MCP 서버를 시작한 뒤 세션을 열어요.
 
-> `developer`는 로컬 설정이 아니라 기본 tap [`muvon/tap`](https://github.com/muvon/octomind-tap)에서 와요. 인자 없는 `octomind run`은 설정의 `default`인 `assistant`(범용 어시스턴트)를 시작해요. 설정에 tap 에이전트와 같은 이름의 역할이 있으면 그 역할이 우선해요.
+직접 만들어 등록하세요.
+
+```bash
+octomind tap init yourteam/my-tap   # 뼈대 생성, 검증, git init, 로컬 등록
+octomind tap yourteam/my-tap        # GitHub에 게시한 뒤 다른 컴퓨터에서
+```
+
+`octomind-` 접두사는 자동으로 붙어요. `yourteam/my-tap`은 저장소
+`yourteam/octomind-my-tap`에 대응해요.
 
 ## 벤치마크
 
@@ -201,84 +264,6 @@ octobench의 GOLD 스위트는 단발 작업 13개와, 모델의 컨텍스트 �
 - **glm-5.2는 프롬프트 캐시가 없었어요.** 입력 요금을 전부 냈고, Opus는 컨텍스트 재읽기의 약 97%를 캐시 요금으로 냈어요. 그래도 octomind가 해결 수, 비용, 경과 시간에서 claude code를 앞섰어요. codex는 더 싸고 빨랐지만 해결한 작업이 더 적었어요.
 - **재현할 수 있어요.** 사례별 표, 산출물, 재현 안내: [BENCHMARK.md](https://github.com/Muvon/octobench/blob/8aa39684ff6103782aacb1bd79ea98e96e50d6cf/BENCHMARK.md). 배경: [블로그 글](https://octomind.run/blog/coding-agent-benchmark-real-prs).
 
-## 가드레일: 코드로 쓰는 정책
-
-저장소에 `.agents/guardrails.toml`을 넣으면 Octomind가 거기서 시작하는 모든 세션에 규칙을 적용해요. 컴파일할 코드도, 설치할 플러그인도 없어요.
-
-```toml
-# 호출 전 거부 — 특정 종류의 호출을 실행 전에 차단
-[[guard]]
-match   = "shell(command=^rm\\s+-rf?)"
-message = "rm -rf blocked."
-
-# 조건부 규칙 — 이 세션에서 에이전트가 git status를 실행한 뒤에만 작동
-[[guard]]
-match   = "shell(command=git push)"
-when    = ["+shell(command=git status)"]
-message = "Review changes before pushing."
-```
-
-| 계층 | 실행 시점 | 하는 일 |
-|---|---|---|
-| **가드** | 도구 호출 전 | capability(`shell` 같은 도구 종류), 인자(정규식), 세션에서 이미 실행한 것으로 호출을 차단해요. 에이전트는 결과 대신 여러분의 메시지를 받아요. |
-| **훅** | 도구 결과 후 | 스크립트를 실행해요. 0이 아닌 코드로 종료하면 에이전트가 표준 출력을 메시지로 받아 같은 턴에서 린트나 포맷 오류를 고칠 수 있어요. |
-| **검증기** | 턴 후 | 에이전트가 끝나면 스크립트를 실행해요. 0이 아닌 코드로 종료하면 에이전트가 표준 출력을 받고 새 턴을 시작하므로, 사람이 직접 변경을 승인할 필요가 없어요. |
-
-Claude Code 훅을 안다면, 가드는 TOML로 선언하는 `PreToolUse` 거부, 훅은 `PostToolUse`, 검증기는 `Stop`이에요. 흔한 경우에는 스크립트가 필요 없어요.
-
-훅과 검증기 스크립트 예시: [가드레일 안내](doc/usage/18-guardrails.ko.md).
-
-## 하나의 하네스, 다섯 가지 인터페이스
-
-다섯 가지 모두에서 역할, 도구, 가드레일이 똑같이 동작해요.
-
-| 인터페이스 | 용도 | 문서 |
-|---|---|---|
-| 대화형 CLI | 모든 분야의 일상 작업 | [세션](doc/usage/05-sessions.ko.md) |
-| 비대화형(`--format plain` / `jsonl`) | CI, 스크립트, 예약 작업 | [CLI 레퍼런스](doc/reference/01-cli-reference.ko.md) |
-| 데몬 + `send` | 백그라운드 에이전트, 지속 모니터링 | [데몬과 훅](doc/integration/03-daemon-and-hooks.ko.md) |
-| WebSocket(`octomind server`) | IDE 플러그인, 대시보드, 연동 | [WebSocket 서버](doc/integration/01-websocket-server.ko.md) |
-| ACP(`octomind acp`) | Zed, JetBrains, VS Code, Neovim 등 ACP 에디터 안의 에이전트 | [ACP 프로토콜](doc/integration/02-acp-protocol.ko.md) |
-
-기계가 읽을 결과가 필요한가요? `--schema schema.json`을 넘기면 최종 응답을 JSON Schema로 제한해요(구조화 출력을 지원하는 모델이 필요해요). [구조화 출력](doc/usage/11-structured-output.ko.md)을 참고하세요.
-
-## 기능
-
-| 기능 | 얻는 것 | 더 알아보기 |
-|---|---|---|
-| **에이전트와 tap** | 모델, 프롬프트, MCP 서버, 권한이 묶인 에이전트. 도구 의존성은 처음 쓸 때 설치해요 | [tap 시스템](doc/integration/04-tap-system.ko.md) |
-| **역할** | 역할별 모델, 시스템 프롬프트, 도구 | [역할](doc/usage/06-roles.ko.md) |
-| **워크플로** | 여러 단계의 파이프라인. 단계마다 모델과 도구 모음이 따로 있어요 | [워크플로](doc/usage/09-workflows.ko.md) |
-| **MCP 클라이언트** | stdio와 Streamable HTTP 서버, OAuth 지원. 세션 중에 서버를 켜고 끌 수 있어요 | [MCP 도구](doc/usage/07-mcp-tools.ko.md) |
-| **Agent Skills** | 표준 `SKILL.md` 스킬. 세션의 tap 네임스페이스, 프로젝트 `.agents/skills/`, `~/.agents/skills/` 순서로 읽어요. 필요할 때 활성화되므로 컨텍스트가 작게 유지돼요 | [스킬](doc/usage/15-skills.ko.md) |
-| **로컬 프로젝트 도구** | `.agents/tools/`의 실행 가능한 스크립트는 자동으로 도구로 등록돼요 | [로컬 도구](doc/usage/17-local-tools.ko.md) |
-| **플러그인과 `AGENTS.md`** | tap, `.agents/plugins/`, `~/.config/agents/plugins/`의 Agent Plugins(`plugin.json` + 스킬 + `mcp.json`). 프로젝트 `AGENTS.md`는 세션 시작 때 로드돼요 | [설정](doc/usage/03-configuration.ko.md) |
-| **Besydr** | 작업을 계획하고, 완료를 확인하고, 긴 도구 출력을 줄이고, 프로젝트와 역할별로 교훈을 보관해요. 지금까지는 Octomind와 함께 무료인 별도의 비공개 소스 프로그램이며 Octomind가 플러그인으로 실행해요. `enabled = false`로 끌 수 있어요 | [besydr.com](https://besydr.com), [Octomind가 Besydr를 실행하는 방식](doc/usage/14-supervisor.ko.md), [학습](doc/usage/13-learning.ko.md) |
-| **샌드박스** | `--sandbox`는 `~/.local/share`나 임시 폴더 같은 몇몇 경로를 제외하고 작업 디렉터리 밖의 쓰기를 차단해요. Landlock(Linux)이나 Seatbelt(macOS)를 사용하며, 모든 셸, MCP 서버, 하위 에이전트가 물려받아요 | [설정 레퍼런스](doc/reference/03-config-reference.ko.md) |
-| **토큰 효율** | 프롬프트 캐시 요금을 반영한 비용 계산과, 드는 비용보다 많이 절약할 것으로 보일 때 실행하는 압축 | [토큰 효율](doc/usage/16-token-efficiency.ko.md) |
-
-### 에이전트
-
-```bash
-octomind run developer            # 개발 작업
-octomind run doctor               # 건강 질문
-octomind run lawyer               # 법률 질문. 관할별 절차는 스킬
-OCTOMIND_SKILLS=doctor-blood-tests octomind run doctor   # 전문 스킬 하나를 미리 로드
-octomind run developer --readonly # 읽기 전용 도구만 실행 가능
-```
-
-에이전트를 실행하면 tap 레지스트리에서 매니페스트를 가져오고, 필요한 바이너리를 설치하고, 자격 증명을 해결하고, 알맞은 MCP 서버를 시작한 뒤 세션을 열어요.
-
-직접 만들어 등록하세요.
-
-```bash
-octomind tap init yourteam/my-tap   # 뼈대 생성, 검증, git init, 로컬 등록
-octomind tap yourteam/my-tap        # GitHub에 게시한 뒤 다른 컴퓨터에서
-```
-
-`octomind-` 접두사는 자동으로 붙어요. `yourteam/my-tap`은 저장소
-`yourteam/octomind-my-tap`에 대응해요.
-
 ## 설치
 
 | 방법 | 명령 |
@@ -317,7 +302,9 @@ octomind run         # 첫 세션 시작
 
 **Octomind 허브** — `octomind configure`에서 허브를 고르거나 `octomind login`을 실행하세요(`gh auth login`처럼 브라우저에서 코드를 확인해요). 어느 쪽이든 허브 키가 컴퓨터에 저장돼요. 기본 설정은 이미 `octohub:auto`를 써요. [더 알아보기](https://octomind.run/hub).
 
-**직접 발급한 키 사용** — `octomind configure`에서 제공업체를 고르세요. 직접 설정하려면 제공업체의 환경 변수(`OPENROUTER_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `DEEPSEEK_API_KEY` 등)를 설정하고 모델 테이블에서 지정하세요. 압축 프로필의 기본값도 `octohub:auto`이므로 둘 다 바꿔야 해요.
+**ChatGPT 요금제** — `octomind configure`에서 `chatgpt`를 고르고 브라우저로 로그인하세요. 그러면 Octomind가 API 키 대신 요금제를 사용해요.
+
+**직접 발급한 키 사용** — `octomind configure`에서 제공업체를 고르세요. 직접 설정하려면 제공업체의 환경 변수(`OPENROUTER_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `DEEPSEEK_API_KEY` 등)를 설정하고 그 제공업체의 모델을 설정 파일에 넣으세요. 압축 모델의 기본값도 `octohub:auto`이므로 둘 다 바꿔야 해요.
 
 ```toml
 [model]
@@ -366,7 +353,7 @@ Unix에서는 실행 중인 프로세스가 Octomind 0.80.2 이상인지 확인�
 
 ### 텔레메트리
 
-Octomind는 익명 사용 정보를 보고해요. 사용한 명령, 도구, 모델과 실행 시간, 토큰 수, 오류 종류, panic이 발생한 Octomind의 소스 파일과 줄이에요. 코드, 프롬프트, 파일 경로, 도구 인자, 환경 변수 값은 절대 보내지 않아요. 터미널에서 첫 실행 때 텔레메트리가 켜져 있다고 한 번 알려 주며, `OCTOMIND_TELEMETRY=log`는 보내지 않고 내용을 출력해요. 끄는 방법은 세 가지예요.
+Octomind는 사용 정보를 보고해요. 보내는 내용은 사용한 명령, 도구, 모델과 실행 시간, 토큰 수, 오류 종류, panic이 발생한 Octomind의 소스 파일과 줄이에요. 보고는 익명이지만, Octomind hub에 로그인한 상태라면 계정에 연결돼요. 코드, 프롬프트, 파일 경로, 도구 인자, 환경 변수 값은 절대 포함되지 않아요. 터미널에서 첫 실행 때 텔레메트리가 켜져 있다고 한 번 알려 주며, `OCTOMIND_TELEMETRY=log`는 보내지 않고 내용을 출력해요. 끄는 방법은 세 가지예요.
 
 ```bash
 export DO_NOT_TRACK=1          # 여러 도구가 따르는 표준, 가장 먼저 적용

@@ -1,9 +1,9 @@
 <div align="center">
   <a href="https://octomind.run">
-    <img src="assets/logo.svg" width="560" alt="Octomind — オープンソースのコーディングエージェントハーネス" />
+    <img src="assets/logo.svg" width="560" alt="Octomind、オープンソースのAIコーディングエージェント" />
   </a>
 
-  <h3>ターミナルで使うオープンソースのコーディングエージェント。モデルはあなたが選べます。</h3>
+  <h3>オープンソースのAIコーディングエージェント。より少ないトークンで動く。</h3>
 
   [![CI](https://github.com/Muvon/octomind/actions/workflows/ci.yml/badge.svg)](https://github.com/Muvon/octomind/actions/workflows/ci.yml)
   [![Crates.io](https://img.shields.io/crates/v/octomind?style=flat-square&color=7c3aed)](https://crates.io/crates/octomind)
@@ -27,17 +27,7 @@
 
 ---
 
-Octomindはコードを読んで編集し、コマンドを実行し、リポジトリを検索します。OpenAI、Anthropic、OpenRouter、DeepSeek、Ollamaなどのプロバイダーで動きます。ツール呼び出しのたびに承認を求めることはありません。してはいけないことは[ルール](#ガードレール-コードで書くポリシー)としてファイルに書くので、同じエージェントを誰も見ていないCIでも動かせます。既定ではそのファイルはなく、ロールが許可するすべてのツールを使えます。
-
-macOS(Apple Silicon)またはLinuxにインストールし、プロジェクトで起動します。初回の実行で、どのモデルプロバイダーを使うかを尋ねます。[Windows、Homebrew、その他の方法](#インストール)。
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/muvon/octomind/master/install.sh | bash
-cd ~/your/project
-octomind run developer
-```
-
-Codex CLIと同じモデルで比べると、Octomindが解決タスク1件あたりに使ったトークンは、gpt-6.1-solで約3分の1少なく、gpt-6.2-astraでは半分でした。Microsoftのツール1つのエージェントである[Freehand](https://github.com/microsoft/FreeHand)とは、gpt-6.3-astraで比べました。1回完結のタスクの解決数は同じで、解決あたりのトークン数もほぼ同じでした。
+Octomindは、ターミナルやCIで、コードを読んで編集し、コマンドやテストを実行します。同じモデルgpt-6.3-astraを使った比較で、解決したタスクあたりのトークンは1.6Mでした。Codex CLIは2.9M、Piは3.1M、Microsoftのツール1つだけのエージェント[Freehand](https://github.com/microsoft/FreeHand)は1.7Mです。解決数は、どれも1回完結の実行65件中53件から56件でした。1回完結の実行とは、エージェントが依頼を1回だけ受け取る実行です。Octomindは私たちが作っていて、テストも私たち自身が行いましたが、[全周の記録を公開しています](#同じモデルで比べるoctomindとcodex-clifreehandpi)。
 
 <p align="center">
   <a href="https://github.com/Muvon/octobench/blob/156068ba43ecccffd3182f81b329b2aaaa2633d2/BENCHMARK.md#gold--13-one-shots--2-long-run-sequences">
@@ -48,7 +38,52 @@ Codex CLIと同じモデルで比べると、Octomindが解決タスク1件あ�
   </a>
 </p>
 
-1回完結の解決率は、gpt-6.1-solと、Freehandと比べたgpt-6.3-astraでは同じで、gpt-6.2-astraでは明確な差がありませんでした(65件中、Codex CLIが56件、Octomindが53件)。gpt-6.3-astraでは、65件中Piが56件、Codex CLIが53件を解決しました。[数値と周ごとの記録](#同じモデルで比べるoctomindとcodex-clifreehandpi)。
+グラフは、テストした3つのモデルすべてを示しています。解決あたりのトークンは、Codex CLIと比べて、gpt-6.1-solでは約3分の1少なく、gpt-6.2-astraでは約半分でした。解決数の差は小さすぎて、どちらが上とは言えません。
+
+Octomindが介入するのは、3つの場面です。
+
+- **コンテキストがいっぱいになりそうな時**。古いメッセージは要約に置き換えられ、エージェントは元の内容を一字一句そのまま呼び戻せます。[圧縮](doc/usage/08-compression.ja.md)
+- **コマンドがルールに反する時**。Octomindは実行前にブロックします。ルールはあなたがファイルに書きます。書くまでは1つもありません。[ガードレール](#ガードレール-ファイルに書くルール)
+- **「完了」と言いながら終わっていない時**。既定の構成に含まれるプラグイン[Besydr](#besydr)が、作業を依頼内容と照らし合わせ、抜けがあればエージェントを作業に戻します。クローズドソースで、今のところ無料です。
+
+ChatGPTのプラン、OpenAI、Anthropic、OpenRouter、DeepSeekなどのプロバイダーのAPIキー、または自分のマシンで動くモデルで使えます。Octomind自体はApache 2.0のオープンソースです。
+
+## クイックスタート
+
+**1. インストール**(Apple Silicon搭載のmacOS、Linux):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/muvon/octomind/master/install.sh | bash
+```
+
+Windows、Homebrew、その他の方法は[インストール](#インストール)をご覧ください。
+
+**2. モデルの取得元を選ぶ**。ターミナルでoctomindを一度起動します。
+
+```bash
+octomind
+```
+
+最初の対話実行では、設定を書き込む前に、モデルをどこから取得するかを尋ねます。
+
+- **Octomind hub**(推奨): 私たちの有料モデルサービスです。ブラウザでのサインイン1回で、`auto`が仕事ごとにモデルを選びます。購入したクレジットで支払います。
+- **自分のプロバイダー**: OpenRouter、OpenAI、Anthropic、DeepSeek、Ollama Cloudなど、octomindが対応するすべてのプロバイダーです。Octomindは非表示の入力でキーを尋ね、Octomind専用の`.env`(あなただけが読めます)に保存し、そのプロバイダーのモデルを一覧にして選べるようにします。1つのモデルをメインのエージェントと圧縮の両方に使うことも、それぞれ選ぶこともできます。
+- **自分のChatGPTプラン**: `chatgpt`を選び、ブラウザでサインインします。APIキーは不要です。
+- **このコンピューター**: 自分で動かすモデルサーバーには`local`を選びます。キーは不要で、そのサーバーのモデルを一覧にします。既定のアドレスは`localhost:11434`で、Ollamaが使うものです。別のサーバーには`LOCAL_API_URL`を設定します。
+- **スキップ**: 出荷時の既定(`octohub:auto`)を使います。
+
+後で変えるには`octomind configure`を実行します。スクリプト、パイプ入力、`--format`を指定した実行ではこの質問は出ず、既定の設定を使います。Besydrには独自のモデル設定があり、この選択では変わりません。
+
+**3. プロジェクトでエージェントを実行する。**
+
+```bash
+cd ~/your/project
+octomind run developer
+```
+
+これで`developer`エージェントのセッションに入ります。やってほしいことを入力してください。エージェントは、確認を求めずにコードを読み、コマンドを実行します。エージェントを初めて実行するときは、ツールをインストールし、認証情報を尋ねることがあります。インターフェースはMarkdown表示に対応したシンプルな1行入力のプロンプトなので、SSH、`tmux`、CIのログでも動きます。
+
+> `developer`はローカルの設定ではなく、既定のtap(エージェントをまとめた共有gitリポジトリ)である[`muvon/tap`](https://github.com/muvon/octomind-tap)のものです。名前を指定しない`octomind run`は、設定の`default`である`assistant`(汎用アシスタント)を起動します。tapのエージェントと同じ名前のロールが設定にあれば、そのロールが優先されます。
 
 <p align="center">
   <a href="examples/fix-a-bug">
@@ -58,7 +93,12 @@ Codex CLIと同じモデルで比べると、Octomindが解決タスク1件あ�
 
 [録画したバグ修正のデモ](examples/fix-a-bug): 失敗する2つのテスト、エージェントによる修正、そして独立したテストの再実行です。
 
-OctomindはApache 2.0のオープンソースです。既定のインストールは[Besydr](#besydr)もダウンロードします。Besydrは無料のクローズドソースのプラグインで、仕事を計画し、確認し、そこから学びます。設定を1行変えればオフになります。
+## 知っておきたい既定の動作
+
+- **コマンドを実行する前に確認を求めません**。[ルール](#ガードレール-ファイルに書くルール)を書くまで、エージェントはツールで可能なことは何でもできます。macOSとLinuxでは、`--sandbox`がプロジェクトの外への書き込みを禁止します。ただし`~/.local/share`や一時フォルダーなどの一部のパスは除きます。LinuxではLandlockに対応したカーネル(5.13以降)が必要で、対応していなければ何も禁止されません。サンドボックスは、ネットワークアクセスと、ほとんどの読み取りは禁止しません。`--readonly`は、読み取り専用のツールだけを使えるエージェントを起動します。
+- **支出の上限は、自分で設定するまでありません**。`max_request_spending_threshold`は1回のリクエストの上限、`max_session_spending_threshold`はセッション全体の上限で、どちらも米ドルです。リクエストの上限に達すると、そのリクエストは停止します。セッションの上限に達すると、ターミナルのセッションでは続けるかどうかを尋ねます。非対話の実行は、どちらの上限でも終了コード75で停止します。
+- **一部はクローズドソースです**。Octomindは初回の利用時に[Besydr](#besydr)をダウンロードします。Besydrなしで動かすには、設定のその項目に`enabled = false`を指定します。
+- **利用状況の報告はオンです**。コードやプロンプトは含まれません。[送る内容とオフにする方法](#テレメトリ)。
 
 ## 仕組み
 
@@ -69,8 +109,8 @@ OctomindはApache 2.0のオープンソースです。既定のインストー�
   <img src="assets/how-it-works-light.svg" width="100%" alt="2つのレーン。Octomind(オープンソース)はエージェントのループを実行する: プロンプト、コンテキストの組み立て(AGENTS.mdとスキル、圧縮)、モデル、ツールのループ(ガード、MCPツール、フック、繰り返しの停止)、ターンの終了、バリデーター、応答。Besydr(クローズドソース、Octomindとともに無料、besydr.com)はそのループの5つのイベントに応える: プロンプトのたびに該当する教訓と常設ルールを加え、ツールの前に呼び出しを拒否することがあり、ツールの後に大きな結果を縮めてループの注記を加え、モデルが完了と言ったら完了の確認を実行し、/doneか終了時に教訓を学び、後のセッションで呼び戻す">
 </picture>
 
-- **モデルが見るもの**は、ツールの往復ごとではなく、ユーザーのメッセージごとに1回組み立てます。`AGENTS.md`、ルールがプロンプトに一致するスキル(標準の`SKILL.md`フォルダー)、それらのスキルが必要とするツール群(必要になったら自分のMCPサーバーを起動します)です。Besydrは、一致する過去の教訓をいくつかと、常設ルールを加えます。[スキル](doc/usage/15-skills.ja.md) · [学習](doc/usage/13-learning.ja.md)
-- **圧縮**は、会話が長くなると古いターンを要約に置き換えます。元のメッセージはセッションのアーカイブに残り、要約は各部分がアーカイブのどのブロックに由来するかを示します。エージェントは`recall`ツールで、どのブロックも一字一句そのまま呼び戻せます。呼び戻した内容は通常のツール結果として届くので、それより前のメッセージは変わらず、プロンプトキャッシュも有効なままです。[圧縮](doc/usage/08-compression.ja.md)
+- **モデルが見るもの**は、ツールの往復ごとではなく、ユーザーのメッセージごとに1回組み立てます。`AGENTS.md`、ルールがプロンプトに一致するスキル(標準の`SKILL.md`フォルダー)、それらのスキルが必要とするツール群(必要になったらそれぞれのMCPサーバーを起動します)です。Besydrは、一致する過去の教訓をいくつかと、常設ルールを加えます。[スキル](doc/usage/15-skills.ja.md) · [学習](doc/usage/13-learning.ja.md)
+- **圧縮**は、会話が長くなると古いターンを要約に置き換え、タスクと直近の数件のメッセージは残します。元のメッセージはセッションのアーカイブに残り、要約は各部分がアーカイブのどのブロックに由来するかを示します。エージェントは`recall`ツールで、どのブロックも一字一句そのまま呼び戻せます。呼び戻した内容は通常のツール結果として届くので、それより前のメッセージは変わらず、プロンプトキャッシュも有効なままです。[圧縮](doc/usage/08-compression.ja.md)
 - **ガード、フック、バリデーター**は、`.agents/guardrails.toml`のルールと、それが呼び出すスクリプトです。適用するかどうかをモデルが決めることはなく、Besydrの確認より先に実行されます。[ガードレール](doc/usage/18-guardrails.ja.md)
 - **ツール往復の繰り返し**は、同じ往復が`max_identical_rounds`回(既定は10)続くと、通知を出してターンを終えます。これはBesydrの有無にかかわらずOctomind自身が行います。
 
@@ -90,17 +130,44 @@ OctomindはBesydrをプラグインとして実行します。ループの決ま
 
 Besydrは、`/plan`が表示する計画も作り、進めます。新しい設定にはBesydrが含まれていて、Octomindは初回の利用時にダウンロードします。その後は1つのBesydrサーバーがすべてのセッションに対応します。Besydrなしの素のエージェントループを動かすには、その項目に`enabled = false`を設定します。[OctomindがBesydrを実行する方法](doc/usage/14-supervisor.ja.md) · [プラグインのプロトコル](doc/integration/05-plugins.ja.md) · [学習](doc/usage/13-learning.ja.md) · [Besydrのドキュメント](https://besydr.com/docs)
 
-## Octomindを選ぶ理由
+## ガードレール: ファイルに書くルール
 
-Octomindは、長いタスクと、誰も見ていない実行のために作られています。
+リポジトリに`.agents/guardrails.toml`を置くと、Octomindは、そこで始めるすべてのセッションにそのルールを適用します。コンパイルするコードも、インストールするプラグインもありません。誰かがクリックする必要もないので、ルールはCI、デーモン、定期実行でも働きます。
 
-- **承認の確認ではなく、ファイルに書くルール**。[ガードレール](doc/usage/18-guardrails.ja.md)はTOMLのルールとスクリプトです。ガードはツール呼び出しの前、フックは結果の後、バリデーターはターンの後に実行されます。誰もクリックする必要がないので、CI、デーモン、定期実行でも働きます。
-- **公開ベンチマーク**。タスク、周ごとの記録、再現の手引きは[ベンチマーク](#ベンチマーク)からたどれます。
-- **すぐ使えるエージェント。**`octomind run developer`は、パッケージ化されたエージェント(プロンプト、モデル、MCPサーバー、ツールの権限)を[tap](doc/integration/04-tap-system.ja.md)から取得します。エージェントは1つのファイル`agents/<name>/default.toml`で、専門分野はリクエストが一致すると読み込まれるスキルです。非公開のtapは`acme:reviewer`のような派生を追加できます。リポジトリ1つで自分のものを公開できます。
-- **長いセッション**。[圧縮](doc/usage/08-compression.ja.md)は長い会話の古い部分を短くし、タスクと直近のメッセージは保ちます。
-- **作業しながらプロジェクトを学ぶ。**[Besydr](https://besydr.com)を通じて、あなたの訂正や述べたルールは、あなた自身の言葉を引用した教訓になり、プロジェクトとロールに限定されて、後のセッションに戻ってきます。[学習](doc/usage/13-learning.ja.md)
-- **どのモデルでも、どの予算でも**。Octomind hubか自分のキー(OpenRouter、Anthropic、OpenAI、DeepSeek、Ollamaなど)を使い、ロールごとにモデルを選び、リクエストごと、セッションごとに支出の上限を設定できます。セッションの上限に達すると、ターミナルのセッションはy/Nを尋ね、リクエストの上限では、そのリクエストを止めます。非対話の実行は、どちらの上限でも終了コード75で止まります。
-- **プレーンなTOMLの設定**。モデル、ツール、ロール、ガードレール、予算はTOMLファイルで設定し、コードは書きません。
+```toml
+# ある種類のコマンドを実行前に止める
+[[guard]]
+match   = "shell(command=^rm\\s+-rf?)"
+message = "rm -rf blocked."
+
+# このセッションでエージェントがgit statusを実行するまで、pushを止める
+[[guard]]
+match   = "shell(command=git push)"
+when    = ["-shell(command=git status)"]
+message = "Run git status and review the changes before pushing."
+```
+
+| 層 | 実行するとき | すること |
+|---|---|---|
+| **ガード** | ツール呼び出しの前 | 能力(`shell`などのツールの種類)、引数(正規表現)、セッションですでに実行した内容で呼び出しを止めます。エージェントには結果の代わりにあなたのメッセージが届きます。 |
+| **フック** | ツールの結果の後 | スクリプトを実行します。0以外で終了すると、エージェントには標準出力がメッセージとして届き、同じターン内でlintやformatのエラーを直せます。 |
+| **バリデーター** | ターンの後 | エージェントが終了したときにスクリプトを実行します。0以外で終了すると、エージェントには標準出力が届き、もう1ターンを始めるので、誰かが手作業で変更を承認する必要はありません。 |
+
+Claude Codeのフックを知っている場合: ガードはTOMLで書く`PreToolUse`の拒否で、スクリプトは要りません。この表のフックは`PostToolUse`、バリデーターは`Stop`にあたります。
+
+フックとバリデーターのスクリプト例: [ガードレールのガイド](doc/usage/18-guardrails.ja.md)。
+
+## 実行できる場所
+
+起動する方法は5つあります。ロール、ツール、ガードレールは、どの方法でも同じように働きます。
+
+| 使い方 | 用途 | ドキュメント |
+|---|---|---|
+| 対話型CLI | 日々の仕事、分野を問わない | [セッション](doc/usage/05-sessions.ja.md) |
+| 非対話(`--format plain` / `jsonl`) | CI、スクリプト、定期ジョブ | [CLIリファレンス](doc/reference/01-cli-reference.ja.md) |
+| デーモン + `send` | バックグラウンドのエージェント、継続監視 | [デーモンとフック](doc/integration/03-daemon-and-hooks.ja.md) |
+| WebSocket(`octomind server`) | IDEプラグイン、ダッシュボード、連携 | [WebSocketサーバー](doc/integration/01-websocket-server.ja.md) |
+| ACP(`octomind acp`) | Zed、JetBrains、VS Code、NeovimなどACP対応エディタ内のエージェント | [ACPプロトコル](doc/integration/02-acp-protocol.ja.md) |
 
 ```bash
 # 対話モード
@@ -114,51 +181,47 @@ echo "watch the build" | octomind run --name watcher --daemon --format jsonl
 octomind send --name watcher "run the test suite"
 ```
 
-## クイックスタート
+機械可読の結果が必要ですか? `--schema schema.json`を渡すと、最終応答をJSON Schemaに制約します(構造化出力に対応するモデルが必要)。[構造化出力](doc/usage/11-structured-output.ja.md)をご覧ください。
 
-**1. インストール**(macOS、Linux):
+## 機能
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/muvon/octomind/master/install.sh | bash
-```
+| 機能 | 得られるもの | 詳しく |
+|---|---|---|
+| **エージェントとtap** | モデル、プロンプト、MCPサーバー、権限をまとめたエージェント。ツールの依存関係は初回の利用時にインストールします | [tapの仕組み](doc/integration/04-tap-system.ja.md) |
+| **モデル** | Octomind hub、ChatGPTのプラン、自分のAPIキー、またはローカルモデル。ロールごとに別のモデルも使えます | [プロバイダーとモデル](doc/usage/04-providers.ja.md) |
+| **ロール** | ロールごとのモデル、システムプロンプト、ツール | [ロール](doc/usage/06-roles.ja.md) |
+| **ワークフロー** | 複数ステップのパイプライン。ステップごとにモデルとツール群を持ちます | [ワークフロー](doc/usage/09-workflows.ja.md) |
+| **MCPクライアント** | stdioとStreamable HTTPのサーバー(OAuth対応)。セッション中にサーバーの有効/無効を切り替えられます | [MCPツール](doc/usage/07-mcp-tools.ja.md) |
+| **Agent Skills** | 標準の`SKILL.md`スキル。セッションのtap名前空間、プロジェクトの`.agents/skills/`、`~/.agents/skills/`の順で読みます。必要なときに有効になるので、コンテキストは小さいままです | [スキル](doc/usage/15-skills.ja.md) |
+| **ローカルのプロジェクトツール** | `.agents/tools/`の実行可能スクリプトは、自動でツールとして登録されます | [ローカルツール](doc/usage/17-local-tools.ja.md) |
+| **プラグインと`AGENTS.md`** | tap、`.agents/plugins/`、`~/.config/agents/plugins/`のAgent Plugins(`plugin.json` + スキル + `mcp.json`)。プロジェクトの`AGENTS.md`はセッション開始時に読み込みます | [設定](doc/usage/03-configuration.ja.md) |
+| **Besydr** | 作業を計画し、完了を確認し、長いツール出力を短くし、プロジェクトとロールごとに教訓を保持します | [Besydr](#besydr) |
+| **サンドボックス** | `--sandbox`は、`~/.local/share`や一時フォルダーなどの一部のパスを除き、作業ディレクトリの外への書き込みを禁止します。Landlock(Linux)かSeatbelt(macOS)を使い、すべてのシェル、MCPサーバー、サブエージェントに引き継がれます | [設定リファレンス](doc/reference/03-config-reference.ja.md) |
+| **トークン効率** | プロンプトキャッシュの料金を反映した費用の集計と、かかる費用より多く節約できるときに実行する圧縮 | [トークン効率](doc/usage/16-token-efficiency.ja.md) |
 
-Windowsでは、PowerShellで実行します。
+### エージェント
 
-```powershell
-irm https://raw.githubusercontent.com/muvon/octomind/master/install.ps1 | iex
-```
-
-macOSでは、Homebrewでもインストールできます。
-
-```bash
-brew install muvon/tap/octomind
-```
-
-**2. モデルの取得元を選ぶ**。ターミナルでoctomindを一度起動します。
-
-```bash
-octomind
-```
-
-最初の対話実行では、設定を書き込む前に、モデルをどこから取得するかを尋ねます。
-
-- **Octomind hub**(推奨): ブラウザでのサインイン1回で、`auto`が仕事ごとにモデルを選びます。購入したクレジットで支払います。
-- **自分のプロバイダー**: OpenRouter、OpenAI、Anthropic、DeepSeek、Ollama Cloudなど、octomindが対応するすべてのプロバイダーです。Octomindは非表示の入力でキーを尋ね、自分の`.env`(あなただけが読めます)に保存し、そのプロバイダーのモデルを一覧にして選べるようにします。1つのモデルをメインのエージェントと圧縮の両方に使うことも、それぞれ選ぶこともできます。
-- **このコンピューター**: 自分で動かすモデルサーバーには`local`を選びます。キーは不要で、そのサーバーのモデルを一覧にします。既定のアドレスは`localhost:11434`で、Ollamaが使うものです。別のサーバーには`LOCAL_API_URL`を設定します。Besydrには独自のモデル設定があります。
-- **スキップ**: 出荷時の既定(`octohub:auto`)を使います。
-
-後で変えるには`octomind configure`を実行します。スクリプト、パイプ入力、`--format`の実行ではこの画面は出ず、既定の設定を使います。
-
-**3. プロジェクトでエージェントを実行する。**
+エージェントは`agents/<name>/default.toml`という1つのファイルです。プロンプト、モデル、MCPサーバー、ツールの権限が入っていて、コードを書く必要はありません。専門知識はスキルから得ます。スキルは、依頼が条件に一致すると読み込まれます。エージェントは[tap](doc/integration/04-tap-system.ja.md)で共有します。tapは、他の人も追加できるgitリポジトリです。非公開のtapを使えば、`acme:reviewer`のような、エージェントの独自の派生版を追加できます。
 
 ```bash
-cd ~/your/project
-octomind run developer
+octomind run developer            # 開発の仕事
+octomind run doctor               # 健康の質問
+octomind run lawyer               # 法律の質問。法域ごとの手続きはスキル
+OCTOMIND_SKILLS=doctor-blood-tests octomind run doctor   # 専門スキルを1つ先に読み込む
+octomind run developer --readonly # 読み取り専用のツールだけが実行できる
 ```
 
-これで`developer`エージェントのセッションに入ります。エージェントは自分でコードを読み、コマンドを実行します。画面はMarkdownを描画するだけの素の行プロンプトです。覚えるTUIはないので、SSH、`tmux`、CIのログでも動きます。エージェントを初めて実行するときは、ツールをインストールし、認証情報を尋ねることがあります。
+エージェントを実行すると、tapからそのファイルをダウンロードし、必要なプログラムをインストールし、認証情報を集め、適切なMCPサーバーを起動してから、セッションを開きます。
 
-> `developer`はローカルの設定ではなく、既定のtap [`muvon/tap`](https://github.com/muvon/octomind-tap)のものです。引数なしの`octomind run`は、設定の`default`である`assistant`(汎用アシスタント)を起動します。tapのエージェントと同じ名前のロールが設定にあれば、そのロールが優先されます。
+自分のものを作って登録できます。
+
+```bash
+octomind tap init yourteam/my-tap   # 雛形作成、検証、git init、ローカル登録
+octomind tap yourteam/my-tap        # GitHubに公開した後、別のマシンで
+```
+
+`octomind-`の接頭辞は自動で付きます。`yourteam/my-tap`は
+`yourteam/octomind-my-tap`リポジトリに対応します。
 
 ## ベンチマーク
 
@@ -201,84 +264,6 @@ octobenchのGOLDスイートは、13の1回完結のタスクと、モデルの�
 - **glm-5.2はプロンプトキャッシュなし**。glm-5.2は入力の料金を全額払い、Opusはコンテキストの再読み込みの約97%がキャッシュ料金でした。それでもoctomindは解決数、費用、実時間でclaude codeを上回りました。codexはより安く速い一方、解決数は少なめでした。
 - **再現できます**。ケースごとの表、成果物、再現の手引き: [BENCHMARK.md](https://github.com/Muvon/octobench/blob/8aa39684ff6103782aacb1bd79ea98e96e50d6cf/BENCHMARK.md)。背景: [ブログ記事](https://octomind.run/blog/coding-agent-benchmark-real-prs)。
 
-## ガードレール: コードで書くポリシー
-
-リポジトリに`.agents/guardrails.toml`を置いてください。Octomindは、そこで始めるすべてのセッションにそのルールを適用します。コンパイルするコードも、インストールするプラグインもありません。
-
-```toml
-# 呼び出し前の拒否 — ある種類の呼び出しを実行前に止める
-[[guard]]
-match   = "shell(command=^rm\\s+-rf?)"
-message = "rm -rf blocked."
-
-# 条件付きルール — このセッションでエージェントがgit statusを実行した後だけ働く
-[[guard]]
-match   = "shell(command=git push)"
-when    = ["+shell(command=git status)"]
-message = "Review changes before pushing."
-```
-
-| 層 | 実行するとき | すること |
-|---|---|---|
-| **ガード** | ツール呼び出しの前 | 能力(`shell`などのツールの種類)、引数(正規表現)、セッションですでに実行した内容で呼び出しを止めます。エージェントには結果の代わりにあなたのメッセージが届きます。 |
-| **フック** | ツールの結果の後 | スクリプトを実行します。0以外で終了すると、エージェントには標準出力がメッセージとして届き、同じターン内でlintやformatのエラーを直せます。 |
-| **バリデーター** | ターンの後 | エージェントが終了したときにスクリプトを実行します。0以外で終了すると、エージェントには標準出力が届き、もう1ターンを始めるので、誰かが手作業で変更を承認する必要はありません。 |
-
-Claude Codeのフックを知っている場合: ガードはTOMLで宣言する`PreToolUse`の拒否、フックは`PostToolUse`、バリデーターは`Stop`です。よくある場合にスクリプトは不要です。
-
-フックとバリデーターのスクリプト例: [ガードレールのガイド](doc/usage/18-guardrails.ja.md)。
-
-## 1つのハーネス、5つの使い方
-
-ロール、ツール、ガードレールは、5つのどれでも同じように働きます。
-
-| 使い方 | 用途 | ドキュメント |
-|---|---|---|
-| 対話型CLI | 日々の仕事、分野を問わない | [セッション](doc/usage/05-sessions.ja.md) |
-| 非対話(`--format plain` / `jsonl`) | CI、スクリプト、定期ジョブ | [CLIリファレンス](doc/reference/01-cli-reference.ja.md) |
-| デーモン + `send` | バックグラウンドのエージェント、継続監視 | [デーモンとフック](doc/integration/03-daemon-and-hooks.ja.md) |
-| WebSocket(`octomind server`) | IDEプラグイン、ダッシュボード、連携 | [WebSocketサーバー](doc/integration/01-websocket-server.ja.md) |
-| ACP(`octomind acp`) | Zed、JetBrains、VS Code、NeovimなどACP対応エディタ内のエージェント | [ACPプロトコル](doc/integration/02-acp-protocol.ja.md) |
-
-機械可読の結果が必要ですか? `--schema schema.json`を渡すと、最終応答をJSON Schemaに制約します(構造化出力に対応するモデルが必要)。[構造化出力](doc/usage/11-structured-output.ja.md)をご覧ください。
-
-## 機能
-
-| 機能 | 得られるもの | 詳しく |
-|---|---|---|
-| **エージェントとtap** | モデル、プロンプト、MCPサーバー、権限をまとめたエージェント。ツールの依存関係は初回の利用時にインストールします | [tapの仕組み](doc/integration/04-tap-system.ja.md) |
-| **ロール** | ロールごとのモデル、システムプロンプト、ツール | [ロール](doc/usage/06-roles.ja.md) |
-| **ワークフロー** | 複数ステップのパイプライン。ステップごとにモデルとツール群を持ちます | [ワークフロー](doc/usage/09-workflows.ja.md) |
-| **MCPクライアント** | stdioとStreamable HTTPのサーバー(OAuth対応)。セッション中にサーバーの有効/無効を切り替えられます | [MCPツール](doc/usage/07-mcp-tools.ja.md) |
-| **Agent Skills** | 標準の`SKILL.md`スキル。セッションのtap名前空間、プロジェクトの`.agents/skills/`、`~/.agents/skills/`の順で読みます。必要なときに有効になるので、コンテキストは小さいままです | [スキル](doc/usage/15-skills.ja.md) |
-| **ローカルのプロジェクトツール** | `.agents/tools/`の実行可能スクリプトは、自動でツールとして登録されます | [ローカルツール](doc/usage/17-local-tools.ja.md) |
-| **プラグインと`AGENTS.md`** | tap、`.agents/plugins/`、`~/.config/agents/plugins/`のAgent Plugins(`plugin.json` + スキル + `mcp.json`)。プロジェクトの`AGENTS.md`はセッション開始時に読み込みます | [設定](doc/usage/03-configuration.ja.md) |
-| **Besydr** | 作業を計画し、完了を確認し、長いツール出力を短くし、プロジェクトとロールごとに教訓を保持します。別のクローズドソースのプログラムで、今のところOctomindとともに無料です。Octomindはプラグインとして実行し、`enabled = false`でオフになります | [besydr.com](https://besydr.com)、[OctomindがBesydrを実行する方法](doc/usage/14-supervisor.ja.md)、[学習](doc/usage/13-learning.ja.md) |
-| **サンドボックス** | `--sandbox`は、`~/.local/share`や一時フォルダーなどの一部のパスを除き、作業ディレクトリの外への書き込みを禁止します。Landlock(Linux)かSeatbelt(macOS)を使い、すべてのシェル、MCPサーバー、サブエージェントに引き継がれます | [設定リファレンス](doc/reference/03-config-reference.ja.md) |
-| **トークン効率** | プロンプトキャッシュの料金を反映した費用の集計と、かかる費用より多く節約できるときに実行する圧縮 | [トークン効率](doc/usage/16-token-efficiency.ja.md) |
-
-### エージェント
-
-```bash
-octomind run developer            # 開発の仕事
-octomind run doctor               # 健康の質問
-octomind run lawyer               # 法律の質問。法域ごとの手続きはスキル
-OCTOMIND_SKILLS=doctor-blood-tests octomind run doctor   # 専門スキルを1つ先に読み込む
-octomind run developer --readonly # 読み取り専用のツールだけが実行できる
-```
-
-エージェントを実行すると、tapレジストリからマニフェストを取得し、必要なバイナリをインストールし、認証情報を解決し、適切なMCPサーバーを起動してから、セッションを開きます。
-
-自分のものを作って登録できます。
-
-```bash
-octomind tap init yourteam/my-tap   # 雛形作成、検証、git init、ローカル登録
-octomind tap yourteam/my-tap        # GitHubに公開した後、別のマシンで
-```
-
-`octomind-`の接頭辞は自動で付きます。`yourteam/my-tap`は
-`yourteam/octomind-my-tap`リポジトリに対応します。
-
 ## インストール
 
 | 方法 | コマンド |
@@ -317,7 +302,9 @@ octomind run         # 最初のセッションを開始する
 
 **Octomind hub** — `octomind configure`でハブを選ぶか、`octomind login`を実行します(`gh auth login`のように、ブラウザでコードを確認します)。どちらの場合も、hubキーがあなたのマシンに保存されます。既定の設定はすでに`octohub:auto`を使います。[詳しく](https://octomind.run/hub)。
 
-**自分のキーを使う** — `octomind configure`でプロバイダーを選びます。手動で設定する場合は、プロバイダーの環境変数(`OPENROUTER_API_KEY`、`OPENAI_API_KEY`、`ANTHROPIC_API_KEY`、`DEEPSEEK_API_KEY`など)を設定し、モデルのテーブルで指定します。圧縮のプロファイルも既定は`octohub:auto`なので、両方を更新してください。
+**ChatGPTプラン** — `octomind configure`で`chatgpt`を選び、ブラウザでサインインします。その後、OctomindはAPIキーの代わりにあなたのプランを使います。
+
+**自分のキーを使う** — `octomind configure`でプロバイダーを選びます。手動で設定する場合は、プロバイダーの環境変数(`OPENROUTER_API_KEY`、`OPENAI_API_KEY`、`ANTHROPIC_API_KEY`、`DEEPSEEK_API_KEY`など)を設定し、そのプロバイダーのモデルを設定ファイルに書きます。圧縮のモデルも既定は`octohub:auto`なので、両方を変更してください。
 
 ```toml
 [model]
@@ -366,7 +353,7 @@ Unixでは、実行中のプロセスがOctomind 0.80.2以降であることを�
 
 ### テレメトリ
 
-Octomindは匿名の利用状況を報告します。使われたコマンド、ツール、モデル、実行時間、トークン数、エラーの種類、panicが起きたOctomindのソースファイルと行です。コード、プロンプト、ファイルパス、ツールの引数、環境変数の値は送りません。ターミナルでの初回実行で、テレメトリがオンであることを一度表示します。`OCTOMIND_TELEMETRY=log`は、送信せずに内容を出力します。無効にする方法は3つです。
+Octomindは利用状況を報告します。送るのは、使われたコマンド、ツール、モデル、実行時間、トークン数、エラーの種類、panicが起きたOctomindのソースファイルと行です。Octomind hubにサインインしていなければ、報告は匿名です。サインインしている場合は、アカウントに紐づきます。コード、プロンプト、ファイルパス、ツールの引数、環境変数の値が含まれることはありません。ターミナルでの初回実行で、テレメトリがオンであることを一度表示します。`OCTOMIND_TELEMETRY=log`は、送信せずに内容を出力します。無効にする方法は3つあります。
 
 ```bash
 export DO_NOT_TRACK=1          # ツール共通の標準。最優先される

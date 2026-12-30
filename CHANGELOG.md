@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.86.4] - 2026-12-30
+
+Session probe commands now close stdin, and the multilingual README documentation has been refreshed.
+
+### 🔧 Improvements & Optimizations
+
+- **dependencies**: update reqwest, hyper-util and tower-http deps `c3d70368`
+
+### 🐛 Bug Fixes & Stability
+
+- **session**: close stdin for session probe commands `18e54621`
+
+### 📚 Documentation & Examples
+
+- **readme**: refresh multilingual README documentation `76c3d98c`
+
+### 🔄 Other Changes
+
+5 maintenance, dependency, and tooling updates not listed individually.
+
 ## [0.86.3] - 2026-12-28
 
 PowerShell completion adds agent, role, workflow, and tap names; file suggestions refresh each prompt, and active-role guardrails and command save feedback are corrected.

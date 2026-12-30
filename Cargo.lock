@@ -5903,9 +5903,9 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "viuer"
-version = "0.14.0"
+version = "0.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bbbd29197cc6659b0fb9d5b4e8c33761069b04a8b8b407576d2851ba158db717"
+checksum = "351b15ffdcfc287107f7076202e3eda64054607bd0004a6d9a173c72fbce43bb"
 dependencies = [
  "ansi_colours",
  "base64 0.23.1",

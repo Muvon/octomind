@@ -212,9 +212,9 @@ checksum = "8bcb85e548c05d407fa6faff46b750ba287714ef32afc0f5e15b4641ffd6affb"
 
 [[package]]
 name = "async-compression"
-version = "0.4.56"
+version = "0.4.57"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "022ce9f20484ed9d4edb3cbaaac943594d0f7b655399bd3c263e2ee19f8012cf"
+checksum = "58e3bbe438e8211a5e23a8c2b89080a7cd774f0586bfd417683e303d70282afe"
 dependencies = [
  "compression-codecs",
  "compression-core",
@@ -745,9 +745,9 @@ dependencies = [
 
 [[package]]
 name = "compression-codecs"
-version = "0.4.51"
+version = "0.4.52"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f8dde1fa129667fe35041b341a520283f2315fb3022d11fd5b36a38344f0e38d"
+checksum = "6ba363fec45cbd5944413bb1d1db2672c881e72b75a0a05961ed721a855bce97"
 dependencies = [
  "brotli",
  "compression-core",
@@ -3386,9 +3386,9 @@ dependencies = [
 
 [[package]]
 name = "octolib"
-version = "0.64.1"
+version = "0.64.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ab9d07d7e78e40b783d85dde4895ed6a72fab3ff21c330051c515e9cf9f777e7"
+checksum = "eb9d1ca202f3476cf296fe970d673d3219e53a9ec6b65fda0f9cd64ac410ea05"
 dependencies = [
  "anyhow",
  "arc-swap",

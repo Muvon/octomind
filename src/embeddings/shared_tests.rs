@@ -260,23 +260,22 @@ async fn second_participant_becomes_a_client_of_the_owner() {
 	assert_eq!(local[0], remote[0]);
 }
 
-/// The handshake carries the owner's tokenizer as loaded, cap included, so the
-/// client has to clear truncation for itself or its chunks stop at the model's
-/// limit.
+/// An owner built with octolib before 0.64.3 hands out the model's tokenizer
+/// with its truncation, so the client has to clear truncation for itself or its
+/// chunks stop at the model's limit.
 #[tokio::test]
 #[serial_test::serial(embed_model)]
 async fn a_client_exposes_a_parsed_tokenizer_without_truncation() {
 	let model = super::super::model().await.expect("model");
-	let parsed: Tokenizer = model
+	let mut parsed: Tokenizer = model
 		.tokenizer
 		.to_string(false)
 		.expect("serialize tokenizer")
 		.parse()
 		.expect("parse tokenizer");
-	assert!(
-		parsed.get_truncation().is_some(),
-		"the handshake keeps the model's truncation"
-	);
+	parsed
+		.with_truncation(Some(Default::default()))
+		.expect("the default truncation is valid");
 
 	let elected = Elected::new(
 		Role::Client(Client {

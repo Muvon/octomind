@@ -505,6 +505,54 @@ fn used_since_reuses_history_and_reads_only_appended_rows() {
 
 #[cfg(unix)]
 #[test]
+fn usage_history_checks_same_size_rewrites_before_read_and_append() {
+	use std::io::Write;
+	use std::os::unix::fs::MetadataExt;
+
+	let dir = tempfile::tempdir().unwrap();
+	let log = dir.path().join("same-size-rewrite.jsonl.zst");
+	let frame = |cost, tokens| {
+		let row = serde_json::json!({"type":"STATS", "timestamp":1, "total_cost":cost, "input_tokens":tokens});
+		zstd::encode_all(format!("{row}\n").as_bytes(), 1).unwrap()
+	};
+	let initial = frame(1, 100);
+	let replacement = frame(2, 200);
+	assert_eq!(initial.len(), replacement.len());
+	std::fs::write(&log, &initial).unwrap();
+	let now = UsageTotals {
+		cost: 3.0,
+		input_tokens: 300,
+		..Default::default()
+	};
+	let read = |history: &mut UsageHistory<1>| {
+		let [usage] = history.used_since(&log, now, [2]).unwrap();
+		(usage.cost, usage.input_tokens)
+	};
+	let mut direct = UsageHistory::default();
+	let mut tracked = UsageHistory::default();
+	assert_eq!(read(&mut direct), (2.0, 200));
+	assert_eq!(read(&mut tracked), (2.0, 200));
+
+	let mut file = std::fs::OpenOptions::new().write(true).open(&log).unwrap();
+	let before = file.metadata().unwrap();
+	file.write_all(&replacement).unwrap();
+	file.set_modified(before.modified().unwrap()).unwrap();
+	file.sync_data().unwrap();
+	let after = file.metadata().unwrap();
+	assert_eq!(after.modified().unwrap(), before.modified().unwrap());
+	assert_eq!(
+		(after.dev(), after.ino(), after.len()),
+		(before.dev(), before.ino(), before.len())
+	);
+	drop(file);
+
+	let direct_usage = read(&mut direct);
+	crate::session::persistence::append_session_frame(&log, r#"{"type":"INFO"}"#, Some(&mut tracked.version)).unwrap();
+	assert_eq!((direct_usage, read(&mut tracked)), ((1.0, 100), (1.0, 100)));
+}
+
+#[cfg(unix)]
+#[test]
 fn usage_history_handles_replacement_truncation_and_incomplete_rows() {
 	use std::io::Write;
 	let dir = tempfile::tempdir().unwrap();

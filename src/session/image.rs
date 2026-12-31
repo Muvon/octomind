@@ -16,7 +16,7 @@
 
 use anyhow::Result;
 use base64::{engine::general_purpose, Engine as _};
-use image::{DynamicImage, ImageFormat, ImageReader};
+use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -91,7 +91,7 @@ impl ImageProcessor {
 		let format = reader
 			.format()
 			.ok_or_else(|| anyhow::anyhow!("Unsupported image format"))?;
-		let img = reader.decode()?;
+		let img = Self::decode_with_orientation(reader)?;
 
 		let media_type = Self::format_to_media_type(format)?;
 
@@ -161,7 +161,8 @@ impl ImageProcessor {
 		}
 
 		// Load and process image
-		let img = image::load_from_memory(&image_bytes)?;
+		let reader = ImageReader::new(std::io::Cursor::new(&image_bytes)).with_guessed_format()?;
+		let img = Self::decode_with_orientation(reader)?;
 
 		// Determine format from content-type or URL
 		let media_type = if content_type.starts_with("image/") {
@@ -185,6 +186,24 @@ impl ImageProcessor {
 			dimensions: Some((processed_img.width(), processed_img.height())),
 			size_bytes: Some(image_bytes.len() as u64),
 		})
+	}
+
+	/// Decode an image with its EXIF orientation applied.
+	///
+	/// `ImageReader::decode` drops orientation, while `into_decoder` skips the
+	/// decoded-size reservation that `decode` performs. Reproduce that check
+	/// here so oversized headers fail before the pixel buffer is allocated.
+	fn decode_with_orientation<R: std::io::BufRead + std::io::Seek>(
+		reader: ImageReader<R>,
+	) -> Result<DynamicImage> {
+		let mut decoder = reader.into_decoder()?;
+		let mut limits = image::Limits::default();
+		limits.reserve(decoder.total_bytes())?;
+		decoder.set_limits(limits)?;
+		let orientation = decoder.orientation()?;
+		let mut img = DynamicImage::from_decoder(decoder)?;
+		img.apply_orientation(orientation);
+		Ok(img)
 	}
 
 	/// Load image from clipboard

@@ -226,6 +226,7 @@ fn save_session_roundtrips_and_restricts_permissions() {
 		api_url: "https://api.example".into(),
 	})
 	.expect("save session");
+	assert!(path.is_file(), "auth.json is written");
 
 	let s = session().expect("read back");
 	assert_eq!(s.jwt, "jwt-1");

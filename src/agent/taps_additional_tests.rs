@@ -1082,6 +1082,7 @@ fn remove_tap_deletes_the_local_tap_symlink() {
 
 // --- background refresh --------------------------------------------------------
 
+#[cfg(unix)]
 fn wait_for(path: &std::path::Path) {
 	for _ in 0..200 {
 		if path.exists() {
@@ -1134,6 +1135,7 @@ impl FakeGit {
 
 /// A GitHub tap that is a git checkout (has `.git`) and has never fetched, so
 /// its refresh is due; returns its `.git` dir.
+#[cfg(unix)]
 fn write_due_github_tap(name: &str) -> PathBuf {
 	let git_dir = tap_dir_for(name).join(".git");
 	fs::create_dir_all(&git_dir).expect("create .git");

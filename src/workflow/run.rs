@@ -1377,8 +1377,7 @@ pub async fn execute(wf: &WorkflowDef, input: &str, config: &Config, format: Opt
 				std::io::Write::flush(&mut std::io::stdout())?;
 			}
 			// Neither destructor runs once the signal ends the process.
-			drop(ledger_dir);
-			drop(_echo_guard);
+			drop((ledger_dir, _echo_guard));
 			exit_as_signalled(signal);
 		}
 	};

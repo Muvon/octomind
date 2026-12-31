@@ -1568,12 +1568,11 @@ async fn tool_after_of_a_repeated_call(tool: &str, stub: &StubPlugin) -> serde_j
 	stub.sent(event::TOOL_AFTER).remove(0)
 }
 
-const RETURNED_CHARS: usize = 40;
-
 #[tokio::test]
 #[serial_test::serial]
 #[cfg(unix)]
 async fn a_repeat_note_reaches_a_plugin_that_asked_with_what_the_tool_returned() {
+	const RETURNED_CHARS: usize = 40;
 	let stub = StubPlugin::new(&[event::TOOL_AFTER]).init_field("options", json!({"returned_chars": RETURNED_CHARS}));
 
 	let sent = tool_after_of_a_repeated_call("returned_dump", &stub).await;
@@ -1693,6 +1692,7 @@ async fn missing_delegation_log_does_not_abort_the_tool_batch() {
 }
 
 /// Role, tool call id and text of every message of a recorded request.
+#[cfg(unix)]
 fn sent_messages(request: &serde_json::Value) -> Vec<(String, String, String)> {
 	request["messages"]
 		.as_array()

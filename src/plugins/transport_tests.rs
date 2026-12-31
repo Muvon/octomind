@@ -42,6 +42,7 @@ fn response_line(id: Option<u64>, result: Value) -> String {
 	format!("{}\n", json!({"jsonrpc": "2.0", "id": id, "result": result}))
 }
 
+#[cfg(unix)]
 async fn wait_until_closed(transport: &LineTransport) {
 	tokio::time::timeout(WAIT, async {
 		while transport.is_connected() {

@@ -14,6 +14,7 @@
 
 use super::*;
 use crate::config::HookConfig;
+#[cfg(unix)]
 use crate::session::inbox;
 use std::io::Write;
 use tempfile::TempDir;

@@ -146,6 +146,28 @@ pub fn init_tap(tap_id: &str, agent: Option<&str>, dir: Option<&Path>) -> Result
 	})
 }
 
+/// Set the executable bit on the rendered `entries`.
+#[cfg(unix)]
+fn mark_executable(dest: &Path, entries: &[String]) -> Result<()> {
+	use std::os::unix::fs::PermissionsExt;
+	for rel in entries {
+		let path = dest.join(rel);
+		if !path.is_file() {
+			bail!("post_create.executable entry missing after render: {}", rel);
+		}
+		let mut perms = fs::metadata(&path)?.permissions();
+		perms.set_mode(perms.mode() | 0o111);
+		fs::set_permissions(&path, perms)?;
+	}
+	Ok(())
+}
+
+/// Other platforms have no executable bit.
+#[cfg(not(unix))]
+fn mark_executable(_dest: &Path, _entries: &[String]) -> Result<()> {
+	Ok(())
+}
+
 /// Render, validate, git-init, and register — everything that writes into `dest`.
 fn populate(
 	scaffold_root: &Path,
@@ -157,17 +179,7 @@ fn populate(
 	let leftover = Regex::new(TOKEN_PATTERN).expect("valid token regex");
 	render_tree(scaffold_root, dest, tokens, &leftover)?;
 
-	#[cfg(unix)]
-	for rel in &manifest.post_create.executable {
-		use std::os::unix::fs::PermissionsExt;
-		let path = dest.join(rel);
-		if !path.is_file() {
-			bail!("post_create.executable entry missing after render: {}", rel);
-		}
-		let mut perms = fs::metadata(&path)?.permissions();
-		perms.set_mode(perms.mode() | 0o111);
-		fs::set_permissions(&path, perms)?;
-	}
+	mark_executable(dest, &manifest.post_create.executable)?;
 
 	if let Some(validate) = &manifest.post_create.validate {
 		let output = Command::new("sh")

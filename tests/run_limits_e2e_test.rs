@@ -23,7 +23,7 @@ use std::io::Write as _;
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde_json::{json, Value};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -43,6 +43,7 @@ enum Reply {
 	/// The provider refuses the request.
 	Fail,
 	/// The provider never answers.
+	#[cfg(unix)]
 	Hold,
 }
 
@@ -124,6 +125,7 @@ async fn stub(script: impl Fn(usize) -> Reply + Send + Sync + 'static) -> Stub {
 						Some(cost),
 					),
 					Reply::Fail => ("400 Bad Request", Value::Null, "stop", None),
+					#[cfg(unix)]
 					Reply::Hold => return std::future::pending().await,
 				};
 				let mut usage = json!({"prompt_tokens": 10, "completion_tokens": 8, "total_tokens": 18});
@@ -461,6 +463,7 @@ async fn a_step_that_names_a_missing_skill_fails_before_any_request() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_canceled_run_reports_and_still_dies_by_the_signal() {
 	use std::os::unix::process::ExitStatusExt;
+	use std::time::Instant;
 	let parallel = r#"
 [[steps]]
 parallel = true

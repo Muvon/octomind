@@ -193,9 +193,7 @@ impl ImageProcessor {
 	/// `ImageReader::decode` drops orientation, while `into_decoder` skips the
 	/// decoded-size reservation that `decode` performs. Reproduce that check
 	/// here so oversized headers fail before the pixel buffer is allocated.
-	fn decode_with_orientation<R: std::io::BufRead + std::io::Seek>(
-		reader: ImageReader<R>,
-	) -> Result<DynamicImage> {
+	fn decode_with_orientation<R: std::io::BufRead + std::io::Seek>(reader: ImageReader<R>) -> Result<DynamicImage> {
 		let mut decoder = reader.into_decoder()?;
 		let mut limits = image::Limits::default();
 		limits.reserve(decoder.total_bytes())?;

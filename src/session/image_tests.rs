@@ -18,7 +18,6 @@
 
 use super::*;
 use image::metadata::Orientation;
-use image::ImageDecoder as _;
 
 fn write_test_image(dir: &std::path::Path, name: &str) -> std::path::PathBuf {
 	let path = dir.join(name);
@@ -92,8 +91,7 @@ fn with_exif_orientation(jpeg: &[u8], orientation: u16) -> Vec<u8> {
 }
 
 fn oriented_jpeg(width: u32, height: u32, exif_orientation: u16) -> Vec<u8> {
-	let bytes =
-		with_exif_orientation(&encode_jpeg(&quadrant_image(width, height)), exif_orientation);
+	let bytes = with_exif_orientation(&encode_jpeg(&quadrant_image(width, height)), exif_orientation);
 	let orientation = ImageReader::new(std::io::Cursor::new(&bytes))
 		.with_guessed_format()
 		.expect("guess format")
@@ -200,7 +198,10 @@ fn test_load_without_exif_keeps_dimensions() {
 	assert_eq!(attachment.dimensions, Some((32, 16)));
 	let img = decode_attachment(&attachment);
 	assert_eq!((img.width(), img.height()), (32, 16));
-	assert_eq!(payload_orientation(&base64_payload(&attachment)), Orientation::NoTransforms);
+	assert_eq!(
+		payload_orientation(&base64_payload(&attachment)),
+		Orientation::NoTransforms
+	);
 
 	let png = tmp.path().join("plain.png");
 	source.save(&png).expect("save png");
@@ -209,17 +210,17 @@ fn test_load_without_exif_keeps_dimensions() {
 	assert_eq!(attachment.dimensions, Some((32, 16)));
 	let img = decode_attachment(&attachment);
 	assert_eq!((img.width(), img.height()), (32, 16));
-	assert_eq!(payload_orientation(&base64_payload(&attachment)), Orientation::NoTransforms);
+	assert_eq!(
+		payload_orientation(&base64_payload(&attachment)),
+		Orientation::NoTransforms
+	);
 }
 
 #[test]
 fn test_oversized_decoded_dimensions_rejected_before_allocation() {
 	let tmp = tempfile::tempdir().expect("tempdir");
 	let mut bytes = encode_jpeg(&quadrant_image(32, 16));
-	let sof = bytes
-		.windows(2)
-		.position(|w| w == &[0xFF, 0xC0])
-		.expect("jpeg has SOF0");
+	let sof = bytes.windows(2).position(|w| w == [0xFF, 0xC0]).expect("jpeg has SOF0");
 	bytes[sof + 5..sof + 7].copy_from_slice(&u16::MAX.to_be_bytes());
 	bytes[sof + 7..sof + 9].copy_from_slice(&u16::MAX.to_be_bytes());
 

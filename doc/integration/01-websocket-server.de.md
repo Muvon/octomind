@@ -327,6 +327,10 @@ Sitzung ein `message` oder `command` ab, solange diese Sitzung eine andere Anfra
 
 Der busy-Fehler spiegelt die `request_id` des abgelehnten Frames (fehlt, wenn das Frame keine hatte).
 
+Laufen auf dem ganzen Server zu viele Anfragen (siehe [Transportgrenzen](#transportgrenzen)), lautet die Meldung
+`WebSocket server is busy processing another request. Please wait.`, und der Fehler trägt `"code": "server_busy"`. Das
+abgelehnte Frame wurde nicht ausgeführt; sende es später erneut.
+
 Warte auf den Abschluss, bevor du die nächste Anfrage sendest. KI-Züge enden mit `cost`, auch wenn sie scheitern (zuerst kommt ein
 `error`-Frame) oder gestoppt werden; Befehle enden mit einem `status` mit `data` oder einem `error`. `done` mit Argumenten sendet
 seinen Befehlsstatus vor dem folgenden KI-Zug, warte also auch auf dessen `cost`. Eine vor Zugbeginn abgelehnte `message`
@@ -1022,7 +1026,11 @@ Unabhängig von der Inhaltsprüfung setzt die Transportschicht durch:
 - **Ausgangswarteschlange: 8192 gepufferte Frames oder 16 MiB je Verbindung**, wobei die Bytegrenze auch das gerade geschriebene Frame
   einschließt. Ein Client, der eine Grenze überschreitet, wird getrennt; sein laufender Zug geht weiter und hält die Ausgabe zum
   Fortsetzen des Streams.
-- **64 gleichzeitige Verbindungs-Handler** mit 10 Sekunden Frist für den Handshake. Weitere Verbindungen warten auf Kapazität.
+- **64 offene Verbindungen** mit 10 Sekunden Frist für den Handshake. Weitere Verbindungen warten auf Kapazität. Eine Verbindung,
+  die während eines Zugs schließt, gibt ihren Platz frei, bevor der Zug endet.
+- **64 laufende Anfragen.** Eine laufende Nachricht, ein Befehl oder das Einrichten einer Sitzung zählt bis zum Ende, auch wenn der
+  Client die Verbindung trennt. Ist die Grenze erreicht, wird eine neue Anfrage mit `server_busy` abgelehnt. Eine bereits geladene
+  Sitzung lässt sich weiterhin binden, außer es ist ihr erster Bind mit `oauth_redirect_uri`.
 - **128 geladene Sitzungen.** Bestehende Sitzungen können sich auch bei voller Auslastung neu verbinden. Das Laden einer weiteren braucht
   ein `close`-Frame für eine ruhende Sitzung; bloßes Trennen behält Sitzungszustand und Hintergrundrückgaben.
 - **Unmaskierte Frames werden abgelehnt.** Laut Spezifikation müssen Client-Frames maskiert sein; Standard-Clients tun das automatisch.

@@ -331,6 +331,10 @@ requisição ou trabalho de inbox:
 
 O erro de ocupado ecoa o `request_id` do quadro rejeitado (omitido quando o quadro não tinha).
 
+Quando o servidor inteiro tem requisições demais em andamento (veja [Limites de transporte](#limites-de-transporte)), a mensagem é
+`WebSocket server is busy processing another request. Please wait.` e o erro leva `"code": "server_busy"`. O
+quadro recusado não foi executado; envie-o de novo mais tarde.
+
 Espere a conclusão antes de enviar a próxima requisição. Turnos de IA terminam com `cost`, inclusive quando falham (um quadro `error`
 vem antes) ou são parados; comandos terminam com um `status` contendo `data`, ou um `error`. `done` com argumentos envia
 o status do comando antes do turno de IA de acompanhamento, então espere também o `cost` desse turno. Um `message` recusado antes de o
@@ -1023,7 +1027,11 @@ Além da validação de conteúdo, a camada de transporte aplica:
   informado. Quadros já na fila mantêm a ordem; cancelamento e respostas de elicitação continuam disponíveis.
 - **Fila de saída: 8192 quadros em buffer ou 16 MiB por conexão**, com o limite de bytes cobrindo também o quadro sendo gravado. Um cliente
   que ultrapasse qualquer limite é desconectado; o turno em execução continua e guarda a saída para a retomada do stream.
-- **64 handlers de conexão simultâneos**, com prazo de handshake de 10 segundos. Outras conexões esperam capacidade.
+- **64 conexões abertas**, com prazo de handshake de 10 segundos. Outras conexões esperam capacidade. Uma conexão que fecha
+  durante um turno libera seu lugar antes de o turno terminar.
+- **64 requisições em andamento.** Uma mensagem, um comando ou a preparação de uma sessão conta até terminar, mesmo que o cliente
+  se desconecte. No limite, uma nova requisição é recusada com `server_busy`. O bind de uma sessão já carregada continua
+  funcionando, a menos que seja o primeiro dela com `oauth_redirect_uri`.
 - **128 sessões carregadas.** Sessões existentes podem reconectar mesmo na capacidade. Carregar outra exige um quadro `close` de
   uma sessão ociosa; só desconectar mantém o estado da sessão e as devoluções em segundo plano disponíveis.
 - **Quadros sem máscara são rejeitados.** Pela especificação, quadros de cliente precisam ser mascarados; clientes padrão fazem isso sozinhos.

@@ -331,6 +331,10 @@ petición o trabajo de la bandeja:
 
 El error de ocupado devuelve el `request_id` de la trama rechazada (se omite si no lo tenía).
 
+Cuando todo el servidor tiene demasiadas peticiones en curso (consulta [Límites del transporte](#límites-del-transporte)), el
+mensaje es `WebSocket server is busy processing another request. Please wait.` y el error lleva
+`"code": "server_busy"`. La trama rechazada no se ejecutó; vuelve a enviarla más tarde.
+
 Espera a que termine antes de enviar la siguiente petición. Los turnos de IA terminan con `cost`, también cuando fallan (antes llega una trama
 `error`) o se detienen; los comandos terminan con un `status` con `data`, o con un `error`. `done` con argumentos envía
 su estado de comando antes del turno de IA posterior, así que espera también al `cost` de ese turno. Un `message` rechazado antes de que empiece
@@ -1026,7 +1030,11 @@ Aparte de la validación de contenido, la capa de transporte impone:
   aporta. Las tramas ya en cola conservan su orden; la cancelación y las respuestas de elicitación siguen disponibles.
 - **Cola de salida: 8192 tramas en búfer o 16 MiB por conexión**, con el límite de bytes cubriendo también la trama que se escribe. Un cliente
   que supere cualquiera de los dos se desconecta; su turno en marcha continúa y retiene la salida para reanudar el flujo.
-- **64 manejadores de conexión concurrentes**, con un plazo de handshake de 10 segundos. Las demás conexiones esperan capacidad.
+- **64 conexiones abiertas**, con un plazo de handshake de 10 segundos. Las demás conexiones esperan capacidad. Una conexión que
+  se cierra durante un turno libera su plaza antes de que el turno termine.
+- **64 peticiones en curso.** Un mensaje, un comando o la preparación de una sesión cuenta hasta que termina, aunque su cliente
+  se desconecte. Al llegar al límite, una petición nueva se rechaza con `server_busy`. Enlazar una sesión ya cargada sigue
+  funcionando, salvo que sea su primer enlace con `oauth_redirect_uri`.
 - **128 sesiones cargadas.** Las sesiones existentes pueden reconectar con la capacidad llena. Cargar otra requiere una trama `close` de
   una sesión inactiva; solo desconectarse conserva disponibles el estado de sesión y las entregas en segundo plano.
 - **Las tramas sin enmascarar se rechazan.** Según la especificación, las tramas del cliente deben ir enmascaradas; los clientes estándar lo hacen solos.

@@ -330,6 +330,10 @@ demande ou du travail de boîte de réception :
 
 L’erreur d’occupation renvoie le `request_id` de la trame refusée (omis si la trame n’en avait pas).
 
+Quand le serveur entier a trop de demandes en cours (voir [Limites de transport](#limites-de-transport)), le message est
+`WebSocket server is busy processing another request. Please wait.` et l’erreur porte `"code": "server_busy"`. La
+trame refusée n’a pas été exécutée ; renvoyez-la plus tard.
+
 Attendez l’achèvement avant d’envoyer la demande suivante. Les tours d’IA se terminent par `cost`, aussi quand ils échouent (une trame `error`
 vient d’abord) ou sont arrêtés ; les commandes se terminent par un `status` contenant `data`, ou par une `error`. `done` avec arguments envoie
 son statut de commande avant le tour d’IA de suivi, attendez donc aussi le `cost` de ce tour. Un `message` refusé avant le début
@@ -1025,7 +1029,11 @@ Indépendamment de la validation du contenu, la couche de transport impose :
   fourni. Les trames déjà en file gardent leur ordre ; l’annulation et les réponses d’élicitation restent possibles.
 - **File sortante : 8192 trames en tampon ou 16 MiB par connexion**, la limite en octets couvrant aussi la trame en cours d’écriture. Un client
   qui dépasse l’une ou l’autre est déconnecté ; son tour en cours continue et garde la sortie pour la reprise du flux.
-- **64 gestionnaires de connexions simultanés**, avec un délai de négociation de 10 secondes. Les connexions suivantes attendent de la capacité.
+- **64 connexions ouvertes**, avec un délai de négociation de 10 secondes. Les connexions suivantes attendent de la capacité. Une connexion
+  qui se ferme pendant un tour libère sa place avant la fin du tour.
+- **64 demandes en cours.** Un message, une commande ou la préparation d’une session compte jusqu’à sa fin, même si son client se
+  déconnecte. Une fois la limite atteinte, toute nouvelle demande est refusée avec `server_busy`. Lier une session déjà chargée reste
+  possible, sauf si c’est sa première liaison avec `oauth_redirect_uri`.
 - **128 sessions chargées.** Les sessions existantes peuvent se reconnecter à pleine capacité. En charger une autre exige une trame `close` pour
   une session inactive ; la seule déconnexion garde l’état de session et les retours en arrière-plan disponibles.
 - **Les trames non masquées sont refusées.** Selon la spécification, les trames client doivent être masquées ; les clients standard le font automatiquement.

@@ -5316,6 +5316,11 @@ async fn reconnect_and_cancel_at_websocket_capacity() {
 	std::env::set_var("OLLAMA_API_URL", spawn_hanging_stub().await);
 	let (addr, state, _serving) = start_capacity_server(ws_fake_config()).await;
 
+	let mut idle = connect_ws(addr).await;
+	assert_eq!(read_json(&mut idle).await["type"], "status");
+	create_session(&mut idle, Some("loaded-idle")).await;
+	idle.close(None).await.unwrap();
+
 	let mut clients = futures::future::join_all((0..MAX_CONNECTIONS).map(|i| async move {
 		let mut ws = connect_ws(addr).await;
 		assert_eq!(read_json(&mut ws).await["type"], "status");
@@ -5365,6 +5370,33 @@ async fn reconnect_and_cancel_at_websocket_capacity() {
 	send_json(&mut resumed, serde_json::json!({"type":"message", "session_id":"new-work", "request_id":"extra", "content":"Inspect another fixture"})).await;
 	let rejected = read_until(&mut resumed, |f| f["type"] == "error").await;
 	assert_eq!(rejected["request_id"], "extra");
+	assert_eq!(rejected["code"], "server_busy");
+	assert!(
+		rejected["message"]
+			.as_str()
+			.unwrap()
+			.contains("is busy processing another request"),
+		"clients retry on the busy-session wording: {rejected}"
+	);
+
+	// A loaded session binds at the limit, but not to start OAuth.
+	assert_eq!(state.client_requests.available_permits(), 0);
+	send_json(
+		&mut resumed,
+		serde_json::json!({"type":"session", "session_id":"loaded-idle", "request_id":"idle-bind"}),
+	)
+	.await;
+	let ack = read_until(&mut resumed, |f| f["request_id"] == "idle-bind").await;
+	assert_eq!(ack["type"], "ack", "{ack}");
+	assert!(ack["stream"].is_string(), "the bind must not be refused: {ack}");
+	send_json(
+		&mut resumed,
+		serde_json::json!({"type":"session", "session_id":"loaded-idle", "request_id":"oauth-bind",
+		"capabilities":["oauth_v1"], "oauth_redirect_uri":"https://octomind.run/oauth/callback"}),
+	)
+	.await;
+	let rejected = read_until(&mut resumed, |f| f["type"] == "error").await;
+	assert_eq!(rejected["request_id"], "oauth-bind");
 	assert_eq!(rejected["code"], "server_busy");
 	send_json(
 		&mut resumed,

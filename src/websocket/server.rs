@@ -914,9 +914,11 @@ async fn serve_connection(
 	Ok(())
 }
 
+/// Worded like the busy-session error: clients that retry on that sentence also
+/// retry here, and `code` tells the two apart.
 fn server_busy(request_id: Option<String>) -> ServerMessage {
 	ServerMessage::coded_error(
-		"WebSocket server is busy processing other requests".into(),
+		"WebSocket server is busy processing another request. Please wait.".into(),
 		request_id,
 		"server_busy",
 	)
@@ -1818,7 +1820,12 @@ async fn handle_session_message(
 	};
 	// Reattachment above only wires the stream. Setup below can wait for
 	// MCP, OAuth, or plugins, so it must count even if the socket goes away.
-	if ctx.admit_work().is_err() {
+	// At the limit a loaded session still binds, or a client whose turn just ended
+	// could not collect its reply: uncounted, that bind keeps its transport slot
+	// until it ends. A first OAuth opt-in may wait for a browser, so it is refused.
+	let starts_oauth =
+		engine.is_none() && msg.oauth_redirect_uri.is_some() && browser::for_session(&session_id).is_none();
+	if ctx.admit_work().is_err() && (starts_oauth || !ctx.server.is_loaded(&session_id).await) {
 		let error = server_busy(ack.request_id.clone());
 		return refuse_bind(ws_sender, ack, &error).await;
 	}

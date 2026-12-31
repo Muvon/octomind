@@ -71,8 +71,8 @@ async fn heartbeat_pair(interval: Duration) -> (WsReader, WsSender, tokio::task:
 		let (stream, peer) = listener.accept().await.unwrap();
 		let (sink, frames) = tokio_tungstenite::accept_async(stream).await.unwrap().split();
 		let slot = Arc::new(test_connection_slot());
-		let (sender, writer) = WsSender::spawn(sink, slot.clone());
-		(WsReader::new(frames, peer, interval, slot), sender, writer)
+		let (sender, writer) = WsSender::spawn(sink, slot);
+		(WsReader::new(frames, peer, interval), sender, writer)
 	});
 	let (reader, sender, writer) = accepted;
 	(reader, sender, writer, client)
@@ -127,12 +127,13 @@ async fn deferred_input_limit_preserves_cancellation(content: String, count: usi
 		let (stream, peer) = listener.accept().await.unwrap();
 		let (sink, frames) = tokio_tungstenite::accept_async(stream).await.unwrap().split();
 		let slot = Arc::new(test_connection_slot());
-		let mut reader = WsReader::new(frames, peer, HEARTBEAT_INTERVAL, slot.clone());
+		let mut reader = WsReader::new(frames, peer, HEARTBEAT_INTERVAL);
 		let (sender, writer) = WsSender::spawn(sink, slot);
 		let server = ServerState::new(Arc::new(ws_fake_config()), "assistant".into(), Vec::new());
 		let ctx = ConnCtx {
 			server,
 			closed: CancellationToken::new(),
+			admission: Default::default(),
 		};
 		let mut cancellation = SessionCancellation::new();
 		let mut operation = cancellation.new_operation();
@@ -207,6 +208,7 @@ async fn transport_closes_while_a_turn_is_still_running() {
 			let ctx = ConnCtx {
 				server: ServerState::new(Arc::new(ws_fake_config()), "assistant".into(), Vec::new()),
 				closed: CancellationToken::new(),
+				admission: Default::default(),
 			};
 			let mut ended = false;
 			read_while_processing(
@@ -294,12 +296,13 @@ async fn a_failed_control_reply_does_not_drop_the_running_turn() {
 	let handler = tokio::spawn(async move {
 		let (stream, peer) = listener.accept().await.unwrap();
 		let (_, frames) = tokio_tungstenite::accept_async(stream).await.unwrap().split();
-		let mut reader = WsReader::new(frames, peer, HEARTBEAT_INTERVAL, Arc::new(test_connection_slot()));
+		let mut reader = WsReader::new(frames, peer, HEARTBEAT_INTERVAL);
 		let (sender, receiver) = WsSender::channel();
 		drop(receiver);
 		let ctx = ConnCtx {
 			server: ServerState::new(Arc::new(ws_fake_config()), "assistant".into(), Vec::new()),
 			closed: CancellationToken::new(),
+			admission: Default::default(),
 		};
 		let mut completed = false;
 		let processing = async {
@@ -1165,8 +1168,15 @@ async fn oauth_start_after_a_missed_env_startup_brings_the_tools_to_the_loaded_s
 	oauth_startup(OAuthStartup::MissedEnv).await;
 }
 
+#[tokio::test]
+#[serial_test::serial]
+async fn oauth_startup_reconnects_at_websocket_capacity() {
+	oauth_startup(OAuthStartup::Saturated).await;
+}
+
 enum OAuthStartup {
 	Static,
+	Saturated,
 	Env,
 	CancelEnv,
 	QueuedReplacement,
@@ -1186,7 +1196,10 @@ async fn oauth_startup(startup: OAuthStartup) {
 	let _connection = crate::mcp::runtime::fake_mcp_server::ConnectedServerGuard(name.clone());
 	let _caps = crate::session::chat::test_support::EnvGuard::new(&["OCTOMIND_CAPABILITIES"]);
 	let mut config = ws_fake_config();
-	if matches!(startup, OAuthStartup::Static | OAuthStartup::MissedStatic) {
+	if matches!(
+		startup,
+		OAuthStartup::Static | OAuthStartup::Saturated | OAuthStartup::MissedStatic
+	) {
 		std::env::remove_var("OCTOMIND_CAPABILITIES");
 		config
 			.mcp
@@ -1228,8 +1241,8 @@ async fn oauth_startup(startup: OAuthStartup) {
 		"type": "session", "session_id": session, "capabilities": ["oauth_v1"],
 		"oauth_redirect_uri": "https://octomind.run/oauth/callback"
 	});
-	let server = LoopbackServer::start(Arc::new(config)).await;
-	let mut original = connect_ws(server.addr).await;
+	let (addr, state, _serving) = start_capacity_server(config).await;
+	let mut original = connect_ws(addr).await;
 	send_json(&mut original, bind.clone()).await;
 	let ack = read_until(&mut original, |v| v["type"] == "ack" && v["message_type"] == "session").await;
 	let request = read_until(&mut original, |v| v["type"] == "oauth_request").await;
@@ -1346,13 +1359,67 @@ async fn oauth_startup(startup: OAuthStartup) {
 		return;
 	}
 
-	let mut owner = connect_ws(server.addr).await;
+	if matches!(startup, OAuthStartup::Saturated) {
+		let _idle = futures::future::join_all((1..MAX_CONNECTIONS).map(|_| connect_ws(addr))).await;
+		assert!(tokio::time::timeout(Duration::from_millis(100), connect_ws(addr))
+			.await
+			.is_err());
+		original.send(Message::Close(None)).await.unwrap();
+		assert!(matches!(original.next().await, Some(Ok(Message::Close(_)))));
+		let mut owner = tokio::time::timeout(Duration::from_secs(2), connect_ws(addr))
+			.await
+			.expect("pending OAuth must not keep the disconnected socket's slot");
+		let checked_work = state
+			.client_requests
+			.clone()
+			.try_acquire_many_owned((MAX_CLIENT_REQUESTS - 1) as u32)
+			.unwrap();
+		assert_eq!(
+			state.client_requests.available_permits(),
+			0,
+			"startup still owns one work slot"
+		);
+		let mut bind = bind;
+		bind["resume"] = serde_json::json!({"stream": ack["stream"], "after": ack["stream_seq"]});
+		send_json(&mut owner, bind).await;
+		let resumed = read_until(&mut owner, |v| v["type"] == "ack").await;
+		assert_eq!(resumed["resumed"], true);
+		assert_eq!(read_until(&mut owner, |v| v["type"] == "oauth_request").await, request);
+		for extra in [
+			serde_json::json!({"type":"session", "session_id":"new-startup", "request_id":"extra-bind"}),
+			serde_json::json!({"type":"message", "session_id":session, "request_id":"extra-turn", "content":"hello"}),
+		] {
+			let request_id = extra["request_id"].clone();
+			send_json(&mut owner, extra).await;
+			let rejected = read_until(&mut owner, |v| v["type"] == "error").await;
+			assert_eq!(rejected["code"], "server_busy");
+			assert_eq!(rejected["request_id"], request_id);
+		}
+		send_json(&mut owner, reply).await;
+		assert_eq!(
+			read_until(&mut owner, |v| v["type"] == "oauth_result").await["status"],
+			"connected"
+		);
+		tokio::time::timeout(Duration::from_secs(5), async {
+			while state.client_requests.available_permits() != 1 {
+				tokio::task::yield_now().await;
+			}
+		})
+		.await
+		.expect("successful startup returns its work slot");
+		drop(checked_work);
+		let tool = tool_turn(&mut owner, session, "echo").await;
+		assert_eq!(tool["success"], true, "got: {tool}");
+		crate::session::context::cleanup_session(&session.to_string());
+		return;
+	}
+	let mut owner = connect_ws(addr).await;
 	let mut bind = bind;
 	bind["resume"] = serde_json::json!({"stream": ack["stream"], "after": ack["stream_seq"]});
 	send_json(&mut owner, bind.clone()).await;
 	assert_eq!(read_until(&mut owner, |v| v["type"] == "oauth_request").await, request);
 
-	let mut refused = connect_ws(server.addr).await;
+	let mut refused = connect_ws(addr).await;
 	let mut changed = bind.clone();
 	changed["oauth_redirect_uri"] = serde_json::json!("https://octomind.run/different-callback");
 	send_json(&mut refused, changed).await;
@@ -1373,7 +1440,7 @@ async fn oauth_startup(startup: OAuthStartup) {
 			read_until(&mut original, |v| v["type"] == "error").await["message"],
 			"Internal error: Operation cancelled",
 		);
-		assert!(!server.sessions.lock().await.contains_key(session));
+		assert!(!state.sessions.lock().await.contains_key(session));
 		return;
 	}
 
@@ -3498,6 +3565,7 @@ async fn running_oauth_bind_cannot_install_after_stream_close() {
 		let ctx = ConnCtx {
 			server: ServerState::new(Arc::new(ws_fake_config()), "assistant".into(), Vec::new()),
 			closed: CancellationToken::new(),
+			admission: Default::default(),
 		};
 		let init = || {
 			crate::session::context::with_session_id(session_id.clone(), async {
@@ -3650,6 +3718,7 @@ async fn concurrent_first_oauth_opt_in_refuses_loser_before_attaching() {
 	let ctx = ConnCtx {
 		server: ServerState::new(Arc::new(ws_fake_config()), "assistant".into(), Vec::new()),
 		closed: CancellationToken::new(),
+		admission: Default::default(),
 	};
 	crate::session::context::with_session_id(session_id.clone(), async {
 		crate::session::context::init_session_services("assistant", Default::default());
@@ -5220,6 +5289,23 @@ async fn start_binds_and_accepts_connections() {
 	assert_eq!(welcome_b["type"], "status", "got: {welcome_b}");
 }
 
+async fn start_capacity_server(config: Config) -> (SocketAddr, ServerState, tokio_util::task::AbortOnDropHandle<()>) {
+	let probe = TcpListener::bind("127.0.0.1:0").await.unwrap();
+	let addr = probe.local_addr().unwrap();
+	drop(probe);
+	let server = WebSocketServer::new("127.0.0.1", addr.port(), config, "assistant".into(), vec![]).unwrap();
+	let state = server.state.clone();
+	let serving = tokio_util::task::AbortOnDropHandle::new(tokio::spawn(async move { server.start().await.unwrap() }));
+	tokio::time::timeout(Duration::from_secs(5), async {
+		while TcpStream::connect(addr).await.is_err() {
+			tokio::task::yield_now().await;
+		}
+	})
+	.await
+	.unwrap();
+	(addr, state, serving)
+}
+
 #[tokio::test]
 #[serial_test::serial]
 async fn reconnect_and_cancel_at_websocket_capacity() {
@@ -5228,19 +5314,7 @@ async fn reconnect_and_cancel_at_websocket_capacity() {
 		_guard: ENV_LOCK.lock().await,
 	};
 	std::env::set_var("OLLAMA_API_URL", spawn_hanging_stub().await);
-	let probe = TcpListener::bind("127.0.0.1:0").await.unwrap();
-	let addr = probe.local_addr().unwrap();
-	drop(probe);
-	let server = WebSocketServer::new("127.0.0.1", addr.port(), ws_fake_config(), "assistant".into(), vec![]).unwrap();
-	let state = server.state.clone();
-	let _server = tokio_util::task::AbortOnDropHandle::new(tokio::spawn(async move { server.start().await.unwrap() }));
-	tokio::time::timeout(Duration::from_secs(5), async {
-		while TcpStream::connect(addr).await.is_err() {
-			tokio::task::yield_now().await;
-		}
-	})
-	.await
-	.unwrap();
+	let (addr, state, _serving) = start_capacity_server(ws_fake_config()).await;
 
 	let mut clients = futures::future::join_all((0..MAX_CONNECTIONS).map(|i| async move {
 		let mut ws = connect_ws(addr).await;
@@ -6001,7 +6075,7 @@ async fn elicitation_response_is_handled_while_the_session_lock_is_held() {
 		let (stream, peer) = listener.accept().await.unwrap();
 		let (sink, frames) = tokio_tungstenite::accept_async(stream).await.unwrap().split();
 		let slot = Arc::new(test_connection_slot());
-		let mut reader = WsReader::new(frames, peer, HEARTBEAT_INTERVAL, slot.clone());
+		let mut reader = WsReader::new(frames, peer, HEARTBEAT_INTERVAL);
 		let (sender, writer) = WsSender::spawn(sink, slot);
 		let lock = get_or_create_session_lock(session, &state.session_locks).await;
 		let processing = async {
@@ -6013,6 +6087,7 @@ async fn elicitation_response_is_handled_while_the_session_lock_is_held() {
 		let ctx = ConnCtx {
 			server: state,
 			closed: CancellationToken::new(),
+			admission: Default::default(),
 		};
 		read_while_processing(
 			processing,
@@ -6338,7 +6413,7 @@ async fn run_log_and_child_events_bypass_processing_and_session_lock() {
 		let (stream, peer) = listener.accept().await.unwrap();
 		let (sink, frames) = tokio_tungstenite::accept_async(stream).await.unwrap().split();
 		let slot = Arc::new(test_connection_slot());
-		let mut reader = WsReader::new(frames, peer, HEARTBEAT_INTERVAL, slot.clone());
+		let mut reader = WsReader::new(frames, peer, HEARTBEAT_INTERVAL);
 		let (sender, writer) = WsSender::spawn(sink, slot);
 		let subscriptions = RunSubscriptions(sender.clone());
 		with_session_id(parent.to_string(), async {
@@ -6358,6 +6433,7 @@ async fn run_log_and_child_events_bypass_processing_and_session_lock() {
 		let ctx = ConnCtx {
 			server: state,
 			closed: CancellationToken::new(),
+			admission: Default::default(),
 		};
 		read_while_processing(
 			processing,

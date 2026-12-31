@@ -347,3 +347,35 @@ async fn resolve_env_vars_appends_to_dotenv_with_trailing_newline_no_blank_line(
 		None => std::env::remove_var(KEY),
 	}
 }
+
+#[test]
+#[serial_test::serial]
+fn save_env_to_dotenv_round_trips_special_characters() {
+	let dir = tempfile::tempdir().expect("tempdir for cwd");
+	let previous_cwd = std::env::current_dir().expect("current dir");
+	std::env::set_current_dir(dir.path()).expect("enter temp cwd");
+
+	const KEY: &str = "OCTOMIND_PROBE_ENV_KEY";
+	const SECRET: &str = r#"pa$ w#"d\x"#;
+	let mut read_back = Vec::new();
+	// The file ends without a newline in the first case and with one in the second.
+	for existing in ["EXISTING=1", "EXISTING=1\n"] {
+		std::fs::write(".env", existing).expect("write initial .env");
+		save_env_to_dotenv(KEY, SECRET).expect("save secret");
+		read_back.push(
+			dotenvy::from_path_iter(".env")
+				.expect("open .env")
+				.collect::<Result<Vec<_>, _>>(),
+		);
+	}
+
+	// Restore the process state the test mutated.
+	std::env::set_current_dir(previous_cwd).expect("restore cwd");
+
+	for entries in read_back {
+		assert_eq!(
+			entries.expect("parse .env"),
+			[("EXISTING".into(), "1".into()), (KEY.into(), SECRET.into())]
+		);
+	}
+}

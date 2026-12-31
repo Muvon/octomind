@@ -312,6 +312,13 @@ fn save_env_to_dotenv(key: &str, value: &str) -> Result<()> {
 		Ok(bytes) => !bytes.is_empty() && bytes.last() != Some(&b'\n'),
 		Err(_) => false,
 	};
+	// Quoting prevents dotenv from treating characters of the value as expansion or comments.
+	let value = if value.is_empty() {
+		String::new()
+	} else {
+		let escaped = value.replace('\\', "\\\\").replace('"', "\\\"").replace('$', "\\$");
+		format!("\"{escaped}\"")
+	};
 	let line = if needs_leading_newline {
 		format!("\n{}={}\n", key, value)
 	} else {

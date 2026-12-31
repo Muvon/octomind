@@ -196,7 +196,7 @@ impl ChatSession {
 	pub fn save(&mut self) -> Result<()> {
 		self.session.fold_external_spend();
 		self.sync_runtime_state();
-		self.session.save()
+		self.session.save_tracking(Some(&mut self.usage_history.version))
 	}
 
 	/// Whether the next model request may go out. Only the interactive terminal asks to continue

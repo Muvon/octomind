@@ -734,6 +734,10 @@ impl Session {
 
 	// Save the session to a file - append-only approach
 	pub fn save(&self) -> Result<(), anyhow::Error> {
+		self.save_tracking(None)
+	}
+
+	fn save_tracking(&self, tracked: Option<&mut Option<persistence::JournalVersion>>) -> anyhow::Result<()> {
 		if let Some(session_file) = &self.session_file {
 			// Append-only design: individual messages are persisted when added.
 			// This just appends an updated SUMMARY snapshot of the current session state.
@@ -744,7 +748,7 @@ impl Session {
 			// bloats the log.
 			tap_runs::keep_unlogged(&mut logged_info);
 			let summary_entry = persistence::summary_entry_of(&logged_info);
-			append_to_session_file(session_file, &serde_json::to_string(&summary_entry)?)?;
+			persistence::append_session_frame(session_file, &serde_json::to_string(&summary_entry)?, tracked)?;
 			tap_runs::mark_logged(&logged_info);
 			Ok(())
 		} else {

@@ -18,7 +18,6 @@ use super::super::core::ChatSession;
 use super::{CommandOutput, CommandResult, InfoTiming, PluginRows, SessionUsageWindows};
 use crate::config::Config;
 use crate::session::report::UsageTotals;
-use crate::session::Session;
 use anyhow::Result;
 use chrono::{Datelike, Local};
 
@@ -31,7 +30,7 @@ pub async fn handle_info(session: &mut ChatSession, config: &Config) -> Result<C
 	session.session.fold_external_spend();
 	super::agents::sync_history(&mut session.session.info);
 	let plugins = plugin_rows(session).await;
-	let usage_windows = usage_windows(&session.session)?;
+	let usage_windows = usage_windows(session)?;
 	let info = &session.session.info;
 
 	let tokens_used = info.total_tokens();
@@ -147,9 +146,10 @@ pub async fn handle_info(session: &mut ChatSession, config: &Config) -> Result<C
 
 /// What the session used in the last 24 hours, the last 7 days and the
 /// current calendar month, read from the usage snapshots in its log.
-fn usage_windows(session: &Session) -> Result<SessionUsageWindows> {
-	let totals = UsageTotals::of(&session.info);
-	let Some(session_log) = session.session_file.as_ref().filter(|file| file.exists()) else {
+fn usage_windows(session: &mut ChatSession) -> Result<SessionUsageWindows> {
+	let totals = UsageTotals::of(&session.session.info);
+	let Some(session_log) = session.session.session_file.as_ref().filter(|file| file.exists()) else {
+		session.usage_history = Default::default();
 		// The log is created by the first message: without one there are no
 		// earlier totals to subtract, and every period holds everything.
 		return Ok(SessionUsageWindows {
@@ -163,7 +163,7 @@ fn usage_windows(session: &Session) -> Result<SessionUsageWindows> {
 		.date_naive()
 		.with_day(1)
 		.expect("every month has a first day");
-	let [last_24h, last_7d, this_month] = crate::session::report::used_since(
+	let [last_24h, last_7d, this_month] = session.usage_history.used_since(
 		session_log,
 		totals,
 		[

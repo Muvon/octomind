@@ -279,7 +279,7 @@ fn generate_from_log_attributes_cost_per_request_via_stats_checkpoints() {
 
 fn write_log(path: &std::path::Path, entries: &[serde_json::Value]) {
 	for entry in entries {
-		crate::session::append_to_session_file(&path.to_path_buf(), &entry.to_string()).expect("append report frame");
+		crate::session::append_to_session_file(path, &entry.to_string()).expect("append report frame");
 	}
 }
 
@@ -451,6 +451,113 @@ fn used_since_subtracts_the_totals_of_the_snapshots_before_each_moment() {
 	let [recent] = used_since(&log, unknown_main, [2_500]).unwrap();
 	assert_eq!(recent.main_cost, None);
 	assert_eq!(recent.cost, 1.5);
+}
+
+#[cfg(unix)]
+#[test]
+fn used_since_reuses_history_and_reads_only_appended_rows() {
+	let dir = tempfile::tempdir().unwrap();
+	let log = dir.path().join("long-lived.jsonl.zst");
+	write_log(
+		&log,
+		&(1..=128)
+			.map(|timestamp| serde_json::json!({"type": "STATS", "timestamp": timestamp, "input_tokens": timestamp}))
+			.collect::<Vec<_>>(),
+	);
+	let now = UsageTotals {
+		input_tokens: 300,
+		main_cost: Some(3.0),
+		..Default::default()
+	};
+	let mut history = UsageHistory::default();
+	let check = |history: &mut UsageHistory<3>, since, expected| {
+		let result = history.used_since(&log, now, since).unwrap();
+		assert_eq!(result.map(|usage| usage.input_tokens), expected);
+		result
+	};
+	check(&mut history, [1, 100, 200], [300, 201, 172]);
+	USAGE_ROWS_READ.with(|rows| rows.set(0));
+	for row in [
+		serde_json::json!({"type": "STATS", "timestamp": 200, "input_tokens": 240}),
+		serde_json::json!({"type": "SUMMARY", "timestamp": 180, "session_info": {"input_tokens": 220}}),
+	] {
+		crate::session::persistence::append_session_frame(&log, &row.to_string(), Some(&mut history.version)).unwrap();
+	}
+	let result = check(&mut history, [1, 100, 200], [300, 201, 80]);
+	assert_eq!(result[2].main_cost, None);
+	assert_eq!(USAGE_ROWS_READ.with(|rows| rows.get()), 2);
+	check(&mut history, [0, 100, 199], [300, 201, 80]);
+	assert_eq!(USAGE_ROWS_READ.with(|rows| rows.get()), 2);
+	check(&mut history, [1, 100, 201], [300, 201, 60]);
+	check(&mut history, [0, 100, 180], [300, 201, 172]);
+
+	// A second writer is authoritative; the intervening change invalidates
+	// the stamp even when our writer immediately follows it under the lock.
+	write_log(
+		&log,
+		&[serde_json::json!({"type":"STATS", "timestamp":171,"input_tokens":260})],
+	);
+	crate::session::persistence::append_session_frame(&log, r#"{"type":"INFO"}"#, Some(&mut history.version)).unwrap();
+	assert!(history.version.is_none());
+	check(&mut history, [1, 100, 200], [300, 201, 40]);
+	check(&mut UsageHistory::default(), [1, 100, 200], [300, 201, 40]);
+}
+
+#[cfg(unix)]
+#[test]
+fn usage_history_handles_replacement_truncation_and_incomplete_rows() {
+	use std::io::Write;
+	let dir = tempfile::tempdir().unwrap();
+	let log = dir.path().join("usage.jsonl.zst");
+	let now = UsageTotals {
+		input_tokens: 300,
+		..Default::default()
+	};
+	let check = |history: &mut UsageHistory<1>, expected| {
+		assert_eq!(
+			history.used_since(&log, now, [u64::MAX]).unwrap()[0].input_tokens,
+			expected
+		);
+	};
+	let row = |input_tokens| serde_json::json!({"type":"STATS", "timestamp":0,"input_tokens":input_tokens});
+	let mut history = UsageHistory::default();
+	write_log(&log, &[row(200)]);
+	check(&mut history, 100);
+	let replacement = dir.path().join("replacement");
+	write_log(&replacement, &[row(7), row(10)]);
+	std::fs::rename(&replacement, &log).unwrap();
+	check(&mut history, 290);
+
+	std::fs::write(&log, []).unwrap();
+	// Regrow past the old offset on the same inode, without a read in between.
+	write_log(&log, &[row(9), row(20), row(30)]);
+	check(&mut history, 270);
+	std::fs::write(&log, []).unwrap();
+	check(&mut history, 300);
+	assert_eq!(history.offset, 0);
+	write_log(&log, &[row(30)]);
+	let bytes = zstd::encode_all(format!("{}\n", row(40)).as_bytes(), 1).unwrap();
+	let mut file = std::fs::OpenOptions::new().append(true).open(&log).unwrap();
+	file.lock().unwrap();
+	let split = bytes.len() - 3;
+	file.write_all(&bytes[..split]).unwrap();
+	check(&mut history, 270);
+	assert!(history.version.is_none());
+	file.write_all(&bytes[split..]).unwrap();
+	drop(file);
+	check(&mut history, 260);
+
+	// A legacy last row is emitted at EOF but can later be continued by a frame.
+	let legacy = zstd::encode_all(row(50).to_string().as_bytes(), 1).unwrap();
+	let mut file = std::fs::OpenOptions::new().append(true).open(&log).unwrap();
+	file.write_all(&legacy).unwrap();
+	check(&mut history, 250);
+	assert!(history.version.is_none());
+	let same_row = zstd::encode_all(&b"junk\n"[..], 1).unwrap();
+	file.write_all(&same_row).unwrap();
+	check(&mut history, 260);
+	file.write_all(b"not a zstd frame").unwrap();
+	assert!(history.used_since(&log, now, [u64::MAX]).is_err());
 }
 
 #[test]

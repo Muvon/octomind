@@ -19,12 +19,12 @@ use crate::session::chat::session::ChatSession;
 use crate::session::{layers::layer_trait::Layer, layers::LayerProcessor};
 use anyhow::Result;
 use colored::Colorize;
-use std::path::PathBuf;
+use std::path::Path;
 
 /// Persist a single message as a JSON line to the session log so `/run` command
 /// output survives session reload, mirroring the atomic-add path used for chat
 /// messages. Best-effort: failures are logged but never abort the command.
-fn persist_session_message(session_file: &PathBuf, message: &crate::session::Message) {
+fn persist_session_message(session_file: &Path, message: &crate::session::Message) {
 	match serde_json::to_string(message) {
 		Ok(json) => {
 			if let Err(e) = crate::session::append_to_session_file(session_file, &json) {

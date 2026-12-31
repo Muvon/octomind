@@ -182,7 +182,7 @@ pub fn log_stats_checkpoint(session_file: &std::path::Path, info: &crate::sessio
 		"total_tool_time_ms": info.total_tool_time_ms,
 		"total_layer_time_ms": info.total_layer_time_ms,
 	});
-	append_to_session_file(&session_file.to_path_buf(), &serde_json::to_string(&entry)?)?;
+	append_to_session_file(session_file, &serde_json::to_string(&entry)?)?;
 	tap_runs::mark_logged(&info);
 	Ok(())
 }

@@ -211,8 +211,46 @@ Refresh-Token auf und tausche es unter `/oauth/token` mit `grant_type=refresh_to
 Jeder Tausch liefert ein neues Refresh-Token und macht das alte ungültig. Wird ein altes noch einmal verwendet, endet die
 gesamte Anmeldung, denn so verrät sich ein gestohlenes Token.
 
-Eine Person kann deinen Zugriff jederzeit in Octomind unter **Schlüssel** beenden, in ihrem eigenen Konto, nicht in dem eines
-Teams. Deine Tokens funktionieren dann nicht mehr. Die Sitzung auf deiner eigenen Website musst du selbst beenden.
+## Wenn jemand deine Website entfernt
+
+Jede Website, auf der sich eine Person angemeldet hat, bleibt in Octomind unter **Einstellungen → Apps & Websites**
+aufgelistet, auch nachdem du den Zugriff zurückgegeben hast. Die Person kann deine dort jederzeit entfernen. Deine Tokens
+funktionieren dann sofort nicht mehr.
+
+Wir sagen deiner Website nichts davon, und die Sitzung auf deiner Website musst du selbst beenden. Gib deinen Sitzungen
+also ein Ablaufdatum und biete eine Abmeldung an. Meldet sich die Person später wieder an, ist `sub` dasselbe wie vorher.
+
+## Öffentliche Profilseiten
+
+Wer einen Benutzernamen hat, hat eine öffentliche Seite unter `https://octomind.run/@USERNAME`. Du kannst den Namen
+einer Person damit verlinken, zum Beispiel neben einem Kommentar. Ohne Benutzernamen gibt es keine Seite, zeige den
+Namen dann als reinen Text.
+
+Dieselben Angaben sind für alle offen, ohne Token:
+
+```bash
+curl https://api.octomind.run/api/v1/profiles/ada
+```
+
+```json
+[
+  null,
+  {
+    "username": "ada",
+    "name": "Ada Lovelace",
+    "bio": "I write programs for machines that do not exist yet.",
+    "avatar_url": "https://cdn.example/avatars/picture.webp",
+    "joined": "2026-07"
+  }
+]
+```
+
+Der erste Wert ist der Fehler, `null`, wenn alles geklappt hat. Ein Benutzername, den niemand hat, ergibt 404 mit
+`e_not_found`. Eine IP-Adresse kann 120-mal pro Minute anfragen, danach bekommt sie 429 mit einem
+`Retry-After`-Header.
+
+Die Antwort enthält keine Konto-ID, weil ein Benutzername auf eine andere Person übergehen kann. Erkenne Personen
+weiterhin an `sub`.
 
 ## Fehler
 

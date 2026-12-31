@@ -209,8 +209,45 @@ em `/oauth/token` com `grant_type=refresh_token`, `client_id` e `refresh_token`.
 atualização e encerra o antigo. Usar um antigo de novo encerra o login inteiro, porque é assim que um token roubado se
 revela.
 
-A pessoa pode encerrar o seu acesso a qualquer momento no Octomind, em **chaves**, na conta dela própria e não na de uma
-equipe. A partir daí os seus tokens param de funcionar. A sessão no seu próprio site cabe a você encerrar.
+## Quando a pessoa remove o seu site
+
+Todo site em que a pessoa fez login continua listado no Octomind, em **configurações → apps e sites**, mesmo depois que
+você devolveu o acesso. Ela pode remover o seu ali a qualquer momento. A partir daí os seus tokens param de funcionar na
+hora.
+
+Não avisamos o seu site, e a sessão no seu site cabe a você encerrar. Por isso, dê uma data de fim às suas sessões e
+ofereça um jeito de sair. Se a pessoa fizer login de novo mais tarde, o `sub` é o mesmo de antes.
+
+## Páginas públicas de perfil
+
+Todo mundo que tem nome de usuário tem uma página pública em `https://octomind.run/@USERNAME`. Você pode ligar o nome de
+uma pessoa a ela, por exemplo ao lado de um comentário. Sem nome de usuário não há página, então mostre o nome como
+texto simples.
+
+As mesmas informações são abertas a todos, sem token:
+
+```bash
+curl https://api.octomind.run/api/v1/profiles/ada
+```
+
+```json
+[
+  null,
+  {
+    "username": "ada",
+    "name": "Ada Lovelace",
+    "bio": "I write programs for machines that do not exist yet.",
+    "avatar_url": "https://cdn.example/avatars/picture.webp",
+    "joined": "2026-07"
+  }
+]
+```
+
+O primeiro valor é o erro, `null` quando deu tudo certo. Um nome de usuário que ninguém tem dá 404 com `e_not_found`.
+Um endereço IP pode consultar 120 vezes por minuto, depois recebe 429 com um cabeçalho `Retry-After`.
+
+A resposta não tem o id da conta, porque um nome de usuário pode passar para outra pessoa. Continue reconhecendo as
+pessoas pelo `sub`.
 
 ## Erros
 

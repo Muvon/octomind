@@ -192,7 +192,38 @@ export async function finishSignIn(query, state, verifier) {
 
 Le plus simple est de relire le profil à chaque connexion. Pour le lire entre deux connexions, conservez le jeton de rafraîchissement et échangez-le sur `/oauth/token` avec `grant_type=refresh_token`, `client_id` et `refresh_token`. Chaque échange renvoie un nouveau jeton de rafraîchissement et met fin à l’ancien. Réutiliser un ancien jeton met fin à toute la connexion, car c’est ainsi qu’un jeton volé se trahit.
 
-Une personne peut mettre fin à votre accès à tout moment dans Octomind, sous **clés**, dans son propre compte et non dans celui d’une équipe. Vos jetons cessent alors de fonctionner. C’est à vous de fermer la session sur votre propre site.
+## Quand une personne retire votre site
+
+Chaque site où une personne s’est connectée reste dans la liste d’Octomind, sous **paramètres → applications et sites web**, même après que vous avez rendu l’accès. La personne peut y retirer le vôtre à tout moment. Vos jetons cessent alors aussitôt de fonctionner.
+
+Nous n’en informons pas votre site, et c’est à vous de fermer la session sur votre site. Donnez donc à vos sessions une date de fin et proposez un moyen de se déconnecter. Si la personne se reconnecte plus tard, `sub` est le même qu’avant.
+
+## Pages de profil publiques
+
+Toute personne qui a un nom d’utilisateur a une page publique à l’adresse `https://octomind.run/@USERNAME`. Vous pouvez y lier le nom d’une personne, par exemple à côté d’un commentaire. Sans nom d’utilisateur, il n’y a pas de page : affichez alors le nom en texte simple.
+
+Les mêmes informations sont ouvertes à tous, sans jeton :
+
+```bash
+curl https://api.octomind.run/api/v1/profiles/ada
+```
+
+```json
+[
+  null,
+  {
+    "username": "ada",
+    "name": "Ada Lovelace",
+    "bio": "I write programs for machines that do not exist yet.",
+    "avatar_url": "https://cdn.example/avatars/picture.webp",
+    "joined": "2026-07"
+  }
+]
+```
+
+La première valeur est l’erreur, `null` quand tout s’est bien passé. Un nom d’utilisateur que personne n’a donne 404 avec `e_not_found`. Une adresse IP peut interroger 120 fois par minute, ensuite elle reçoit 429 avec un en-tête `Retry-After`.
+
+La réponse ne contient pas d’identifiant de compte, car un nom d’utilisateur peut passer à une autre personne. Continuez à reconnaître les personnes par `sub`.
 
 ## Erreurs
 

@@ -201,8 +201,42 @@ export async function finishSignIn(query, state, verifier) {
 並用 `grant_type=refresh_token`、`client_id` 和 `refresh_token` 在 `/oauth/token` 兌換。
 每次兌換都會傳回一個新的更新權杖，並讓舊的失效。再次使用舊權杖會結束整個登入，因為被竊的權杖正是這樣現形的。
 
-使用者可以隨時在 Octomind 的**金鑰**中終止你的存取權，是在其個人帳戶而不是團隊帳戶中操作。此後你的權杖就不再有效。
-你自己網站上的工作階段需要由你來結束。
+## 當使用者移除你的網站時
+
+使用者登入過的每個網站都會一直列在 Octomind 的**偏好設定 → 應用程式和網站**中，即使你已經交還了存取權。
+使用者可以隨時在那裡移除你的網站。移除後你的權杖立即失效。
+
+我們不會把這件事通知你的網站，你網站上的工作階段需要由你來結束。因此請為工作階段設定結束日期，
+並提供登出的方式。如果使用者之後再次登入，`sub` 和之前相同。
+
+## 公開資料頁面
+
+每個有使用者名稱的人在 `https://octomind.run/@USERNAME` 都有一個公開頁面。
+你可以把人的名字連結到這個頁面，例如在留言旁邊。沒有使用者名稱就沒有頁面，這時請把名字顯示為純文字。
+
+同樣的資訊向所有人開放，不需要權杖：
+
+```bash
+curl https://api.octomind.run/api/v1/profiles/ada
+```
+
+```json
+[
+  null,
+  {
+    "username": "ada",
+    "name": "Ada Lovelace",
+    "bio": "I write programs for machines that do not exist yet.",
+    "avatar_url": "https://cdn.example/avatars/picture.webp",
+    "joined": "2026-07"
+  }
+]
+```
+
+第一個值是錯誤，一切正常時為 `null`。沒有人使用的使用者名稱會傳回 404 和 `e_not_found`。
+一個 IP 位址每分鐘可以查詢 120 次，超過後會收到帶 `Retry-After` 標頭的 429。
+
+回應中沒有帳戶 ID，因為使用者名稱可能轉給另一個人。請繼續用 `sub` 辨認使用者。
 
 ## 錯誤
 

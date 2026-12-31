@@ -209,9 +209,42 @@ trade it at `/oauth/token` with `grant_type=refresh_token`, `client_id` and `ref
 refresh token and ends the old one. Using an old one again ends the whole sign-in, because that is how a stolen token
 shows itself.
 
-A person can end your access at any time in Octomind under **keys**, in their own account rather than a team. Your
-tokens then stop working. The session on your
-own site is yours to end.
+## When a person removes your site
+
+Every website a person signed in to stays listed in Octomind under **settings → apps & websites**, also after you gave
+the access back. They can remove yours there at any time. Your tokens then stop working at once.
+
+We do not tell your site about it, and the session on your site is yours to end. So give your sessions an end date and
+offer a way to sign out. If the person signs in again later, `sub` is the same as before.
+
+## Public profile pages
+
+Everyone with a username has a public page at `https://octomind.run/@USERNAME`. You can link a person's name to it, for
+example next to a comment. Without a username there is no page, so show the name as plain text.
+
+The same information is open to everyone, without a token:
+
+```bash
+curl https://api.octomind.run/api/v1/profiles/ada
+```
+
+```json
+[
+  null,
+  {
+    "username": "ada",
+    "name": "Ada Lovelace",
+    "bio": "I write programs for machines that do not exist yet.",
+    "avatar_url": "https://cdn.example/avatars/picture.webp",
+    "joined": "2026-07"
+  }
+]
+```
+
+The first value is the error, `null` when all went well. A username nobody has gives 404 with `e_not_found`. One IP
+address can ask 120 times a minute, then it gets 429 with a `Retry-After` header.
+
+The answer has no account id, because a username can move to another person. Keep recognizing people by `sub`.
 
 ## Errors
 

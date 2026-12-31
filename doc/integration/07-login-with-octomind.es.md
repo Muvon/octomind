@@ -211,8 +211,46 @@ actualización y cámbialo en `/oauth/token` con `grant_type=refresh_token`, `cl
 devuelve un token de actualización nuevo y anula el anterior. Volver a usar uno anterior termina todo el inicio de sesión,
 porque así se delata un token robado.
 
-Una persona puede poner fin a tu acceso en cualquier momento en Octomind, en **claves**, en su propia cuenta y no en la de un
-equipo. Entonces tus tokens dejan de funcionar. La sesión en tu propio sitio te toca cerrarla a ti.
+## Cuando una persona quita tu sitio
+
+Cada sitio en el que una persona inició sesión sigue en la lista de Octomind, en **ajustes → apps y sitios web**, también
+después de que hayas devuelto el acceso. Puede quitar el tuyo ahí en cualquier momento. Entonces tus tokens dejan de
+funcionar al instante.
+
+No avisamos a tu sitio, y la sesión en tu sitio te toca cerrarla a ti. Así que ponles a tus sesiones una fecha de
+caducidad y ofrece una forma de cerrar sesión. Si la persona vuelve a iniciar sesión más tarde, `sub` es el mismo de antes.
+
+## Páginas de perfil públicas
+
+Todo el que tiene nombre de usuario tiene una página pública en `https://octomind.run/@USERNAME`. Puedes enlazar a ella
+el nombre de una persona, por ejemplo junto a un comentario. Sin nombre de usuario no hay página, así que muestra el
+nombre como texto sin enlace.
+
+La misma información está abierta a todos, sin token:
+
+```bash
+curl https://api.octomind.run/api/v1/profiles/ada
+```
+
+```json
+[
+  null,
+  {
+    "username": "ada",
+    "name": "Ada Lovelace",
+    "bio": "I write programs for machines that do not exist yet.",
+    "avatar_url": "https://cdn.example/avatars/picture.webp",
+    "joined": "2026-07"
+  }
+]
+```
+
+El primer valor es el error, `null` cuando todo ha ido bien. Un nombre de usuario que nadie tiene da 404 con
+`e_not_found`. Una dirección IP puede preguntar 120 veces por minuto, después recibe 429 con una cabecera
+`Retry-After`.
+
+La respuesta no lleva el id de la cuenta, porque un nombre de usuario puede pasar a otra persona. Sigue reconociendo a
+las personas por `sub`.
 
 ## Errores
 

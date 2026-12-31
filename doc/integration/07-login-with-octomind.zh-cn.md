@@ -201,8 +201,42 @@ export async function finishSignIn(query, state, verifier) {
 并用 `grant_type=refresh_token`、`client_id` 和 `refresh_token` 在 `/oauth/token` 兑换。
 每次兑换都会返回一个新的刷新令牌，并使旧的失效。再次使用旧令牌会结束整个登录，因为被盗的令牌正是这样暴露的。
 
-用户可以随时在 Octomind 的**密钥**中终止你的访问权限，是在其个人账户而不是团队账户中操作。此后你的令牌就不再有效。
-你自己网站上的会话需要由你来结束。
+## 当用户移除你的网站时
+
+用户登录过的每个网站都会一直列在 Octomind 的**设置 → 应用和网站**中，即使你已经交还了访问权限。
+用户可以随时在那里移除你的网站。移除后你的令牌立即失效。
+
+我们不会把这件事通知你的网站，你网站上的会话需要由你来结束。因此请为会话设置结束日期，
+并提供退出登录的方式。如果用户以后再次登录，`sub` 和以前相同。
+
+## 公开资料页
+
+每个有用户名的人在 `https://octomind.run/@USERNAME` 都有一个公开页面。
+你可以把人的名字链接到这个页面，例如在评论旁边。没有用户名就没有页面，这时请把名字显示为纯文本。
+
+同样的信息向所有人开放，不需要令牌：
+
+```bash
+curl https://api.octomind.run/api/v1/profiles/ada
+```
+
+```json
+[
+  null,
+  {
+    "username": "ada",
+    "name": "Ada Lovelace",
+    "bio": "I write programs for machines that do not exist yet.",
+    "avatar_url": "https://cdn.example/avatars/picture.webp",
+    "joined": "2026-07"
+  }
+]
+```
+
+第一个值是错误，一切正常时为 `null`。没有人使用的用户名返回 404 和 `e_not_found`。
+一个 IP 地址每分钟可以请求 120 次，超过后会收到带 `Retry-After` 标头的 429。
+
+回应中没有账户 ID，因为用户名可能转给另一个人。请继续用 `sub` 识别用户。
 
 ## 错误
 

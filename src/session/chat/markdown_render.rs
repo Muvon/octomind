@@ -30,10 +30,12 @@ mod links;
 mod tables;
 
 // Fenced code-block matcher, compiled once. Reused by every render call
-// (streaming re-renders the same buffer repeatedly). The language must follow the backticks
-// directly and the rest of the line may hold none, so backticks in prose do not open a block.
-static CODE_BLOCK_REGEX: LazyLock<Regex> =
-	LazyLock::new(|| Regex::new(r"```(?:(\w[^\s`]*)[^`\n]*)?\n([\s\S]*?)\n```").expect("valid code-block regex"));
+// (streaming re-renders the same buffer repeatedly). The fence must start its line, the
+// language must follow the backticks directly and the rest of the line may hold none, so backticks
+// in prose do not open a block.
+static CODE_BLOCK_REGEX: LazyLock<Regex> = LazyLock::new(|| {
+	Regex::new(r"(?m)^[ \t]*```(?:(\w[^\s`]*)[^`\n]*)?\n([\s\S]*?)\n```").expect("valid code-block regex")
+});
 
 static TAG_REGEX: LazyLock<Regex> = LazyLock::new(|| {
 	Regex::new(r#"(?s)</?[A-Za-z][\w:.-]*(?:\s+(?:[^<>"']|"[^"]*"|'[^']*')*)?\s*/?>"#)

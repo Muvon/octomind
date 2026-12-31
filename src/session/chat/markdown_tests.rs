@@ -144,7 +144,11 @@ fn test_code_block_language_is_first_word_of_opening_line() {
 #[test]
 fn test_backticks_in_prose_do_not_open_a_code_block() {
 	let renderer = MarkdownRenderer::new();
-	for prose in ["Close it with ``` fences.", "Run ```ls``` first."] {
+	for prose in [
+		"Close it with ``` fences.",
+		"Run ```ls``` first.",
+		"Start the block with ```rust and close it.",
+	] {
 		let rendered = renderer
 			.render_with_syntax_highlighting(&format!("{prose}\n\n```bash\necho hi\n```"))
 			.expect("printable Markdown renders");

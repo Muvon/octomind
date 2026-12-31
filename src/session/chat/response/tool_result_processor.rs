@@ -387,6 +387,7 @@ async fn make_follow_up_api_call(
 	// CRITICAL FIX: Pass cancellation token to ensure immediate cancellation
 	let validation_params =
 		ChatCompletionWithValidationParams::from_profile(&chat_session.session.messages, &profile, config)
+			.with_token_count_cache(&chat_session.token_count_cache)
 			.with_turn_cost_left(chat_session.turn_cost_left())
 			.with_cancellation_token(cancellation_token);
 

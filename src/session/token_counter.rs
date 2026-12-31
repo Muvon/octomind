@@ -16,7 +16,7 @@
 
 use crate::providers::ProviderFactory;
 use crate::session::image::{ImageAttachment, ImageProcessor};
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 use tiktoken_rs::{cl100k_base, CoreBPE};
 
 // Global tokenizer instance — `Option` because cl100k_base() is fallible.
@@ -48,8 +48,15 @@ fn fallback_token_count(text: &str) -> usize {
 	(text.chars().count() / 4).max(1)
 }
 
+#[cfg(test)]
+std::thread_local! {
+	pub(crate) static TOKENIZED_BYTES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 // Simple token counter that uses tiktoken to estimate token counts
 pub fn estimate_tokens(text: &str) -> usize {
+	#[cfg(test)]
+	TOKENIZED_BYTES.with(|bytes| bytes.set(bytes.get() + text.len()));
 	match get_tokenizer() {
 		Some(tok) => tok.encode_ordinary(text).len(),
 		None => fallback_token_count(text),
@@ -152,7 +159,12 @@ fn suffix_to_tokens(text: &str, max_tokens: usize) -> &str {
 /// apply, so they are priced with the generic per-pixel estimate. Use
 /// `estimate_sent_message_tokens` to price them as the provider bills them.
 pub fn estimate_message_tokens(message: &crate::session::Message) -> usize {
-	message_tokens(message, true, ImageBilling::PixelsPer750)
+	message_tokens(
+		message,
+		true,
+		ImageBilling::PixelsPer750,
+		content_tokens(&message.content),
+	)
 }
 
 /// Tokens of a message as the provider serving `model` will receive it. Two
@@ -167,6 +179,7 @@ pub fn estimate_sent_message_tokens(message: &crate::session::Message, model: &s
 		message,
 		crate::session::model_utils::model_replays_thinking(model),
 		image_billing_for(message, Some(model)),
+		content_tokens(&message.content),
 	)
 }
 
@@ -422,7 +435,20 @@ fn image_tokens(image: &ImageAttachment, billing: ImageBilling) -> usize {
 	tokens.max(MIN_IMAGE_TOKENS) as usize
 }
 
-fn message_tokens(message: &crate::session::Message, count_thinking: bool, billing: ImageBilling) -> usize {
+fn content_tokens(content: &str) -> usize {
+	if content.is_empty() {
+		0
+	} else {
+		estimate_tokens(content)
+	}
+}
+
+fn message_tokens(
+	message: &crate::session::Message,
+	count_thinking: bool,
+	billing: ImageBilling,
+	content_tokens: usize,
+) -> usize {
 	let mut tokens = 0;
 
 	// Per-message overhead (OpenAI formula: 3 tokens for message formatting)
@@ -431,10 +457,7 @@ fn message_tokens(message: &crate::session::Message, count_thinking: bool, billi
 	// Count role tokens
 	tokens += estimate_tokens(&message.role);
 
-	// Count content tokens
-	if !message.content.is_empty() {
-		tokens += estimate_tokens(&message.content);
-	}
+	tokens += content_tokens;
 
 	// Count tool_calls tokens if present (can be MASSIVE - 500-2000 tokens per call)
 	if let Some(tool_calls) = &message.tool_calls {
@@ -470,7 +493,7 @@ fn message_tokens(message: &crate::session::Message, count_thinking: bool, billi
 
 // Estimate tokens for multiple messages
 pub fn estimate_session_tokens(messages: &[crate::session::Message]) -> usize {
-	session_tokens(messages, true, None)
+	session_tokens(messages, true, None, None)
 }
 
 /// `estimate_session_tokens` as the provider serving `model` receives it.
@@ -479,17 +502,92 @@ pub fn estimate_sent_session_tokens(messages: &[crate::session::Message], model:
 		messages,
 		crate::session::model_utils::model_replays_thinking(model),
 		Some(model),
+		None,
 	)
 }
 
-fn session_tokens(messages: &[crate::session::Message], count_thinking: bool, model: Option<&str>) -> usize {
+// The body is usually the expensive part (tool output). Cache only text that can amortize
+// keeping an exact copy; all model-dependent fields are always counted from the request.
+const MIN_CACHED_BODY_BYTES: usize = 256;
+const MAX_CACHED_BODY_BYTES: usize = 256 * 1024;
+const MAX_CACHED_MESSAGES: usize = 256;
+
+struct CountedBody {
+	text: Box<str>,
+	tokens: usize,
+}
+
+/// Derived state owned by a live chat session, never journaled or shared across sessions.
+#[derive(Default)]
+pub(crate) struct TokenCountCache(Mutex<Vec<Option<CountedBody>>>);
+
+impl TokenCountCache {
+	pub(crate) fn estimate(
+		&self,
+		messages: &[crate::session::Message],
+		tools: Option<&[crate::mcp::McpFunction]>,
+		model: &str,
+	) -> usize {
+		full_context_tokens(
+			messages,
+			tools,
+			crate::session::model_utils::model_replays_thinking(model),
+			Some(model),
+			Some(self),
+		)
+	}
+
+	pub(crate) fn estimate_messages(&self, messages: &[crate::session::Message], model: &str) -> usize {
+		session_tokens(
+			messages,
+			crate::session::model_utils::model_replays_thinking(model),
+			Some(model),
+			Some(self),
+		)
+	}
+}
+
+fn session_tokens(
+	messages: &[crate::session::Message],
+	count_thinking: bool,
+	model: Option<&str>,
+	cache: Option<&TokenCountCache>,
+) -> usize {
 	let mut total = 0;
 	// Resolved once per estimate: provider lookup builds a provider object.
 	let billing = image_billing(model);
 
-	// Count each message
-	for msg in messages {
-		total += message_tokens(msg, count_thinking, billing);
+	let mut bodies = cache.map(|cache| cache.0.lock().unwrap());
+	if let Some(bodies) = &mut bodies {
+		bodies.resize_with(messages.len().min(MAX_CACHED_MESSAGES), || None);
+	}
+	let mut remaining_bytes = MAX_CACHED_BODY_BYTES;
+	for (index, msg) in messages.iter().enumerate() {
+		let text = msg.content.as_str();
+		let slot = bodies.as_mut().and_then(|bodies| bodies.get_mut(index));
+		let body_tokens = match slot {
+			Some(slot) if (MIN_CACHED_BODY_BYTES..=remaining_bytes).contains(&text.len()) => {
+				remaining_bytes -= text.len();
+				// Position finds a candidate, but only exact bytes can prove a hit.
+				if let Some(body) = slot.as_ref().filter(|body| body.text.as_ref() == text) {
+					body.tokens
+				} else {
+					let tokens = content_tokens(text);
+					*slot = Some(CountedBody {
+						text: text.into(),
+						tokens,
+					});
+					tokens
+				}
+			}
+			slot => {
+				if let Some(slot) = slot {
+					*slot = None;
+				}
+				content_tokens(text)
+			}
+		};
+		total += message_tokens(msg, count_thinking, billing, body_tokens);
 	}
 
 	// Add conversation priming overhead (OpenAI formula: +3 for <|start|>assistant<|message|>)
@@ -506,7 +604,7 @@ pub fn estimate_full_context_tokens(
 	messages: &[crate::session::Message],
 	tools: Option<&[crate::mcp::McpFunction]>,
 ) -> usize {
-	full_context_tokens(messages, tools, true, None)
+	full_context_tokens(messages, tools, true, None, None)
 }
 
 /// `estimate_full_context_tokens` as the provider serving `model` receives it —
@@ -521,6 +619,7 @@ pub fn estimate_sent_full_context_tokens(
 		tools,
 		crate::session::model_utils::model_replays_thinking(model),
 		Some(model),
+		None,
 	)
 }
 
@@ -552,9 +651,10 @@ fn full_context_tokens(
 	tools: Option<&[crate::mcp::McpFunction]>,
 	count_thinking: bool,
 	model: Option<&str>,
+	cache: Option<&TokenCountCache>,
 ) -> usize {
 	// Start with session tokens (includes all messages including system message)
-	let mut total = session_tokens(messages, count_thinking, model);
+	let mut total = session_tokens(messages, count_thinking, model, cache);
 
 	// Add tool definition tokens if present
 	if let Some(tool_list) = tools {

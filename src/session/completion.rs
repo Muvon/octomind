@@ -18,7 +18,7 @@ use crate::config::Config;
 use crate::providers::{AiProvider, ChatCompletionParams, ModelPurpose, ProviderFactory, ProviderResponse};
 use crate::session::chat::session::SpendingStop;
 use crate::session::run_ledger::{self, Ledger};
-use crate::session::token_counter::{estimate_sent_full_context_tokens, estimate_sent_session_tokens};
+use crate::session::token_counter::{estimate_sent_full_context_tokens, estimate_sent_session_tokens, TokenCountCache};
 use crate::session::Message;
 use anyhow::Result;
 use tokio::sync::watch;
@@ -50,6 +50,7 @@ pub struct ChatCompletionWithValidationParams<'a> {
 	/// list alone. Callers with an active session should set this so the
 	/// request fails fast before the provider rejects an oversized payload.
 	pub full_context_tokens: bool,
+	token_count_cache: Option<&'a TokenCountCache>,
 	/// Cancellation token for request abortion
 	pub cancellation_token: Option<watch::Receiver<bool>>,
 	/// Optional JSON schema for structured output
@@ -92,6 +93,7 @@ impl<'a> ChatCompletionWithValidationParams<'a> {
 			request_transport: config.request_transport,
 			config,
 			full_context_tokens: false,
+			token_count_cache: None,
 			cancellation_token: None,
 			schema: None,
 			reasoning_effort: None,
@@ -115,6 +117,7 @@ impl<'a> ChatCompletionWithValidationParams<'a> {
 			request_transport: profile.request_transport,
 			config,
 			full_context_tokens: false,
+			token_count_cache: None,
 			cancellation_token: None,
 			schema: None,
 			reasoning_effort: Some(profile.reasoning_effort),
@@ -147,6 +150,11 @@ impl<'a> ChatCompletionWithValidationParams<'a> {
 	/// the provider.
 	pub fn with_full_context_tokens(mut self, enabled: bool) -> Self {
 		self.full_context_tokens = enabled;
+		self
+	}
+
+	pub(crate) fn with_token_count_cache(mut self, cache: &'a TokenCountCache) -> Self {
+		self.token_count_cache = Some(cache);
 		self
 	}
 
@@ -284,11 +292,13 @@ pub async fn chat_completion_with_validation(
 		} else {
 			Vec::new()
 		};
-		estimate_sent_full_context_tokens(
-			params.messages,
-			if tools.is_empty() { None } else { Some(&tools) },
-			params.model,
-		)
+		let tools = if tools.is_empty() { None } else { Some(tools.as_slice()) };
+		match params.token_count_cache {
+			Some(cache) => cache.estimate(params.messages, tools, params.model),
+			None => estimate_sent_full_context_tokens(params.messages, tools, params.model),
+		}
+	} else if let Some(cache) = params.token_count_cache {
+		cache.estimate_messages(params.messages, params.model)
 	} else {
 		// Fallback for cases without chat session - use basic counting
 		estimate_sent_session_tokens(params.messages, params.model)

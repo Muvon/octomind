@@ -47,7 +47,7 @@ use tokio_tungstenite::tungstenite::http::{
 	header::{AUTHORIZATION, ORIGIN},
 	StatusCode,
 };
-use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::tungstenite::{error::ProtocolError, Error as WebSocketError, Message};
 use tokio_tungstenite::WebSocketStream;
 use tokio_util::sync::CancellationToken;
 
@@ -594,9 +594,7 @@ impl WsSender {
 						if let Err(e) = result {
 							// Reading Close can make a concurrent write fail before the
 							// reader signals us. Still flush tungstenite's queued reply.
-							if matches!(e, tokio_tungstenite::tungstenite::Error::Protocol(
-								tokio_tungstenite::tungstenite::error::ProtocolError::SendAfterClosing
-							)) {
+							if matches!(e, WebSocketError::Protocol(ProtocolError::SendAfterClosing)) {
 								break;
 							}
 							log_debug!("WebSocket write failed, closing the writer: {}", e);
@@ -607,7 +605,16 @@ impl WsSender {
 				}
 			}
 			drop(rx);
-			match tokio::time::timeout(WRITER_SHUTDOWN_TIMEOUT, sink.close()).await {
+			let shutdown = async {
+				match sink.close().await {
+					// Close tries the SplitSink slot first. If the reader has since
+					// received Close, the rejected application frame is now gone;
+					// flush tungstenite's queued reply within the same deadline.
+					Err(WebSocketError::Protocol(ProtocolError::SendAfterClosing)) => sink.flush().await,
+					result => result,
+				}
+			};
+			match tokio::time::timeout(WRITER_SHUTDOWN_TIMEOUT, shutdown).await {
 				Ok(Ok(())) => {}
 				Ok(Err(error)) => log_debug!("WebSocket close failed: {}", error),
 				Err(_) => log_debug!("WebSocket close timed out"),
@@ -820,6 +827,7 @@ async fn serve_connection(
 				send_message(ws_sender, &error).await?;
 			}
 			Ok(Message::Close(_)) => {
+				ws_sender.peer_close.cancel();
 				log_info!("Client {} closed connection", peer_addr);
 				break;
 			}
@@ -2370,6 +2378,18 @@ fn emit_reload_notice(stream: &SessionStream, session_id: &str, notice: Option<S
 	}
 }
 
+// Keep the socket and other sessions responsive while the append waits for disk.
+// The handler awaits the save under its session gate before publishing the result,
+// so at most one save per connection can enter the blocking pool.
+async fn save_command_session(mut session: ChatSession) -> Result<(ChatSession, Result<()>)> {
+	let session_id = crate::session::context::expect_session_id();
+	Ok(tokio::task::spawn_blocking(move || {
+		let result = crate::session::context::with_session_id_sync(session_id, || session.save());
+		(session, result)
+	})
+	.await?)
+}
+
 /// Handle a "command" type message: execute a session command (e.g. /info, /model, /mcp list).
 /// Requires session_id and command. Args are optional.
 /// The command is assembled into the CLI slash-command format and routed through process_command.
@@ -2419,7 +2439,7 @@ async fn handle_command_message(msg: CommandMessage, ws_sender: &WsSender, serve
 			Ok(DoneOutcome::NothingToCompress) => "Nothing to compress".to_string(),
 			Ok(DoneOutcome::Failed(e)) => {
 				let error = ServerMessage::error(format!("Compression failed: {}", e));
-				let save_result = chat_session.save();
+				let (chat_session, save_result) = save_command_session(chat_session).await?;
 				server.restart_keepalive(&chat_session, &stream).await;
 				server.sessions.lock().await.insert(session_id, chat_session);
 				if let Err(save_err) = save_result {
@@ -2431,7 +2451,7 @@ async fn handle_command_message(msg: CommandMessage, ws_sender: &WsSender, serve
 			}
 			Err(e) => {
 				let error = ServerMessage::error(format!("Compression failed: {}", e));
-				let save_result = chat_session.save();
+				let (chat_session, save_result) = save_command_session(chat_session).await?;
 				server.restart_keepalive(&chat_session, &stream).await;
 				server.sessions.lock().await.insert(session_id, chat_session);
 				if let Err(save_err) = save_result {
@@ -2450,7 +2470,7 @@ async fn handle_command_message(msg: CommandMessage, ws_sender: &WsSender, serve
 			Some(session_id.clone()),
 			serde_json::json!({ "command_type": "done", "message": status_msg }),
 		);
-		let save_result = chat_session.save();
+		let (chat_session, save_result) = save_command_session(chat_session).await?;
 		// A follow-up turn re-registers the keepalive itself when it ends; only a
 		// bare `/done` leaves the session idle here.
 		if args.is_empty() {
@@ -2501,7 +2521,7 @@ async fn handle_command_message(msg: CommandMessage, ws_sender: &WsSender, serve
 		Ok(result) => result,
 		Err(e) => {
 			let error = ServerMessage::error(format!("Command failed: {}", e));
-			let save_result = chat_session.save();
+			let (chat_session, save_result) = save_command_session(chat_session).await?;
 			server.restart_keepalive(&chat_session, &stream).await;
 			server.sessions.lock().await.insert(session_id, chat_session);
 			if let Err(save_err) = save_result {
@@ -2567,7 +2587,8 @@ async fn handle_command_message(msg: CommandMessage, ws_sender: &WsSender, serve
 				serde_json::json!({ "command_type": command_name, "action": "exit" }),
 			);
 			// Don't store session back — it's ended
-			if let Err(e) = chat_session.save() {
+			let (mut chat_session, save_result) = save_command_session(chat_session).await?;
+			if let Err(e) = save_result {
 				server.sessions.lock().await.insert(session_id.clone(), chat_session);
 				stream.emit(&ServerMessage::error(format!("Failed to save session: {}", e)))?;
 				return Ok(());
@@ -2599,7 +2620,7 @@ async fn handle_command_message(msg: CommandMessage, ws_sender: &WsSender, serve
 	if restarts_keepalive {
 		server.restart_keepalive(&chat_session, &stream).await;
 	}
-	let save_result = chat_session.save();
+	let (chat_session, save_result) = save_command_session(chat_session).await?;
 	server.sessions.lock().await.insert(session_id, chat_session);
 	if let Err(e) = save_result {
 		stream.emit(&ServerMessage::error(format!("Failed to save session: {}", e)))?;

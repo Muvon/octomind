@@ -236,6 +236,52 @@ async fn transport_closes_while_a_turn_is_still_running() {
 }
 
 #[tokio::test]
+async fn peer_close_flushes_the_reply_with_an_application_frame_staged() {
+	use futures_util::Sink;
+	use std::pin::Pin;
+	use tokio_tungstenite::tungstenite::protocol::{frame::coding::CloseCode, CloseFrame};
+
+	for (close, signal_first) in [
+		(Message::Close(None), false),
+		(Message::Close(None), true),
+		(
+			Message::Close(Some(CloseFrame {
+				code: CloseCode::Normal,
+				reason: "switching clients".into(),
+			})),
+			true,
+		),
+	] {
+		let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+		let (mut client, (mut sink, mut reader)) = tokio::join!(connect_ws(listener.local_addr().unwrap()), async {
+			let (stream, _) = listener.accept().await.unwrap();
+			tokio_tungstenite::accept_async(stream).await.unwrap().split()
+		});
+		// Force the state left behind when send is cancelled after start_send
+		// fills SplitSink's slot but before its flush reaches the socket.
+		Pin::new(&mut sink)
+			.start_send(Message::text("in-flight output"))
+			.unwrap();
+		let (sender, writer) = WsSender::spawn(sink);
+		tokio::time::timeout(WRITER_SHUTDOWN_TIMEOUT, async {
+			client.send(close.clone()).await.unwrap();
+			assert_eq!(reader.next().await.unwrap().unwrap(), close);
+			if signal_first {
+				sender.peer_close.cancel();
+			} else {
+				// The next send can reach the closing socket before the reader signals.
+				sender.send(Message::text("queued output")).unwrap();
+			}
+			drop(reader);
+			assert_eq!(client.next().await.unwrap().unwrap(), close);
+			writer.await.unwrap();
+		})
+		.await
+		.expect("peer close must flush within the shutdown budget");
+	}
+}
+
+#[tokio::test]
 async fn a_failed_control_reply_does_not_drop_the_running_turn() {
 	let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
 	let addr = listener.local_addr().unwrap();
@@ -2761,6 +2807,50 @@ async fn exit_command_ends_the_session() {
 	);
 
 	crate::session::context::cleanup_session(&session_id);
+}
+
+#[tokio::test]
+#[serial_test::serial]
+async fn command_save_leaves_websocket_responsive_until_summary_is_durable() {
+	let _data = SharedDataDir::new();
+	let server = LoopbackServer::start(Arc::new(ws_fake_config())).await;
+	let mut ws = connect_ws(server.addr).await;
+	let _welcome = read_json(&mut ws).await;
+	let session_id = create_session(&mut ws, None).await;
+	let path = server.sessions.lock().await[&session_id]
+		.session
+		.session_file
+		.clone()
+		.unwrap();
+	let file = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
+	file.lock().unwrap();
+	let before = file.metadata().unwrap().len();
+	// The watchdog releases the file even if a synchronous save blocks this runtime.
+	let (unlock, unlock_wait) = std::sync::mpsc::channel();
+	let lock_holder = std::thread::spawn(move || {
+		let result = unlock_wait.recv_timeout(std::time::Duration::from_secs(3));
+		drop(file);
+		result
+	});
+	send_json(
+		&mut ws,
+		serde_json::json!({"type": "command", "session_id": session_id, "command": "info"}),
+	)
+	.await;
+	assert_eq!(read_json(&mut ws).await["type"], "ack");
+	ws.send(Message::Ping(vec![7].into())).await.unwrap();
+	assert!(matches!(read_frame(&mut ws).await, Message::Pong(data) if data.as_ref() == [7]));
+	assert_eq!(std::fs::metadata(&path).unwrap().len(), before);
+	unlock.send(()).unwrap();
+	lock_holder.join().unwrap().unwrap();
+	// Tungstenite can flush its automatic Pong before the explicit reply.
+	let status = match read_frame(&mut ws).await {
+		Message::Pong(data) if data.as_ref() == [7] => read_json(&mut ws).await,
+		Message::Text(text) => serde_json::from_str(&text).unwrap(),
+		frame => panic!("expected command status or a second Pong, got {frame:?}"),
+	};
+	assert_eq!(status["data"]["command_type"], "info");
+	assert!(std::fs::metadata(path).unwrap().len() > before);
 }
 
 #[tokio::test]

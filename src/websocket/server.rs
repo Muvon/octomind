@@ -507,7 +507,7 @@ fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
 /// stream once a whole interval passes without any frame from it (a pong
 /// counts), so dead peers release their connection slot.
 struct WsReader {
-	frames: SplitStream<WebSocketStream<TcpStream>>,
+	frames: Option<SplitStream<WebSocketStream<TcpStream>>>,
 	heartbeat: tokio::time::Interval,
 	heard: bool,
 	peer_addr: SocketAddr,
@@ -522,7 +522,7 @@ impl WsReader {
 		let mut heartbeat = tokio::time::interval_at(tokio::time::Instant::now() + interval, interval);
 		heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
 		Self {
-			frames,
+			frames: Some(frames),
 			heartbeat,
 			heard: true,
 			peer_addr,
@@ -531,9 +531,10 @@ impl WsReader {
 
 	/// Cancel-safe: both awaited futures are, and state changes are synchronous.
 	async fn next(&mut self, ws_sender: &WsSender) -> Option<Result<Message, tokio_tungstenite::tungstenite::Error>> {
+		let frames = self.frames.as_mut()?;
 		loop {
 			tokio::select! {
-				frame = self.frames.next() => {
+				frame = frames.next() => {
 					self.heard = true;
 					return frame;
 				}
@@ -561,6 +562,7 @@ pub(crate) struct WsSender {
 	tx: tokio::sync::mpsc::Sender<QueuedFrame>,
 	bytes: Arc<tokio::sync::Semaphore>,
 	closed: CancellationToken,
+	peer_close: CancellationToken,
 }
 
 pub(crate) struct QueuedFrame {
@@ -574,17 +576,29 @@ impl WsSender {
 	) -> (Self, tokio::task::JoinHandle<()>) {
 		let (sender, mut rx) = Self::channel();
 		let closed = sender.closed.clone();
+		let peer_close = sender.peer_close.clone();
 		let writer = tokio::spawn(async move {
 			loop {
 				let queued = tokio::select! {
+					biased;
 					_ = closed.cancelled() => return,
+					_ = peer_close.cancelled() => break,
 					queued = rx.recv() => queued,
 				};
 				let Some(queued) = queued else { break };
 				tokio::select! {
+					biased;
 					_ = closed.cancelled() => return,
+					_ = peer_close.cancelled() => break,
 					result = sink.send(queued.frame) => {
 						if let Err(e) = result {
+							// Reading Close can make a concurrent write fail before the
+							// reader signals us. Still flush tungstenite's queued reply.
+							if matches!(e, tokio_tungstenite::tungstenite::Error::Protocol(
+								tokio_tungstenite::tungstenite::error::ProtocolError::SendAfterClosing
+							)) {
+								break;
+							}
 							log_debug!("WebSocket write failed, closing the writer: {}", e);
 							closed.cancel();
 							return;
@@ -592,8 +606,11 @@ impl WsSender {
 					}
 				}
 			}
-			if let Err(error) = sink.close().await {
-				log_debug!("WebSocket close failed: {}", error);
+			drop(rx);
+			match tokio::time::timeout(WRITER_SHUTDOWN_TIMEOUT, sink.close()).await {
+				Ok(Ok(())) => {}
+				Ok(Err(error)) => log_debug!("WebSocket close failed: {}", error),
+				Err(_) => log_debug!("WebSocket close timed out"),
 			}
 		});
 		(sender, writer)
@@ -626,6 +643,7 @@ impl WsSender {
 				tx,
 				bytes: Arc::new(tokio::sync::Semaphore::new(MAX_QUEUED_BYTES)),
 				closed: CancellationToken::new(),
+				peer_close: CancellationToken::new(),
 			},
 			rx,
 		)
@@ -938,7 +956,12 @@ async fn read_while_processing(
 	stream_ended: &mut bool,
 	peer_addr: SocketAddr,
 ) -> Result<()> {
-	let abandon = |stream_ended: &mut bool| {
+	let abandon = |ws_receiver: &mut WsReader, stream_ended: &mut bool| {
+		// The turn still owns its session, not the disconnected transport.
+		ws_receiver.frames.take();
+		if !ws_sender.peer_close.is_cancelled() {
+			ws_sender.closed.cancel();
+		}
 		*stream_ended = true;
 		log_info!("Client {} left while a frame was processing", peer_addr);
 		ctx.hang_up(ws_sender);
@@ -948,7 +971,7 @@ async fn read_while_processing(
 	loop {
 		tokio::select! {
 			result = &mut processing => return result,
-			_ = ws_sender.closed.cancelled(), if !*stream_ended => abandon(stream_ended),
+			_ = ws_sender.closed.cancelled(), if !*stream_ended => abandon(ws_receiver, stream_ended),
 			frame = ws_receiver.next(ws_sender), if !*stream_ended => match frame {
 				Some(Ok(Message::Text(text))) => {
 					let immediate = match serde_json::from_str::<ClientMessage>(&text) {
@@ -963,7 +986,7 @@ async fn read_while_processing(
 							let error = ServerMessage::error_for_request("WebSocket pending input limit exceeded".into(), request_id);
 							if let Err(error) = send_message(ws_sender, &error).await {
 								log_debug!("Failed to reject queued input from {}: {}", peer_addr, error);
-								abandon(stream_ended);
+								abandon(ws_receiver, stream_ended);
 							}
 						} else {
 							deferred_bytes += text.len();
@@ -985,31 +1008,34 @@ async fn read_while_processing(
 						}.await;
 						if let Err(error) = handled {
 							log_debug!("WebSocket control response failed for {}: {}", peer_addr, error);
-							abandon(stream_ended);
+							abandon(ws_receiver, stream_ended);
 						}
 					}
 				}
 				Some(Ok(Message::Ping(data))) => {
 					if let Err(error) = ws_sender.send(Message::Pong(data)) {
 						log_debug!("Failed to send pong to {}: {}", peer_addr, error);
-						abandon(stream_ended);
+						abandon(ws_receiver, stream_ended);
 					}
 				}
 				Some(Ok(Message::Pong(_))) => {}
-				Some(Ok(Message::Close(_))) => abandon(stream_ended),
+				Some(Ok(Message::Close(_))) => {
+					ws_sender.peer_close.cancel();
+					abandon(ws_receiver, stream_ended);
+				}
 				Some(Ok(Message::Binary(_))) => {
 					let error = ServerMessage::error("Unsupported WebSocket message type: send JSON text frames".into());
 					if let Err(error) = send_message(ws_sender, &error).await {
 						log_debug!("Failed to reject binary input from {}: {}", peer_addr, error);
-						abandon(stream_ended);
+						abandon(ws_receiver, stream_ended);
 					}
 				}
 				Some(Ok(_)) => {}
 				Some(Err(e)) => {
 					log_error!("WebSocket protocol error from {}: {}", peer_addr, e);
-					abandon(stream_ended);
+					abandon(ws_receiver, stream_ended);
 				}
-				None => abandon(stream_ended),
+				None => abandon(ws_receiver, stream_ended),
 			},
 		}
 	}

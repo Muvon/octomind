@@ -182,6 +182,60 @@ async fn deferred_input_bytes_are_bounded_while_cancel_still_works() {
 }
 
 #[tokio::test]
+async fn transport_closes_while_a_turn_is_still_running() {
+	use tokio::io::{AsyncReadExt, AsyncWriteExt};
+	use tokio_tungstenite::tungstenite::protocol::{frame::coding::CloseCode, CloseFrame};
+
+	for close in [
+		None,
+		Some(Message::Close(None)),
+		Some(Message::Close(Some(CloseFrame {
+			code: CloseCode::Normal,
+			reason: "switching clients".into(),
+		}))),
+	] {
+		let (mut reader, sender, writer, mut client) = heartbeat_pair(HEARTBEAT_INTERVAL).await;
+		let peer = reader.peer_addr;
+		let (finish, running) = tokio::sync::oneshot::channel();
+		let serving = tokio::spawn(async move {
+			let ctx = ConnCtx {
+				server: ServerState::new(Arc::new(ws_fake_config()), "assistant".into(), Vec::new()),
+				closed: CancellationToken::new(),
+			};
+			let mut ended = false;
+			read_while_processing(
+				async { running.await.map_err(Into::into) },
+				&mut reader,
+				&sender,
+				&ctx,
+				&mut VecDeque::new(),
+				&mut ended,
+				peer,
+			)
+			.await
+			.unwrap();
+			assert!(ended);
+			writer.await.unwrap();
+		});
+		tokio::time::timeout(Duration::from_secs(5), async {
+			if let Some(close) = close {
+				client.send(close.clone()).await.unwrap();
+				assert_eq!(client.next().await.unwrap().unwrap(), close);
+			} else {
+				// Simulate a transport EOF with no WebSocket close frame.
+				client.get_mut().shutdown().await.unwrap();
+			}
+			assert_eq!(client.get_mut().read(&mut [0]).await.unwrap(), 0);
+		})
+		.await
+		.expect("transport must close before the pending turn is released");
+		assert!(!serving.is_finished(), "the turn must still be running");
+		finish.send(()).unwrap();
+		serving.await.unwrap();
+	}
+}
+
+#[tokio::test]
 async fn a_failed_control_reply_does_not_drop_the_running_turn() {
 	let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
 	let addr = listener.local_addr().unwrap();

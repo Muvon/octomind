@@ -58,6 +58,10 @@ async fn unused_session_locks_are_reclaimed_without_splitting_live_locks() {
 	assert_eq!(locks.lock().await.len(), 1);
 }
 
+fn test_connection_slot() -> OwnedSemaphorePermit {
+	Arc::new(Semaphore::new(1)).try_acquire_owned().unwrap()
+}
+
 /// Accepts one loopback connection and returns its heartbeat reader with the
 /// given interval, plus the sender its pings go through.
 async fn heartbeat_pair(interval: Duration) -> (WsReader, WsSender, tokio::task::JoinHandle<()>, ClientWs) {
@@ -66,8 +70,9 @@ async fn heartbeat_pair(interval: Duration) -> (WsReader, WsSender, tokio::task:
 	let (client, accepted) = tokio::join!(connect_ws(addr), async {
 		let (stream, peer) = listener.accept().await.unwrap();
 		let (sink, frames) = tokio_tungstenite::accept_async(stream).await.unwrap().split();
-		let (sender, writer) = WsSender::spawn(sink);
-		(WsReader::new(frames, peer, interval), sender, writer)
+		let slot = Arc::new(test_connection_slot());
+		let (sender, writer) = WsSender::spawn(sink, slot.clone());
+		(WsReader::new(frames, peer, interval, slot), sender, writer)
 	});
 	let (reader, sender, writer) = accepted;
 	(reader, sender, writer, client)
@@ -121,8 +126,9 @@ async fn deferred_input_limit_preserves_cancellation(content: String, count: usi
 	let handler = tokio::spawn(async move {
 		let (stream, peer) = listener.accept().await.unwrap();
 		let (sink, frames) = tokio_tungstenite::accept_async(stream).await.unwrap().split();
-		let mut reader = WsReader::new(frames, peer, HEARTBEAT_INTERVAL);
-		let (sender, writer) = WsSender::spawn(sink);
+		let slot = Arc::new(test_connection_slot());
+		let mut reader = WsReader::new(frames, peer, HEARTBEAT_INTERVAL, slot.clone());
+		let (sender, writer) = WsSender::spawn(sink, slot);
 		let server = ServerState::new(Arc::new(ws_fake_config()), "assistant".into(), Vec::new());
 		let ctx = ConnCtx {
 			server,
@@ -262,7 +268,7 @@ async fn peer_close_flushes_the_reply_with_an_application_frame_staged() {
 		Pin::new(&mut sink)
 			.start_send(Message::text("in-flight output"))
 			.unwrap();
-		let (sender, writer) = WsSender::spawn(sink);
+		let (sender, writer) = WsSender::spawn(sink, Arc::new(test_connection_slot()));
 		tokio::time::timeout(WRITER_SHUTDOWN_TIMEOUT, async {
 			client.send(close.clone()).await.unwrap();
 			assert_eq!(reader.next().await.unwrap().unwrap(), close);
@@ -288,7 +294,7 @@ async fn a_failed_control_reply_does_not_drop_the_running_turn() {
 	let handler = tokio::spawn(async move {
 		let (stream, peer) = listener.accept().await.unwrap();
 		let (_, frames) = tokio_tungstenite::accept_async(stream).await.unwrap().split();
-		let mut reader = WsReader::new(frames, peer, HEARTBEAT_INTERVAL);
+		let mut reader = WsReader::new(frames, peer, HEARTBEAT_INTERVAL, Arc::new(test_connection_slot()));
 		let (sender, receiver) = WsSender::channel();
 		drop(receiver);
 		let ctx = ConnCtx {
@@ -709,7 +715,7 @@ async fn connection_lifecycle_over_loopback() {
 
 	tokio::spawn(async move {
 		if let Ok((stream, peer)) = listener.accept().await {
-			let _ = handle_connection(stream, peer, state).await;
+			let _ = handle_connection(stream, peer, state, test_connection_slot()).await;
 		}
 	});
 
@@ -910,7 +916,7 @@ impl LoopbackServer {
 			while let Ok((stream, peer)) = listener.accept().await {
 				let state = state.clone();
 				tokio::spawn(async move {
-					let _ = handle_connection(stream, peer, state).await;
+					let _ = handle_connection(stream, peer, state, test_connection_slot()).await;
 				});
 			}
 		});
@@ -1074,7 +1080,7 @@ async fn abrupt_disconnect_without_close_ends_the_handler_cleanly() {
 		// Accept inside the task: the client only connects after this spawn,
 		// so awaiting accept on the main task would deadlock.
 		let (stream, peer) = listener.accept().await.expect("accept");
-		handle_connection(stream, peer, state).await
+		handle_connection(stream, peer, state, test_connection_slot()).await
 	});
 
 	let mut ws = connect_ws(addr).await;
@@ -1519,7 +1525,7 @@ async fn named_session_resumes_from_disk_on_a_fresh_connection() {
 	let state = ServerState::new(Arc::new(ws_fake_config()), "assistant".to_string(), Vec::new());
 	tokio::spawn(async move {
 		if let Ok((stream, peer)) = listener.accept().await {
-			let _ = handle_connection(stream, peer, state).await;
+			let _ = handle_connection(stream, peer, state, test_connection_slot()).await;
 		}
 	});
 	let mut ws = connect_ws(addr).await;
@@ -1983,7 +1989,7 @@ async fn user_message_resumes_a_disk_session_without_a_session_handshake() {
 	let state = ServerState::new(Arc::new(ws_fake_config()), "assistant".to_string(), Vec::new());
 	tokio::spawn(async move {
 		if let Ok((stream, peer)) = listener.accept().await {
-			let _ = handle_connection(stream, peer, state).await;
+			let _ = handle_connection(stream, peer, state, test_connection_slot()).await;
 		}
 	});
 	let mut ws = connect_ws(addr).await;
@@ -5216,6 +5222,92 @@ async fn start_binds_and_accepts_connections() {
 
 #[tokio::test]
 #[serial_test::serial]
+async fn reconnect_and_cancel_at_websocket_capacity() {
+	let _data = SharedDataDir::new();
+	let _env = StubEnv {
+		_guard: ENV_LOCK.lock().await,
+	};
+	std::env::set_var("OLLAMA_API_URL", spawn_hanging_stub().await);
+	let probe = TcpListener::bind("127.0.0.1:0").await.unwrap();
+	let addr = probe.local_addr().unwrap();
+	drop(probe);
+	let server = WebSocketServer::new("127.0.0.1", addr.port(), ws_fake_config(), "assistant".into(), vec![]).unwrap();
+	let state = server.state.clone();
+	let _server = tokio_util::task::AbortOnDropHandle::new(tokio::spawn(async move { server.start().await.unwrap() }));
+	tokio::time::timeout(Duration::from_secs(5), async {
+		while TcpStream::connect(addr).await.is_err() {
+			tokio::task::yield_now().await;
+		}
+	})
+	.await
+	.unwrap();
+
+	let mut clients = futures::future::join_all((0..MAX_CONNECTIONS).map(|i| async move {
+		let mut ws = connect_ws(addr).await;
+		assert_eq!(read_json(&mut ws).await["type"], "status");
+		let id = format!("reconnect-capacity-{i}");
+		send_json(&mut ws, serde_json::json!({"type":"session", "session_id":id})).await;
+		let bind = read_json(&mut ws).await;
+		assert_eq!(bind["type"], "ack");
+		assert_eq!(read_json(&mut ws).await["type"], "status");
+		send_json(&mut ws, serde_json::json!({"type":"message", "session_id":id, "request_id":"prompt", "content":"Inspect the parser regression"})).await;
+		assert_eq!(read_json(&mut ws).await["request_id"], "prompt");
+		(ws, bind)
+	})).await;
+	tokio::time::timeout(Duration::from_secs(15), async {
+		while state.turns.lock().unwrap().len() != MAX_CONNECTIONS {
+			tokio::time::sleep(Duration::from_millis(10)).await;
+		}
+	})
+	.await
+	.expect("all original turns are still running");
+	assert!(
+		tokio::time::timeout(Duration::from_millis(100), connect_ws(addr))
+			.await
+			.is_err(),
+		"65th live WebSocket must wait"
+	);
+
+	let (mut first, bind) = clients.swap_remove(0);
+	first.send(Message::Close(None)).await.unwrap();
+	assert!(matches!(first.next().await, Some(Ok(Message::Close(_)))));
+	let mut resumed = tokio::time::timeout(Duration::from_secs(2), connect_ws(addr))
+		.await
+		.expect("a closed socket must make room for a reconnect before its turn ends");
+	assert_eq!(read_json(&mut resumed).await["type"], "status");
+	let id = "reconnect-capacity-0";
+	send_json(
+		&mut resumed,
+		serde_json::json!({"type":"session", "session_id":id,
+		"resume":{"stream":bind["stream"], "after":bind["stream_seq"]}}),
+	)
+	.await;
+	let ack = read_json(&mut resumed).await;
+	assert_eq!(ack["resumed"], true, "{ack}");
+	assert_eq!(ack["stream"], bind["stream"]);
+	assert_eq!(state.turns.lock().unwrap().len(), MAX_CONNECTIONS);
+
+	// A second socket slot does not admit a 65th client request, even for an idle session.
+	send_json(&mut resumed, serde_json::json!({"type":"message", "session_id":"new-work", "request_id":"extra", "content":"Inspect another fixture"})).await;
+	let rejected = read_until(&mut resumed, |f| f["type"] == "error").await;
+	assert_eq!(rejected["request_id"], "extra");
+	assert_eq!(rejected["code"], "server_busy");
+	send_json(
+		&mut resumed,
+		serde_json::json!({"type":"cancel", "session_id":id, "request_id":"cancel"}),
+	)
+	.await;
+	let frames = tokio::time::timeout(Duration::from_secs(5), frames_through_cost(&mut resumed))
+		.await
+		.unwrap();
+	assert!(frames.iter().any(|f| f["type"] == "ack" && f["request_id"] == "cancel"));
+	let cost = frames.last().unwrap();
+	assert_eq!(cost["cancelled"], true, "{cost}");
+	assert_eq!(cost["request_id"], "prompt");
+}
+
+#[tokio::test]
+#[serial_test::serial]
 async fn pre_user_drain_reports_a_failing_injected_turn_and_still_runs_the_user_turn() {
 	let _data = SharedDataDir::new();
 	let _env = StubEnv::with_status(vec![
@@ -5908,8 +6000,9 @@ async fn elicitation_response_is_handled_while_the_session_lock_is_held() {
 	let handler = tokio::spawn(async move {
 		let (stream, peer) = listener.accept().await.unwrap();
 		let (sink, frames) = tokio_tungstenite::accept_async(stream).await.unwrap().split();
-		let mut reader = WsReader::new(frames, peer, HEARTBEAT_INTERVAL);
-		let (sender, writer) = WsSender::spawn(sink);
+		let slot = Arc::new(test_connection_slot());
+		let mut reader = WsReader::new(frames, peer, HEARTBEAT_INTERVAL, slot.clone());
+		let (sender, writer) = WsSender::spawn(sink, slot);
 		let lock = get_or_create_session_lock(session, &state.session_locks).await;
 		let processing = async {
 			let _guard = lock.lock().await;
@@ -6244,8 +6337,9 @@ async fn run_log_and_child_events_bypass_processing_and_session_lock() {
 	let handler = tokio::spawn(async move {
 		let (stream, peer) = listener.accept().await.unwrap();
 		let (sink, frames) = tokio_tungstenite::accept_async(stream).await.unwrap().split();
-		let mut reader = WsReader::new(frames, peer, HEARTBEAT_INTERVAL);
-		let (sender, writer) = WsSender::spawn(sink);
+		let slot = Arc::new(test_connection_slot());
+		let mut reader = WsReader::new(frames, peer, HEARTBEAT_INTERVAL, slot.clone());
+		let (sender, writer) = WsSender::spawn(sink, slot);
 		let subscriptions = RunSubscriptions(sender.clone());
 		with_session_id(parent.to_string(), async {
 			crate::session::context::init_session_services("developer:cto", Default::default());

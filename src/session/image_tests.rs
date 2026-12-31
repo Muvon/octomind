@@ -17,6 +17,8 @@
 //! (missing file, unsupported format).
 
 use super::*;
+use image::metadata::Orientation;
+use image::ImageDecoder as _;
 
 fn write_test_image(dir: &std::path::Path, name: &str) -> std::path::PathBuf {
 	let path = dir.join(name);
@@ -41,6 +43,195 @@ fn test_load_from_path_png_and_jpeg() {
 	let jpg = write_test_image(tmp.path(), "tiny.jpg");
 	let attachment = ImageProcessor::load_from_path(&jpg).expect("load jpeg");
 	assert_eq!(attachment.media_type, "image/jpeg");
+}
+
+fn quadrant_image(width: u32, height: u32) -> image::RgbImage {
+	let (mid_x, mid_y) = (width / 2, height / 2);
+	image::RgbImage::from_fn(width, height, |x, y| {
+		let rgb = match (x < mid_x, y < mid_y) {
+			(true, true) => [255, 0, 0],
+			(false, true) => [0, 255, 0],
+			(true, false) => [0, 0, 255],
+			(false, false) => [255, 255, 0],
+		};
+		image::Rgb(rgb)
+	})
+}
+
+fn encode_jpeg(img: &image::RgbImage) -> Vec<u8> {
+	let mut buf = std::io::Cursor::new(Vec::new());
+	DynamicImage::ImageRgb8(img.clone())
+		.write_to(&mut buf, ImageFormat::Jpeg)
+		.expect("encode jpeg");
+	buf.into_inner()
+}
+
+fn with_exif_orientation(jpeg: &[u8], orientation: u16) -> Vec<u8> {
+	assert_eq!(&jpeg[..2], &[0xFF, 0xD8], "jpeg must start with SOI");
+
+	let mut tiff = Vec::new();
+	tiff.extend_from_slice(b"II\x2a\x00");
+	tiff.extend_from_slice(&8u32.to_le_bytes());
+	tiff.extend_from_slice(&1u16.to_le_bytes());
+	tiff.extend_from_slice(&0x0112u16.to_le_bytes());
+	tiff.extend_from_slice(&3u16.to_le_bytes());
+	tiff.extend_from_slice(&1u32.to_le_bytes());
+	tiff.extend_from_slice(&orientation.to_le_bytes());
+	tiff.extend_from_slice(&[0, 0]);
+	tiff.extend_from_slice(&0u32.to_le_bytes());
+
+	let mut app1 = Vec::from(*b"Exif\0\0");
+	app1.extend_from_slice(&tiff);
+
+	let mut out = Vec::from(&jpeg[..2]);
+	out.extend_from_slice(&[0xFF, 0xE1]);
+	out.extend_from_slice(&((app1.len() + 2) as u16).to_be_bytes());
+	out.extend_from_slice(&app1);
+	out.extend_from_slice(&jpeg[2..]);
+	out
+}
+
+fn oriented_jpeg(width: u32, height: u32, exif_orientation: u16) -> Vec<u8> {
+	let bytes =
+		with_exif_orientation(&encode_jpeg(&quadrant_image(width, height)), exif_orientation);
+	let orientation = ImageReader::new(std::io::Cursor::new(&bytes))
+		.with_guessed_format()
+		.expect("guess format")
+		.into_decoder()
+		.expect("decoder")
+		.orientation()
+		.expect("read orientation");
+	assert_eq!(
+		orientation,
+		Orientation::from_exif(exif_orientation as u8).expect("valid exif orientation")
+	);
+	bytes
+}
+
+fn base64_payload(attachment: &ImageAttachment) -> Vec<u8> {
+	let ImageData::Base64(b64) = &attachment.data else {
+		panic!("expected base64 image data");
+	};
+	base64::engine::general_purpose::STANDARD
+		.decode(b64)
+		.expect("valid base64")
+}
+
+fn decode_attachment(attachment: &ImageAttachment) -> DynamicImage {
+	image::load_from_memory(&base64_payload(attachment)).expect("decode payload")
+}
+
+fn payload_orientation(payload: &[u8]) -> Orientation {
+	ImageReader::new(std::io::Cursor::new(payload))
+		.with_guessed_format()
+		.expect("guess format")
+		.into_decoder()
+		.expect("decoder")
+		.orientation()
+		.expect("read orientation")
+}
+
+fn mean_patch(image: &DynamicImage, x0: u32, y0: u32, size: u32) -> [f32; 3] {
+	let rgb = image.to_rgb8();
+	let mut sum = [0u32; 3];
+	for y in y0..y0 + size {
+		for x in x0..x0 + size {
+			let p = rgb.get_pixel(x, y);
+			for c in 0..3 {
+				sum[c] += p[c] as u32;
+			}
+		}
+	}
+	let n = (size * size) as f32;
+	[sum[0] as f32 / n, sum[1] as f32 / n, sum[2] as f32 / n]
+}
+
+fn assert_rotated_quadrants(image: &DynamicImage, source_width: u32, source_height: u32) {
+	assert_eq!((image.width(), image.height()), (source_height, source_width));
+	let (half_w, half_h) = (image.width() / 2, image.height() / 2);
+	let patch = 4;
+	let offset = patch / 2;
+	let samples = [
+		(half_w / 2 - offset, half_h / 2 - offset, [0.0, 0.0, 255.0]),
+		(half_w + half_w / 2 - offset, half_h / 2 - offset, [255.0, 0.0, 0.0]),
+		(half_w / 2 - offset, half_h + half_h / 2 - offset, [255.0, 255.0, 0.0]),
+		(
+			half_w + half_w / 2 - offset,
+			half_h + half_h / 2 - offset,
+			[0.0, 255.0, 0.0],
+		),
+	];
+	for (x0, y0, want) in samples {
+		let got = mean_patch(image, x0, y0, patch);
+		for c in 0..3 {
+			assert!(
+				(got[c] - want[c]).abs() <= 60.0,
+				"patch at ({x0},{y0}) channel {c}: got {got:?}, want {want:?}"
+			);
+		}
+	}
+}
+
+#[test]
+fn test_load_from_path_applies_exif_orientation() {
+	let tmp = tempfile::tempdir().expect("tempdir");
+	let path = tmp.path().join("photo.jpg");
+	std::fs::write(&path, oriented_jpeg(32, 16, 6)).expect("write oriented jpeg");
+
+	let attachment = ImageProcessor::load_from_path(&path).expect("load oriented jpeg");
+	assert_eq!(attachment.media_type, "image/jpeg");
+	assert_eq!(attachment.dimensions, Some((16, 32)));
+	let img = decode_attachment(&attachment);
+	assert_rotated_quadrants(&img, 32, 16);
+
+	let payload = base64_payload(&attachment);
+	assert_eq!(payload_orientation(&payload), Orientation::NoTransforms);
+}
+
+#[test]
+fn test_load_without_exif_keeps_dimensions() {
+	let tmp = tempfile::tempdir().expect("tempdir");
+	let source = quadrant_image(32, 16);
+
+	let jpg = tmp.path().join("plain.jpg");
+	source.save(&jpg).expect("save jpeg");
+	let attachment = ImageProcessor::load_from_path(&jpg).expect("load plain jpeg");
+	assert_eq!(attachment.media_type, "image/jpeg");
+	assert_eq!(attachment.dimensions, Some((32, 16)));
+	let img = decode_attachment(&attachment);
+	assert_eq!((img.width(), img.height()), (32, 16));
+	assert_eq!(payload_orientation(&base64_payload(&attachment)), Orientation::NoTransforms);
+
+	let png = tmp.path().join("plain.png");
+	source.save(&png).expect("save png");
+	let attachment = ImageProcessor::load_from_path(&png).expect("load plain png");
+	assert_eq!(attachment.media_type, "image/png");
+	assert_eq!(attachment.dimensions, Some((32, 16)));
+	let img = decode_attachment(&attachment);
+	assert_eq!((img.width(), img.height()), (32, 16));
+	assert_eq!(payload_orientation(&base64_payload(&attachment)), Orientation::NoTransforms);
+}
+
+#[test]
+fn test_oversized_decoded_dimensions_rejected_before_allocation() {
+	let tmp = tempfile::tempdir().expect("tempdir");
+	let mut bytes = encode_jpeg(&quadrant_image(32, 16));
+	let sof = bytes
+		.windows(2)
+		.position(|w| w == &[0xFF, 0xC0])
+		.expect("jpeg has SOF0");
+	bytes[sof + 5..sof + 7].copy_from_slice(&u16::MAX.to_be_bytes());
+	bytes[sof + 7..sof + 9].copy_from_slice(&u16::MAX.to_be_bytes());
+
+	let path = tmp.path().join("huge-header.jpg");
+	std::fs::write(&path, bytes).expect("write");
+
+	let err = ImageProcessor::load_from_path(&path).expect_err("must reject over-limit decode");
+	let image_err = err.downcast_ref::<image::ImageError>().expect("image error");
+	assert!(
+		matches!(image_err, image::ImageError::Limits(_)),
+		"unexpected error: {image_err}"
+	);
 }
 
 #[test]
@@ -175,6 +366,28 @@ async fn test_load_from_url_success() {
 	assert!(matches!(attachment.source_type, SourceType::Url));
 	assert_eq!(attachment.dimensions, Some((4, 4)));
 	assert!(matches!(attachment.data, ImageData::Base64(_)));
+}
+
+#[tokio::test]
+async fn test_load_from_url_applies_exif_orientation() {
+	let fixture = oriented_jpeg(32, 16, 6);
+	assert_eq!(&fixture[..2], &[0xFF, 0xD8]);
+	assert!(fixture.windows(6).any(|w| w == b"Exif\0\0"));
+
+	let url = serve_image("200 OK", "image/jpeg", "/photo.jpg", fixture).await;
+	let attachment = ImageProcessor::load_from_url(&url).await.expect("load from url");
+	assert_eq!(attachment.media_type, "image/jpeg");
+	assert!(matches!(attachment.source_type, SourceType::Url));
+	assert_eq!(attachment.dimensions, Some((16, 32)));
+
+	let payload = base64_payload(&attachment);
+	assert_eq!(
+		image::guess_format(&payload).expect("sniff payload format"),
+		ImageFormat::Jpeg
+	);
+	let img = image::load_from_memory(&payload).expect("decode payload");
+	assert_rotated_quadrants(&img, 32, 16);
+	assert_eq!(payload_orientation(&payload), Orientation::NoTransforms);
 }
 
 #[tokio::test]

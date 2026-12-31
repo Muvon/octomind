@@ -98,6 +98,7 @@ printf '%s\n' 'Summarize the responsibilities of an MCP server in three sentence
 | [Tap 시스템](integration/04-tap-system.ko.md) | 에이전트, 스킬, 기능, 워크플로 레지스트리 |
 | [플러그인](integration/05-plugins.ko.md) | 플러그인 작성 레퍼런스: 이벤트, 효과, 설정 |
 | [외부 엔진](integration/06-outside-engines.ko.md) | Claude Code, Codex, Antigravity, OpenCode, Pi를 하나의 클라이언트로 |
+| [Octomind로 로그인](integration/07-login-with-octomind.ko.md) | 사용자가 Octomind 계정으로 사이트에 로그인하게 하기 |
 
 ## 사용 사례
 

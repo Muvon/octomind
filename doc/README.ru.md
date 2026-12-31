@@ -101,6 +101,7 @@ printf '%s\n' 'Summarize the responsibilities of an MCP server in three sentence
 | [Система tap](integration/04-tap-system.ru.md) | Реестры агентов, скиллов, возможностей и воркфлоу |
 | [Плагины](integration/05-plugins.ru.md) | Справочник по написанию плагина: события, эффекты и конфигурация |
 | [Сторонние движки](integration/06-outside-engines.ru.md) | Один клиент для Claude Code, Codex, Antigravity, OpenCode и Pi |
+| [Вход через Octomind](integration/07-login-with-octomind.ru.md) | Вход на ваш сайт с аккаунтом Octomind |
 
 ## Сценарии использования
 

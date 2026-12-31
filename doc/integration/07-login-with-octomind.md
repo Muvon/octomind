@@ -209,7 +209,8 @@ trade it at `/oauth/token` with `grant_type=refresh_token`, `client_id` and `ref
 refresh token and ends the old one. Using an old one again ends the whole sign-in, because that is how a stolen token
 shows itself.
 
-A person can end your access at any time in Octomind under **keys**. Your tokens then stop working. The session on your
+A person can end your access at any time in Octomind under **keys**, in their own account rather than a team. Your
+tokens then stop working. The session on your
 own site is yours to end.
 
 ## Errors

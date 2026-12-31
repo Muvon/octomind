@@ -90,6 +90,7 @@ printf '%s\n' 'Summarize the responsibilities of an MCP server in three sentence
 | [Tap 系統](integration/04-tap-system.zh-tw.md) | 代理、技能、能力和工作流程登錄庫 |
 | [外掛](integration/05-plugins.zh-tw.md) | 撰寫外掛的參考：事件、效果和設定 |
 | [外部引擎](integration/06-outside-engines.zh-tw.md) | 一個用戶端同時支援 Claude Code、Codex、Antigravity、OpenCode 和 Pi |
+| [使用 Octomind 登入](integration/07-login-with-octomind.zh-tw.md) | 讓使用者用 Octomind 帳戶登入你的網站 |
 
 ## 使用案例
 

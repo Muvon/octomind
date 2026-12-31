@@ -99,6 +99,7 @@ hooks](integration/03-daemon-and-hooks.fr.md) pour les workers persistants et [W
 | [Système de taps](integration/04-tap-system.fr.md) | Registres d’agents, de compétences, de capacités et de workflows |
 | [Plugins](integration/05-plugins.fr.md) | Référence pour écrire un plugin : événements, effets et configuration |
 | [Moteurs externes](integration/06-outside-engines.fr.md) | Un seul client pour Claude Code, Codex, Antigravity, OpenCode et Pi |
+| [Se connecter avec Octomind](integration/07-login-with-octomind.fr.md) | Permettre aux gens de se connecter à votre site avec leur compte Octomind |
 
 ## Cas d’usage
 

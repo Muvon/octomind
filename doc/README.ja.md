@@ -90,6 +90,7 @@ printf '%s\n' 'Summarize the responsibilities of an MCP server in three sentence
 | [Tapシステム](integration/04-tap-system.ja.md) | エージェント、スキル、機能、ワークフローのレジストリ |
 | [プラグイン](integration/05-plugins.ja.md) | プラグインを書くためのリファレンス：イベント、効果、設定 |
 | [外部エンジン](integration/06-outside-engines.ja.md) | Claude Code、Codex、Antigravity、OpenCode、Piを1つのクライアントで使う |
+| [Octomindでログイン](integration/07-login-with-octomind.ja.md) | 利用者がOctomindアカウントであなたのサイトにログインできるようにする |
 
 ## ユースケース
 

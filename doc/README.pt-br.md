@@ -100,6 +100,7 @@ de várias etapas.
 | [Sistema de taps](integration/04-tap-system.pt-br.md) | Registros de agentes, skills, capacidades e workflows |
 | [Plugins](integration/05-plugins.pt-br.md) | Referência para escrever um plugin: eventos, efeitos e configuração |
 | [Motores externos](integration/06-outside-engines.pt-br.md) | Um cliente para Claude Code, Codex, Antigravity, OpenCode e Pi |
+| [Entrar com o Octomind](integration/07-login-with-octomind.pt-br.md) | Deixe as pessoas entrarem no seu site com a conta do Octomind delas |
 
 ## Casos de uso
 

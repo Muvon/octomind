@@ -101,6 +101,7 @@ Läufe.
 | [Tap-System](integration/04-tap-system.de.md) | Register für Agenten, Skills, Fähigkeiten und Workflows |
 | [Plugins](integration/05-plugins.de.md) | Referenz zum Schreiben eines Plugins: Ereignisse, Effekte und Konfiguration |
 | [Fremde Engines](integration/06-outside-engines.de.md) | Ein Client für Claude Code, Codex, Antigravity, OpenCode und Pi |
+| [Anmelden mit Octomind](integration/07-login-with-octomind.de.md) | Leute melden sich auf deiner Website mit ihrem Octomind-Konto an |
 
 ## Anwendungsfälle
 

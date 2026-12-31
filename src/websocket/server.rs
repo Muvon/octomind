@@ -41,7 +41,7 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Weak};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, OwnedSemaphorePermit, Semaphore};
 use tokio_tungstenite::tungstenite::handshake::server::{Callback, ErrorResponse, Request, Response};
 use tokio_tungstenite::tungstenite::http::{
 	header::{AUTHORIZATION, ORIGIN},
@@ -67,6 +67,7 @@ const MAX_DEFERRED_FRAMES: usize = 256;
 const MAX_DEFERRED_BYTES: usize = 10 * 1024 * 1024;
 const MAX_LOADED_SESSIONS: usize = 128;
 const MAX_CONNECTIONS: usize = 64;
+const MAX_CLIENT_REQUESTS: usize = 64;
 const HANDSHAKE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 const WRITER_SHUTDOWN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 /// A client silent for a whole interval after a ping is dropped, so half-open
@@ -174,6 +175,7 @@ pub(super) struct ServerState {
 	pub(super) role_configs: RoleConfigs,
 	turns: ActiveTurns,
 	background_turns: Arc<std::sync::Mutex<HashSet<String>>>,
+	client_requests: Arc<Semaphore>,
 	/// Fired as a turn registers: a bind waiting on the session's lock learns the
 	/// wait is a turn's ([`lock_for_bind`]).
 	turn_started: Arc<tokio::sync::Notify>,
@@ -208,6 +210,7 @@ impl ServerState {
 			role_configs: Arc::default(),
 			turns: Arc::default(),
 			background_turns: Arc::default(),
+			client_requests: Arc::new(Semaphore::new(MAX_CLIENT_REQUESTS)),
 			turn_started: Arc::default(),
 			streams: Streams::default(),
 			residents: Arc::default(),
@@ -406,17 +409,22 @@ impl WebSocketServer {
 		}
 		println!("Press Ctrl+C to stop the server");
 
+		let slots = Arc::new(Semaphore::new(MAX_CONNECTIONS));
 		let mut connections = tokio::task::JoinSet::new();
 		loop {
 			tokio::select! {
+				biased;
 				Some(joined) = connections.join_next() => {
 					// A panicking handler ends only its own connection.
 					if let Err(e) = joined {
 						log_error!("Connection handler task failed: {}", e);
 					}
 				}
-				accepted = listener.accept(), if connections.len() < MAX_CONNECTIONS => {
-					let (stream, peer_addr) = match accepted {
+				accepted = async {
+					let slot = Arc::clone(&slots).acquire_owned().await.expect("connection admission stays open");
+					listener.accept().await.map(|(stream, peer)| (stream, peer, slot))
+				} => {
+					let (stream, peer_addr, slot) = match accepted {
 						Ok(accepted) => accepted,
 						Err(e) => {
 							log_error!("Failed to accept connection: {}", e);
@@ -428,7 +436,7 @@ impl WebSocketServer {
 
 					let state = self.state.clone();
 					connections.spawn(async move {
-						if let Err(e) = handle_connection(stream, peer_addr, state).await {
+						if let Err(e) = handle_connection(stream, peer_addr, state, slot).await {
 							log_error!("Connection handler failed for {}: {}", peer_addr, e);
 						}
 					});
@@ -508,6 +516,8 @@ fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
 /// counts), so dead peers release their connection slot.
 struct WsReader {
 	frames: Option<SplitStream<WebSocketStream<TcpStream>>>,
+	connection_slot: Option<Arc<OwnedSemaphorePermit>>,
+	request_slot: Option<OwnedSemaphorePermit>,
 	heartbeat: tokio::time::Interval,
 	heard: bool,
 	peer_addr: SocketAddr,
@@ -518,11 +528,14 @@ impl WsReader {
 		frames: SplitStream<WebSocketStream<TcpStream>>,
 		peer_addr: SocketAddr,
 		interval: std::time::Duration,
+		connection_slot: Arc<OwnedSemaphorePermit>,
 	) -> Self {
 		let mut heartbeat = tokio::time::interval_at(tokio::time::Instant::now() + interval, interval);
 		heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
 		Self {
 			frames: Some(frames),
+			connection_slot: Some(connection_slot),
+			request_slot: None,
 			heartbeat,
 			heard: true,
 			peer_addr,
@@ -572,12 +585,16 @@ pub(crate) struct QueuedFrame {
 
 impl WsSender {
 	fn spawn(
-		mut sink: futures_util::stream::SplitSink<WebSocketStream<TcpStream>, Message>,
+		sink: futures_util::stream::SplitSink<WebSocketStream<TcpStream>, Message>,
+		connection_slot: Arc<OwnedSemaphorePermit>,
 	) -> (Self, tokio::task::JoinHandle<()>) {
 		let (sender, mut rx) = Self::channel();
 		let closed = sender.closed.clone();
 		let peer_close = sender.peer_close.clone();
 		let writer = tokio::spawn(async move {
+			// Drop the sink before returning its share of the connection slot.
+			let _connection_slot = connection_slot;
+			let mut sink = sink;
 			loop {
 				let queued = tokio::select! {
 					biased;
@@ -668,7 +685,12 @@ impl Drop for RunSubscriptions {
 }
 
 /// Handle a single WebSocket connection
-async fn handle_connection(stream: TcpStream, peer_addr: SocketAddr, server: ServerState) -> Result<()> {
+async fn handle_connection(
+	stream: TcpStream,
+	peer_addr: SocketAddr,
+	server: ServerState,
+	slot: OwnedSemaphorePermit,
+) -> Result<()> {
 	// Accept WebSocket connection with compression enabled
 	let ws_config = tokio_tungstenite::tungstenite::protocol::WebSocketConfig::default()
 		.max_message_size(Some(crate::protocol::MAX_MESSAGE_BYTES))
@@ -690,8 +712,9 @@ async fn handle_connection(stream: TcpStream, peer_addr: SocketAddr, server: Ser
 	log_info!("WebSocket handshake completed for {}", peer_addr);
 
 	let (sink, frames) = ws_stream.split();
-	let mut ws_receiver = WsReader::new(frames, peer_addr, HEARTBEAT_INTERVAL);
-	let (ws_sender, writer) = WsSender::spawn(sink);
+	let slot = Arc::new(slot);
+	let mut ws_receiver = WsReader::new(frames, peer_addr, HEARTBEAT_INTERVAL, slot.clone());
+	let (ws_sender, writer) = WsSender::spawn(sink, slot);
 	let mut writer = tokio_util::task::AbortOnDropHandle::new(writer);
 
 	let result = serve_connection(&mut ws_receiver, &ws_sender, peer_addr, server).await;
@@ -802,6 +825,20 @@ async fn serve_connection(
 				}
 
 				let request_id = client_msg.request_id().map(ToOwned::to_owned);
+				if ws_receiver.request_slot.is_none()
+					&& matches!(client_msg, ClientMessage::Message(_) | ClientMessage::Command(_))
+				{
+					let Ok(slot) = Arc::clone(&ctx.server.client_requests).try_acquire_owned() else {
+						let error = ServerMessage::coded_error(
+							"WebSocket server is busy processing other requests".into(),
+							request_id,
+							"server_busy",
+						);
+						send_message(ws_sender, &error).await?;
+						continue;
+					};
+					ws_receiver.request_slot = Some(slot);
+				}
 				// Process the message, still reading the socket meanwhile: `cancel`
 				// frames act at once, pings are answered, everything else waits its turn.
 				let processing = process_client_message(client_msg, ws_sender, &ctx, &mut active_session_ids);
@@ -815,6 +852,9 @@ async fn serve_connection(
 					peer_addr,
 				)
 				.await;
+				if !stream_ended {
+					ws_receiver.request_slot.take();
+				}
 				if let Err(e) = result {
 					log_error!("Message processing failed for {}: {}", peer_addr, e);
 					let error = ServerMessage::error_for_request(format!("Internal error: {}", e), request_id);
@@ -967,6 +1007,11 @@ async fn read_while_processing(
 	let abandon = |ws_receiver: &mut WsReader, stream_ended: &mut bool| {
 		// The turn still owns its session, not the disconnected transport.
 		ws_receiver.frames.take();
+		// Only handlers already counted against the request limit may finish
+		// without a connection slot. Keep that request slot through deferred input.
+		if ws_receiver.request_slot.is_some() {
+			ws_receiver.connection_slot.take();
+		}
 		if !ws_sender.peer_close.is_cancelled() {
 			ws_sender.closed.cancel();
 		}

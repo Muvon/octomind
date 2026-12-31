@@ -256,7 +256,9 @@ async fn run_request_round<S: OutputSink>(
 				"user",
 				&crate::session::ensure_system_managed(&advice),
 			));
-			let raw = crate::session::estimate_sent_full_context_tokens(messages, Some(&tools), &model_profile.model);
+			let raw = chat_session
+				.token_count_cache
+				.estimate(messages, Some(&tools), &model_profile.model);
 			let estimated = chat_session.calibrated(raw);
 			let cap = config_clone.max_session_tokens_threshold;
 			let exceeds_reserve = crate::session::model_max_input_tokens(&model_profile.model)
@@ -273,6 +275,7 @@ async fn run_request_round<S: OutputSink>(
 		&config_clone,
 	)
 	.with_full_context_tokens(true)
+	.with_token_count_cache(&chat_session.token_count_cache)
 	.with_turn_cost_left(chat_session.turn_cost_left())
 	.with_cancellation_token(operation_rx.clone());
 	let validation_params = if let Some(schema) = schema {

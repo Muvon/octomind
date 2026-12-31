@@ -3010,6 +3010,57 @@ async fn ensure_context_within_ceiling_still_fails_when_truncation_is_disabled()
 }
 
 #[tokio::test]
+async fn cached_calibrated_context_at_compression_and_usable_limits() {
+	let mut config = fold_config();
+	config.mcp_response_tokens_threshold = 500;
+	let mut tool = fold_message("tool", &"payload ".repeat(4_000));
+	tool.name = Some("view".to_string());
+	let mut session = crate::session::chat::session::ChatSession::for_tests(vec![
+		fold_message("system", "system prompt"),
+		fold_message("user", "task"),
+		tool.clone(),
+	]);
+	session.model = "notaprovider:no-such-model".to_string();
+	session.cached_tools = Some(Vec::new());
+	session.session.info.total_api_calls = 100;
+	let uncached = |session: &crate::session::chat::session::ChatSession| {
+		crate::session::estimate_sent_full_context_tokens(&session.session.messages, Some(&[]), &session.model)
+	};
+	let raw = uncached(&session);
+	assert_eq!(session.get_full_context_tokens(&config).await, raw);
+	session.observe_prompt_tokens(raw, (raw * 6 / 5) as u64);
+	let calibrated = session.calibrated(raw);
+	assert!(calibrated > raw);
+
+	config.max_session_tokens_threshold = 100_000;
+	for threshold in [calibrated + 1, calibrated, calibrated - 1] {
+		config.compression.threshold = threshold;
+		session.session.messages[2] = tool.clone();
+		assert_eq!(session.get_full_context_tokens(&config).await, calibrated);
+		let (fold, _) = super::should_check_compression(&mut session, &config).await;
+		assert!(!fold, "the free trim suffices at or above the fire line");
+		assert_eq!(
+			session.session.messages[2].content == tool.content,
+			threshold > calibrated
+		);
+		assert_eq!(
+			session.get_full_context_tokens(&config).await,
+			session.calibrated(uncached(&session))
+		);
+	}
+
+	config.compression.threshold = 0;
+	config.mcp_response_tokens_threshold = 0;
+	session.session.messages[2] = tool;
+	assert_eq!(session.get_full_context_tokens(&config).await, calibrated);
+	for cap in [calibrated + 1, calibrated, calibrated - 1] {
+		config.max_session_tokens_threshold = cap;
+		let result = super::ensure_context_within_ceiling(&mut session, &config).await;
+		assert_eq!(result.is_ok(), cap >= calibrated, "cap={cap}, result={result:?}");
+	}
+}
+
+#[tokio::test]
 async fn ensure_context_within_ceiling_rejects_oversized_context() {
 	let mut config = fold_config();
 	config.max_session_tokens_threshold = 8;
@@ -3371,9 +3422,11 @@ async fn finish_fold_landing_spends_a_pending_deferral() {
 	let mut session = crate::session::chat::session::ChatSession::for_tests(vec![
 		fold_message("system", "system prompt"),
 		fold_message("user", "stabilise the deploy pipeline"),
-		fold_message("assistant", "investigating"),
+		fold_message("assistant", &"investigating parser failures ".repeat(200)),
 		fold_message("assistant", "found the race"),
 	]);
+	session.cached_tools = Some(Vec::new());
+	let before = session.raw_context_estimate().unwrap();
 	session.fold_deferral = Some(FoldDeferral {
 		reason: DeferReason::MidDerivation,
 		step: Some(0),
@@ -3400,6 +3453,20 @@ async fn finish_fold_landing_spends_a_pending_deferral() {
 
 	assert!(applied);
 	assert_eq!(session.fold_deferral, None);
+	let check = |session: &crate::session::chat::session::ChatSession| {
+		let raw = session.raw_context_estimate().unwrap();
+		assert_eq!(
+			raw,
+			crate::session::estimate_sent_full_context_tokens(&session.session.messages, Some(&[]), &session.model)
+		);
+		raw
+	};
+	let after = check(&session);
+	assert!(after < before);
+	let originals = session.prepare_request_messages();
+	check(&session);
+	session.restore_summaries_after_request(originals);
+	assert_eq!(check(&session), after);
 }
 
 #[tokio::test]

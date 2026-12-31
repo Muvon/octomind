@@ -17,6 +17,7 @@
 use super::utils::format_number;
 use crate::config::Config;
 use crate::session::persistence::LoadedSession;
+use crate::session::token_counter::TokenCountCache;
 use crate::session::{get_sessions_dir, Session};
 use anyhow::Result;
 use chrono::{DateTime, Utc};
@@ -279,9 +280,7 @@ pub struct ChatSession {
 	pub loaded_at: std::time::Instant,
 
 	pub initial_status_shown: bool, // Flag to track if initial status line was displayed
-	// Token calculation cache - SINGLE SOURCE OF TRUTH for context token counting
-
-	// This cache ensures all systems (display, compression) use identical calculations
+	pub(in crate::session) token_count_cache: TokenCountCache,
 	pub cached_tools: Option<Vec<crate::mcp::McpFunction>>, // Cached tool definitions for consistent token counting
 	/// A background compaction in flight (runtime-only, never persisted): the
 	/// paid fold call runs in a spawned task and is applied at a later round
@@ -451,7 +450,8 @@ impl ChatSession {
 			was_resumed: false, // This is a new session
 			loaded_at: std::time::Instant::now(),
 			initial_status_shown: false, // Initialize status display flag
-			cached_tools: None,          // Initialize tool cache (populated on first use)
+			token_count_cache: TokenCountCache::default(),
+			cached_tools: None, // Initialize tool cache (populated on first use)
 			fold_job: None,
 			prompt_calibration: None,
 			wait_history: Default::default(),
@@ -672,7 +672,8 @@ impl ChatSession {
 						was_resumed: true, // This session was resumed from file
 						loaded_at: std::time::Instant::now(),
 						initial_status_shown: true, // Don't show status for resumed sessions
-						cached_tools: None,         // Initialize tool cache (populated on first use)
+						token_count_cache: TokenCountCache::default(),
+						cached_tools: None, // Initialize tool cache (populated on first use)
 						fold_job: crate::session::chat::conversation_compression::detached::restore_fold(
 							&session_file,
 						)?,
@@ -1461,11 +1462,10 @@ impl ChatSession {
 	/// pair the provider's full prompt with a partial estimate.
 	pub fn raw_context_estimate(&self) -> Option<usize> {
 		let tools = self.cached_tools.as_deref()?;
-		Some(crate::session::estimate_sent_full_context_tokens(
-			&self.session.messages,
-			Some(tools),
-			&self.model,
-		))
+		Some(
+			self.token_count_cache
+				.estimate(&self.session.messages, Some(tools), &self.model),
+		)
 	}
 
 	/// A local estimate in the provider's units: scaled by the session's
@@ -1648,6 +1648,7 @@ impl ChatSession {
 			was_resumed: false,
 			loaded_at: std::time::Instant::now(),
 			initial_status_shown: false,
+			token_count_cache: TokenCountCache::default(),
 			cached_tools: None,
 			fold_job: None,
 			prompt_calibration: None,

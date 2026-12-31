@@ -622,3 +622,102 @@ fn edge_truncation_shrinks_the_tail_until_the_combined_text_fits() {
 	let roomy = truncate_preserving_edges(&text, 40);
 	assert!(roomy.contains("line 120"), "the end survives: {roomy}");
 }
+
+#[test]
+fn cached_body_counts_follow_message_and_request_changes() {
+	let cache = TokenCountCache::default();
+	let tool = crate::mcp::McpFunction {
+		name: "view".to_string(),
+		description: "Read a fixture".to_string(),
+		parameters: serde_json::json!({"type": "object"}),
+		freeform: None,
+		annotations: None,
+	};
+	let mut messages = vec![
+		msg("system", "Inspect parser failures"),
+		msg("assistant", &"word ".repeat(300)),
+	];
+	let check = |messages: &[Message], tools: Option<&[crate::mcp::McpFunction]>, model: &str| {
+		let raw = estimate_sent_full_context_tokens(messages, tools, model);
+		assert_eq!(cache.estimate(messages, tools, model), raw);
+		assert_eq!(
+			cache.estimate_messages(messages, model),
+			estimate_sent_session_tokens(messages, model)
+		);
+		raw
+	};
+	const OPENAI: &str = "openai:gpt-4.1";
+	assert_eq!(check(&[], None, OPENAI), 0);
+	let before = check(&messages, None, OPENAI);
+	let replacement = "a+b-c".repeat(300);
+	assert_eq!(messages[1].content.len(), replacement.len());
+	messages[1].content = replacement;
+	let edited = check(&messages, None, OPENAI);
+	assert_ne!(before, edited);
+	assert!(check(&messages, Some(&[]), OPENAI) > edited);
+	assert!(check(&messages, Some(&[tool]), OPENAI) > check(&messages, Some(&[]), OPENAI));
+
+	messages[1].name = Some("parser".to_string());
+	messages[1].tool_calls = Some(serde_json::json!([{"name":"view", "arguments":{"path":"parser.rs"}}]));
+	messages[1].thinking = Some(serde_json::json!({"content": "reasoning ".repeat(500)}));
+	let plain = check(&messages, None, OPENAI);
+	assert_ne!(plain, edited);
+	messages[1].images = Some(vec![image(None), image(Some((1024, 1024)))]);
+	let visual = check(&messages, None, OPENAI);
+	assert!(visual > plain);
+	assert_ne!(visual, check(&messages, None, "zai:glm-5.3"));
+	assert_ne!(visual, check(&messages, None, "alibaba:deepseek-v4-flash-0731"));
+	assert_eq!(check(&messages, None, OPENAI), visual);
+
+	messages.push(msg("user", "next"));
+	assert!(check(&messages, None, OPENAI) > visual);
+	messages[1].content.clear();
+	check(&messages, None, OPENAI);
+	assert!(cache.0.lock().unwrap()[1].is_none());
+	messages.remove(1);
+	check(&messages, None, OPENAI);
+	assert_eq!(check(&[], None, OPENAI), 0);
+	assert!(cache.0.lock().unwrap().is_empty());
+}
+
+#[test]
+fn body_cache_bounds_retention_without_changing_the_estimate() {
+	let cache = TokenCountCache::default();
+	let model = "openai:gpt-4.1";
+	let text = " x".repeat(MAX_CACHED_BODY_BYTES / 2 + 1);
+	for len in [
+		MIN_CACHED_BODY_BYTES - 1,
+		MIN_CACHED_BODY_BYTES,
+		MAX_CACHED_BODY_BYTES,
+		MAX_CACHED_BODY_BYTES + 1,
+	] {
+		let messages = [msg("tool", &text[..len])];
+		assert_eq!(
+			cache.estimate_messages(&messages, model),
+			estimate_sent_session_tokens(&messages, model)
+		);
+		assert_eq!(
+			cache.0.lock().unwrap()[0].is_some(),
+			(MIN_CACHED_BODY_BYTES..=MAX_CACHED_BODY_BYTES).contains(&len)
+		);
+	}
+
+	let mut messages = vec![msg("tool", &text[..MAX_CACHED_BODY_BYTES - MIN_CACHED_BODY_BYTES]); 1];
+	messages.extend([
+		msg("tool", &text[..MIN_CACHED_BODY_BYTES]),
+		msg("tool", &text[..MIN_CACHED_BODY_BYTES]),
+	]);
+	assert_eq!(
+		cache.estimate_messages(&messages, model),
+		estimate_sent_session_tokens(&messages, model)
+	);
+	assert_eq!(cache.0.lock().unwrap().iter().filter(|slot| slot.is_some()).count(), 2);
+
+	let messages = vec![msg("tool", &text[..MIN_CACHED_BODY_BYTES]); MAX_CACHED_MESSAGES + 1];
+	assert_eq!(
+		cache.estimate_messages(&messages, model),
+		estimate_sent_session_tokens(&messages, model)
+	);
+	assert_eq!(cache.0.lock().unwrap().len(), MAX_CACHED_MESSAGES);
+	assert!(cache.0.lock().unwrap().last().unwrap().is_some());
+}

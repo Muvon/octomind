@@ -1255,6 +1255,38 @@ async fn prompt_calibration_scales_context_decisions_into_provider_units() {
 }
 
 #[test]
+fn a_following_turn_does_not_tokenize_saved_tool_history_again() {
+	use crate::session::token_counter::TOKENIZED_BYTES;
+
+	let history = (0..32).map(|file| {
+		let output = (0..48)
+			.map(|line| format!("crates/parser/tests/fixture-{file}.rs:{line}: expected identifier, got EOF\n"))
+			.collect::<String>();
+		crate::session::Session::build_message("tool", &output)
+	});
+	let mut session = ChatSession::for_tests(history.collect());
+	session.cached_tools = Some(Vec::new());
+	let originals = session.prepare_request_messages();
+	session.restore_summaries_after_request(originals);
+	assert!(session.raw_context_estimate().unwrap() > 10_000);
+	session.session.messages.push(crate::session::Session::build_message(
+		"user",
+		"Which of these parser failures need a regression test?",
+	));
+	TOKENIZED_BYTES.set(0);
+	let raw = session.raw_context_estimate().unwrap();
+	let work = TOKENIZED_BYTES.get();
+	assert_eq!(
+		raw,
+		crate::session::estimate_sent_full_context_tokens(&session.session.messages, Some(&[]), &session.model)
+	);
+	assert!(
+		work < 256,
+		"unchanged tool history was sent to the tokenizer: {work} bytes"
+	);
+}
+
+#[test]
 fn raw_context_estimate_needs_cached_tools() {
 	let session = ChatSession::for_tests(vec![crate::session::Session::build_message("user", "hi")]);
 	assert!(

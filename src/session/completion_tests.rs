@@ -103,6 +103,51 @@ fn a_new_request_takes_its_limits_from_the_config_and_the_safe_defaults() {
 	assert!(params.reasoning_effort.is_none());
 }
 
+#[tokio::test]
+#[serial_test::serial]
+async fn cached_validation_sends_at_or_below_provider_limit_and_rejects_one_above() {
+	use crate::session::chat::test_support::{
+		fake_provider_config, final_response, spawn_recording_stub, EnvGuard, ENV_LOCK,
+	};
+	use crate::session::token_counter::TokenCountCache;
+	use crate::session::{estimate_sent_full_context_tokens, model_max_input_tokens, Session};
+
+	let _lock = ENV_LOCK.lock().await;
+	let _env = EnvGuard::new(&["OLLAMA_API_URL"]);
+	let (url, requests) = spawn_recording_stub(vec![final_response("below"), final_response("equal")]).await;
+	std::env::set_var("OLLAMA_API_URL", url);
+	let config = fake_provider_config();
+	let model = &config.model;
+	let max_input = model_max_input_tokens(model).expect("Ollama input limit");
+	let history_message = Session::build_message("user", &" x".repeat(1_000));
+	let chunk = crate::session::estimate_sent_message_tokens(&history_message, model);
+	let mut messages = vec![history_message; (max_input - 1_000) / chunk];
+	messages.push(Session::build_message("user", ""));
+	let fixed_tokens = estimate_sent_full_context_tokens(&messages, None, model);
+	let cache = TokenCountCache::default();
+	assert_eq!(cache.estimate(&messages, None, model), fixed_tokens);
+	for size in [max_input - 1, max_input, max_input + 1] {
+		messages.last_mut().unwrap().content = " x".repeat(size - fixed_tokens);
+		assert_eq!(estimate_sent_full_context_tokens(&messages, None, model), size);
+		let params = super::ChatCompletionWithValidationParams::new(&messages, model, 16, &config)
+			.without_tools()
+			.with_full_context_tokens(true)
+			.with_token_count_cache(&cache);
+		let result = super::chat_completion_with_validation(params).await;
+		if size <= max_input {
+			assert_eq!(
+				result.unwrap().content,
+				if size == max_input { "equal" } else { "below" }
+			);
+		} else {
+			assert!(result.unwrap_err().to_string().contains(&format!(
+				"Input size ({size} tokens) exceeds provider limit ({max_input} tokens)"
+			)));
+		}
+	}
+	assert_eq!(requests.lock().unwrap().len(), 2);
+}
+
 #[test]
 fn each_builder_setter_changes_only_its_own_field() {
 	let config = default_config();

@@ -2471,31 +2471,38 @@ async fn handle_command_message(msg: CommandMessage, ws_sender: &WsSender, serve
 			serde_json::json!({ "command_type": "done", "message": status_msg }),
 		);
 		let (chat_session, save_result) = save_command_session(chat_session).await?;
-		// A follow-up turn re-registers the keepalive itself when it ends; only a
-		// bare `/done` leaves the session idle here.
+		let terminal = match save_result {
+			Ok(()) if !args.is_empty() => {
+				if let Err(e) = stream.emit(&status) {
+					server.sessions.lock().await.insert(session_id, chat_session);
+					return Err(e);
+				}
+				// Continue the registered turn: Cancel and resume may already have
+				// changed its cancellation state and stream owner during the save.
+				let user_msg = UserMessage {
+					request_id: msg.request_id,
+					session_id,
+					content: args.join(" "),
+					attachments: Vec::new(),
+				};
+				return run_user_turn(
+					user_msg,
+					chat_session,
+					LoadedMessageAttachments::default(),
+					server,
+					stream,
+					&cancellation,
+				)
+				.await;
+			}
+			Ok(()) => status,
+			Err(e) => ServerMessage::error(format!("Failed to save session: {}", e)),
+		};
 		if args.is_empty() {
 			server.restart_keepalive(&chat_session, &stream).await;
 		}
-		server.sessions.lock().await.insert(session_id.clone(), chat_session);
-		if let Err(e) = save_result {
-			stream.emit(&ServerMessage::error(format!("Failed to save session: {}", e)))?;
-			return Ok(());
-		}
-		stream.emit(&status)?;
-
-		// If args were provided, process them as a user message immediately after compression.
-		if !args.is_empty() {
-			let instructions = args.join(" ");
-			let user_msg = crate::protocol::UserMessage {
-				// The follow-up turn's cost closes this command frame.
-				request_id: msg.request_id.clone(),
-				session_id: session_id.clone(),
-				content: instructions,
-				attachments: Vec::new(),
-			};
-			return handle_user_message(user_msg, ws_sender, server).await;
-		}
-		return Ok(());
+		server.sessions.lock().await.insert(session_id, chat_session);
+		return stream.emit(&terminal);
 	}
 
 	use crate::session::chat::session::commands::CommandResult;
@@ -2630,7 +2637,7 @@ async fn handle_command_message(msg: CommandMessage, ws_sender: &WsSender, serve
 	Ok(())
 }
 
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub(super) struct LoadedMessageAttachments {
 	pub(super) images: Vec<crate::session::image::ImageAttachment>,
 	pub(super) videos: Vec<crate::session::video::VideoAttachment>,
@@ -2666,10 +2673,7 @@ fn load_message_attachments(
 
 /// Load each attachment from its opaque-ID location.
 pub(super) fn load_attachments(attachments: &[Attachment], root: &Path) -> Result<LoadedMessageAttachments> {
-	let mut loaded = LoadedMessageAttachments {
-		images: Vec::new(),
-		videos: Vec::new(),
-	};
+	let mut loaded = LoadedMessageAttachments::default();
 	for attachment in attachments {
 		let path = attachment.resolve_path(root).map_err(anyhow::Error::msg)?;
 		let metadata = std::fs::symlink_metadata(&path).map_err(|error| {
@@ -2742,16 +2746,15 @@ pub(super) fn load_attachments(attachments: &[Attachment], root: &Path) -> Resul
 /// session_id must refer to an already-established session (from a prior "session" message).
 async fn handle_user_message(msg: UserMessage, ws_sender: &WsSender, server: &ServerState) -> Result<()> {
 	let session_id = msg.session_id.as_str();
-	let input = msg.content.clone();
 
 	log_debug!(
 		"Handling user message: session_id={}, content_len={}, attachments={}",
 		session_id,
-		input.len(),
+		msg.content.len(),
 		msg.attachments.len()
 	);
 
-	let mut chat_session = match lookup_session(session_id, server).await {
+	let chat_session = match lookup_session(session_id, server).await {
 		Ok(s) => s,
 		Err(error) => {
 			send_message(
@@ -2785,8 +2788,34 @@ async fn handle_user_message(msg: UserMessage, ws_sender: &WsSender, server: &Se
 	// keepalive drain and the request preparation. One channel serves the whole
 	// frame, so a stop stays requested for the injected turns and the user's turn.
 	let cancellation = SessionCancellation::new();
-	let operation_rx = cancellation.operation_receiver();
 	let _turn = TurnGuard::register(server, &session_id, &cancellation);
+	run_user_turn(msg, chat_session, loaded_attachments, server, stream, &cancellation).await
+}
+
+/// Run a user prompt on an already registered turn without changing its output owner.
+async fn run_user_turn(
+	msg: UserMessage,
+	mut chat_session: ChatSession,
+	loaded_attachments: LoadedMessageAttachments,
+	server: &ServerState,
+	stream: Arc<SessionStream>,
+	cancellation: &SessionCancellation,
+) -> Result<()> {
+	let session_id = msg.session_id;
+	let input = msg.content;
+	let operation_rx = cancellation.operation_receiver();
+	if cancellation.is_cancelled() {
+		return end_turn_early(
+			server,
+			&stream,
+			chat_session,
+			&session_id,
+			msg.request_id,
+			&operation_rx,
+			crate::session::cancellation::Cancelled.to_string(),
+		)
+		.await;
+	}
 	let role = chat_session.role.clone();
 	let config_for_role = session_config(&server.config, &server.role_configs, &chat_session).await;
 	let notice = chat_session.adopt_reload(&config_for_role).notice_text();

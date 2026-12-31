@@ -2823,15 +2823,8 @@ async fn command_save_leaves_websocket_responsive_until_summary_is_durable() {
 		.clone()
 		.unwrap();
 	let file = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
-	file.lock().unwrap();
 	let before = file.metadata().unwrap().len();
-	// The watchdog releases the file even if a synchronous save blocks this runtime.
-	let (unlock, unlock_wait) = std::sync::mpsc::channel();
-	let lock_holder = std::thread::spawn(move || {
-		let result = unlock_wait.recv_timeout(std::time::Duration::from_secs(3));
-		drop(file);
-		result
-	});
+	let unlock = lock_session_file(file);
 	send_json(
 		&mut ws,
 		serde_json::json!({"type": "command", "session_id": session_id, "command": "info"}),
@@ -2841,8 +2834,7 @@ async fn command_save_leaves_websocket_responsive_until_summary_is_durable() {
 	ws.send(Message::Ping(vec![7].into())).await.unwrap();
 	assert!(matches!(read_frame(&mut ws).await, Message::Pong(data) if data.as_ref() == [7]));
 	assert_eq!(std::fs::metadata(&path).unwrap().len(), before);
-	unlock.send(()).unwrap();
-	lock_holder.join().unwrap().unwrap();
+	unlock();
 	// Tungstenite can flush its automatic Pong before the explicit reply.
 	let status = match read_frame(&mut ws).await {
 		Message::Pong(data) if data.as_ref() == [7] => read_json(&mut ws).await,
@@ -2851,6 +2843,139 @@ async fn command_save_leaves_websocket_responsive_until_summary_is_durable() {
 	};
 	assert_eq!(status["data"]["command_type"], "info");
 	assert!(std::fs::metadata(path).unwrap().len() > before);
+}
+
+fn lock_session_file(file: std::fs::File) -> impl FnOnce() {
+	file.lock().unwrap();
+	// The watchdog releases the file even if a synchronous save blocks this runtime.
+	let (unlock, unlock_wait) = std::sync::mpsc::channel();
+	let lock_holder = std::thread::spawn(move || {
+		let result = unlock_wait.recv_timeout(Duration::from_secs(3));
+		drop(file);
+		result
+	});
+	move || {
+		unlock.send(()).unwrap();
+		lock_holder.join().unwrap().unwrap();
+	}
+}
+
+#[tokio::test]
+#[serial_test::serial]
+async fn done_handoff_cancel_while_save_waits() {
+	check_locked_done_handoff(DoneInterruption::Cancel).await;
+}
+
+#[tokio::test]
+#[serial_test::serial]
+async fn done_handoff_resume_while_save_waits() {
+	check_locked_done_handoff(DoneInterruption::Resume).await;
+}
+
+enum DoneInterruption {
+	Cancel,
+	Resume,
+}
+
+async fn check_locked_done_handoff(interruption: DoneInterruption) {
+	let _data = SharedDataDir::new();
+	let _env = StubEnv {
+		_guard: ENV_LOCK.lock().await,
+	};
+	let (url, requests) =
+		crate::session::chat::test_support::spawn_recording_stub(vec![final_response("AFTER-DONE")]).await;
+	std::env::set_var("OLLAMA_API_URL", url);
+	let server = LoopbackServer::start(Arc::new(ws_fake_config())).await;
+	let mut first = connect_ws(server.addr).await;
+	let _welcome = read_json(&mut first).await;
+	send_json(&mut first, serde_json::json!({"type": "session"})).await;
+	let bound = read_json(&mut first).await;
+	let status = read_json(&mut first).await;
+	let session_id = status["session_id"].as_str().unwrap().to_string();
+	let path = server.sessions.lock().await[&session_id]
+		.session
+		.session_file
+		.clone()
+		.unwrap();
+	let file = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
+	let before = file.metadata().unwrap().len();
+	let unlock = lock_session_file(file);
+	send_json(
+		&mut first,
+		serde_json::json!({
+			"type": "command", "session_id": session_id, "command": "done", "args": ["continue"], "request_id": "done"
+		}),
+	)
+	.await;
+	assert_eq!(read_json(&mut first).await["request_id"], "done");
+
+	let mut resumed = match interruption {
+		DoneInterruption::Cancel => {
+			// Wait for the command to register before sending the immediate Cancel.
+			assert!(lock_for_bind(&session_id, &server.state).await.is_none());
+			send_json(
+				&mut first,
+				serde_json::json!({
+					"type": "cancel", "session_id": session_id, "request_id": "cancel"
+				}),
+			)
+			.await;
+			let ack = read_json(&mut first).await;
+			assert_eq!(ack["message_type"], "cancel", "got: {ack}");
+			assert_eq!(ack["request_id"], "cancel");
+			None
+		}
+		DoneInterruption::Resume => {
+			let mut second = connect_ws(server.addr).await;
+			let _welcome = read_json(&mut second).await;
+			send_json(
+				&mut second,
+				serde_json::json!({
+					"type": "session", "session_id": session_id,
+					"resume": {"stream": bound["stream"], "after": bound["stream_seq"]}
+				}),
+			)
+			.await;
+			let ack = read_json(&mut second).await;
+			assert_eq!(ack["resumed"], true, "got: {ack}");
+			assert_eq!(ack["stream"], bound["stream"]);
+			assert_eq!(read_json(&mut second).await["type"], "status");
+			Some(second)
+		}
+	};
+	assert_eq!(std::fs::metadata(&path).unwrap().len(), before);
+	assert!(requests.lock().unwrap().is_empty());
+	unlock();
+
+	let frames = if let Some(second) = resumed.as_mut() {
+		tokio::select! {
+			frames = frames_through_cost(second) => frames,
+			stolen = read_json(&mut first) => panic!("the original socket stole resumed output: {stolen}"),
+		}
+	} else {
+		frames_through_cost(&mut first).await
+	};
+	assert_eq!(frames[0]["data"]["command_type"], "done", "got: {frames:?}");
+	assert!(std::fs::metadata(path).unwrap().len() > before);
+	let cost = frames.last().unwrap();
+	assert_eq!(cost["request_id"], "done", "got: {cost}");
+	let calls = requests.lock().unwrap().len();
+	match interruption {
+		DoneInterruption::Cancel => {
+			assert_eq!(calls, 0, "an acknowledged Cancel must suppress the follow-up request");
+			assert_eq!(cost["cancelled"], true, "got: {cost}");
+		}
+		DoneInterruption::Resume => {
+			assert_eq!(calls, 1);
+			assert!(
+				frames
+					.iter()
+					.any(|frame| frame["type"] == "assistant" && frame["content"] == "AFTER-DONE"),
+				"got: {frames:?}"
+			);
+		}
+	}
+	crate::session::context::cleanup_session(&session_id);
 }
 
 #[tokio::test]

@@ -1372,7 +1372,8 @@ impl<R: BufRead + Seek> SessionLog<R> {
 			anyhow::ensure!(self.end.is_none(), "session log ended before its bound");
 			return Ok(false);
 		}
-		let mut frame = Vec::new();
+		let mut frame = std::mem::take(&mut self.unterminated);
+		let prior_len = frame.len();
 		let decoded = ZstdDecoder::with_buffer(self.input.by_ref().take(remaining))
 			.map(|decoder| decoder.single_frame())
 			.and_then(|mut decoder| decoder.read_to_end(&mut frame));
@@ -1381,6 +1382,8 @@ impl<R: BufRead + Seek> SessionLog<R> {
 			// torn final frame unless a later frame starts inside the bytes it read: then
 			// a damaged header swallowed acknowledged frames, which is corruption.
 			if error.kind() == ErrorKind::UnexpectedEof && !self.frame_starts_after_last_complete()? {
+				// Only bytes from complete frames can be returned as the last line.
+				self.unterminated = frame[..prior_len].to_vec();
 				self.torn = true;
 				return Ok(false);
 			}
@@ -1392,15 +1395,27 @@ impl<R: BufRead + Seek> SessionLog<R> {
 		self.frame_line = 0;
 		self.complete_len = self.input.stream_position()?;
 
-		self.unterminated.extend_from_slice(&frame);
-		let mut start = 0;
-		while let Some(end) = self.unterminated[start..].iter().position(|&byte| byte == b'\n') {
-			let line = &self.unterminated[start..start + end];
-			let line = line.strip_suffix(b"\r").unwrap_or(line);
-			self.lines.push_back(String::from_utf8(line.to_vec())?);
-			start += end + 1;
+		let Some(newline) = frame[prior_len..].iter().position(|&byte| byte == b'\n') else {
+			self.unterminated = frame;
+			return Ok(true);
+		};
+		let newline = prior_len + newline;
+		// Current writers put one complete JSONL row in each frame. Move its
+		// buffer into the row rather than copying it into reader scratch space.
+		if newline + 1 == frame.len() {
+			let line = &frame[..newline];
+			frame.truncate(line.strip_suffix(b"\r").unwrap_or(line).len());
+			self.lines.push_back(String::from_utf8(frame)?);
+		} else {
+			let (first, rest) = frame.split_at(newline + 1);
+			let mut rows = std::iter::once(&first[..newline]).chain(rest.split(|&byte| byte == b'\n'));
+			let tail = rows.next_back().unwrap_or_default();
+			for line in rows {
+				let line = line.strip_suffix(b"\r").unwrap_or(line);
+				self.lines.push_back(String::from_utf8(line.to_vec())?);
+			}
+			self.unterminated.extend_from_slice(tail);
 		}
-		self.unterminated.drain(..start);
 		Ok(true)
 	}
 

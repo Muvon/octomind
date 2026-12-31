@@ -1306,6 +1306,75 @@ fn lines_are_read_across_frames_like_one_stream() {
 	assert_eq!(session_log_jsonl(&bytes).unwrap(), b"a\nb\ncd\ne\n");
 }
 
+#[test]
+fn large_complete_frame_does_not_leave_a_line_sized_scratch_buffer() {
+	let dir = tempfile::tempdir().unwrap();
+	let path = dir.path().join("large-row.jsonl.zst");
+	let screenshot = crate::session::image::ImageAttachment {
+		data: crate::session::image::ImageData::Base64("aG9s".repeat(1024 * 1024)),
+		media_type: "image/png".to_owned(),
+		source_type: crate::session::image::SourceType::Clipboard,
+		dimensions: None,
+		size_bytes: None,
+	};
+	let mut message = plain_msg("user", "Inspect this screenshot");
+	message.images = Some(vec![screenshot]);
+	let row = serde_json::to_string(&message).unwrap();
+	append_to_session_file(&path, &row).unwrap();
+	let following = msg_json_line("assistant", "I see it");
+	append_to_session_file(&path, &following).unwrap();
+
+	let mut log = SessionLog::open(&path).unwrap();
+	assert_eq!(log.next().unwrap().unwrap(), row);
+	assert_eq!(
+		log.unterminated.capacity(),
+		0,
+		"a complete frame has no partial line to keep"
+	);
+	assert_eq!(log.next().unwrap().unwrap(), following);
+	assert!(log.next().is_none());
+}
+
+#[test]
+fn torn_frame_cannot_finish_a_partial_row_from_a_complete_frame() {
+	let mut bytes = zstd::encode_all(&b"kept"[..], 1).unwrap();
+	let complete_len = bytes.len() as u64;
+	let mut encoder = zstd::stream::Encoder::new(Vec::new(), 1).unwrap();
+	encoder.include_checksum(true).unwrap();
+	encoder.write_all(b" discarded\nnew row\n").unwrap();
+	let torn = encoder.finish().unwrap();
+	bytes.extend_from_slice(&torn[..torn.len() - 1]);
+
+	let mut log = SessionLog::new(Cursor::new(bytes));
+	assert_eq!(log.next().unwrap().unwrap(), "kept");
+	assert!(log.next().is_none());
+	assert_eq!(log.torn_at(), Some(complete_len));
+}
+
+#[test]
+fn empty_frames_and_empty_rows_keep_frame_positions() {
+	let empty_frame = zstd::encode_all(&b""[..], 1).unwrap();
+	let empty_row = zstd::encode_all(&b"\r\n"[..], 1).unwrap();
+	let two_rows = zstd::encode_all(&b"\nlast\n"[..], 1).unwrap();
+	let bytes = [&empty_frame[..], &empty_row, &two_rows].concat();
+	let start = empty_frame.len() as u64;
+	let end = start + empty_row.len() as u64;
+
+	let mut bounded = SessionLog::new(Cursor::new(&bytes)).through(end);
+	assert_eq!(bounded.next().unwrap().unwrap(), "");
+	assert_eq!(bounded.frame_bounds(), (start, end));
+	assert_eq!(bounded.frame_line(), 1);
+	assert!(bounded.next().is_none());
+
+	let mut tail = SessionLog::new(Cursor::new(&bytes)).at_frame(end).unwrap();
+	assert_eq!(tail.next().unwrap().unwrap(), "");
+	assert!(tail.has_buffered_rows());
+	assert_eq!(tail.next().unwrap().unwrap(), "last");
+	assert_eq!(tail.frame_bounds(), (end, bytes.len() as u64));
+	assert_eq!(tail.frame_line(), 2);
+	assert!(tail.next().is_none());
+}
+
 // ---- append framing: a write that fails must not pass for an append ----
 
 #[test]

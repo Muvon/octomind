@@ -1,7 +1,7 @@
 # Entrar com o Octomind: faça as pessoas entrarem no seu site
 
-Deixe as pessoas entrarem no seu site ou app com a conta do Octomind que já têm. Você recebe o perfil público delas: um id
-permanente, nome de usuário, nome, descrição curta e foto. Você nunca recebe o e-mail delas, e o acesso que você recebe não
+Deixe as pessoas entrarem no seu site ou app com a conta do Octomind que já têm. Você recebe o perfil público delas,
+mas nunca o e-mail. O perfil é um id permanente, nome de usuário, nome, descrição curta e foto. O acesso que você recebe não
 consegue abrir os agentes, as conversas, os arquivos nem o dinheiro delas.
 
 Você não precisa de chave de API, de segredo de cliente nem da nossa aprovação. Seu site se descreve em um pequeno arquivo

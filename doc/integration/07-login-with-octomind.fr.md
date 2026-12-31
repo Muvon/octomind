@@ -1,6 +1,6 @@
 # Se connecter avec Octomind : identifiez les gens sur votre site
 
-Permettez aux gens de se connecter à votre site ou application avec le compte Octomind qu’ils ont déjà. Vous obtenez leur profil public : un identifiant permanent, un nom d’utilisateur, un nom, une courte description et une image. Vous n’obtenez jamais leur adresse e-mail, et l’accès que vous recevez ne peut ouvrir ni leurs agents, ni leurs conversations, ni leurs fichiers, ni leur argent.
+Permettez aux gens de se connecter à votre site ou application avec le compte Octomind qu’ils ont déjà. Vous obtenez leur profil public, jamais leur e-mail. Ce profil comprend un identifiant permanent, un nom d’utilisateur, un nom, une courte description et une image. L’accès que vous recevez ne peut ouvrir ni leurs agents, ni leurs conversations, ni leurs fichiers, ni leur argent.
 
 Vous n’avez besoin ni d’une clé API, ni d’un secret client, ni de notre approbation. Votre site se décrit dans un petit fichier JSON. Le déroulement est le flux standard par code d’autorisation d’OAuth 2.1 avec PKCE : la personne donne son accord sur notre page, revient sur la vôtre avec un code à usage unique, et votre serveur échange ce code contre le profil. PKCE est un secret à usage unique qui lie le code à la visite du navigateur qui l’a demandé.
 

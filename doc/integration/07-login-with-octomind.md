@@ -1,7 +1,7 @@
 # Login with Octomind: Sign People In to Your Site
 
-Let people sign in to your site or app with the Octomind account they already have. You get their public profile: a
-permanent id, username, name, short description and picture. You never get their email, and the access you receive
+Let people sign in to your site or app with the Octomind account they already have. You get their public profile, and
+never their email. The profile is a permanent id, username, name, short description and picture. The access you receive
 cannot open their agents, conversations, files or money.
 
 You do not need an API key, a client secret or our approval. Your site describes itself in one small JSON file. The flow

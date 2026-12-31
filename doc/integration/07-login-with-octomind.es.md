@@ -1,8 +1,8 @@
 # Iniciar sesión con Octomind: identifica a la gente en tu sitio
 
-Deja que la gente inicie sesión en tu sitio o app con la cuenta de Octomind que ya tiene. Obtienes su perfil público: un id
-permanente, nombre de usuario, nombre, descripción corta y foto. Nunca obtienes su correo, y el acceso que recibes no puede
-abrir sus agentes, conversaciones, archivos ni dinero.
+Deja que la gente inicie sesión en tu sitio o app con la cuenta de Octomind que ya tiene. Obtienes su perfil público, pero
+nunca su correo. El perfil es un id permanente, nombre de usuario, nombre, descripción corta y foto. El acceso que recibes
+no puede abrir sus agentes, conversaciones, archivos ni dinero.
 
 No necesitas una clave de API, un secreto de cliente ni nuestra aprobación. Tu sitio se describe a sí mismo en un pequeño
 archivo JSON. El flujo es el flujo estándar de código de autorización de OAuth 2.1 con PKCE: la persona acepta en nuestra

@@ -1,8 +1,8 @@
 # Anmelden mit Octomind: Melde Leute auf deiner Website an
 
-Lass Leute sich auf deiner Website oder in deiner App mit dem Octomind-Konto anmelden, das sie schon haben. Du bekommst ihr
-öffentliches Profil: eine dauerhafte ID, Benutzername, Name, Kurzbeschreibung und Bild. Ihre E-Mail-Adresse bekommst du nie,
-und der Zugriff, den du erhältst, kann weder ihre Agents noch ihre Gespräche, Dateien oder ihr Geld öffnen.
+Lass Leute sich auf deiner Website oder in deiner App mit ihrem Octomind-Konto anmelden. Du bekommst ihr öffentliches
+Profil, aber nie ihre E-Mail-Adresse. Das Profil besteht aus einer dauerhaften ID, Benutzername, Name, Kurzbeschreibung und
+Bild. Der Zugriff, den du erhältst, kann weder ihre Agents noch ihre Gespräche, Dateien oder ihr Geld öffnen.
 
 Du brauchst keinen API-Schlüssel, kein Client-Secret und keine Freigabe von uns. Deine Website beschreibt sich in einer
 kleinen JSON-Datei. Der Ablauf ist der übliche Authorization-Code-Ablauf von OAuth 2.1 mit PKCE: Die Person stimmt auf

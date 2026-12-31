@@ -29,12 +29,15 @@ mod links;
 #[path = "markdown_tables.rs"]
 mod tables;
 
-// Fenced code-block matcher, compiled once. Reused by every render call
-// (streaming re-renders the same buffer repeatedly). The fence must start its line, the
-// language must follow the backticks directly and the rest of the line may hold none, so backticks
-// in prose do not open a block.
-static CODE_BLOCK_REGEX: LazyLock<Regex> = LazyLock::new(|| {
-	Regex::new(r"(?m)^[ \t]*```(?:(\w[^\s`]*)[^`\n]*)?\n([\s\S]*?)\n```").expect("valid code-block regex")
+// CommonMark tab stops, and how much deeper than its opening fence a closing fence may sit.
+const TAB_STOP: usize = 4;
+const CLOSING_FENCE_EXTRA_INDENT: usize = 3;
+
+// Opening line of a fenced code block: list markers, the fence, then the language as the first word.
+// The line may hold no other backticks, so inline code does not open a block.
+static OPENING_FENCE_REGEX: LazyLock<Regex> = LazyLock::new(|| {
+	Regex::new(r"^((?:[ \t]*(?:[-*+]|[0-9]{1,9}[.)])[ \t]+)*)[ \t]*(`{3,})[ \t]*([^\s`]*)[^`]*$")
+		.expect("valid opening-fence regex")
 });
 
 static TAG_REGEX: LazyLock<Regex> = LazyLock::new(|| {
@@ -85,6 +88,125 @@ fn highlight_references(composite: &mut Composite<'_>, tags: &[std::ops::Range<u
 		}
 	}
 	composite.compounds = compounds;
+}
+
+struct CodeBlock<'a> {
+	// Bytes the block takes in the document. A list marker before the fence stays outside.
+	range: std::ops::Range<usize>,
+	language: &'a str,
+	// Every line ends with a newline.
+	code: String,
+}
+
+fn column_after(column: usize, ch: char) -> usize {
+	if ch == '\t' {
+		(column / TAB_STOP + 1) * TAB_STOP
+	} else {
+		column + 1
+	}
+}
+
+fn indent_width(line: &str) -> usize {
+	line.chars()
+		.take_while(|ch| matches!(ch, ' ' | '\t'))
+		.fold(0, column_after)
+}
+
+fn strip_indent(line: &str, width: usize) -> &str {
+	let mut column = 0;
+	line.trim_start_matches(|ch: char| {
+		let strip = column < width && matches!(ch, ' ' | '\t');
+		if strip {
+			column = column_after(column, ch);
+		}
+		strip
+	})
+}
+
+/// The code block whose opening fence is on the line at byte `start`, or `None` when that line
+/// opens no block or the block has no end. Code indented with its fence, as in a list item, also ends
+/// before the first line indented less than the fence.
+fn code_block_at(markdown: &str, start: usize) -> Option<CodeBlock<'_>> {
+	let mut lines = markdown[start..].split_inclusive('\n');
+	let opening = lines.next()?;
+	let captures = OPENING_FENCE_REGEX.captures(opening.trim_end())?;
+	let fence = captures.get(2).expect("fence capture");
+	let language = captures.get(3).expect("language capture").as_str();
+	let fence_column = opening[..fence.start()].chars().fold(0, column_after);
+
+	let mut code_lines: Vec<&str> = Vec::new();
+	let mut line_start = start + opening.len();
+	let mut block_end = None;
+	for line in lines {
+		let content = line.trim();
+		let indent = indent_width(line);
+		if content.len() >= fence.len()
+			&& content.bytes().all(|byte| byte == b'`')
+			&& indent <= fence_column + CLOSING_FENCE_EXTRA_INDENT
+		{
+			block_end = Some(line_start + line.trim_end().len());
+			break;
+		}
+		// Models often leave the code under a list marker unindented. Only code that starts out
+		// indented can end this way.
+		if !content.is_empty()
+			&& indent < fence_column
+			&& code_lines
+				.iter()
+				.find(|line| !line.trim().is_empty())
+				.is_some_and(|line| indent_width(line) >= fence_column)
+		{
+			block_end = Some(start + markdown[start..line_start].trim_end().len());
+			while code_lines.last().is_some_and(|line| line.trim().is_empty()) {
+				code_lines.pop();
+			}
+			break;
+		}
+		code_lines.push(line.trim_end_matches(['\r', '\n']));
+		line_start += line.len();
+	}
+	let block_end = block_end?;
+
+	// Removing only the indent all lines share keeps the shape of unindented code.
+	let indent = code_lines
+		.iter()
+		.filter(|line| !line.trim().is_empty())
+		.map(|line| indent_width(line))
+		.min()
+		.unwrap_or(0)
+		.min(fence_column);
+	let mut code = String::new();
+	for line in code_lines {
+		code.push_str(strip_indent(line, indent));
+		code.push('\n');
+	}
+	let block_start = if captures[1].is_empty() {
+		start
+	} else {
+		start + fence.start()
+	};
+	Some(CodeBlock {
+		range: block_start..block_end,
+		language: if language.is_empty() { "text" } else { language },
+		code,
+	})
+}
+
+/// Fenced code blocks of a document, in order. Follows the CommonMark fence rules, but accepts any
+/// indent before the opening fence and leaves a block without an end to the text renderer.
+fn code_blocks(markdown: &str) -> Vec<CodeBlock<'_>> {
+	let mut blocks = Vec::new();
+	let mut start = 0;
+	while start < markdown.len() {
+		if let Some(block) = code_block_at(markdown, start) {
+			start = block.range.end;
+			blocks.push(block);
+		}
+		start = markdown[start..]
+			.find('\n')
+			.map_or(markdown.len(), |newline| start + newline + 1);
+	}
+	blocks
 }
 
 pub struct MarkdownRenderer {
@@ -297,18 +419,20 @@ impl MarkdownRenderer {
 		let mut result = String::new();
 		let mut last_end = 0;
 
-		for cap in CODE_BLOCK_REGEX.captures_iter(markdown) {
+		for block in code_blocks(markdown) {
 			// Add content before this code block
-			result.push_str(&markdown[last_end..cap.get(0).unwrap().start()]);
-
-			let language = cap.get(1).map(|m| m.as_str()).unwrap_or("text");
-			let code = cap.get(2).unwrap().as_str();
+			result.push_str(&markdown[last_end..block.range.start]);
+			// termimad only knows fences at the start of a line, so a list marker gets its own.
+			if !result.is_empty() && !result.ends_with('\n') {
+				result.push('\n');
+			}
 
 			// Try to highlight the code
-			match self
-				.syntax_highlighter
-				.highlight_code_with_theme(code, language, self.theme.get_syntax_theme_name())
-			{
+			match self.syntax_highlighter.highlight_code_with_theme(
+				&block.code,
+				block.language,
+				self.theme.get_syntax_theme_name(),
+			) {
 				Ok(highlighted) => {
 					// Replace the code block with highlighted version
 					// We'll use a simple format that termimad can handle
@@ -318,11 +442,11 @@ impl MarkdownRenderer {
 				}
 				Err(_) => {
 					// Fall back to original code block if highlighting fails
-					result.push_str(cap.get(0).unwrap().as_str());
+					result.push_str(&markdown[block.range.clone()]);
 				}
 			}
 
-			last_end = cap.get(0).unwrap().end();
+			last_end = block.range.end;
 		}
 
 		// Add remaining content after last code block
@@ -384,35 +508,26 @@ impl MarkdownRenderer {
 		// Split markdown by code blocks and process each part separately
 		let mut last_end = 0;
 
-		for cap in CODE_BLOCK_REGEX.captures_iter(markdown) {
-			let before_content = &markdown[last_end..cap.get(0).unwrap().start()];
+		for block in code_blocks(markdown) {
+			let before_content = &markdown[last_end..block.range.start];
 			if !before_content.trim().is_empty() {
 				rendered.push_str(&self.styled_text(before_content, usize::from(termimad::terminal_size().0)));
 			}
 
-			let language = cap.get(1).map(|m| m.as_str()).unwrap_or("text");
-			let code = cap.get(2).unwrap().as_str();
-
 			rendered.push('\n');
-			writeln!(rendered, "┌─ {} ─", language)?;
-			match self
-				.syntax_highlighter
-				.highlight_code_with_theme(code, language, self.theme.get_syntax_theme_name())
-			{
-				Ok(highlighted) => {
-					rendered.push_str(&highlighted);
-					if !highlighted.ends_with('\n') {
-						rendered.push('\n');
-					}
-				}
-				Err(_) => {
-					// Fall back to simple code block
-					writeln!(rendered, "{}", code)?;
-				}
+			writeln!(rendered, "┌─ {} ─", block.language)?;
+			match self.syntax_highlighter.highlight_code_with_theme(
+				&block.code,
+				block.language,
+				self.theme.get_syntax_theme_name(),
+			) {
+				Ok(highlighted) => rendered.push_str(&highlighted),
+				// Fall back to simple code block
+				Err(_) => rendered.push_str(&block.code),
 			}
 			rendered.push_str("└─────\n\n");
 
-			last_end = cap.get(0).unwrap().end();
+			last_end = block.range.end;
 		}
 
 		// Render remaining content after last code block.

@@ -158,6 +158,105 @@ fn test_backticks_in_prose_do_not_open_a_code_block() {
 	}
 }
 
+fn scanned(markdown: &str) -> Vec<(&str, String)> {
+	code_blocks(markdown)
+		.into_iter()
+		.map(|block| (block.language, block.code))
+		.collect()
+}
+
+#[test]
+fn test_code_block_after_list_marker_keeps_marker_and_following_text() {
+	let renderer = MarkdownRenderer::new();
+	for (block, marker) in [
+		("2. ```python\n   if x:\n       run()\n   ```", "2."),
+		("2. ```python\nif x:\n    run()\n```", "2."),
+		("- ```python\n  if x:\n      run()\n  ```", "•"),
+	] {
+		let markdown = format!("{block}\n\nBetween the blocks.\n\n```bash\necho hi\n```");
+		let rendered = renderer
+			.render_with_syntax_highlighting(&markdown)
+			.expect("printable Markdown renders");
+		let plain = without_ansi(&rendered);
+		let (before, after) = plain
+			.split_once("┌─ python ─\nif x:\n    run()\n└─────\n")
+			.unwrap_or_else(|| panic!("list block is boxed and dedented: {plain}"));
+		assert_eq!(before.trim(), marker, "{plain}");
+		let (between, _) = after
+			.split_once("┌─ bash ─\necho hi\n└─────\n")
+			.unwrap_or_else(|| panic!("next block is boxed: {plain}"));
+		assert_eq!(between.trim(), "Between the blocks.", "{plain}");
+
+		let preprocessed = renderer
+			.preprocess_code_blocks(&markdown)
+			.expect("code blocks highlight");
+		assert_eq!(
+			preprocessed.lines().filter(|line| line.starts_with("```")).count(),
+			4,
+			"{preprocessed}"
+		);
+	}
+}
+
+#[test]
+fn test_code_block_language_is_any_first_word() {
+	for (opening, language) in [
+		("```", "text"),
+		("```   ", "text"),
+		("``` c++", "c++"),
+		("```.env", ".env"),
+		("```{r} echo", "{r}"),
+	] {
+		assert_eq!(
+			scanned(&format!("{opening}\nx\n```")),
+			[(language, "x\n".to_string())],
+			"{opening}"
+		);
+	}
+}
+
+#[test]
+fn test_closing_fence_rules() {
+	let code = |text: &str| vec![("text", text.to_string())];
+	// At least as long as the opening fence, with nothing after it.
+	assert_eq!(scanned("````\n```\nx\n```\n````"), code("```\nx\n```\n"));
+	assert_eq!(scanned("```\nx\n````  "), code("x\n"));
+	assert_eq!(scanned("```\nx\n``` y\n```"), code("x\n``` y\n"));
+	// Up to three columns deeper than the opening fence.
+	assert_eq!(scanned("```\nx\n   ```"), code("x\n"));
+	assert_eq!(scanned("```\nx\n    ```\n```"), code("x\n    ```\n"));
+	// Empty blocks, Windows line ends, and fences indented with tabs.
+	assert_eq!(scanned("```\n```"), code(""));
+	assert_eq!(scanned("```\r\nx\r\n```\r\n"), code("x\n"));
+	assert_eq!(scanned("-\t```\n\tx\n\n\t\ty\n\t```"), code("x\n\n\ty\n"));
+	// No block: nothing to scan, too few backticks, or no closing fence.
+	for markdown in ["", "\n", "```", "``\nx\n``", "```rust\nx", "1. ```rust\n   x\n   ``"] {
+		assert!(scanned(markdown).is_empty(), "{markdown:?}");
+	}
+}
+
+#[test]
+fn test_unclosed_code_block_ends_with_its_list_item() {
+	let bash = ("bash", "echo hi\n".to_string());
+	for list in ["1. ```rust\n   a\n\n     b\n", "1. Step\n   ```rust\n   a\n\n     b\n"] {
+		// A line one column short of the fence is outside the item, whatever it holds.
+		for next in ["\nBetween.\n\n", "  Between.\n", ""] {
+			let markdown = format!("{list}{next}```bash\necho hi\n```");
+			assert_eq!(
+				scanned(&markdown),
+				[("rust", "a\n\n  b\n".to_string()), bash.clone()],
+				"{markdown}"
+			);
+			let blocks = code_blocks(&markdown);
+			assert_eq!(
+				markdown[blocks[0].range.end..blocks[1].range.start].trim(),
+				next.trim(),
+				"{markdown}"
+			);
+		}
+	}
+}
+
 #[test]
 fn test_is_markdown_content_heuristics() {
 	assert!(is_markdown_content("## Heading"));

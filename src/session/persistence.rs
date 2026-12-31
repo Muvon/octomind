@@ -1228,10 +1228,16 @@ impl JournalVersion {
 		{
 			use std::os::unix::fs::MetadataExt;
 			let meta = file.metadata().ok()?;
+			let changed = (meta.ctime(), meta.ctime_nsec());
+			// A same-size rewrite can preserve mtime. A whole-second ctime
+			// may be coarse (e.g. FAT), so it cannot validate cached rows.
+			if changed.1 == 0 {
+				return None;
+			}
 			Some(Self {
 				identity: (meta.dev(), meta.ino()),
 				len: meta.len(),
-				changed: (meta.ctime(), meta.ctime_nsec()),
+				changed,
 				modified: (meta.mtime(), meta.mtime_nsec()),
 			})
 		}

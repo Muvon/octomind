@@ -1307,6 +1307,24 @@ fn lines_are_read_across_frames_like_one_stream() {
 }
 
 #[test]
+fn a_single_line_completes_split_utf8_and_crlf_across_frames() {
+	let bytes = [
+		b"{\"text\":\"\xf0\x9f".as_slice(),
+		b"\x98\x80\"}\r".as_slice(),
+		b"\n".as_slice(),
+	]
+	.into_iter()
+	.flat_map(|part| zstd::encode_all(part, 1).unwrap())
+	.collect::<Vec<_>>();
+	let row = "{\"text\":\"😀\"}";
+	let lines = SessionLog::new(std::io::Cursor::new(&bytes))
+		.collect::<Result<Vec<_>>>()
+		.unwrap();
+	assert_eq!(lines, [row]);
+	assert_eq!(session_log_jsonl(&bytes).unwrap(), format!("{row}\n").as_bytes());
+}
+
+#[test]
 fn large_complete_frame_does_not_leave_a_line_sized_scratch_buffer() {
 	let dir = tempfile::tempdir().unwrap();
 	let path = dir.path().join("large-row.jsonl.zst");

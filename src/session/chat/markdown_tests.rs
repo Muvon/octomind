@@ -114,6 +114,47 @@ fn test_printed_document_keeps_code_and_prose_on_separate_lines() {
 }
 
 #[test]
+fn test_code_block_language_may_contain_symbols() {
+	let renderer = MarkdownRenderer::new();
+	for language in ["c++", "c#", "objective-c"] {
+		let markdown = format!("```{language}\nint x;\n```\n\nBetween the blocks.\n\n```bash\necho hi\n```");
+		let rendered = renderer
+			.render_with_syntax_highlighting(&markdown)
+			.expect("printable Markdown renders");
+		let plain = without_ansi(&rendered);
+		assert!(plain.contains(&format!("┌─ {language} ─\nint x;\n└─────\n")), "{plain}");
+		assert!(plain.contains("┌─ bash ─\necho hi\n└─────\n"), "{plain}");
+		let after_first_box = plain.split("└─────").nth(1).expect("text after the first box");
+		let between = after_first_box.split("┌─").next().expect("text before the second box");
+		assert_eq!(between.trim(), "Between the blocks.", "{plain}");
+	}
+}
+
+#[test]
+fn test_code_block_language_is_first_word_of_opening_line() {
+	let renderer = MarkdownRenderer::new();
+	let rendered = renderer
+		.render_with_syntax_highlighting("```c++ title=\"main.cpp\"\nint x;\n```\n\n```\nplain\n```")
+		.expect("printable Markdown renders");
+	let plain = without_ansi(&rendered);
+	assert!(plain.contains("┌─ c++ ─\nint x;\n└─────\n"), "{plain}");
+	assert!(plain.contains("┌─ text ─\nplain\n└─────\n"), "{plain}");
+}
+
+#[test]
+fn test_backticks_in_prose_do_not_open_a_code_block() {
+	let renderer = MarkdownRenderer::new();
+	for prose in ["Close it with ``` fences.", "Run ```ls``` first."] {
+		let rendered = renderer
+			.render_with_syntax_highlighting(&format!("{prose}\n\n```bash\necho hi\n```"))
+			.expect("printable Markdown renders");
+		let plain = without_ansi(&rendered);
+		assert!(plain.contains("┌─ bash ─\necho hi\n└─────\n"), "{plain}");
+		assert_eq!(plain.matches("┌─").count(), 1, "{plain}");
+	}
+}
+
+#[test]
 fn test_is_markdown_content_heuristics() {
 	assert!(is_markdown_content("## Heading"));
 	assert!(is_markdown_content("- a list item\n- another"));

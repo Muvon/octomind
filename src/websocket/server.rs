@@ -305,15 +305,31 @@ impl Drop for SessionReservation {
 	}
 }
 
+#[derive(Default)]
+struct ConnectionAdmission {
+	transport: Option<Arc<OwnedSemaphorePermit>>,
+	work: Option<OwnedSemaphorePermit>,
+}
+
 /// Per-connection context passed to the message handlers.
-#[derive(Clone)]
 pub(super) struct ConnCtx {
 	pub(super) server: ServerState,
-	/// Cancelled once the client is gone; a turn the client left keeps running.
 	closed: CancellationToken,
+	admission: std::sync::Mutex<ConnectionAdmission>,
 }
 
 impl ConnCtx {
+	fn admit_work(&self) -> Result<(), tokio::sync::TryAcquireError> {
+		let mut admission = self.admission.lock().unwrap();
+		if admission.work.is_none() {
+			admission.work = Some(Arc::clone(&self.server.client_requests).try_acquire_owned()?);
+			if self.closed.is_cancelled() {
+				admission.transport.take();
+			}
+		}
+		Ok(())
+	}
+
 	/// The client is gone: no session sends to it any more — its frames are held
 	/// for the next bind — and the sessions it left without an owner stop
 	/// pinging their prompt cache, since nobody can reply.
@@ -516,8 +532,6 @@ fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
 /// counts), so dead peers release their connection slot.
 struct WsReader {
 	frames: Option<SplitStream<WebSocketStream<TcpStream>>>,
-	connection_slot: Option<Arc<OwnedSemaphorePermit>>,
-	request_slot: Option<OwnedSemaphorePermit>,
 	heartbeat: tokio::time::Interval,
 	heard: bool,
 	peer_addr: SocketAddr,
@@ -528,14 +542,11 @@ impl WsReader {
 		frames: SplitStream<WebSocketStream<TcpStream>>,
 		peer_addr: SocketAddr,
 		interval: std::time::Duration,
-		connection_slot: Arc<OwnedSemaphorePermit>,
 	) -> Self {
 		let mut heartbeat = tokio::time::interval_at(tokio::time::Instant::now() + interval, interval);
 		heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
 		Self {
 			frames: Some(frames),
-			connection_slot: Some(connection_slot),
-			request_slot: None,
 			heartbeat,
 			heard: true,
 			peer_addr,
@@ -713,11 +724,21 @@ async fn handle_connection(
 
 	let (sink, frames) = ws_stream.split();
 	let slot = Arc::new(slot);
-	let mut ws_receiver = WsReader::new(frames, peer_addr, HEARTBEAT_INTERVAL, slot.clone());
+	let ctx = ConnCtx {
+		server,
+		closed: CancellationToken::new(),
+		admission: std::sync::Mutex::new(ConnectionAdmission {
+			transport: Some(slot.clone()),
+			work: None,
+		}),
+	};
+	let mut ws_receiver = WsReader::new(frames, peer_addr, HEARTBEAT_INTERVAL);
 	let (ws_sender, writer) = WsSender::spawn(sink, slot);
 	let mut writer = tokio_util::task::AbortOnDropHandle::new(writer);
 
-	let result = serve_connection(&mut ws_receiver, &ws_sender, peer_addr, server).await;
+	let result = serve_connection(&mut ws_receiver, &ws_sender, peer_addr, &ctx).await;
+	drop(ws_receiver);
+	drop(ctx);
 
 	// Let the writer flush what is queued and close the socket.
 	drop(ws_sender);
@@ -739,7 +760,7 @@ async fn serve_connection(
 	ws_receiver: &mut WsReader,
 	ws_sender: &WsSender,
 	peer_addr: SocketAddr,
-	server: ServerState,
+	ctx: &ConnCtx,
 ) -> Result<()> {
 	let _run_subscriptions = RunSubscriptions(ws_sender.clone());
 	// Track session IDs used on this connection for cleanup on disconnect
@@ -747,16 +768,12 @@ async fn serve_connection(
 
 	// Send welcome message
 	let welcome = ServerMessage::status(
-		format!("Connected to Octomind WebSocket server (role: {})", server.role),
+		format!("Connected to Octomind WebSocket server (role: {})", ctx.server.role),
 		None,
 	);
 	send_message(ws_sender, &welcome).await?;
 
-	let ctx = ConnCtx {
-		server,
-		closed: CancellationToken::new(),
-	};
-	let _hang_up = HangUpOnExit { ctx: &ctx, ws_sender };
+	let _hang_up = HangUpOnExit { ctx, ws_sender };
 
 	// Frames read while an earlier frame was still processing, in arrival order.
 	let mut deferred: VecDeque<Message> = VecDeque::new();
@@ -825,35 +842,28 @@ async fn serve_connection(
 				}
 
 				let request_id = client_msg.request_id().map(ToOwned::to_owned);
-				if ws_receiver.request_slot.is_none()
-					&& matches!(client_msg, ClientMessage::Message(_) | ClientMessage::Command(_))
+				if matches!(client_msg, ClientMessage::Message(_) | ClientMessage::Command(_))
+					&& ctx.admit_work().is_err()
 				{
-					let Ok(slot) = Arc::clone(&ctx.server.client_requests).try_acquire_owned() else {
-						let error = ServerMessage::coded_error(
-							"WebSocket server is busy processing other requests".into(),
-							request_id,
-							"server_busy",
-						);
-						send_message(ws_sender, &error).await?;
-						continue;
-					};
-					ws_receiver.request_slot = Some(slot);
+					send_message(ws_sender, &server_busy(request_id)).await?;
+					continue;
 				}
 				// Process the message, still reading the socket meanwhile: `cancel`
 				// frames act at once, pings are answered, everything else waits its turn.
-				let processing = process_client_message(client_msg, ws_sender, &ctx, &mut active_session_ids);
+				let processing = process_client_message(client_msg, ws_sender, ctx, &mut active_session_ids);
 				let result = read_while_processing(
 					processing,
 					ws_receiver,
 					ws_sender,
-					&ctx,
+					ctx,
 					&mut deferred,
 					&mut stream_ended,
 					peer_addr,
 				)
 				.await;
+				// Detached handlers keep their permit until their deferred input drains.
 				if !stream_ended {
-					ws_receiver.request_slot.take();
+					ctx.admission.lock().unwrap().work.take();
 				}
 				if let Err(e) = result {
 					log_error!("Message processing failed for {}: {}", peer_addr, e);
@@ -902,6 +912,14 @@ async fn serve_connection(
 		active_session_ids.len()
 	);
 	Ok(())
+}
+
+fn server_busy(request_id: Option<String>) -> ServerMessage {
+	ServerMessage::coded_error(
+		"WebSocket server is busy processing other requests".into(),
+		request_id,
+		"server_busy",
+	)
 }
 
 /// A sign-in the user asked for cannot begin here: the session is not loaded, or
@@ -1007,17 +1025,18 @@ async fn read_while_processing(
 	let abandon = |ws_receiver: &mut WsReader, stream_ended: &mut bool| {
 		// The turn still owns its session, not the disconnected transport.
 		ws_receiver.frames.take();
-		// Only handlers already counted against the request limit may finish
-		// without a connection slot. Keep that request slot through deferred input.
-		if ws_receiver.request_slot.is_some() {
-			ws_receiver.connection_slot.take();
-		}
 		if !ws_sender.peer_close.is_cancelled() {
 			ws_sender.closed.cancel();
 		}
 		*stream_ended = true;
 		log_info!("Client {} left while a frame was processing", peer_addr);
 		ctx.hang_up(ws_sender);
+		// Only accounted work may outlive its transport slot. If work starts
+		// later (e.g. a bind acquires the session lock), admission releases it.
+		let mut admission = ctx.admission.lock().unwrap();
+		if admission.work.is_some() {
+			admission.transport.take();
+		}
 	};
 	tokio::pin!(processing);
 	let mut deferred_bytes: usize = deferred.iter().map(Message::len).sum();
@@ -1797,6 +1816,12 @@ async fn handle_session_message(
 	let Some(guard) = guard else {
 		return attach_to_running_turn(&msg, session_id, ack, ws_sender, ctx, active_session_ids).await;
 	};
+	// Reattachment above only wires the stream. Setup below can wait for
+	// MCP, OAuth, or plugins, so it must count even if the socket goes away.
+	if ctx.admit_work().is_err() {
+		let error = server_busy(ack.request_id.clone());
+		return refuse_bind(ws_sender, ack, &error).await;
+	}
 	let mut reservation = match ctx.server.reserve_session(&session_id) {
 		Ok(reservation) => reservation,
 		Err(error) => return refuse_bind(ws_sender, ack, &ServerMessage::error(error.to_string())).await,

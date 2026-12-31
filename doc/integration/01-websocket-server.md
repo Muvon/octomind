@@ -331,6 +331,10 @@ request or inbox work:
 
 The busy error echoes the rejected frame's `request_id` (omitted when the frame had none).
 
+When the whole server has too many requests in progress (see [Transport limits](#transport-limits)), the message is
+`WebSocket server is busy processing another request. Please wait.` and the error carries `"code": "server_busy"`. The
+refused frame did not run; send it again later.
+
 Wait for completion before sending the next request. AI turns end with `cost`, also when they fail (an `error` frame
 comes first) or are stopped; commands end with a `status` containing `data`, or an `error`. `done` with arguments sends
 its command status before the follow-up AI turn, so also wait for that turn's `cost`. A `message` refused before its
@@ -1026,7 +1030,11 @@ Separate from content validation, the transport layer enforces:
   supplied. Already queued frames retain their order; cancellation and elicitation responses remain available.
 - **Outgoing queue: 8192 buffered frames or 16 MiB per connection**, with the byte limit also covering the frame being written. A client
   that exceeds either limit is disconnected; its running turn continues and holds output for stream resume.
-- **64 concurrent connection handlers**, with a 10-second handshake deadline. Further connections wait for capacity.
+- **64 open connections**, with a 10-second handshake deadline. Further connections wait for capacity. A connection that
+  closes during a turn frees its place before the turn ends.
+- **64 requests in progress.** A running message, command or session setup counts until it ends, even if its client
+  disconnects. At the limit a new one is refused with `server_busy`. Binding a session that is already loaded still
+  works, unless that bind is its first with `oauth_redirect_uri`.
 - **128 loaded sessions.** Existing sessions can reconnect at capacity. Loading another requires a `close` frame for
   an idle session; disconnecting alone keeps session state and background handbacks available.
 - **Unmasked frames are rejected.** Per spec, client frames must be masked; standard clients do this automatically.

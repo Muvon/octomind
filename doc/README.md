@@ -99,6 +99,7 @@ runs.
 | [Tap System](integration/04-tap-system.md) | Agent, skill, capability, and workflow registries |
 | [Plugins](integration/05-plugins.md) | Reference for writing a plugin: events, effects, and configuration |
 | [Outside Engines](integration/06-outside-engines.md) | One client for Claude Code, Codex, Antigravity, OpenCode, and Pi |
+| [Login with Octomind](integration/07-login-with-octomind.md) | Let people sign in to your site with their Octomind account |
 
 ## Use Cases
 

@@ -35,6 +35,7 @@ fn default_tap_dir() -> PathBuf {
 }
 
 /// Where the manifest `name` of the built-in tap is cached: the file is keyed by tap and ref.
+#[cfg(unix)]
 fn built_in_cache_file(name: &str) -> PathBuf {
 	let tap = crate::agent::taps::built_in_tap().expect("built-in tap");
 	cache_path(name, &cache_source(&tap).expect("cache source")).expect("cache path")

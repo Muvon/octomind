@@ -120,9 +120,11 @@ async fn test_monitor_start_list_stop_lifecycle() {
 
 // --- parameter validation, lifecycle outcomes, and registry edges -----------
 
+#[cfg(unix)]
 use crate::session::inbox::InboxMessage;
 
 /// Bounded wait for the next inbox message in the current session.
+#[cfg(unix)]
 async fn next_message_within(bound: std::time::Duration) -> InboxMessage {
 	tokio::time::timeout(bound, async {
 		loop {
@@ -137,6 +139,7 @@ async fn next_message_within(bound: std::time::Duration) -> InboxMessage {
 }
 
 /// Default-bounded wait for the next inbox message in the current session.
+#[cfg(unix)]
 async fn next_message() -> InboxMessage {
 	next_message_within(std::time::Duration::from_secs(5)).await
 }

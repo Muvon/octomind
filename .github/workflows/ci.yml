@@ -114,6 +114,7 @@ jobs:
       uses: muvon/ci-workflow/actions/rust-toolchain@master
       with:
         toolchain: ${{ matrix.rust }}
+        components: ${{ runner.os == 'Windows' && 'clippy' || '' }}
 
     - name: Setup protoc
       uses: arduino/setup-protoc@c65c819552d16ad3c9b72d9dfd5ba5237b9c906b # v3
@@ -179,6 +180,16 @@ jobs:
     # RuntimeLibrary mismatch (LNK2038). cc appends env flags last, so this
     # forces /MD onto every MSVC C++ object. cc only reads the target-scoped
     # var when building for that target, so it's inert elsewhere.
+    #
+    # The Clippy job runs on Linux only, so it misses warnings in Windows code.
+    - name: Clippy (Windows)
+      if: runner.os == 'Windows'
+      shell: bash
+      env:
+        RUSTFLAGS: -C target-feature=-crt-static
+        CXXFLAGS_x86_64_pc_windows_msvc: -MD
+      run: cargo clippy --all-targets --all-features -- -D warnings
+
     - name: Run tests
       shell: bash
       env:

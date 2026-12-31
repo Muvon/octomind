@@ -12,13 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use serde_json::{json, Value};
+use serde_json::json;
 
-use super::super::server::tests::{
-	connect_ws, read_json, read_until, send_json, ws_fake_config, ClientWs, LoopbackServer,
-};
 use super::*;
-use crate::directories::test_support::SharedDataDir;
 
 #[test]
 fn the_limit_leaves_half_of_the_memory_and_allows_one_engine_always() {
@@ -43,7 +39,13 @@ mod with_a_program {
 	use std::path::Path;
 	use std::sync::OnceLock;
 
+	use serde_json::Value;
+
+	use super::super::super::server::tests::{
+		connect_ws, read_json, read_until, send_json, ws_fake_config, ClientWs, LoopbackServer,
+	};
 	use super::*;
+	use crate::directories::test_support::SharedDataDir;
 
 	/// Puts the stand-in on `PATH` as `claude` and `codex-acp`, once for all tests.
 	fn install_stub() {

@@ -16,7 +16,7 @@ octomind configure          # interactive provider, credentials, and model setup
 ```
 
 설정이 없는 상태에서 처음 대화형 `octomind`나 `octomind run`을 실행하면, 템플릿을 쓰기 전에 초기 설정 과정에서 Octomind 허브, 자신의 제공업체, 건너뛰기 중 하나를 고를 수 있습니다. `octomind configure`는 주석과 다른 설정을 보존하면서 메인과 압축 모델 이름만
-편집하며, 자격 증명은 사용자 `.env`에 따로 저장합니다.
+편집하며, 자격 증명은 사용자 `.env`에 따로 저장합니다. 직접 제공업체를 고르면, 에이전트의 작업을 확인하는 프로그램인 Besydr가 설치되어 있을 때 그 모델 설정도 제안합니다.
 
 기본 템플릿은 `config-templates/default.toml`에서 바이너리에 내장됩니다. 이전 설정은 로드 중 자동으로 업그레이드하며,
 마이그레이션은 교체하기 전에 원본 옆에 버전이 붙은 백업을 씁니다.
@@ -114,7 +114,7 @@ request_timeout_seconds = 300
 
 `[compression.model]`과 `[roles.model]`은 같은 필드를 부분 재정의로 받으며, 생략한 값은 `[model]`에서 상속합니다. 제공
 템플릿은 압축에 이름이 `octohub:auto`인 자체 완전 프로필을 줍니다. Besydr 같은 플러그인은 여기가 아니라 자체 설정에서
-모델을 고릅니다.
+모델을 고릅니다. Besydr의 모델 두 개는 기본값이 `octohub:auto`이고 허브 로그인이 필요합니다. 직접 제공업체를 고르면 `octomind configure`가 그 설정을 제안합니다.
 
 모델 이름은 `provider:model`을 써야 합니다. 대화형 CLI의 모델 이름 우선순위:
 

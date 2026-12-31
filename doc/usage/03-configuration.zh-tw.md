@@ -14,7 +14,7 @@ octomind config --upgrade   # run the current migration explicitly
 octomind configure          # interactive provider, credentials, and model setup
 ```
 
-第一次以互動方式啟動 `octomind` 或 `octomind run` 時，如果還沒有設定檔，設定程式會在寫入範本之前讓你選擇：使用 Octomind hub、使用自己的供應商，或是略過。`octomind configure` 只會修改主要模型和壓縮模型的名稱，註解和其他設定都會保留；憑證則另外存放在使用者的 `.env` 檔案裡。
+第一次以互動方式啟動 `octomind` 或 `octomind run` 時，如果還沒有設定檔，設定程式會在寫入範本之前讓你選擇：使用 Octomind hub、使用自己的供應商，或是略過。`octomind configure` 只會修改主要模型和壓縮模型的名稱，註解和其他設定都會保留；憑證則另外存放在使用者的 `.env` 檔案裡。如果你選擇自己的供應商，而且已安裝檢查代理工作的程式 Besydr，它也會詢問是否要設定 Besydr 的模型。
 
 預設範本來自 `config-templates/default.toml`，已內嵌在執行檔中。較舊的設定會在載入時自動升級；遷移流程在取代原始檔案之前，會先在旁邊寫入一份帶版本號的備份。
 
@@ -105,7 +105,7 @@ retry_timeout = 30
 request_timeout_seconds = 300
 ```
 
-`[compression.model]` 和 `[roles.model]` 接受相同的欄位，用來做部分覆寫；省略的值會沿用 `[model]`。隨附範本為壓縮另外準備了一份完整的設定檔，模型名稱是 `octohub:auto`。像 Besydr 這樣的外掛是在它自己的設定裡選擇模型，不在這裡設定。
+`[compression.model]` 和 `[roles.model]` 接受相同的欄位，用來做部分覆寫；省略的值會沿用 `[model]`。隨附範本為壓縮另外準備了一份完整的設定檔，模型名稱是 `octohub:auto`。像 Besydr 這樣的外掛是在它自己的設定裡選擇模型，不在這裡設定。Besydr 的兩個模型預設是 `octohub:auto`，需要登入 hub；當你選擇自己的供應商時，`octomind configure` 會詢問是否要設定它們。
 
 模型名稱必須使用 `provider:model` 格式。在互動式 CLI 中，模型名稱的優先順序如下：
 

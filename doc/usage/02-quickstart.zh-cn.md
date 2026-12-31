@@ -23,6 +23,8 @@ octomind
 
 环境中已有密钥的提供商排在最前。选好主模型后，设置向导会问压缩是否也用它；回答 `n` 可为压缩选更便宜的模型。在第一个屏幕按 Esc 等同于跳过。
 
+负责检查智能体工作的程序 Besydr 使用自己的两个模型，默认是 `octohub:auto`，需要 hub。Octomind 会在第一次会话开始时下载 Besydr。如果你选择了自己的提供商，请在那之后再运行一次 `octomind configure`：它会问 `Set up Besydr's models now? [y/N]`，回答 `y` 会打开 Besydr 的设置。
+
 随后启动时从一个 tap（智能体定义仓库）加载默认智能体 `assistant`。之后想换提供商或模型，运行 `octomind configure`。非交互运行（管道输入、`--format`、`--daemon`）会不经提示直接创建默认配置。
 
 首次使用 tap 智能体会下载它的定义和依赖，因此需要网络。提示符出现后，让 Octomind 查看、解释、修改或验证你启动时所在目录的项目。

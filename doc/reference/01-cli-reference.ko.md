@@ -89,6 +89,12 @@ octomind configure
 `<data-dir>/config/.env`에 Unix에서 소유자 전용 권한으로 저장하며 `config.toml`에는 절대 넣지 않습니다.
 Skip은 기존 설정을 그대로 두고, 첫 실행에서는 기본 템플릿을 씁니다. 마지막 요약은 각 모델, 제공업체, 키 존재 여부를
 보여 줍니다.
+
+에이전트의 작업을 확인하는 프로그램인 Besydr는 자체 모델 두 개를 쓰며 기본값은 `octohub:auto`이고 허브가 필요합니다.
+직접 제공업체를 고르고 Besydr가 설치되어 있을 때만, 설정은 Besydr를 설명하고 `besydr config --check`의 줄을 보여 준 뒤
+`Set up Besydr's models now? [y/N]`를 묻습니다. `y`는 `besydr configure`를 실행하고 Enter는 건너뜁니다. 허브와 Skip은
+아무것도 묻지 않습니다. 설정에 활성화된 `besydr` 플러그인이 있으면 요약에 `besydr` 행이 추가됩니다. 모델이 붙은 `on`,
+이유가 붙은 `off`, `not installed yet`, 또는 확인이 실패하면 `unknown`입니다.
 다시 `octomind configure`를 쓰거나, 한 세션에는 `/model provider:model`, 또는 표시된 설정 경로를 편집하십시오.
 
 이 화면은 대화형 `octomind`나 `octomind run` 첫 실행에서 설정이 없을 때 만들기 전에도 실행됩니다.

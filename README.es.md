@@ -72,7 +72,7 @@ Antes de escribir una configuración, la primera ejecución interactiva pregunta
 - **En este equipo**: elige `local` para cualquier servidor de modelos que ejecutes. No necesita clave y lista los modelos que tiene ese servidor. La dirección por defecto es `localhost:11434`, la que usa Ollama; define `LOCAL_API_URL` para otro servidor.
 - **Omitir**: conserva los valores incluidos (`octohub:auto`).
 
-Ejecuta `octomind configure` para cambiarlo más adelante. Los scripts, la entrada por tubería y las ejecuciones con `--format` nunca ven esta pregunta; usan la configuración por defecto. Besydr tiene sus propios ajustes de modelos, que esta elección no cambia.
+Ejecuta `octomind configure` para cambiarlo más adelante. Los scripts, la entrada por tubería y las ejecuciones con `--format` nunca ven esta pregunta; usan la configuración por defecto. [Besydr](#besydr), el programa que revisa el trabajo del agente, usa dos modelos propios. Los dos son `octohub:auto` por defecto, que requiere iniciar sesión en el hub. Si eliges tu propio proveedor, ejecuta `octomind configure` de nuevo después de tu primera sesión: para entonces Octomind ya habrá descargado Besydr, y el asistente ofrece configurar sus modelos.
 
 **3. Ejecuta un agente** en tu proyecto:
 
@@ -128,7 +128,7 @@ Octomind ejecuta Besydr como plugin. En puntos fijos del bucle, Octomind le env�
 | El modelo dice que ha terminado | Comprueba el trabajo contra una lista creada a partir de tu petición; si faltan cosas, devuelve al agente al trabajo |
 | `/done` o fin de sesión | Extrae lecciones de la sesión con tus propias palabras; las sesiones posteriores recuerdan las que coinciden |
 
-Besydr también crea y avanza el plan que muestra `/plan`. Una configuración nueva incluye Besydr, y Octomind lo descarga en el primer uso; un solo servidor Besydr atiende después todas tus sesiones. Pon `enabled = false` en su entrada para ejecutar un bucle de agente simple sin él. [Cómo ejecuta Octomind Besydr](doc/usage/14-supervisor.es.md) · [Protocolo de plugins](doc/integration/05-plugins.es.md) · [Aprendizaje](doc/usage/13-learning.es.md) · [Documentación de Besydr](https://besydr.com/docs)
+Besydr también crea y avanza el plan que muestra `/plan`. Una configuración nueva incluye Besydr, y Octomind lo descarga en el primer uso; un solo servidor Besydr atiende después todas tus sesiones. Usa dos modelos propios, `octohub:auto` por defecto, que requieren sesión en el hub; si eliges tu propio proveedor, `octomind configure` ofrece configurarlos. Pon `enabled = false` en su entrada para ejecutar un bucle de agente simple sin él. [Cómo ejecuta Octomind Besydr](doc/usage/14-supervisor.es.md) · [Protocolo de plugins](doc/integration/05-plugins.es.md) · [Aprendizaje](doc/usage/13-learning.es.md) · [Documentación de Besydr](https://besydr.com/docs)
 
 ## Guardrails: reglas en un archivo
 
@@ -298,7 +298,7 @@ Autocompletado de shell: `octomind completion <bash|zsh|fish|elvish|powershell>`
 
 ### Acceso a modelos
 
-Ejecuta `octomind configure` en cualquier momento para cambiar entre el hub y tu propio proveedor. Solo cambia los dos nombres de modelo (principal y compresión) y conserva el resto de tu configuración y sus comentarios.
+Ejecuta `octomind configure` en cualquier momento para cambiar entre el hub y tu propio proveedor. Solo cambia los dos nombres de modelo (principal y compresión) y conserva el resto de tu configuración y sus comentarios. Si eliges tu propio proveedor y Besydr está instalado, también ofrece configurar los dos modelos de Besydr.
 
 **Octomind hub**: elige el hub en `octomind configure`, o ejecuta `octomind login` (confirmas un código en el navegador, como con `gh auth login`). De las dos formas, la clave del hub se guarda en tu máquina. La configuración por defecto ya usa `octohub:auto`. [Más información](https://octomind.run/hub).
 

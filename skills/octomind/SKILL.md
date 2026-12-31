@@ -62,6 +62,8 @@ Set `[skills].activation_advice` to `false` to disable these suggestions without
 The optional Besydr plugin checks completion before a turn may end, plans, condenses tool output and learns lessons. It is
 listed in a new config and downloaded on first use; set `enabled = false` on its `[[plugins]]` entry (or remove the entry)
 to run a plain agent loop. Its settings live in Besydr's own config file; see https://besydr.com/docs.
+It uses two models of its own, `octohub:auto` by default, which need a hub login. `octomind configure` does not change
+them; after you pick your own provider it offers to run `besydr configure`, which does.
 
 Background jobs (such as long shell commands) have no time limit and no settings. A job still running after about 3 minutes sends a status check with its latest output, then again at about 9, 21 and 45 minutes, each pause twice as long. The result still arrives by itself, so do not poll. Stop a job that is stuck, too broad or no longer needed with `monitor` action `stop` and its ID. Delegated runs and workflows get no status checks.
 

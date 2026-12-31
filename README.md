@@ -72,7 +72,7 @@ Before it writes a config, the first interactive run asks where to get models:
 - **On this computer**: choose `local` for any model server you run. It needs no key and lists the models that server has. The default address is `localhost:11434`, the one Ollama uses; set `LOCAL_API_URL` for another server.
 - **Skip**: keep the shipped defaults (`octohub:auto`).
 
-Run `octomind configure` to change this later. Scripts, piped input, and `--format` runs never show this question; they use the default config. Besydr has its own model settings, which this choice doesn't change.
+Run `octomind configure` to change this later. Scripts, piped input, and `--format` runs never show this question; they use the default config. [Besydr](#besydr), the program that checks the agent's work, uses two models of its own. Both are `octohub:auto` by default, which needs a hub login. If you pick your own provider, run `octomind configure` again after your first session: Octomind has downloaded Besydr by then, and setup offers to set its models.
 
 **3. Run an agent** in your project:
 
@@ -128,7 +128,7 @@ Octomind runs Besydr as a plugin. At fixed points of the loop Octomind sends it 
 | The model says it is done | Checks the work against a checklist built from your request; gaps send the agent back to work |
 | `/done` or session end | Extracts lessons from the session in your own words; later sessions recall the ones that match |
 
-Besydr also creates and advances the plan that `/plan` shows. A new config lists Besydr, and Octomind downloads it on first use; one Besydr server then serves all your sessions. Set `enabled = false` on its entry to run a plain agent loop without it. [How Octomind runs Besydr](doc/usage/14-supervisor.md) · [Plugin protocol](doc/integration/05-plugins.md) · [Learning](doc/usage/13-learning.md) · [Besydr docs](https://besydr.com/docs)
+Besydr also creates and advances the plan that `/plan` shows. A new config lists Besydr, and Octomind downloads it on first use; one Besydr server then serves all your sessions. It uses two models of its own, `octohub:auto` by default, which need a hub login; if you pick your own provider, `octomind configure` offers to set them. Set `enabled = false` on its entry to run a plain agent loop without it. [How Octomind runs Besydr](doc/usage/14-supervisor.md) · [Plugin protocol](doc/integration/05-plugins.md) · [Learning](doc/usage/13-learning.md) · [Besydr docs](https://besydr.com/docs)
 
 ## Guardrails: Rules in a File
 
@@ -298,7 +298,7 @@ Shell completions: `octomind completion <bash|zsh|fish|elvish|powershell>`.
 
 ### Model access
 
-Run `octomind configure` any time to switch between the hub and your own provider. It changes only the two model names (main, compression) and keeps the rest of your config and its comments.
+Run `octomind configure` any time to switch between the hub and your own provider. It changes only the two model names (main, compression) and keeps the rest of your config and its comments. If you pick your own provider and Besydr is installed, it also offers to set up Besydr's two models.
 
 **Octomind hub** — choose the hub in `octomind configure`, or run `octomind login` (you confirm a code in the browser, like `gh auth login`). Either way, the hub key is saved on your machine. The default config already uses `octohub:auto`. [Learn more](https://octomind.run/hub).
 

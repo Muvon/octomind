@@ -27,6 +27,8 @@ Los proveedores cuya clave ya está en tu entorno salen primero. Tras elegir el 
 la compresión debe usarlo también; responde `n` para elegirle un modelo más barato. Esc en la primera
 pantalla equivale a Omitir.
 
+Besydr, el programa que revisa el trabajo del agente, usa dos modelos propios, `octohub:auto` por defecto, que necesitan el hub. Octomind descarga Besydr cuando arranca la primera sesión. Si elegiste tu propio proveedor, ejecuta `octomind configure` de nuevo después: entonces pregunta `Set up Besydr's models now? [y/N]`, e `y` abre la configuración de Besydr.
+
 Después el arranque carga el agente predeterminado, `assistant`, desde un tap (un repositorio de definiciones de agentes). Ejecuta
 `octomind configure` para cambiar proveedores o modelos más tarde. Las ejecuciones no interactivas (entrada por tubería, `--format`,
 `--daemon`) crean la configuración predeterminada sin preguntar.

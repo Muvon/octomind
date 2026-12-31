@@ -38,7 +38,7 @@ octomind
 
 サブコマンドなしで`octomind`を実行すると、`octomind run`と同じ対話セッションが始まります。既定では、セッションと圧縮(長い会話を短くする処理)の両方で`octohub:auto`を使います。
 設定がなく、stdinとstdoutがターミナルの場合、起動時に設定を作る前にモデルの設定が開きます。hubを選ぶか、自分のプロバイダーを使うか、スキップして既定のままにします。後で設定をやり直すには`octomind configure`を実行します。[CLIリファレンス](../reference/01-cli-reference.ja.md#octomind-configure)を参照してください。非対話の実行は、尋ねずに既定の設定を作ります。
-新しい設定にはBesydrプラグインも含まれます。octomindは初回使用時にダウンロードし、自動では更新しません。[Besydrプラグイン](14-supervisor.ja.md)を参照してください。
+新しい設定にはBesydrプラグインも含まれます。octomindは初回使用時にダウンロードし、自動では更新しません。[Besydrプラグイン](14-supervisor.ja.md)を参照してください。Besydrは独自のモデルを2つ使い、既定は`octohub:auto`で、hubへのログインが必要です。自分のプロバイダーを使う場合は、最初のセッションの後に`octomind configure`をもう一度実行して設定します。
 
 ## インストーラーの要件とターゲット
 

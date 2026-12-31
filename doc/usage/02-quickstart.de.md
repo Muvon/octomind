@@ -25,6 +25,8 @@ fragt er, woher die Modelle kommen:
 Anbieter, deren Schlüssel schon in deiner Umgebung liegt, stehen zuerst. Nach der Wahl des Hauptmodells fragt die Einrichtung, ob die
 Komprimierung es auch nutzen soll; antworte `n`, um ein günstigeres zu wählen. Esc auf dem ersten Bildschirm wirkt wie Skip.
 
+Besydr, das Programm, das die Arbeit des Agenten prüft, nutzt zwei eigene Modelle, standardmäßig `octohub:auto`, die den Hub brauchen. Octomind lädt Besydr beim Start der ersten Sitzung herunter. Hast du deinen eigenen Anbieter gewählt, führe danach `octomind configure` erneut aus: Dann fragt es `Set up Besydr's models now? [y/N]`, und `y` öffnet die Einrichtung von Besydr.
+
 Beim Start wird dann der Standard-Agent `assistant` aus einem Tap (einem Repository mit Agentendefinitionen) geladen. Mit `octomind configure` wechselst du später Anbieter oder Modelle. Nicht-interaktive
 Läufe (gepipte Eingabe, `--format`, `--daemon`) legen die Standardkonfiguration ohne Nachfrage an.
 

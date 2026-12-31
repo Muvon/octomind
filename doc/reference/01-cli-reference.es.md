@@ -91,6 +91,8 @@ los comentarios y demás ajustes se conservan. Las configuraciones nuevas usan l
 `<data-dir>/config/.env` del usuario, con permisos solo del propietario en Unix, y nunca a `config.toml`.
 Omitir deja igual una configuración existente; en la primera ejecución escribe la plantilla predeterminada. El resumen final muestra cada
 modelo, proveedor y si su clave está presente.
+
+Besydr, el programa que revisa el trabajo del agente, usa dos modelos propios, `octohub:auto` por defecto, que necesitan el hub. Después de que elijas tu propio proveedor, y solo si Besydr está instalado, el asistente explica qué es Besydr, muestra la línea de `besydr config --check` y pregunta `Set up Besydr's models now? [y/N]`; `y` ejecuta `besydr configure`, Enter lo salta. El hub y Omitir no preguntan nada. Cuando la configuración tiene un plugin `besydr` activado, el resumen incluye una fila `besydr`: `on` con el modelo, `off` con el motivo, `not installed yet`, o `unknown` si la comprobación falla.
 Usa `octomind configure` de nuevo, `/model provider:model` para una sola sesión, o edita la ruta de configuración mostrada.
 
 La pantalla también aparece antes de crear una configuración que falta en el primer lanzamiento interactivo de `octomind` u `octomind run`.

@@ -50,7 +50,8 @@ Quando não existe configuração e stdin e stdout são terminais, a inicializa�
 use seu próprio provedor ou pule para manter os padrões. Rode `octomind configure` para repetir a configuração depois; veja a
 [referência da CLI](../reference/01-cli-reference.pt-br.md#octomind-configure). Execuções não interativas criam os padrões sem perguntar.
 Uma configuração nova também lista o plugin Besydr, que o octomind baixa no primeiro uso e nunca atualiza sozinho; veja
-[Plugin Besydr](14-supervisor.pt-br.md).
+[Plugin Besydr](14-supervisor.pt-br.md). O Besydr usa dois modelos próprios, `octohub:auto` por padrão, que exigem o
+login no hub. Com o seu próprio provedor, rode `octomind configure` de novo depois da primeira sessão para defini-los.
 
 ## Requisitos e alvos do instalador
 

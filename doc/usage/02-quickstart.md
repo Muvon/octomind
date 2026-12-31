@@ -27,6 +27,10 @@ Providers whose key is already in your environment are listed first. After you p
 compression should use it too; answer `n` to choose a cheaper model for it. Esc on the first
 screen works like Skip.
 
+Besydr, the program that checks the agent's work, uses two models of its own, `octohub:auto` by default, which need
+the hub. Octomind downloads Besydr when the first session starts. If you picked your own provider, run
+`octomind configure` again after that: it then asks `Set up Besydr's models now? [y/N]`, and `y` opens Besydr's setup.
+
 Startup then loads the default agent, `assistant`, from a tap (a repository of agent definitions). Run
 `octomind configure` to change providers or models later. Non-interactive runs (piped input, `--format`, `--daemon`)
 create the default config without prompting.

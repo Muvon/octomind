@@ -37,6 +37,7 @@ plugins = [
   `install_manifest`. La versión debe estar firmada con `install_key` o no se instala nada. Octomind nunca
   actualiza el programa por su cuenta.
 - Claves de proveedor: Besydr lee la clave del hub de Octomind que guarda `octomind login`, así que un usuario con sesión iniciada no configura nada.
+  Sin esa sesión, sus dos modelos necesitan otro proveedor y otra clave: ejecuta `octomind configure`, elige tu proveedor y responde `y` a la pregunta sobre Besydr. Hasta entonces Besydr está apagado. No envía peticiones a ningún modelo, y cada sesión dice al empezar qué falta.
 
 Las configuraciones escritas antes de la versión 32 reciben esta entrada cuando Octomind las actualiza, salvo que ya listen un plugin
 llamado `besydr`.

@@ -49,7 +49,7 @@ Cuando no existe configuración y stdin y stdout son terminales, el arranque abr
 usa tu propio proveedor o sáltalo para quedarte con los valores predeterminados. Ejecuta `octomind configure` para repetir la configuración más tarde; consulta la
 [referencia de la CLI](../reference/01-cli-reference.es.md#octomind-configure). Las ejecuciones no interactivas crean los valores predeterminados sin preguntar.
 Una configuración nueva lista además el plugin Besydr, que octomind descarga en el primer uso y nunca actualiza por su cuenta; consulta
-[el plugin Besydr](14-supervisor.es.md).
+[el plugin Besydr](14-supervisor.es.md). Besydr usa dos modelos propios, `octohub:auto` por defecto, que requieren la sesión en el hub. Con tu propio proveedor, ejecuta `octomind configure` de nuevo después de la primera sesión para configurarlos.
 
 ## Requisitos y objetivos del instalador
 

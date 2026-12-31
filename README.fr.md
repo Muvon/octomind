@@ -72,7 +72,7 @@ Avant d’écrire une configuration, le premier lancement interactif demande où
 - **Sur cet ordinateur** : choisissez `local` pour tout serveur de modèles que vous faites tourner. Il ne demande pas de clé et liste les modèles de ce serveur. L’adresse par défaut est `localhost:11434`, celle qu’utilise Ollama ; définissez `LOCAL_API_URL` pour un autre serveur.
 - **Ignorer** : conserver les valeurs livrées par défaut (`octohub:auto`).
 
-Exécutez `octomind configure` pour changer cela plus tard. Les scripts, les entrées redirigées et les exécutions avec `--format` ne voient jamais cette question ; ils utilisent la configuration par défaut. Besydr a ses propres réglages de modèles, que ce choix ne modifie pas.
+Exécutez `octomind configure` pour changer cela plus tard. Les scripts, les entrées redirigées et les exécutions avec `--format` ne voient jamais cette question ; ils utilisent la configuration par défaut. [Besydr](#besydr), le programme qui vérifie le travail de l’agent, utilise deux modèles à lui. Les deux sont `octohub:auto` par défaut, ce qui demande une connexion au hub. Si vous choisissez votre propre fournisseur, relancez `octomind configure` après votre première session : Octomind aura alors téléchargé Besydr, et la configuration propose de régler ses modèles.
 
 **3. Lancez un agent** dans votre projet :
 
@@ -128,7 +128,7 @@ Octomind exécute Besydr comme un plugin. À des points fixes de la boucle, Octo
 | Le modèle dit avoir terminé | Vérifie le travail à partir d’une liste de contrôle tirée de votre demande ; les lacunes renvoient l’agent au travail |
 | `/done` ou fin de session | Tire des leçons de la session avec vos propres mots ; les sessions suivantes rappellent celles qui correspondent |
 
-Besydr crée et fait aussi avancer le plan qu’affiche `/plan`. Une nouvelle configuration inclut Besydr, et Octomind le télécharge à la première utilisation ; un seul serveur Besydr sert ensuite toutes vos sessions. Mettez `enabled = false` dans son entrée pour faire tourner une simple boucle d’agent sans lui. [Comment Octomind exécute Besydr](doc/usage/14-supervisor.fr.md) · [Protocole des plugins](doc/integration/05-plugins.fr.md) · [Apprentissage](doc/usage/13-learning.fr.md) · [Documentation de Besydr](https://besydr.com/docs)
+Besydr crée et fait aussi avancer le plan qu’affiche `/plan`. Une nouvelle configuration inclut Besydr, et Octomind le télécharge à la première utilisation ; un seul serveur Besydr sert ensuite toutes vos sessions. Il utilise deux modèles à lui, `octohub:auto` par défaut, qui demandent une connexion au hub ; si vous choisissez votre propre fournisseur, `octomind configure` propose de les configurer. Mettez `enabled = false` dans son entrée pour faire tourner une simple boucle d’agent sans lui. [Comment Octomind exécute Besydr](doc/usage/14-supervisor.fr.md) · [Protocole des plugins](doc/integration/05-plugins.fr.md) · [Apprentissage](doc/usage/13-learning.fr.md) · [Documentation de Besydr](https://besydr.com/docs)
 
 ## Garde-fous : des règles dans un fichier
 
@@ -298,7 +298,7 @@ Complétion pour le shell : `octomind completion <bash|zsh|fish|elvish|powershel
 
 ### Accès aux modèles
 
-Exécutez `octomind configure` à tout moment pour passer du hub à votre propre fournisseur et inversement. Cela ne change que les deux noms de modèles (principal, compression) et conserve le reste de votre configuration, commentaires compris.
+Exécutez `octomind configure` à tout moment pour passer du hub à votre propre fournisseur et inversement. Cela ne change que les deux noms de modèles (principal, compression) et conserve le reste de votre configuration, commentaires compris. Si vous choisissez votre propre fournisseur et que Besydr est installé, il propose aussi de configurer les deux modèles de Besydr.
 
 **Hub Octomind** : choisissez le hub dans `octomind configure`, ou exécutez `octomind login` (vous confirmez un code dans le navigateur, comme avec `gh auth login`). Dans les deux cas, la clé du hub est enregistrée sur votre machine. La configuration par défaut utilise déjà `octohub:auto`. [En savoir plus](https://octomind.run/hub).
 

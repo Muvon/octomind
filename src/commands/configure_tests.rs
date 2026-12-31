@@ -226,14 +226,89 @@ fn configure_lists_hub_first_providers_then_skip() {
 }
 
 #[test]
-fn configure_yes_no_defaults_to_yes_and_rejects_other_answers() {
-	for yes in ["\n", "y\n", "YES\n", " yes "] {
-		assert!(parse_yes(yes).unwrap(), "{yes:?}");
+fn configure_yes_no_takes_enter_as_the_default_and_rejects_other_answers() {
+	for default in [true, false] {
+		assert_eq!(parse_yes("\n", default).unwrap(), default, "Enter");
+		for yes in ["y\n", "YES\n", " yes "] {
+			assert!(parse_yes(yes, default).unwrap(), "{yes:?}");
+		}
+		for no in ["n\n", "No\n"] {
+			assert!(!parse_yes(no, default).unwrap(), "{no:?}");
+		}
+		assert!(parse_yes("maybe\n", default).is_err());
 	}
-	for no in ["n\n", "No\n"] {
-		assert!(!parse_yes(no).unwrap(), "{no:?}");
+}
+
+#[test]
+fn besydr_is_offered_only_to_an_own_provider_with_the_program_installed() {
+	let installed = Some(Some(PathBuf::from("/opt/bin/besydr")));
+	assert_eq!(
+		besydr_to_offer(&SetupChoice::Provider(0), &installed),
+		Some(Path::new("/opt/bin/besydr"))
+	);
+	assert_eq!(besydr_to_offer(&SetupChoice::Hub, &installed), None);
+	assert_eq!(besydr_to_offer(&SetupChoice::Skip, &installed), None);
+	// Listed but not installed, and not listed at all.
+	assert_eq!(besydr_to_offer(&SetupChoice::Provider(0), &Some(None)), None);
+	assert_eq!(besydr_to_offer(&SetupChoice::Provider(0), &None), None);
+}
+
+#[test]
+fn besydr_command_reads_only_an_enabled_besydr_entry() {
+	let new_config = octomind::config::plugins::new_config_text();
+	assert_eq!(besydr_command(&new_config).unwrap().as_deref(), Some("besydr"));
+	for config in [
+		"plugins = []\n",
+		"telemetry = false\n",
+		r#"plugins = [{ name = "other", type = "stdio", command = "other" }]"#,
+		r#"plugins = [{ name = "besydr", type = "stdio", command = "besydr", enabled = false }]"#,
+	] {
+		assert_eq!(besydr_command(config).unwrap(), None, "{config}");
 	}
-	assert!(parse_yes("maybe\n").is_err());
+}
+
+#[test]
+fn besydr_row_shows_what_the_check_reported() {
+	assert_eq!(besydr_row(true, "on, octohub:auto\n"), "on, octohub:auto");
+	assert_eq!(
+		besydr_row(false, "off, OCTOHUB_API_KEY is not set\n"),
+		"off, needs a hub login or its own key (OCTOHUB_API_KEY is not set)"
+	);
+	for (success, stdout) in [
+		(true, ""),
+		(false, ""),
+		(false, "  \n\t"),
+		(false, "off"),
+		(true, "off, no key"),
+		(false, "on, octohub:auto"),
+	] {
+		assert_eq!(besydr_row(success, stdout), BESYDR_CHECK_FAILED, "{success} {stdout:?}");
+	}
+}
+
+#[test]
+fn besydr_question_leaves_out_the_state_it_could_not_read() {
+	let with_state = besydr_question(Some("off, OCTOHUB_API_KEY is not set"));
+	assert!(with_state.starts_with("\nBesydr runs beside octomind."), "{with_state}");
+	assert!(
+		with_state.ends_with("Now: off, OCTOHUB_API_KEY is not set\nSet up Besydr's models now? [y/N] "),
+		"{with_state}"
+	);
+	assert!(!besydr_question(None).contains("Now:"));
+}
+
+#[cfg(unix)]
+#[test]
+fn besydr_check_reads_the_exit_status_and_standard_output() {
+	use std::os::unix::fs::PermissionsExt;
+
+	let dir = tempfile::tempdir().expect("temp dir");
+	let program = dir.path().join("besydr");
+	std::fs::write(&program, "#!/bin/sh\necho 'off, no key'\necho noise >&2\nexit 2\n").expect("write stub");
+	std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).expect("make stub executable");
+
+	assert_eq!(check_besydr(&program), (false, "off, no key\n".to_string()));
+	assert_eq!(check_besydr(&dir.path().join("absent")), (false, String::new()));
 }
 
 #[test]

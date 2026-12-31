@@ -74,6 +74,10 @@ octomind configure
 권한)에 저장하며 `config.toml`에는 저장하지 않습니다. 설정이 아직 없는 첫 대화형 `octomind` 실행에서도 같은 화면이
 나타납니다.
 
+에이전트의 작업을 확인하는 프로그램인 Besydr는 자체 모델 두 개를 쓰며 기본값은 `octohub:auto`이고 허브가 필요합니다.
+그래서 Besydr가 설치되어 있으면 제공업체를 고른 뒤 설정이 `Set up Besydr's models now? [y/N]`를 묻습니다. `y`를 입력하면
+`besydr configure`가 열립니다.
+
 직접 설정하려면 자격 증명을 export하십시오. 예를 들어 OpenAI:
 
 ```bash

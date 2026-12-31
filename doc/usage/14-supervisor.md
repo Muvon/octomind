@@ -40,6 +40,9 @@ plugins = [
   `install_manifest` names. The release must be signed with `install_key`, or nothing is installed. Octomind never
   updates the program by itself.
 - Provider keys: Besydr reads the Octomind hub key that `octomind login` stores, so a logged-in user sets nothing.
+  Without that login its two models need another provider and key: run `octomind configure`, pick
+  your provider and answer `y` to the question about Besydr.
+  Until then Besydr is off. It sends no model requests, and each session says at its start what is missing.
 
 Configurations written before version 32 get this entry when Octomind upgrades them, unless they already list a plugin
 named `besydr`.

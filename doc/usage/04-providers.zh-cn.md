@@ -60,6 +60,8 @@ octomind configure
 
 选择你的提供商，在提示时输入密钥（输入内容不会显示），再选择主模型。然后设置向导会询问压缩是否使用同一个模型；如果想给压缩挑一个更便宜的模型，就回答 `n`。密钥保存在用户级的 `<data-dir>/config/.env` 里（在 Unix 上只有所有者可以访问），永远不会写进 `config.toml`。当还没有任何配置时，第一次以交互方式启动 `octomind` 也会出现同样的界面。
 
+负责检查智能体工作的程序 Besydr 使用自己的两个模型，默认是 `octohub:auto`，需要 hub。因此在已安装 Besydr 时，选好提供商后设置向导会问 `Set up Besydr's models now? [y/N]`；回答 `y` 会打开 `besydr configure`。
+
 如果想手动设置，就导出你的凭据。以 OpenAI 为例：
 
 ```bash

@@ -36,7 +36,7 @@ octomind login
 octomind
 ```
 
-不帶子指令執行 `octomind`，會啟動和 `octomind run` 相同的互動式工作階段。預設情況下，工作階段和壓縮（把長對話縮短）都使用 `octohub:auto`。如果還沒有設定檔，而且 stdin 和 stdout 都是終端機，啟動時會先開啟模型設定畫面，之後才建立設定檔。你可以選擇使用 hub、改用自己的供應商，或跳過這一步以保留預設值。之後想重新設定時，執行 `octomind configure` 即可；詳見 [CLI 參考](../reference/01-cli-reference.zh-tw.md#octomind-configure)。非互動執行時不會詢問，直接以預設值建立設定。新的設定檔也會列出 Besydr 外掛，octomind 會在第一次使用時下載它，之後絕不會自行更新；詳見 [Besydr 外掛](14-supervisor.zh-tw.md)。
+不帶子指令執行 `octomind`，會啟動和 `octomind run` 相同的互動式工作階段。預設情況下，工作階段和壓縮（把長對話縮短）都使用 `octohub:auto`。如果還沒有設定檔，而且 stdin 和 stdout 都是終端機，啟動時會先開啟模型設定畫面，之後才建立設定檔。你可以選擇使用 hub、改用自己的供應商，或跳過這一步以保留預設值。之後想重新設定時，執行 `octomind configure` 即可；詳見 [CLI 參考](../reference/01-cli-reference.zh-tw.md#octomind-configure)。非互動執行時不會詢問，直接以預設值建立設定。新的設定檔也會列出 Besydr 外掛，octomind 會在第一次使用時下載它，之後絕不會自行更新；詳見 [Besydr 外掛](14-supervisor.zh-tw.md)。Besydr 使用自己的兩個模型，預設是 `octohub:auto`，需要登入 hub。如果使用自己的供應商，請在第一個工作階段之後再執行一次 `octomind configure` 來設定它們。
 
 ## 安裝程式需求與目標平台
 

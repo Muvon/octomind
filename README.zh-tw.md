@@ -72,7 +72,7 @@ octomind
 - **在這台電腦上**：你自己執行的任何模型伺服器，都選 `local`。它不需要金鑰，並列出該伺服器上的模型。預設位址是 `localhost:11434`，也就是 Ollama 使用的位址；其他伺服器請設定 `LOCAL_API_URL`。
 - **略過**：保留出廠預設值（`octohub:auto`）。
 
-之後執行 `octomind configure` 即可更改。腳本、管線輸入和帶 `--format` 的執行永遠不會看到這個問題；它們使用預設設定。Besydr 有自己的模型設定，這裡的選擇不會改變它。
+之後執行 `octomind configure` 即可更改。腳本、管線輸入和帶 `--format` 的執行永遠不會看到這個問題；它們使用預設設定。檢查代理工作的程式 [Besydr](#besydr) 使用它自己的兩個模型。兩者預設都是 `octohub:auto`，需要登入 hub。如果你選擇自己的供應商，請在第一個工作階段之後再執行一次 `octomind configure`：那時 Octomind 已經下載了 Besydr，設定程式會詢問是否要設定它的模型。
 
 **3. 在你的專案中執行代理**：
 
@@ -128,7 +128,7 @@ Octomind 以外掛方式執行 Besydr。在迴圈的固定節點上，Octomind �
 | 模型表示已經完成 | 依照從你的請求建立的清單檢查工作；有缺口就讓代理回去繼續做 |
 | `/done` 或工作階段結束 | 用你自己的話從工作階段中提煉經驗；之後的工作階段會取用符合的項目 |
 
-`/plan` 顯示的計畫也由 Besydr 建立與推進。新設定會列出 Besydr，Octomind 在第一次使用時下載它；之後由一個 Besydr 伺服器服務你所有的工作階段。在它的設定項目上設 `enabled = false`，就能執行不帶它的單純代理迴圈。[Octomind 如何執行 Besydr](doc/usage/14-supervisor.zh-tw.md) · [外掛協定](doc/integration/05-plugins.zh-tw.md) · [學習](doc/usage/13-learning.zh-tw.md) · [Besydr 文件](https://besydr.com/docs)
+`/plan` 顯示的計畫也由 Besydr 建立與推進。新設定會列出 Besydr，Octomind 在第一次使用時下載它；之後由一個 Besydr 伺服器服務你所有的工作階段。它使用自己的兩個模型，預設是 `octohub:auto`，需要登入 hub；如果你選擇自己的供應商，`octomind configure` 會詢問是否要設定它們。在它的設定項目上設 `enabled = false`，就能執行不帶它的單純代理迴圈。[Octomind 如何執行 Besydr](doc/usage/14-supervisor.zh-tw.md) · [外掛協定](doc/integration/05-plugins.zh-tw.md) · [學習](doc/usage/13-learning.zh-tw.md) · [Besydr 文件](https://besydr.com/docs)
 
 ## 護欄：寫在檔案裡的規則
 
@@ -298,7 +298,7 @@ Shell 自動補全：`octomind completion <bash|zsh|fish|elvish|powershell>`。
 
 ### 模型存取
 
-隨時執行 `octomind configure` 可在 hub 和你自己的供應商之間切換。它只改兩個模型名稱（主模型、壓縮模型），保留設定的其餘部分和註解。
+隨時執行 `octomind configure` 可在 hub 和你自己的供應商之間切換。它只改兩個模型名稱（主模型、壓縮模型），保留設定的其餘部分和註解。如果你選擇自己的供應商，而且已安裝 Besydr，它也會詢問是否要設定 Besydr 的兩個模型。
 
 **Octomind hub**：在 `octomind configure` 中選 hub，或執行 `octomind login`（你在瀏覽器中確認代碼，類似 `gh auth login`）。兩種方式都會把 hub 金鑰儲存在你的電腦上。預設設定已經使用 `octohub:auto`。[進一步了解](https://octomind.run/hub)。
 

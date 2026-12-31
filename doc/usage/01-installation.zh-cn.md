@@ -38,7 +38,7 @@ octomind
 
 不带子命令运行 `octomind`，启动的是与 `octomind run` 相同的交互式会话。默认情况下，会话本身和压缩（缩短很长的对话）都使用 `octohub:auto`。
 如果还没有配置文件，并且 stdin 和 stdout 都是终端，启动时会先打开模型设置界面，然后再创建配置。你可以选择 hub、使用自己的提供商，或者跳过以保留默认值。以后想重新设置，可以运行 `octomind configure`；见 [CLI 参考](../reference/01-cli-reference.zh-cn.md#octomind-configure)。非交互运行不会提示，而是直接创建默认配置。
-新配置还会列出 Besydr 插件，octomind 会在首次使用时下载它，并且从不自行更新它；见 [Besydr 插件](14-supervisor.zh-cn.md)。
+新配置还会列出 Besydr 插件，octomind 会在首次使用时下载它，并且从不自行更新它；见 [Besydr 插件](14-supervisor.zh-cn.md)。Besydr 使用自己的两个模型，默认是 `octohub:auto`，需要登录 hub。使用自己的提供商时，请在第一次会话之后再运行一次 `octomind configure` 来设置它们。
 
 ## 安装脚本要求和目标平台
 

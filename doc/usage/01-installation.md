@@ -50,7 +50,8 @@ When no config exists and stdin and stdout are terminals, startup opens model se
 use your own provider, or skip to keep the defaults. Run `octomind configure` to repeat setup later; see the
 [CLI reference](../reference/01-cli-reference.md#octomind-configure). Non-interactive runs create defaults without prompts.
 A new config also lists the Besydr plugin, which octomind downloads on first use and never updates by itself; see
-[Besydr plugin](14-supervisor.md).
+[Besydr plugin](14-supervisor.md). Besydr uses two models of its own, `octohub:auto` by default, which need the hub
+login. With your own provider, run `octomind configure` again after the first session to set them.
 
 ## Installer Requirements and Targets
 

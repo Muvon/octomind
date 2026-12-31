@@ -72,7 +72,7 @@ octomind
 - **이 컴퓨터**: 직접 실행하는 모델 서버에는 `local`을 고르세요. 키가 필요 없고 그 서버의 모델을 보여 줘요. 기본 주소는 Ollama가 쓰는 `localhost:11434`예요. 다른 서버는 `LOCAL_API_URL`을 설정하세요.
 - **건너뛰기**: 기본 제공 설정(`octohub:auto`)을 유지해요.
 
-나중에 바꾸려면 `octomind configure`를 실행하세요. 스크립트, 파이프 입력, `--format` 실행에는 이 질문이 나오지 않고 기본 설정을 써요. Besydr는 자체 모델 설정이 있고, 이 선택으로는 바뀌지 않아요.
+나중에 바꾸려면 `octomind configure`를 실행하세요. 스크립트, 파이프 입력, `--format` 실행에는 이 질문이 나오지 않고 기본 설정을 써요. 에이전트의 작업을 확인하는 프로그램 [Besydr](#besydr)는 자체 모델 두 개를 써요. 기본값은 둘 다 `octohub:auto`이고 허브 로그인이 필요해요. 직접 제공업체를 골랐다면 첫 세션을 마친 뒤 `octomind configure`를 다시 실행하세요. 그때는 Octomind가 Besydr를 이미 내려받은 상태라, 설정이 그 모델 설정을 제안해요.
 
 **3. 프로젝트에서 에이전트를 실행하세요.**
 
@@ -128,7 +128,7 @@ Octomind는 Besydr를 플러그인으로 실행해요. 루프의 정해진 지�
 | 모델이 끝났다고 할 때 | 여러분의 요청으로 만든 체크리스트에 비추어 작업을 확인해요. 빠진 것이 있으면 에이전트를 다시 작업으로 돌려보내요 |
 | `/done` 또는 세션 종료 | 세션에서 여러분의 말 그대로 교훈을 뽑고, 이후 세션이 맞는 것을 떠올려요 |
 
-Besydr는 `/plan`이 보여 주는 계획도 만들고 진행해요. 새 설정에는 Besydr가 들어 있고 Octomind가 처음 쓸 때 내려받아요. 그 뒤에는 Besydr 서버 하나가 모든 세션을 처리해요. Besydr 없이 단순한 에이전트 루프를 돌리려면 해당 항목에 `enabled = false`를 설정하세요. [Octomind가 Besydr를 실행하는 방식](doc/usage/14-supervisor.ko.md) · [플러그인 프로토콜](doc/integration/05-plugins.ko.md) · [학습](doc/usage/13-learning.ko.md) · [Besydr 문서](https://besydr.com/docs)
+Besydr는 `/plan`이 보여 주는 계획도 만들고 진행해요. 새 설정에는 Besydr가 들어 있고 Octomind가 처음 쓸 때 내려받아요. 그 뒤에는 Besydr 서버 하나가 모든 세션을 처리해요. Besydr는 자체 모델 두 개를 쓰며 기본값은 허브 로그인이 필요한 `octohub:auto`예요. 직접 제공업체를 골랐다면 `octomind configure`가 그 설정을 제안해요. Besydr 없이 단순한 에이전트 루프를 돌리려면 해당 항목에 `enabled = false`를 설정하세요. [Octomind가 Besydr를 실행하는 방식](doc/usage/14-supervisor.ko.md) · [플러그인 프로토콜](doc/integration/05-plugins.ko.md) · [학습](doc/usage/13-learning.ko.md) · [Besydr 문서](https://besydr.com/docs)
 
 ## 가드레일: 파일에 적는 규칙
 
@@ -298,7 +298,7 @@ octomind run         # 첫 세션 시작
 
 ### 모델 연결
 
-`octomind configure`를 언제든 실행해 허브와 직접 제공업체를 전환할 수 있어요. 모델 이름 두 개(메인, 압축)만 바꾸고 나머지 설정과 주석은 그대로 둬요.
+`octomind configure`를 언제든 실행해 허브와 직접 제공업체를 전환할 수 있어요. 모델 이름 두 개(메인, 압축)만 바꾸고 나머지 설정과 주석은 그대로 둬요. 직접 제공업체를 고르고 Besydr가 설치되어 있으면 Besydr의 모델 두 개를 설정하는 것도 제안해요.
 
 **Octomind 허브** — `octomind configure`에서 허브를 고르거나 `octomind login`을 실행하세요(`gh auth login`처럼 브라우저에서 코드를 확인해요). 어느 쪽이든 허브 키가 컴퓨터에 저장돼요. 기본 설정은 이미 `octohub:auto`를 써요. [더 알아보기](https://octomind.run/hub).
 

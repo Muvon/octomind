@@ -72,7 +72,7 @@ octomind
 - **このコンピューター**: 自分で動かすモデルサーバーには`local`を選びます。キーは不要で、そのサーバーのモデルを一覧にします。既定のアドレスは`localhost:11434`で、Ollamaが使うものです。別のサーバーには`LOCAL_API_URL`を設定します。
 - **スキップ**: 出荷時の既定(`octohub:auto`)を使います。
 
-後で変えるには`octomind configure`を実行します。スクリプト、パイプ入力、`--format`を指定した実行ではこの質問は出ず、既定の設定を使います。Besydrには独自のモデル設定があり、この選択では変わりません。
+後で変えるには`octomind configure`を実行します。スクリプト、パイプ入力、`--format`を指定した実行ではこの質問は出ず、既定の設定を使います。作業を確認するプログラム[Besydr](#besydr)は、独自のモデルを2つ使います。既定ではどちらも`octohub:auto`で、hubへのログインが必要です。自分のプロバイダーを選んだ場合は、最初のセッションの後に`octomind configure`をもう一度実行してください。その時点でOctomindはBesydrをダウンロード済みで、設定がそのモデルの設定を提案します。
 
 **3. プロジェクトでエージェントを実行する。**
 
@@ -128,7 +128,7 @@ OctomindはBesydrをプラグインとして実行します。ループの決ま
 | モデルが完了と言ったとき | あなたの依頼から作ったチェックリストに照らして仕事を確認する。抜けがあればエージェントを作業に戻す |
 | `/done`またはセッション終了 | セッションから、あなた自身の言葉で教訓を抽出する。後のセッションが一致するものを呼び戻す |
 
-Besydrは、`/plan`が表示する計画も作り、進めます。新しい設定にはBesydrが含まれていて、Octomindは初回の利用時にダウンロードします。その後は1つのBesydrサーバーがすべてのセッションに対応します。Besydrなしの素のエージェントループを動かすには、その項目に`enabled = false`を設定します。[OctomindがBesydrを実行する方法](doc/usage/14-supervisor.ja.md) · [プラグインのプロトコル](doc/integration/05-plugins.ja.md) · [学習](doc/usage/13-learning.ja.md) · [Besydrのドキュメント](https://besydr.com/docs)
+Besydrは、`/plan`が表示する計画も作り、進めます。新しい設定にはBesydrが含まれていて、Octomindは初回の利用時にダウンロードします。その後は1つのBesydrサーバーがすべてのセッションに対応します。Besydrは独自のモデルを2つ使い、既定はhubへのログインが必要な`octohub:auto`です。自分のプロバイダーを選んだ場合は、`octomind configure`がその設定を提案します。Besydrなしの素のエージェントループを動かすには、その項目に`enabled = false`を設定します。[OctomindがBesydrを実行する方法](doc/usage/14-supervisor.ja.md) · [プラグインのプロトコル](doc/integration/05-plugins.ja.md) · [学習](doc/usage/13-learning.ja.md) · [Besydrのドキュメント](https://besydr.com/docs)
 
 ## ガードレール: ファイルに書くルール
 
@@ -298,7 +298,7 @@ octomind run         # 最初のセッションを開始する
 
 ### モデルへのアクセス
 
-`octomind configure`はいつでも実行でき、ハブと自分のプロバイダーを切り替えられます。変更するのは2つのモデル名(メイン、圧縮)だけで、他の設定とコメントは保たれます。
+`octomind configure`はいつでも実行でき、ハブと自分のプロバイダーを切り替えられます。変更するのは2つのモデル名(メイン、圧縮)だけで、他の設定とコメントは保たれます。自分のプロバイダーを選び、Besydrがインストールされている場合は、Besydrの2つのモデルの設定も提案します。
 
 **Octomind hub** — `octomind configure`でハブを選ぶか、`octomind login`を実行します(`gh auth login`のように、ブラウザでコードを確認します)。どちらの場合も、hubキーがあなたのマシンに保存されます。既定の設定はすでに`octohub:auto`を使います。[詳しく](https://octomind.run/hub)。
 

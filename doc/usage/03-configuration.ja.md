@@ -14,7 +14,7 @@ octomind config --upgrade   # run the current migration explicitly
 octomind configure          # interactive provider, credentials, and model setup
 ```
 
-設定がない状態で`octomind`か`octomind run`を初めて対話起動すると、テンプレートを書き出す前に、Octomind hub、自分のプロバイダー、スキップを選べます。`octomind configure`はメインと圧縮のモデル名だけを編集し、コメントと他の設定は保ちます。認証情報はユーザーの`.env`に別に保存します。
+設定がない状態で`octomind`か`octomind run`を初めて対話起動すると、テンプレートを書き出す前に、Octomind hub、自分のプロバイダー、スキップを選べます。`octomind configure`はメインと圧縮のモデル名だけを編集し、コメントと他の設定は保ちます。認証情報はユーザーの`.env`に別に保存します。自分のプロバイダーを選び、Besydr(作業を確認するプログラム)がインストールされている場合は、Besydrのモデルの設定も提案します。
 
 既定のテンプレートは`config-templates/default.toml`からバイナリに組み込まれます。古い設定は読み込み時に自動でアップグレードします。移行は、置き換える前に元の隣にバージョン付きのバックアップを書きます。
 
@@ -105,7 +105,7 @@ retry_timeout = 30
 request_timeout_seconds = 300
 ```
 
-`[compression.model]`と`[roles.model]`は同じ項目を部分的な上書きとして受け付け、省略した値は`[model]`から継承します。同梱のテンプレートは圧縮に`octohub:auto`という完全な独自プロファイルを与えます。Besydrのようなプラグインは、ここではなく自身の設定でモデルを選びます。
+`[compression.model]`と`[roles.model]`は同じ項目を部分的な上書きとして受け付け、省略した値は`[model]`から継承します。同梱のテンプレートは圧縮に`octohub:auto`という完全な独自プロファイルを与えます。Besydrのようなプラグインは、ここではなく自身の設定でモデルを選びます。Besydrの2つのモデルは既定で`octohub:auto`で、hubへのログインが必要です。自分のプロバイダーを選ぶと、`octomind configure`がその設定を提案します。
 
 モデル名は`provider:model`の形式にします。対話CLIでのモデル名の優先順位は次のとおりです：
 

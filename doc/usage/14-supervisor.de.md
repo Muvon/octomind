@@ -39,6 +39,7 @@ plugins = [
 - Ist das Programm `besydr` nicht installiert, lädt Octomind es beim ersten Einsatz aus dem signierten Release, das `install_manifest` nennt. Das
   Release muss mit `install_key` signiert sein, sonst wird nichts installiert. Octomind aktualisiert das Programm nie von selbst.
 - Anbieterschlüssel: Besydr liest den von `octomind login` gespeicherten Octomind-Hub-Schlüssel, ein angemeldeter Nutzer muss also nichts setzen.
+  Ohne diese Anmeldung brauchen seine zwei Modelle einen anderen Anbieter und Schlüssel: Führe `octomind configure` aus, wähle deinen Anbieter und beantworte die Frage zu Besydr mit `y`. Bis dahin ist Besydr aus. Es sendet keine Modellanfragen, und jede Sitzung sagt beim Start, was fehlt.
 
 Konfigurationen von vor Version 32 bekommen diesen Eintrag beim Upgrade durch Octomind, außer sie führen schon ein Plugin namens `besydr`.
 

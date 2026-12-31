@@ -19,11 +19,14 @@ use octolib::llm::{ProviderFactory, ProviderSetupInfo};
 use octolib::terminal::{pick_index, read_secret, Picked};
 use octomind::account;
 use octomind::branding::{icon_beside, name_and_version};
+use octomind::config::{PluginConfig, DEFAULT_PLUGIN_NAME};
 use octomind::directories::get_config_dir;
+use octomind::mcp::client::resolve_env_placeholders;
+use octomind::plugins::install::find_installed;
 use octomind::session::chat::{block_close_ok, block_line, block_open, block_row, key_width};
 use std::collections::HashSet;
 use std::io::{self, IsTerminal, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use toml_edit::{Document, Item, Value};
 
 use super::login::{self, LoginArgs, LoginTarget};
@@ -41,6 +44,17 @@ const OTHER_MODEL_LABEL: &str = "other — type a model id that is not in this l
 const KEYS_HINT: &str = "Keys you enter are saved to octomind's own .env file, readable only by you.";
 const KEY_SOURCES_HINT: &str = "Keys are read from your shell environment, ./.env, and octomind's own .env.";
 const ENV_FILE_NAME: &str = ".env";
+const BESYDR_INTRO: &str = "
+Besydr runs beside octomind. It checks that the agent finished what you asked, stops tool calls
+you ruled out, and keeps your corrections for later sessions. It uses two models of its own.
+";
+const BESYDR_PROMPT: &str = "Set up Besydr's models now? [y/N] ";
+/// How `besydr config --check` starts its line when Besydr has no models it can call.
+const BESYDR_OFF_PREFIX: &str = "off, ";
+/// The same for a working setup.
+const BESYDR_ON_PREFIX: &str = "on, ";
+const BESYDR_NOT_INSTALLED: &str = "not installed yet, the first session installs it";
+const BESYDR_CHECK_FAILED: &str = "unknown, run `besydr config`";
 
 /// Where a provider key was found. Startup loads octomind's .env, then ./.env, each overriding the shell.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -82,7 +96,7 @@ pub async fn execute(config_path: &Path, first_run: bool) -> Result<()> {
 	let title = setup_title();
 	// Esc on a later screen returns here with the same row highlighted.
 	let mut row = 0;
-	let models = loop {
+	let (models, choice) = loop {
 		// Esc is the same as Skip: on first run the defaults still get written, so startup is never blocked.
 		let choice = match pick_index(&title, &labels, row)? {
 			Picked::Index(index) => {
@@ -100,16 +114,16 @@ pub async fn execute(config_path: &Path, first_run: bool) -> Result<()> {
 					no_browser: false,
 				})
 				.await?;
-				break Some([HUB_MODEL.to_string(), HUB_MODEL.to_string()]);
+				break (Some([HUB_MODEL.to_string(), HUB_MODEL.to_string()]), choice);
 			}
 			SetupChoice::Provider(i) => {
 				if let Some(models) = configure_provider(&providers[i].0).await? {
-					break Some(models);
+					break (Some(models), choice);
 				}
 			}
 			SetupChoice::Skip => {
 				eprintln!("Skipped. Run `octomind configure` when you're ready.");
-				break None;
+				break (None, choice);
 			}
 		}
 	};
@@ -126,8 +140,19 @@ pub async fn execute(config_path: &Path, first_run: bool) -> Result<()> {
 			.with_context(|| format!("could not write {}", config_path.display()))?;
 	}
 
+	// Octomind's own file is written, so nothing about Besydr may fail the command.
+	let besydr = find_besydr(document.raw()).unwrap_or_else(|e| {
+		eprintln!("Could not look for Besydr: {e:#}");
+		None
+	});
+	if let Some(program) = besydr_to_offer(&choice, &besydr) {
+		if let Err(e) = offer_besydr_setup(program) {
+			eprintln!("Besydr setup did not finish ({e:#}). Run `octomind configure` to try again.");
+		}
+	}
+
 	block_open("configure", None);
-	let kw = key_width(["main", "compression", "provider", "key", "signed in"]);
+	let kw = key_width(["main", "compression", "provider", "key", "signed in", "besydr"]);
 	for (path, slot) in MODEL_SLOTS.iter().zip(SLOT_NAMES) {
 		let mut item = document.as_item();
 		for key in *path {
@@ -163,6 +188,17 @@ pub async fn execute(config_path: &Path, first_run: bool) -> Result<()> {
 			// Google Vertex reads a credentials file, not a key.
 			None => {}
 		}
+	}
+	// Checked after the question, so the row shows the state the person just set up.
+	if let Some(program) = &besydr {
+		let row = match program {
+			Some(program) => {
+				let (success, stdout) = check_besydr(program);
+				besydr_row(success, &stdout)
+			}
+			None => BESYDR_NOT_INSTALLED.to_string(),
+		};
+		block_row("besydr", &row, kw);
 	}
 	block_line("change later: `octomind configure`, `/model` for one session,");
 	block_line(&format!("or edit {}", config_path.display()));
@@ -446,9 +482,12 @@ fn choose_models(provider: &str, catalog: &[String]) -> Result<Option<[String; 2
 		let Some(main) = choose_model(provider, "main", catalog, None)? else {
 			return Ok(None);
 		};
-		if confirm(&format!(
-			"Use {main} for compression too? It shortens long conversations; a cheaper model often fits. [Y/n] "
-		))? {
+		if confirm(
+			&format!(
+				"Use {main} for compression too? It shortens long conversations; a cheaper model often fits. [Y/n] "
+			),
+			true,
+		)? {
 			return Ok(Some([main.clone(), main]));
 		}
 		if let Some(compression) = choose_model(provider, "compression", catalog, Some(&main))? {
@@ -498,8 +537,8 @@ fn choose_model(provider: &str, slot: &str, models: &[String], default: Option<&
 	}
 }
 
-/// Yes/no question on stderr; Enter means yes.
-fn confirm(question: &str) -> Result<bool> {
+/// Yes/no question on stderr; Enter means `default`.
+fn confirm(question: &str, default: bool) -> Result<bool> {
 	let mut stderr = io::stderr();
 	write!(stderr, "{question}")?;
 	stderr.flush()?;
@@ -507,14 +546,97 @@ fn confirm(question: &str) -> Result<bool> {
 	if io::stdin().read_line(&mut answer)? == 0 {
 		bail!("input ended");
 	}
-	parse_yes(&answer)
+	parse_yes(&answer, default)
 }
 
-fn parse_yes(answer: &str) -> Result<bool> {
+fn parse_yes(answer: &str, default: bool) -> Result<bool> {
 	match answer.trim().to_ascii_lowercase().as_str() {
-		"" | "y" | "yes" => Ok(true),
+		"" => Ok(default),
+		"y" | "yes" => Ok(true),
 		"n" | "no" => Ok(false),
 		other => bail!("answer y or n, got `{other}`"),
+	}
+}
+
+/// Program of the enabled Besydr entry in `config`, its `{{ENV:KEY}}` values filled in.
+fn besydr_command(config: &str) -> Result<Option<String>> {
+	#[derive(serde::Deserialize)]
+	struct Plugins {
+		#[serde(default)]
+		plugins: Vec<PluginConfig>,
+	}
+	let parsed: Plugins = toml::from_str(config).context("could not read the plugins in config.toml")?;
+	Ok(parsed
+		.plugins
+		.into_iter()
+		.find(|plugin| plugin.name == DEFAULT_PLUGIN_NAME && plugin.enabled)
+		.and_then(|plugin| plugin.command)
+		.map(|command| resolve_env_placeholders(&command)))
+}
+
+/// `Some(None)`: the config lists Besydr, but its program is not on this machine.
+fn find_besydr(config: &str) -> Result<Option<Option<PathBuf>>> {
+	match besydr_command(config)? {
+		Some(command) => Ok(Some(find_installed(&command, DEFAULT_PLUGIN_NAME)?)),
+		None => Ok(None),
+	}
+}
+
+/// The Besydr program to ask about. The hub already gives Besydr its models, and
+/// setup never downloads a program that is missing.
+fn besydr_to_offer<'a>(choice: &SetupChoice, besydr: &'a Option<Option<PathBuf>>) -> Option<&'a Path> {
+	match choice {
+		SetupChoice::Provider(_) => besydr.as_ref()?.as_deref(),
+		SetupChoice::Hub | SetupChoice::Skip => None,
+	}
+}
+
+fn offer_besydr_setup(program: &Path) -> Result<()> {
+	let (success, stdout) = check_besydr(program);
+	if !confirm(&besydr_question(check_line(success, &stdout)), false)? {
+		return Ok(());
+	}
+	let status = std::process::Command::new(program)
+		.arg("configure")
+		.status()
+		.with_context(|| format!("could not start {}", program.display()))?;
+	if !status.success() {
+		bail!("`besydr configure` ended with {status}");
+	}
+	Ok(())
+}
+
+fn besydr_question(now: Option<&str>) -> String {
+	let now = now.map(|line| format!("Now: {line}\n")).unwrap_or_default();
+	format!("{BESYDR_INTRO}{now}{BESYDR_PROMPT}")
+}
+
+/// Exit status and standard output of `besydr config --check`. A program that
+/// cannot be started reads as a failed check.
+fn check_besydr(program: &Path) -> (bool, String) {
+	match std::process::Command::new(program).args(["config", "--check"]).output() {
+		Ok(output) => (
+			output.status.success(),
+			String::from_utf8_lossy(&output.stdout).into_owned(),
+		),
+		Err(_) => (false, String::new()),
+	}
+}
+
+/// The line the check reported, or `None` when it failed: an older Besydr
+/// without the flag and a broken config print no such line.
+fn check_line(success: bool, stdout: &str) -> Option<&str> {
+	let prefix = if success { BESYDR_ON_PREFIX } else { BESYDR_OFF_PREFIX };
+	Some(stdout.trim()).filter(|line| line.starts_with(prefix))
+}
+
+fn besydr_row(success: bool, stdout: &str) -> String {
+	let Some(line) = check_line(success, stdout) else {
+		return BESYDR_CHECK_FAILED.to_string();
+	};
+	match line.strip_prefix(BESYDR_OFF_PREFIX) {
+		Some(reason) => format!("off, needs a hub login or its own key ({reason})"),
+		None => line.to_string(),
 	}
 }
 

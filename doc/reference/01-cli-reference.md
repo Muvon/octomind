@@ -91,6 +91,12 @@ comments and other settings are preserved. New configs use the embedded template
 `<data-dir>/config/.env`, with owner-only permissions on Unix, and never into `config.toml`.
 Skip leaves an existing config unchanged; on first run it writes the default template. The final summary shows each
 model, provider, and whether its key is present.
+
+Besydr, the program that checks the agent's work, uses two models of its own, `octohub:auto` by default, which need
+the hub. After you pick your own provider, and only when Besydr is installed, setup explains Besydr, shows the line of
+`besydr config --check` and asks `Set up Besydr's models now? [y/N]`; `y` runs `besydr configure`, Enter skips it.
+The hub and Skip ask nothing. When the config has an enabled `besydr` plugin, the summary has a `besydr` row: `on`
+with the model, `off` with the reason, `not installed yet`, or `unknown` when the check fails.
 Use `octomind configure` again, `/model provider:model` for one session, or edit the displayed config path.
 
 The screen also runs before creating a missing config on the first interactive `octomind` or `octomind run` launch.

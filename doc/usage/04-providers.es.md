@@ -74,6 +74,8 @@ la compresión debe usar el mismo modelo; responde `n` para elegirle uno más ba
 `<data-dir>/config/.env` de usuario (permisos solo del propietario en Unix), nunca en `config.toml`. La misma pantalla
 aparece en el primer arranque interactivo de `octomind` cuando aún no hay configuración.
 
+Besydr, el programa que revisa el trabajo del agente, usa dos modelos propios, `octohub:auto` por defecto, que necesitan el hub. Por eso, cuando Besydr está instalado, la configuración pregunta `Set up Besydr's models now? [y/N]` después de que elijas tu proveedor; `y` abre `besydr configure`.
+
 Para configurarlo a mano, exporta tu credencial. Por ejemplo, para OpenAI:
 
 ```bash

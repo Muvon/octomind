@@ -50,7 +50,8 @@ octomind
 [CLI 레퍼런스](../reference/01-cli-reference.ko.md#octomind-configure)를 참고하십시오. 비대화형 실행은 묻지 않고 기본값을
 만듭니다.
 새 설정에는 Besydr 플러그인도 나열되며, octomind가 처음 사용할 때 내려받고 스스로 업데이트하지 않습니다.
-[Besydr 플러그인](14-supervisor.ko.md)을 참고하십시오.
+[Besydr 플러그인](14-supervisor.ko.md)을 참고하십시오. Besydr는 자체 모델 두 개를 쓰며 기본값은 `octohub:auto`이고 허브 로그인이
+필요합니다. 직접 제공업체를 쓴다면 첫 세션 뒤에 `octomind configure`를 다시 실행해 설정하십시오.
 
 ## 설치 프로그램 요구 사항과 대상
 

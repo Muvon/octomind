@@ -48,7 +48,7 @@ Komprimierung (das Verkleinern eines langen Gesprächs) `octohub:auto`. Gibt es 
 Wähle den Hub, nutze deinen eigenen Anbieter oder überspringe, um die Standards zu behalten. Mit `octomind configure` wiederholst du die
 Einrichtung später; siehe die [CLI-Referenz](../reference/01-cli-reference.de.md#octomind-configure). Nicht-interaktive Läufe legen Standards ohne
 Nachfragen an. Eine neue Konfiguration führt auch das Plugin Besydr, das octomind beim ersten Einsatz herunterlädt und nie von selbst aktualisiert;
-siehe [Besydr-Plugin](14-supervisor.de.md).
+siehe [Besydr-Plugin](14-supervisor.de.md). Besydr nutzt zwei eigene Modelle, standardmäßig `octohub:auto`, wofür die Hub-Anmeldung nötig ist. Mit deinem eigenen Anbieter führst du nach der ersten Sitzung `octomind configure` erneut aus, um sie einzurichten.
 
 ## Anforderungen und Ziele des Installers
 

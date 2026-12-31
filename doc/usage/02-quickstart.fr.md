@@ -26,6 +26,8 @@ Les fournisseurs dont la clé est déjà dans votre environnement sont listés e
 compression doit aussi l’utiliser ; répondez `n` pour lui choisir un modèle moins cher. Échap sur le premier
 écran équivaut à passer.
 
+Besydr, le programme qui vérifie le travail de l’agent, utilise deux modèles à lui, `octohub:auto` par défaut, qui ont besoin du hub. Octomind télécharge Besydr au démarrage de la première session. Si vous avez choisi votre propre fournisseur, relancez `octomind configure` ensuite : il demande alors `Set up Besydr's models now? [y/N]`, et `y` ouvre la configuration de Besydr.
+
 Le démarrage charge ensuite l’agent par défaut, `assistant`, depuis un tap (un dépôt de définitions d’agents). Lancez
 `octomind configure` pour changer de fournisseurs ou de modèles plus tard. Les exécutions non interactives (entrée en pipe, `--format`,
 `--daemon`) créent la configuration par défaut sans rien demander.

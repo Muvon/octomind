@@ -87,7 +87,10 @@ octomind configure
 Nur `[model].name` und `[compression.model].name` ändern sich in der gewählten Konfigurationsdatei; Kommentare und andere Einstellungen
 bleiben. Neue Konfigurationen nutzen die eingebettete Vorlage. Zugangsdaten gehen in `<data-dir>/config/.env` im Benutzerbereich, unter Unix
 nur für den Besitzer lesbar, und nie in `config.toml`. Skip lässt eine vorhandene Konfiguration unverändert; beim ersten Lauf schreibt es die
-Standardvorlage. Die Abschlusszusammenfassung zeigt je Modell, Anbieter und ob sein Schlüssel da ist. Nutze erneut `octomind configure`,
+Standardvorlage. Die Abschlusszusammenfassung zeigt je Modell, Anbieter und ob sein Schlüssel da ist.
+
+Besydr, das Programm, das die Arbeit des Agenten prüft, nutzt zwei eigene Modelle, standardmäßig `octohub:auto`, die den Hub brauchen. Nachdem du deinen eigenen Anbieter gewählt hast, und nur wenn Besydr installiert ist, erklärt die Einrichtung Besydr, zeigt die Zeile von `besydr config --check` und fragt `Set up Besydr's models now? [y/N]`; `y` führt `besydr configure` aus, Enter überspringt es. Beim Hub und bei Skip wird nichts gefragt. Hat die Konfiguration ein aktiviertes Plugin `besydr`, enthält die Zusammenfassung eine Zeile `besydr`: `on` mit dem Modell, `off` mit dem Grund, `not installed yet` oder `unknown`, wenn die Prüfung fehlschlägt.
+Nutze erneut `octomind configure`,
 `/model provider:model` für eine Sitzung oder bearbeite den angezeigten Konfigurationspfad.
 
 Der Bildschirm läuft auch, bevor beim ersten interaktiven Start von `octomind` oder `octomind run` eine fehlende Konfiguration angelegt

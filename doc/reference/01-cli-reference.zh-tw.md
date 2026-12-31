@@ -69,6 +69,8 @@ octomind configure
 在所選的設定檔中，只有 `[model].name` 和 `[compression.model].name` 會改變，註解和其他設定都會保留。新建立的設定檔使用內嵌的範本。憑證會寫入使用者範圍的 `<data-dir>/config/.env`（在 Unix 上只有擁有者可以讀寫），絕對不會寫進 `config.toml`。選擇 Skip 時，既有的設定維持不變；如果是第一次執行，則寫入預設範本。最後的摘要會列出每個模型和供應商，以及對應的金鑰是否存在。
 之後要修改時，可以再執行一次 `octomind configure`；只想在單一工作階段中切換時，使用 `/model provider:model`；也可以直接編輯畫面上顯示的設定檔路徑。
 
+檢查代理工作的程式 Besydr 使用自己的兩個模型，預設是 `octohub:auto`，需要 hub。在你選擇自己的供應商之後，而且只有在已安裝 Besydr 時，設定流程才會說明 Besydr、顯示 `besydr config --check` 的那一行，並詢問 `Set up Besydr's models now? [y/N]`；`y` 會執行 `besydr configure`，按 Enter 則略過。選 hub 和 Skip 時不會詢問任何事。當設定中有啟用的 `besydr` 外掛時，摘要會有一列 `besydr`：`on` 加上模型、`off` 加上原因、`not installed yet`，或在檢查失敗時顯示 `unknown`。
+
 當設定檔不存在，而你第一次以互動方式啟動 `octomind` 或 `octomind run` 時，建立設定檔之前也會先顯示這個畫面。條件是 stdin 和 stdout 都是終端機，而且沒有指定 `--format` 或 `--daemon`。其他指令和非互動執行沿用原本直接建立預設設定的行為，不會提示你。明確執行 `configure` 時，stdin 和 stdout 也都必須是終端機；如果要自動化，請使用 `octomind config --model provider:model`，並編輯 `config.toml`。
 
 ## `octomind login`

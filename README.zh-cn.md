@@ -72,7 +72,7 @@ octomind
 - **在本机上**：你自己运行的任何模型服务器，都选 `local`。它不需要密钥，并列出该服务器上的模型。默认地址是 `localhost:11434`，即 Ollama 使用的地址；其他服务器请设置 `LOCAL_API_URL`。
 - **跳过**：保留出厂默认值（`octohub:auto`）。
 
-以后运行 `octomind configure` 即可更改。脚本、管道输入和带 `--format` 的运行永远不会看到这个问题；它们使用默认配置。Besydr 有自己的模型设置，这里的选择不会改变它。
+以后运行 `octomind configure` 即可更改。脚本、管道输入和带 `--format` 的运行永远不会看到这个问题；它们使用默认配置。负责检查智能体工作的程序 [Besydr](#besydr) 使用它自己的两个模型。默认都是 `octohub:auto`，需要登录 hub。如果你选择了自己的提供商，请在第一次会话之后再运行一次 `octomind configure`：那时 Octomind 已经下载了 Besydr，设置向导会询问是否设置它的模型。
 
 **3. 在你的项目中运行智能体**：
 
@@ -128,7 +128,7 @@ Octomind 以插件方式运行 Besydr。在循环的固定节点上，Octomind �
 | 模型表示已经完成 | 按照根据你的请求生成的清单检查工作；有缺口就让智能体回去继续做 |
 | `/done` 或会话结束 | 用你自己的话从会话中提炼经验；以后的会话会调取匹配的条目 |
 
-`/plan` 显示的计划也由 Besydr 创建和推进。新配置会列出 Besydr，Octomind 在首次使用时下载它；之后由一个 Besydr 服务器为你的所有会话服务。在它的配置项上设置 `enabled = false`，即可运行不带它的纯智能体循环。[Octomind 如何运行 Besydr](doc/usage/14-supervisor.zh-cn.md) · [插件协议](doc/integration/05-plugins.zh-cn.md) · [学习](doc/usage/13-learning.zh-cn.md) · [Besydr 文档](https://besydr.com/docs)
+`/plan` 显示的计划也由 Besydr 创建和推进。新配置会列出 Besydr，Octomind 在首次使用时下载它；之后由一个 Besydr 服务器为你的所有会话服务。它使用自己的两个模型，默认是 `octohub:auto`，需要登录 hub；如果你选择了自己的提供商，`octomind configure` 会询问是否设置它们。在它的配置项上设置 `enabled = false`，即可运行不带它的纯智能体循环。[Octomind 如何运行 Besydr](doc/usage/14-supervisor.zh-cn.md) · [插件协议](doc/integration/05-plugins.zh-cn.md) · [学习](doc/usage/13-learning.zh-cn.md) · [Besydr 文档](https://besydr.com/docs)
 
 ## 护栏：写在文件里的规则
 
@@ -298,7 +298,7 @@ Shell 补全：`octomind completion <bash|zsh|fish|elvish|powershell>`。
 
 ### 模型接入
 
-随时运行 `octomind configure` 可在 hub 和你自己的提供商之间切换。它只改两个模型名称（主模型、压缩模型），保留配置的其余部分和注释。
+随时运行 `octomind configure` 可在 hub 和你自己的提供商之间切换。它只改两个模型名称（主模型、压缩模型），保留配置的其余部分和注释。如果你选择了自己的提供商且已安装 Besydr，它还会询问是否设置 Besydr 的两个模型。
 
 **Octomind hub**：在 `octomind configure` 中选择 hub，或运行 `octomind login`（你在浏览器中确认一个验证码，类似 `gh auth login`）。两种方式都会把 hub 密钥保存在你的机器上。默认配置已经使用 `octohub:auto`。[了解更多](https://octomind.run/hub)。
 

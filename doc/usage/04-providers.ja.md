@@ -60,6 +60,8 @@ octomind configure
 
 プロバイダーを選び、尋ねられたらキーを入力し(非表示入力)、メインのモデルを選びます。次に、圧縮も同じモデルを使うか尋ねられます。安いモデルを選ぶには`n`と答えます。キーはユーザー単位の`<data-dir>/config/.env`(Unixでは所有者のみの権限)に保存され、`config.toml`には保存されません。設定がまだない状態で`octomind`を初めて対話起動しても、同じ画面が表示されます。
 
+作業を確認するプログラムBesydrは独自のモデルを2つ使い、既定は`octohub:auto`で、hubが必要です。そのためBesydrがインストールされていると、プロバイダーを選んだ後に設定が`Set up Besydr's models now? [y/N]`と尋ねます。`y`で`besydr configure`が開きます。
+
 手で設定する場合は、認証情報をexportします。たとえばOpenAIでは：
 
 ```bash

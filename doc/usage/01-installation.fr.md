@@ -50,7 +50,7 @@ Quand aucune configuration n’existe et que stdin et stdout sont des terminaux,
 utilisez votre fournisseur, ou passez pour garder les valeurs par défaut. Lancez `octomind configure` pour refaire la configuration plus tard ; voir la
 [référence de la CLI](../reference/01-cli-reference.fr.md#octomind-configure). Les exécutions non interactives créent les valeurs par défaut sans rien demander.
 Une nouvelle configuration liste aussi le plugin Besydr, qu’octomind télécharge à la première utilisation et ne met jamais à jour tout seul ; voir
-[Plugin Besydr](14-supervisor.fr.md).
+[Plugin Besydr](14-supervisor.fr.md). Besydr utilise deux modèles à lui, `octohub:auto` par défaut, qui demandent la connexion au hub. Avec votre propre fournisseur, relancez `octomind configure` après la première session pour les configurer.
 
 ## Prérequis et cibles de l’installateur
 

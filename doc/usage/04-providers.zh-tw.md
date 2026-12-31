@@ -60,6 +60,8 @@ octomind configure
 
 選擇你的供應商，在被詢問時輸入金鑰（輸入內容會隱藏），再挑選主要模型。接著設定流程會問壓縮要不要沿用同一個模型；如果想替壓縮選一個較便宜的模型，就回答 `n`。金鑰會儲存到使用者層級的 `<data-dir>/config/.env`（在 Unix 上只有擁有者能讀寫），而絕不會寫進 `config.toml`。當還沒有任何設定檔時，第一次以互動方式啟動 `octomind` 也會出現同一個畫面。
 
+檢查代理工作的程式 Besydr 使用自己的兩個模型，預設是 `octohub:auto`，需要 hub。因此，在已安裝 Besydr 的情況下，你選好供應商後，設定流程會詢問 `Set up Besydr's models now? [y/N]`；回答 `y` 會開啟 `besydr configure`。
+
 如果你想手動設定，就把憑證匯出成環境變數。以 OpenAI 為例：
 
 ```bash

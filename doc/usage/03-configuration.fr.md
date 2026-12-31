@@ -18,7 +18,7 @@ octomind configure          # interactive provider, credentials, and model setup
 
 Au premier lancement interactif d’`octomind` ou `octomind run` sans configuration, la mise en place propose le hub Octomind, votre propre
 fournisseur ou de passer avant d’écrire le modèle. `octomind configure` ne modifie que les noms des modèles principal et de compression,
-en préservant les commentaires et les autres réglages ; les identifiants sont stockés à part dans le `.env` utilisateur.
+en préservant les commentaires et les autres réglages ; les identifiants sont stockés à part dans le `.env` utilisateur. Si vous choisissez votre propre fournisseur, il propose aussi de configurer les modèles de Besydr, le programme qui vérifie le travail de l’agent, quand Besydr est installé.
 
 Le modèle par défaut est embarqué dans le binaire à partir de `config-templates/default.toml`. Les anciennes configurations sont mises à niveau
 automatiquement au chargement ; une migration écrit une sauvegarde versionnée à côté de l’original avant de le remplacer.
@@ -117,7 +117,7 @@ request_timeout_seconds = 300
 
 `[compression.model]` et `[roles.model]` acceptent les mêmes champs en surcharges partielles ; les valeurs omises sont héritées de
 `[model]`. Le modèle livré donne à la compression son propre profil complet, nommé `octohub:auto`. Un plugin comme
-Besydr choisit ses modèles dans sa configuration, pas ici.
+Besydr choisit ses modèles dans sa configuration, pas ici. Les deux modèles de Besydr sont `octohub:auto` par défaut, ce qui demande une connexion au hub ; quand vous choisissez votre propre fournisseur, `octomind configure` propose de les configurer.
 
 Les noms de modèles doivent suivre `provider:model`. Pour la CLI interactive, la priorité du nom de modèle est :
 

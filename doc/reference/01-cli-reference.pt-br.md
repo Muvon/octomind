@@ -93,6 +93,13 @@ Skip deixa a configuração existente como está; na primeira execução, grava 
 modelo, provedor e se a chave está presente.
 Use `octomind configure` de novo, `/model provider:model` numa sessão, ou edite o caminho de configuração exibido.
 
+O Besydr, o programa que confere o trabalho do agente, usa dois modelos próprios, `octohub:auto` por padrão, que
+precisam do hub. Depois que você escolhe o seu próprio provedor, e só quando o Besydr está instalado, a configuração
+explica o Besydr, mostra a linha de `besydr config --check` e pergunta `Set up Besydr's models now? [y/N]`; `y` roda
+`besydr configure`, Enter pula. O hub e o Skip não perguntam nada. Quando a configuração tem um plugin `besydr`
+ativado, o resumo tem uma linha `besydr`: `on` com o modelo, `off` com o motivo, `not installed yet`, ou `unknown`
+quando a verificação falha.
+
 A tela também aparece antes de criar uma configuração ausente no primeiro `octomind` ou `octomind run` interativo.
 stdin e stdout precisam ser terminais, sem `--format` nem `--daemon`. Outros comandos e execuções não interativas
 mantêm o comportamento de configuração padrão, sem perguntar. O `configure` explícito exige os dois terminais;

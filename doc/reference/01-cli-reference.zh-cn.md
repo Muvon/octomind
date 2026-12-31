@@ -83,7 +83,10 @@ octomind configure
 
 在所选的配置文件中，只有 `[model].name` 和 `[compression.model].name` 会被修改，注释和其他设置保持不变。新建的配置使用内嵌模板。
 凭据写入用户级 `<data-dir>/config/.env`，Unix 上仅所有者可读写，绝不写入 `config.toml`。选择 Skip 不会改动现有配置；首次运行时则会写入默认模板。
-最后的摘要会显示每个模型、提供商，以及对应的密钥是否存在。之后如需修改，可以再次运行 `octomind configure`，用 `/model provider:model` 只更改某个会话，
+最后的摘要会显示每个模型、提供商，以及对应的密钥是否存在。
+
+负责检查智能体工作的程序 Besydr 使用自己的两个模型，默认是 `octohub:auto`，需要 hub。仅当你选择了自己的提供商且已安装 Besydr 时，设置向导才会介绍 Besydr、显示 `besydr config --check` 的输出行，并询问 `Set up Besydr's models now? [y/N]`；`y` 运行 `besydr configure`，按 Enter 跳过。选择 hub 或 Skip 不会询问。当配置中有已启用的 `besydr` 插件时，摘要里会有一行 `besydr`：`on` 并附模型、`off` 并附原因、`not installed yet`，检查失败时为 `unknown`。
+之后如需修改，可以再次运行 `octomind configure`，用 `/model provider:model` 只更改某个会话，
 或者编辑摘要中显示的配置文件路径。
 
 首次交互启动 `octomind` 或 `octomind run` 且缺少配置时，也会在创建前运行该界面。stdin 和 stdout 都必须是终端，且未设

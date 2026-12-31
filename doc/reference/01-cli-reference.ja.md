@@ -70,6 +70,8 @@ octomind configure
 
 選んだ設定ファイルで変わるのは`[model].name`と`[compression.model].name`だけで、コメントと他の設定は保ちます。新しい設定は埋め込みテンプレートを使います。認証情報はユーザースコープの`<data-dir>/config/.env`に(Unixでは所有者だけの権限で)入り、`config.toml`には入りません。
 Skipは既存の設定を変えず、初回は既定のテンプレートを書きます。最後の要約は、各モデル、プロバイダー、キーの有無を示します。
+
+作業を確認するプログラムBesydrは独自のモデルを2つ使い、既定は`octohub:auto`で、hubが必要です。自分のプロバイダーを選び、かつBesydrがインストールされている場合にだけ、設定はBesydrを説明し、`besydr config --check`の行を表示して`Set up Besydr's models now? [y/N]`と尋ねます。`y`で`besydr configure`を実行し、Enterで飛ばします。hubとSkipでは何も尋ねません。設定に有効な`besydr`プラグインがある場合、要約に`besydr`の行が加わります。モデル付きの`on`、理由付きの`off`、`not installed yet`、または確認が失敗したときの`unknown`です。
 変えるには`octomind configure`を再実行するか、1セッションには`/model provider:model`を使うか、表示された設定のパスを編集します。
 
 この画面は、初回の対話の`octomind`や`octomind run`の起動で、足りない設定を作る前にも出ます。stdinとstdoutの両方がターミナルで、`--format`も`--daemon`もない必要があります。他のコマンドと非対話の実行は、尋ねずに従来の既定設定の動作を保ちます。明示的な`configure`は両方のターミナルが必要です。自動化では`octomind config --model provider:model`を使って`config.toml`を編集してください。

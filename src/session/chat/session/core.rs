@@ -240,6 +240,7 @@ pub struct ChatSession {
 	pub(crate) acp_config: Option<Box<Config>>,
 	pub(super) reload_profile: Option<(u64, crate::config::ModelProfileOverride)>,
 	pub session: Session,
+	pub(super) usage_history: crate::session::report::UsageHistory<3>,
 	pub last_response: String,
 	/// Monotonic start of the active genuine user turn. Abandoned/cancelled
 	/// turns are replaced by the next genuine turn and never enter averages.
@@ -454,6 +455,7 @@ impl ChatSession {
 			fold_job: None,
 			prompt_calibration: None,
 			wait_history: Default::default(),
+			usage_history: Default::default(),
 			fold_cooldown_until_call: 0,
 			plan_boundary_pending: false,
 			fold_deferral: None,
@@ -676,6 +678,7 @@ impl ChatSession {
 						)?,
 						prompt_calibration: None,
 						wait_history: Default::default(),
+						usage_history: Default::default(),
 						fold_cooldown_until_call: 0,
 						plan_boundary_pending: false,
 						fold_deferral: None,
@@ -1649,6 +1652,7 @@ impl ChatSession {
 			fold_job: None,
 			prompt_calibration: None,
 			wait_history: Default::default(),
+			usage_history: Default::default(),
 			fold_cooldown_until_call: 0,
 			plan_boundary_pending: false,
 			fold_deferral: None,

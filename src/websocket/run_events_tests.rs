@@ -238,7 +238,7 @@ fn record_stats(path: &Path, session: &mut crate::session::Session) {
 	session.save().unwrap();
 	// STATS older than the last SUMMARY are ignored on load; a far-future one always applies.
 	crate::session::append_to_session_file(
-		&path.to_path_buf(),
+		path,
 		&json!({"type":"STATS", "timestamp": 4_000_000_000u64, "total_cost":0.75, "input_tokens":150, "output_tokens":30})
 			.to_string(),
 	)

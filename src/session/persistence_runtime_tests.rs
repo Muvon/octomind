@@ -19,7 +19,7 @@
 use super::*;
 use serde_json::json;
 
-fn append(file: &std::path::PathBuf, value: serde_json::Value) {
+fn append(file: &std::path::Path, value: serde_json::Value) {
 	append_to_session_file(file, &value.to_string()).expect("append log line");
 }
 

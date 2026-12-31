@@ -1212,6 +1212,37 @@ pub(crate) fn summary_entry_of(info: &SessionInfo) -> serde_json::Value {
 	})
 }
 
+/// Identity and version of an open journal, not of its path. A changed stamp
+/// is opaque to readers unless the writer witnessed both sides of the append.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct JournalVersion {
+	identity: (u64, u64),
+	pub len: u64,
+	changed: (i64, i64),
+	modified: (i64, i64),
+}
+
+impl JournalVersion {
+	pub(crate) fn read(file: &File) -> Option<Self> {
+		#[cfg(unix)]
+		{
+			use std::os::unix::fs::MetadataExt;
+			let meta = file.metadata().ok()?;
+			Some(Self {
+				identity: (meta.dev(), meta.ino()),
+				len: meta.len(),
+				changed: (meta.ctime(), meta.ctime_nsec()),
+				modified: (meta.mtime(), meta.mtime_nsec()),
+			})
+		}
+		#[cfg(not(unix))]
+		{
+			let _ = file;
+			None
+		}
+	}
+}
+
 // Helper function to append to session file as an independent zstd frame.
 // Each call writes one complete frame; the decoder reads all frames sequentially on load.
 //
@@ -1221,7 +1252,15 @@ pub(crate) fn summary_entry_of(info: &SessionInfo) -> serde_json::Value {
 // the sync, a write the storage lost (an NFS server that never received it)
 // surfaced too late: later appends already sat past it, and the lost frame
 // stayed behind as zero bytes that made the whole session unloadable.
-pub fn append_to_session_file(session_file: &PathBuf, content: &str) -> Result<(), anyhow::Error> {
+pub fn append_to_session_file(session_file: &Path, content: &str) -> Result<(), anyhow::Error> {
+	append_session_frame(session_file, content, None)
+}
+
+pub(crate) fn append_session_frame(
+	session_file: &Path,
+	content: &str,
+	mut tracked: Option<&mut Option<JournalVersion>>,
+) -> Result<()> {
 	// Ensure content is on a single line - replace any newlines with spaces
 	let line = format!("{}\n", content.replace(['\n', '\r'], " "));
 	let frame = zstd::encode_all(line.as_bytes(), 1)?;
@@ -1238,6 +1277,12 @@ pub fn append_to_session_file(session_file: &PathBuf, content: &str) -> Result<(
 	file.lock()?;
 
 	let length = file.seek(SeekFrom::End(0))?;
+	let continues = tracked.as_deref().is_some_and(|version| {
+		version.is_some_and(|before| before.len == length && Some(before) == JournalVersion::read(&file))
+	});
+	if let Some(version) = tracked.as_deref_mut() {
+		*version = None;
+	}
 	if let Err(error) = file.write_all(&frame).and_then(|()| file.sync_data()) {
 		file.set_len(length).and_then(|()| file.sync_data()).with_context(|| {
 			format!(
@@ -1246,6 +1291,11 @@ pub fn append_to_session_file(session_file: &PathBuf, content: &str) -> Result<(
 			)
 		})?;
 		return Err(error).with_context(|| format!("append to {} failed", session_file.display()));
+	}
+	if let Some(version) = tracked {
+		if continues {
+			*version = JournalVersion::read(&file).filter(|after| after.len == length + frame.len() as u64);
+		}
 	}
 	drop(file);
 	if let Some(session) = super::context::current_session_id() {
@@ -1307,6 +1357,7 @@ pub struct SessionLog<R> {
 	unterminated: Vec<u8>,
 	// Where the last complete frame ends.
 	complete_len: u64,
+	legacy_tail: bool,
 	torn: bool,
 	finished: bool,
 }
@@ -1329,6 +1380,7 @@ impl<R: BufRead + Seek> SessionLog<R> {
 			lines: VecDeque::new(),
 			unterminated: Vec::new(),
 			complete_len: 0,
+			legacy_tail: false,
 			torn: false,
 			finished: false,
 		}
@@ -1355,6 +1407,11 @@ impl<R: BufRead + Seek> SessionLog<R> {
 
 	pub(crate) fn has_buffered_rows(&self) -> bool {
 		!self.lines.is_empty()
+	}
+
+	/// A completed traversal can restart at EOF only between complete rows.
+	pub(crate) fn restart_offset(&self) -> Option<u64> {
+		(self.finished && !self.torn && !self.legacy_tail).then_some(self.complete_len)
 	}
 
 	/// Length of the log's complete frames, when it ended on a torn final frame.
@@ -1452,6 +1509,7 @@ impl<R: BufRead + Seek> Iterator for SessionLog<R> {
 					self.finished = true;
 					// A last line written without its newline (older logs) is still a line.
 					if !self.unterminated.is_empty() {
+						self.legacy_tail = true;
 						self.frame_line += 1;
 						return Some(String::from_utf8(std::mem::take(&mut self.unterminated)).map_err(Into::into));
 					}

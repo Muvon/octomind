@@ -17,6 +17,7 @@
 use crate::log_debug;
 use crate::session::chat::formatting::format_duration;
 use crate::session::chat::markdown::render_markdown;
+use crate::session::persistence::{JournalVersion, SessionLog};
 use crate::session::timing::{self, SessionTurns, Turn};
 use anyhow::{Context, Result};
 use serde_json::Value;
@@ -706,34 +707,106 @@ struct LoggedSummary {
 /// totals now minus the totals of the snapshots written before it. A moment
 /// earlier than the first snapshot gets everything.
 pub fn used_since<const N: usize>(session_log: &Path, now: UsageTotals, since: [u64; N]) -> Result<[UsageTotals; N]> {
-	let malformed = || format!("usage snapshot malformed in {}", session_log.display());
-	let mut used_before = [UsageTotals::default(); N];
-	for line in crate::session::persistence::SessionLog::open(session_log)? {
-		let line = line?;
-		let (written_at, totals) = match crate::session::persistence::entry_kind(&line) {
-			Some("STATS") => {
-				let checkpoint: LoggedTotals = serde_json::from_str(&line).with_context(malformed)?;
-				(checkpoint.timestamp, checkpoint)
-			}
-			Some("SUMMARY") => {
-				let summary: LoggedSummary = serde_json::from_str(&line).with_context(malformed)?;
-				let Some(totals) = summary.session_info else {
-					continue;
-				};
-				(summary.timestamp, totals)
-			}
-			_ => continue,
-		};
-		let Some(written_at) = written_at else {
-			continue;
-		};
-		for (before, moment) in used_before.iter_mut().zip(since) {
-			if written_at < moment {
-				totals.raise(before);
-			}
+	UsageHistory::default().used_since(session_log, now, since)
+}
+
+/// One aggregate per window and the range of cutoffs that give that aggregate.
+/// No journal rows are retained, even for long-lived sessions.
+#[derive(Clone, Copy, Default)]
+struct UsageWindow {
+	before: UsageTotals,
+	last_included: Option<u64>,
+	first_excluded: Option<u64>,
+}
+
+pub(crate) struct UsageHistory<const N: usize> {
+	pub(crate) version: Option<JournalVersion>,
+	offset: u64,
+	windows: [UsageWindow; N],
+}
+
+impl<const N: usize> Default for UsageHistory<N> {
+	fn default() -> Self {
+		Self {
+			version: None,
+			offset: 0,
+			windows: [UsageWindow::default(); N],
 		}
 	}
-	Ok(used_before.map(|before| now.since(&before)))
+}
+
+impl<const N: usize> UsageHistory<N> {
+	pub(crate) fn used_since(
+		&mut self,
+		session_log: &Path,
+		now: UsageTotals,
+		since: [u64; N],
+	) -> Result<[UsageTotals; N]> {
+		let file = std::fs::File::open(session_log)
+			.with_context(|| format!("failed to open session log {}", session_log.display()))?;
+		// Never wait for a writer on the command path. The full reader can
+		// still handle an append in progress, but cannot reuse or cache it.
+		let version = file.try_lock_shared().ok().and_then(|()| JournalVersion::read(&file));
+		let reuse = self.version.take().is_some_and(|old| Some(old) == version)
+			&& self.windows.iter().zip(since).all(|(window, cutoff)| {
+				window.last_included.is_none_or(|last| last < cutoff)
+					&& window.first_excluded.is_none_or(|first| cutoff <= first)
+			});
+		let mut windows = if reuse {
+			self.windows
+		} else {
+			[UsageWindow::default(); N]
+		};
+		let mut journal = SessionLog::new(std::io::BufReader::new(file));
+		if reuse {
+			journal = journal.at_frame(self.offset)?;
+		}
+		let malformed = || format!("usage snapshot malformed in {}", session_log.display());
+		for line in journal.by_ref() {
+			let line = line?;
+			#[cfg(test)]
+			USAGE_ROWS_READ.with(|rows| rows.set(rows.get() + 1));
+			let (written_at, totals) = match crate::session::persistence::entry_kind(&line) {
+				Some("STATS") => {
+					let checkpoint: LoggedTotals = serde_json::from_str(&line).with_context(malformed)?;
+					(checkpoint.timestamp, checkpoint)
+				}
+				Some("SUMMARY") => {
+					let summary: LoggedSummary = serde_json::from_str(&line).with_context(malformed)?;
+					let Some(totals) = summary.session_info else {
+						continue;
+					};
+					(summary.timestamp, totals)
+				}
+				_ => continue,
+			};
+			let Some(written_at) = written_at else {
+				continue;
+			};
+			for (window, cutoff) in windows.iter_mut().zip(since) {
+				if written_at < cutoff {
+					totals.raise(&mut window.before);
+					window.last_included = Some(window.last_included.map_or(written_at, |last| last.max(written_at)));
+				} else {
+					window.first_excluded =
+						Some(window.first_excluded.map_or(written_at, |first| first.min(written_at)));
+				}
+			}
+		}
+		if let (Some(version), Some(offset)) = (version, journal.restart_offset()) {
+			if version.len == offset {
+				self.version = Some(version);
+				self.offset = offset;
+				self.windows = windows;
+			}
+		}
+		Ok(windows.map(|window| now.since(&window.before)))
+	}
+}
+
+#[cfg(test)]
+thread_local! {
+	static USAGE_ROWS_READ: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 #[cfg(test)]

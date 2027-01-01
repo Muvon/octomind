@@ -2885,6 +2885,17 @@ async fn exit_command_ends_the_session() {
 #[tokio::test]
 #[serial_test::serial]
 async fn command_save_leaves_websocket_responsive_until_summary_is_durable() {
+	// /help doesn't read the journal; only the save waits for the writer.
+	check_command_with_locked_journal("help").await;
+}
+
+#[tokio::test]
+#[serial_test::serial]
+async fn info_leaves_websocket_responsive_while_waiting_for_the_journal() {
+	check_command_with_locked_journal("info").await;
+}
+
+async fn check_command_with_locked_journal(command: &str) {
 	let _data = SharedDataDir::new();
 	let server = LoopbackServer::start(Arc::new(ws_fake_config())).await;
 	let mut ws = connect_ws(server.addr).await;
@@ -2900,7 +2911,7 @@ async fn command_save_leaves_websocket_responsive_until_summary_is_durable() {
 	let unlock = lock_session_file(file);
 	send_json(
 		&mut ws,
-		serde_json::json!({"type": "command", "session_id": session_id, "command": "info"}),
+		serde_json::json!({"type": "command", "session_id": session_id, "command": command}),
 	)
 	.await;
 	assert_eq!(read_json(&mut ws).await["type"], "ack");
@@ -2914,7 +2925,8 @@ async fn command_save_leaves_websocket_responsive_until_summary_is_durable() {
 		Message::Text(text) => serde_json::from_str(&text).unwrap(),
 		frame => panic!("expected command status or a second Pong, got {frame:?}"),
 	};
-	assert_eq!(status["data"]["command_type"], "info");
+	assert_eq!(status["type"], "status", "got: {status}");
+	assert_eq!(status["data"]["command_type"], command, "got: {status}");
 	assert!(std::fs::metadata(path).unwrap().len() > before);
 }
 

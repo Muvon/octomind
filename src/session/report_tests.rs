@@ -551,6 +551,53 @@ fn usage_history_checks_same_size_rewrites_before_read_and_append() {
 	assert_eq!((direct_usage, read(&mut tracked)), ((1.0, 100), (1.0, 100)));
 }
 
+#[test]
+fn used_since_waits_for_the_locked_usage_snapshot() {
+	use std::io::{Seek, SeekFrom, Write};
+	use std::sync::mpsc::{self, RecvTimeoutError};
+	use std::time::Duration;
+
+	let dir = tempfile::tempdir().unwrap();
+	let log = dir.path().join("usage.jsonl.zst");
+	write_log(
+		&log,
+		&[serde_json::json!({"type":"STATS", "timestamp":0, "input_tokens":30})],
+	);
+	let frame = zstd::encode_all(
+		b"{\"type\":\"STATS\",\"timestamp\":1,\"input_tokens\":40}\n".as_slice(),
+		1,
+	)
+	.unwrap();
+	let mut writer = std::fs::OpenOptions::new().write(true).open(&log).unwrap();
+	writer.lock().unwrap();
+	writer.seek(SeekFrom::End(0)).unwrap();
+	let (started, start) = mpsc::sync_channel(0);
+	let (finished, finish) = mpsc::channel();
+	std::thread::scope(|scope| {
+		let log = &log;
+		scope.spawn(move || {
+			started.send(()).unwrap();
+			let now = UsageTotals {
+				input_tokens: 100,
+				..Default::default()
+			};
+			finished.send(used_since(log, now, [0, 1, 2])).unwrap();
+		});
+		start.recv().unwrap();
+		let while_locked = finish.recv_timeout(Duration::from_millis(250));
+		writer.write_all(&frame).unwrap();
+		drop(writer);
+		assert!(
+			matches!(while_locked, Err(RecvTimeoutError::Timeout)),
+			"usage returned while the writer held the lock: {while_locked:?}"
+		);
+		assert_eq!(
+			finish.recv().unwrap().unwrap().map(|usage| usage.input_tokens),
+			[100, 70, 60]
+		);
+	});
+}
+
 #[cfg(unix)]
 #[test]
 fn usage_history_handles_replacement_truncation_and_incomplete_rows() {
@@ -589,6 +636,8 @@ fn usage_history_handles_replacement_truncation_and_incomplete_rows() {
 	file.lock().unwrap();
 	let split = bytes.len() - 3;
 	file.write_all(&bytes[..split]).unwrap();
+	// An interrupted writer leaves a torn frame but no lock.
+	file.unlock().unwrap();
 	check(&mut history, 270);
 	assert!(history.version.is_none());
 	file.write_all(&bytes[split..]).unwrap();

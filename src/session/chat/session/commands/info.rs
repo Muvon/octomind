@@ -30,7 +30,7 @@ pub async fn handle_info(session: &mut ChatSession, config: &Config) -> Result<C
 	session.session.fold_external_spend();
 	super::agents::sync_history(&mut session.session.info);
 	let plugins = plugin_rows(session).await;
-	let usage_windows = usage_windows(session)?;
+	let usage_windows = usage_windows(session).await?;
 	let info = &session.session.info;
 
 	let tokens_used = info.total_tokens();
@@ -146,7 +146,7 @@ pub async fn handle_info(session: &mut ChatSession, config: &Config) -> Result<C
 
 /// What the session used in the last 24 hours, the last 7 days and the
 /// current calendar month, read from the usage snapshots in its log.
-fn usage_windows(session: &mut ChatSession) -> Result<SessionUsageWindows> {
+async fn usage_windows(session: &mut ChatSession) -> Result<SessionUsageWindows> {
 	let totals = UsageTotals::of(&session.session.info);
 	let Some(session_log) = session.session.session_file.as_ref().filter(|file| file.exists()) else {
 		session.usage_history = Default::default();
@@ -163,15 +163,21 @@ fn usage_windows(session: &mut ChatSession) -> Result<SessionUsageWindows> {
 		.date_naive()
 		.with_day(1)
 		.expect("every month has a first day");
-	let [last_24h, last_7d, this_month] = session.usage_history.used_since(
-		session_log,
-		totals,
-		[
-			now - DAY_SECS,
-			now - WEEK_SECS,
-			super::report::local_midnight(first_of_month),
-		],
-	)?;
+	let since = [
+		now - DAY_SECS,
+		now - WEEK_SECS,
+		super::report::local_midnight(first_of_month),
+	];
+	let session_log = session_log.clone();
+	let mut history = std::mem::take(&mut session.usage_history);
+	// The journal can be locked by another writer; don't wait on the async executor.
+	let (history, usage) = tokio::task::spawn_blocking(move || {
+		let usage = history.used_since(&session_log, totals, since);
+		(history, usage)
+	})
+	.await?;
+	session.usage_history = history;
+	let [last_24h, last_7d, this_month] = usage?;
 	Ok(SessionUsageWindows {
 		last_24h,
 		last_7d,

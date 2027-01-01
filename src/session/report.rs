@@ -744,9 +744,10 @@ impl<const N: usize> UsageHistory<N> {
 	) -> Result<[UsageTotals; N]> {
 		let file = std::fs::File::open(session_log)
 			.with_context(|| format!("failed to open session log {}", session_log.display()))?;
-		// Never wait for a writer on the command path. The full reader can
-		// still handle an append in progress, but cannot reuse or cache it.
-		let version = file.try_lock_shared().ok().and_then(|()| JournalVersion::read(&file));
+		// Read a complete snapshot while no writer can append to the journal.
+		file.lock_shared()
+			.with_context(|| format!("failed to lock session log {}", session_log.display()))?;
+		let version = JournalVersion::read(&file);
 		let reuse = self.version.take().is_some_and(|old| Some(old) == version)
 			&& self.windows.iter().zip(since).all(|(window, cutoff)| {
 				window.last_included.is_none_or(|last| last < cutoff)

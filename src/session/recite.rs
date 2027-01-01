@@ -386,15 +386,17 @@ pub enum RecitalRefresh {
 	OnChangeOnly,
 }
 
+/// Whether `message` is a recitation: pins, goal and plan repeated from elsewhere.
+pub fn is_recitation(message: &crate::session::Message) -> bool {
+	message.role == "user" && message.content.starts_with(RECITE_HEADER)
+}
+
 /// Whether `note` should be appended now: it differs from the latest
 /// recitation in history, none is left (compaction dropped it), or — for
 /// [`RecitalRefresh::ByVolume`] — more than [`RECITE_REFRESH_TOKENS`] of context
 /// has landed since that copy.
 pub fn needs_recital(messages: &[crate::session::Message], note: &str, refresh: RecitalRefresh) -> bool {
-	let Some(last) = messages
-		.iter()
-		.rposition(|message| message.role == "user" && message.content.starts_with(RECITE_HEADER))
-	else {
+	let Some(last) = messages.iter().rposition(is_recitation) else {
 		return true;
 	};
 	if messages[last].content != note {

@@ -400,6 +400,11 @@ async fn pact_mode_swaps_transcript_for_evidence_set_and_durable_rule() {
 	// The untrusted self-report hint is PACT-grounded upstream, never re-fed raw.
 	assert!(!user.contains("<agent_state_hint>"));
 	assert!(system.contains("Preserve durable protocol as attributed folded_units"));
+	assert!(system.contains("Pinning preserves an item; it does not make advice binding."));
+	assert!(system.contains(
+		"Preserve advisory items as advice; never turn them into requirements or let them override the user's request."
+	));
+	assert!(system.contains("A matching pin, binding or advisory, does not replace independently sourced evidence."));
 }
 
 #[tokio::test]

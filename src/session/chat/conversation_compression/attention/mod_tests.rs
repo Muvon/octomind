@@ -2142,7 +2142,7 @@ const PINNED_TASK: &str = "write the briefing. Do not touch the main branch.";
 
 /// A fold over a session whose plugin pinned `items` (none: the plugin pinned
 /// nothing at all).
-async fn fold_with_pins(name: &str, items: Vec<PinItem>) -> PactContext {
+pub(super) async fn fold_with_pins(name: &str, items: Vec<PinItem>) -> PactContext {
 	let mut session = ChatSession::for_tests(vec![
 		message("system", "system prompt"),
 		message("user", PINNED_TASK),
@@ -2170,7 +2170,7 @@ async fn fold_with_pins(name: &str, items: Vec<PinItem>) -> PactContext {
 	pact
 }
 
-fn pin_item(text: &str, label: Option<&str>, from_request: bool) -> PinItem {
+pub(super) fn pin_item(text: &str, label: Option<&str>, from_request: bool) -> PinItem {
 	PinItem {
 		text: text.to_string(),
 		label: label.map(str::to_string),
@@ -2179,23 +2179,40 @@ fn pin_item(text: &str, label: Option<&str>, from_request: bool) -> PinItem {
 }
 
 #[tokio::test]
-async fn a_pinned_item_with_a_label_is_printed_under_its_label() {
+async fn mixed_pinned_labels_survive_in_fold_input_and_rendered_summary() {
 	let pact = fold_with_pins(
 		"pins-label-unit",
-		vec![pin_item(
-			"allowed; verification is permitted, not required",
-			Some("verification_policy"),
-			false,
-		)],
+		vec![
+			pin_item("Consider publishing the briefing.", Some("checklist suggestion"), false),
+			pin_item("Do not publish the briefing.", Some("constraint"), false),
+			pin_item("Do not touch the main branch.", None, false),
+			pin_item(
+				"allowed; verification is permitted, not required",
+				Some("verification_policy"),
+				false,
+			),
+		],
 	)
 	.await;
 
-	let lines = render_pinned_lines(&pact.pinned, false);
-	assert!(
-		lines.contains("verification_policy: allowed; verification is permitted, not required\n"),
-		"{lines}"
-	);
-	assert!(!lines.contains("constraint:"), "{lines}");
+	for view in [
+		pact.prompt_view(),
+		pact.render_compact("", "", "pins-label-fold", None, None),
+	] {
+		let (_, pinned) = view.split_once("<pinned_state>\n").expect("pinned state present");
+		let (pinned, _) = pinned.split_once("</pinned_state>").expect("pinned state closed");
+		let (task, items) = pinned.split_once('\n').expect("task line present");
+		assert!(task.ends_with(PINNED_TASK), "{task}");
+		assert_eq!(
+			items.lines().collect::<Vec<_>>(),
+			[
+				"checklist suggestion: Consider publishing the briefing.",
+				"constraint: Do not publish the briefing.",
+				"constraint: Do not touch the main branch.",
+				"verification_policy: allowed; verification is permitted, not required",
+			]
+		);
+	}
 }
 
 #[tokio::test]
@@ -2319,6 +2336,15 @@ async fn prune_asks_about_summarize_tool_packets_only_with_bounded_samples() {
 		real,
 	]);
 	pact.plan_focus = "[ ] add retry with backoff".to_string();
+	let pin = |text: &str, label: Option<&str>| PinnedItem {
+		text: text.into(),
+		label: label.map(str::to_string),
+		source: None,
+	};
+	pact.pinned.constraints = vec![
+		pin("never push", None),
+		pin("the retry is tested", Some("checklist suggestion")),
+	];
 	let before = pact.prompt_view();
 	pact.prune_dead_tool_packets(sid).await;
 
@@ -2331,6 +2357,10 @@ async fn prune_asks_about_summarize_tool_packets_only_with_bounded_samples() {
 	assert_eq!(keys, ["constraints", "plan", "task"]);
 	assert_eq!(subject["task"], "continue the task");
 	assert_eq!(subject["plan"], "[ ] add retry with backoff");
+	assert_eq!(
+		subject["constraints"],
+		serde_json::json!(["never push", "checklist suggestion: the retry is tested"])
+	);
 	assert_eq!(asked[0]["items"]["key"], "units");
 	let units = asked[0]["items"]["items"].as_array().expect("units");
 	let ids: Vec<&str> = units.iter().map(|unit| unit["id"].as_str().unwrap()).collect();

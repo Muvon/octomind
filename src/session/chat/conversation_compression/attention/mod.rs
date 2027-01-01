@@ -877,7 +877,9 @@ fn allocate_frontier(
 		let packet_budget = exact_remaining.div_ceil(exact_left);
 		exact_left -= 1;
 		let mut rendered = render_packet_with_spans(messages, &packets[index], packet_budget);
-		if let Some(pinned) = pinned.filter(|_| packets[index].kind == PacketKind::RuntimeEvent) {
+		if let Some(pinned) =
+			pinned.filter(|_| crate::session::recite::is_recitation(&messages[packets[index].message_start]))
+		{
 			let canonical = render_packet(messages, &packets[index], usize::MAX);
 			let projected = working_set::without_pins(&canonical, pinned);
 			if crate::session::estimate_tokens(&projected.content) <= packet_budget {
@@ -1292,7 +1294,10 @@ impl PactContext {
 				.pinned
 				.constraints
 				.iter()
-				.map(|item| item.text.as_str())
+				.map(|item| match item.label.as_deref() {
+					Some(label) => format!("{label}: {}", item.text),
+					None => item.text.clone(),
+				})
 				.collect::<Vec<_>>(),
 		});
 		if !self.plan_focus.trim().is_empty() {

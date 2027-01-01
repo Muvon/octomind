@@ -58,13 +58,6 @@ fn attribute<'a>(unit: &'a str, name: &str) -> &'a str {
 		.unwrap_or("")
 }
 
-/// `open` through `close` inclusive.
-fn band<'a>(content: &'a str, open: &str, close: &str) -> Option<&'a str> {
-	let start = content.find(open)?;
-	let end = content[start..].find(close)? + start + close.len();
-	Some(&content[start..end])
-}
-
 fn units(body: &str) -> Vec<&str> {
 	body.match_indices("<unit ")
 		.filter_map(|(start, _)| {
@@ -114,11 +107,12 @@ fn unit_rank(unit: &str) -> (bool, bool, bool) {
 	)
 }
 
-/// Units in rank order (later units first within a rank), de-duplicated by
-/// text, without those the pinned band already states. A stable sort keeps
-/// the relative order of any subsequence, so the persisted subset projects to
-/// the same sequence at request time as the full body did at fold time.
-fn ranked_units<'a>(body: &'a str, pinned: &str) -> Vec<&'a str> {
+/// Units in rank order (later units first within a rank), each text once: the
+/// live view has no room to repeat a statement, while the persisted summary
+/// keeps every citation of it. A stable sort preserves relative order, so the
+/// persisted subset projects to the same sequence at request time as the full
+/// body did at fold time.
+fn ranked_units(body: &str) -> Vec<&str> {
 	let mut candidates = units(body);
 	candidates.reverse();
 	candidates.sort_by_key(|unit| std::cmp::Reverse(unit_rank(unit)));
@@ -127,7 +121,7 @@ fn ranked_units<'a>(body: &'a str, pinned: &str) -> Vec<&'a str> {
 		.into_iter()
 		.filter(|unit| {
 			let text = unit_text(unit);
-			seen.insert(text) && !pinned.contains(text)
+			!text.is_empty() && seen.insert(text)
 		})
 		.collect()
 }
@@ -136,9 +130,9 @@ fn ranked_units<'a>(body: &'a str, pinned: &str) -> Vec<&'a str> {
 /// `state_budget` tokens, ids dropped. Whole units are evicted, never cut into
 /// unsupported half-claims; an evicted unit stays in the persisted summary and
 /// returns to the next fold's input.
-fn projected_units(body: &str, pinned: &str, state_budget: usize) -> String {
+fn projected_units(body: &str, state_budget: usize) -> String {
 	let mut folded = String::new();
-	for unit in ranked_units(body, pinned) {
+	for unit in ranked_units(body) {
 		if attribute(unit, "kind") == "reference" {
 			continue;
 		}
@@ -152,15 +146,16 @@ fn projected_units(body: &str, pinned: &str, state_budget: usize) -> String {
 
 /// Every surviving unit in its original order, ids kept for provenance and
 /// reference units kept so their prior block IDs stay citable at the next fold.
-fn persisted_units(body: &str, pinned: &str) -> String {
-	let mut keep: HashSet<&str> = ranked_units(body, pinned).into_iter().collect();
+/// Only an identical unit is a duplicate: the same text with another citation,
+/// kind or status is separate evidence.
+fn persisted_units(body: &str, restates_pin: impl Fn(&str) -> bool) -> String {
+	let mut seen = HashSet::new();
 	let retained: Vec<_> = units(body)
 		.into_iter()
 		.rev()
-		// Consume each selected value once, keeping its latest occurrence as
-		// ranking does. Keeping the first copy would reorder equal-rank units
-		// on the next projection; membership alone would restore every copy.
-		.filter(|unit| keep.remove(unit))
+		// Keep the latest copy, as ranking does. Keeping the first one would
+		// reorder equal-rank units on the next projection.
+		.filter(|unit| !unit_text(unit).is_empty() && !restates_pin(unit) && seen.insert(*unit))
 		.collect();
 	retained.into_iter().rev().map(|unit| format!("{unit}\n")).collect()
 }
@@ -174,8 +169,9 @@ pub(crate) fn project(content: &str) -> Option<String> {
 	};
 	let start = content.find(FOLDED_OPEN)? + FOLDED_OPEN.len();
 	let end = content[start..].find(FOLDED_CLOSE)? + start;
-	let pinned = band(content, "<pinned_state>", "</pinned_state>").unwrap_or("");
-	let projected = projected_units(&content[start..end], pinned, state_budget);
+	// Restated pins were removed before persistence. The rendered pinned band
+	// is display text, not an evidence source.
+	let projected = projected_units(&content[start..end], state_budget);
 	if projected == content[start..end] {
 		return None;
 	}
@@ -195,6 +191,21 @@ pub(super) fn render(
 	let named = pact.named_body(body, archive);
 	let body = named.as_str();
 	let pinned = pact.pinned_band(archive, carried_request);
+	let task = pact.pinned.task.text.as_str();
+	let task_in_summary = (!carried_request.is_some_and(|request| request.trim() == task)).then_some(task);
+	let binding_texts: Vec<_> = working_set::binding_pin_texts(&pact.pinned)
+		.chain(task_in_summary)
+		.collect();
+	// A unit that cites only the user's own message adds nothing to a pin with
+	// the same text. Any other citation is independent evidence and stays.
+	let restates_pin = |unit: &str| {
+		let text = unit_text(unit).trim();
+		binding_texts.iter().any(|pin| pin.trim() == text)
+			&& attribute(unit, "refs")
+				.split_whitespace()
+				.all(|id| pact.known_provenance.get(id) == Some(&Provenance::RealUser))
+	};
+	let persisted = persisted_units(body, restates_pin);
 	let guide = archive
 		.map(|bundle| {
 			format!(
@@ -222,7 +233,7 @@ pub(super) fn render(
 	// Repeated folds must not halve away an already concise live action just
 	// because the prior render left unused headroom. Preserve that whole atom
 	// when it fits; optional old facts still compete in the smaller share.
-	if let Some(unit) = ranked_units(body, &pinned)
+	if let Some(unit) = ranked_units(&persisted)
 		.into_iter()
 		.find(|unit| attribute(unit, "kind") != "reference")
 	{
@@ -231,7 +242,7 @@ pub(super) fn render(
 			state_budget = state_budget.max(cost);
 		}
 	}
-	let projected = projected_units(body, &pinned, state_budget);
+	let projected = projected_units(&persisted, state_budget);
 	let view = |frontier: &str, index: &str| {
 		crate::session::estimate_tokens(&frame(&projected, frontier, index, state_budget))
 	};
@@ -243,7 +254,7 @@ pub(super) fn render(
 	// evict an admitted window.
 	let mut frontier = String::new();
 	let mut frontier_cost = 0;
-	for part in working_set::live_fragments(&pact.packets, &pact.pinned) {
+	for part in working_set::live_fragments(&pact.packets) {
 		let cost = crate::session::estimate_tokens(&part);
 		if frontier_cost + cost <= pact.frontier_tokens {
 			frontier.push_str(&part);
@@ -296,7 +307,7 @@ pub(super) fn render(
 			index = candidate;
 		}
 	}
-	let mut rendered = frame(&persisted_units(body, &pinned), &frontier, &index, state_budget);
+	let mut rendered = frame(&persisted, &frontier, &index, state_budget);
 	if !file_context.is_empty() {
 		let block = format!("<file_context>\n{file_context}\n</file_context>\n</conversation_summary>");
 		let viewed = frame(&projected, &frontier, &index, state_budget).replace("</conversation_summary>", &block);

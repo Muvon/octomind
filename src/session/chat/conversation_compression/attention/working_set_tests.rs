@@ -137,6 +137,70 @@ fn non_region_closure_keeps_shell_evidence_and_checkpoint() {
 	}
 }
 
+#[tokio::test]
+async fn advisory_pin_does_not_replace_an_exact_source_line() {
+	use super::super::tests::{fold_with_pins, packet, pin_item};
+
+	let observation = "The briefing was published.";
+	let constraint = "Do not touch the main branch.";
+	let policy = "Verification is allowed.";
+	let explicit = "Do not publish the draft.";
+	let empty_label = "The draft was archived.";
+	let pact = fold_with_pins(
+		"advisory-exact-line",
+		vec![
+			pin_item(observation, Some("checklist suggestion"), false),
+			pin_item(constraint, None, true),
+			pin_item(policy, Some("verification_policy"), false),
+			pin_item(explicit, Some("constraint"), false),
+			pin_item(empty_label, Some(""), false),
+		],
+	)
+	.await;
+	assert!(pact.pinned.constraints[1].source.is_some());
+	let canonical = format!("{constraint}\n{observation}\n- {policy}\nconstraint: {explicit}\n{empty_label}");
+	let expected = format!("{observation}\n{empty_label}");
+	let rendered = without_pins(&canonical, &pact.pinned);
+	assert_eq!(rendered.content, expected);
+	let lines: Vec<_> = canonical.lines().collect();
+	assert_eq!(rendered.spans, [source_span(&lines, 2, 2), source_span(&lines, 5, 5)]);
+
+	let mut exact = packet("b:exact", Provenance::ToolObserved, Lane::KeepExact);
+	exact.prompt_content = canonical.clone();
+	assert_eq!(live_fragments(&[exact]), [canonical], "a tool result keeps every line");
+}
+
+#[test]
+fn only_a_recitation_loses_the_lines_the_pinned_band_states() {
+	use super::super::tests::{packet, pact_with};
+
+	let constraint = "Do not touch the main branch.";
+	let mut pinned = pact_with(packet("b:any", Provenance::ToolObserved, Lane::KeepExact)).pinned;
+	pinned.constraints = vec![PinnedItem {
+		text: constraint.into(),
+		label: None,
+		source: None,
+	}];
+	for (event, keeps_line) in [
+		(
+			format!("<pay-attention>\nRe-anchor on your task:\n- {constraint}\n- Another line.\n</pay-attention>"),
+			false,
+		),
+		(
+			format!("<background_job task=\"job\">\n{constraint}\nAnother line.\n</background_job>"),
+			true,
+		),
+	] {
+		let messages = vec![message("user", "write the briefing"), message("user", &event)];
+		let mut packets = build_packets("recitation-lines", &messages, "test");
+		link_dependencies(&mut packets);
+		allocate_frontier(&mut packets, &messages, 1_000, false, "", Some(&pinned));
+		let fragments = live_fragments(&packets).join("\n");
+		assert!(fragments.contains("Another line."), "{fragments}");
+		assert_eq!(fragments.contains(constraint), keeps_line, "{fragments}");
+	}
+}
+
 #[test]
 fn keeps_current_regions_and_post_edit_text_with_shifted_coordinates() {
 	let mut messages = read("artifact", 1, &["first", "old", "tail"], "read");

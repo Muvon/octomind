@@ -824,23 +824,31 @@ pub(super) fn revalidate(packets: &mut [EvidencePacket], source: &[Message], tai
 	}
 }
 
-pub(super) fn live_fragments(packets: &[EvidencePacket], pinned: &PinnedState) -> Vec<String> {
+/// Texts of the pins that carry binding state. Advisory pins are never a
+/// reason to drop a matching line or unit.
+pub(super) fn binding_pin_texts(pinned: &PinnedState) -> impl Iterator<Item = &str> {
+	pinned
+		.constraints
+		.iter()
+		.filter_map(|pin| match pin.label.as_deref().unwrap_or(CONSTRAINT_LABEL) {
+			CONSTRAINT_LABEL | "verification_policy" => Some(pin.text.as_str()),
+			_ => None,
+		})
+}
+
+fn duplicates_pin(line: &str, pinned: &PinnedState) -> bool {
+	let text = line.trim().trim_start_matches("- ").trim_start_matches("constraint: ");
+	binding_pin_texts(pinned).any(|pin| pin.trim() == text)
+}
+
+pub(super) fn live_fragments(packets: &[EvidencePacket]) -> Vec<String> {
 	let mut selected: Vec<_> = packets.iter().filter(|p| p.lane == Lane::KeepExact).collect();
 	selected.sort_by_key(|p| std::cmp::Reverse(p.message_end));
 	let mut out = Vec::new();
 	for packet in selected {
 		let regions = region_lines(&packet.prompt_content);
 		if regions.is_empty() {
-			let text = packet
-				.prompt_content
-				.lines()
-				.filter(|line| {
-					let text = line.trim().trim_start_matches("- ").trim_start_matches("constraint: ");
-					!pinned.constraints.iter().any(|pin| pin.text.trim() == text)
-				})
-				.collect::<Vec<_>>()
-				.join("\n");
-			out.push(text);
+			out.push(packet.prompt_content.trim_end().to_string());
 		} else {
 			for (header, _, lines) in regions {
 				out.push(render_region(&header.path, header.start, &lines));
@@ -850,13 +858,14 @@ pub(super) fn live_fragments(packets: &[EvidencePacket], pinned: &PinnedState) -
 	out
 }
 
+/// A recitation without the lines the pinned band already states. Only for
+/// recitations: a matching line of a tool or job result is evidence.
 pub(super) fn without_pins(canonical: &str, pinned: &PinnedState) -> PacketRender {
 	let lines: Vec<_> = canonical.lines().collect();
 	let mut content = Vec::new();
 	let mut spans = Vec::new();
 	for (i, line) in lines.iter().enumerate() {
-		let text = line.trim().trim_start_matches("- ").trim_start_matches("constraint: ");
-		if pinned.constraints.iter().any(|pin| pin.text.trim() == text) {
+		if duplicates_pin(line, pinned) {
 			continue;
 		}
 		content.push(*line);

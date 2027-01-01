@@ -165,30 +165,97 @@ fn frontier_floor_keeps_working_windows_below_the_live_cap() {
 	let view = view(&summary);
 	assert!(view.contains("needed material"), "{view}");
 	assert!(view.contains("Continue the open step."), "{view}");
-	let frontier = band(&view, "<active_frontier>", "</active_frontier>").unwrap();
+	let start = view.find("<active_frontier>").expect("frontier opening tag");
+	let close = "</active_frontier>";
+	let end = start + view[start..].find(close).expect("frontier closing tag") + close.len();
+	let frontier = &view[start..end];
 	assert!(crate::session::estimate_tokens(frontier) <= MIN_FRONTIER_TOKENS + MIN_SUMMARIZE_RENDER_TOKENS);
 }
 
 #[test]
-fn persistence_deduplicates_without_changing_ranked_metadata_or_source_order() {
+fn persistence_drops_only_identical_units_and_the_view_shows_each_text_once() {
 	let observation =
 		"<unit id=\"old\" kind=\"observation\" status=\"established\" refs=\"b:old\">Continue once.</unit>";
+	let corroboration =
+		"<unit id=\"again\" kind=\"observation\" status=\"established\" refs=\"b:again\">Continue once.</unit>";
 	let action = "<unit id=\"next\" kind=\"next_action\" status=\"pending\" refs=\"b:new\">Continue once.</unit>";
 	let other_action =
 		"<unit id=\"other\" kind=\"next_action\" status=\"pending\" refs=\"b:other\">Verify separately.</unit>";
 	let fact = "<unit id=\"fact\" kind=\"observation\" status=\"established\" refs=\"b:fact\">A separate fact.</unit>";
-	let body = format!("{observation}{action}{fact}{other_action}{action}");
-	let persisted = persisted_units(&body, "");
-	assert_eq!(persisted, format!("{fact}\n{other_action}\n{action}\n"));
-	assert_eq!(persisted_units(&persisted, ""), persisted);
+	let body = format!("{observation}{corroboration}{action}{fact}{other_action}{action}");
+	let persisted = persisted_units(&body, |_| false);
 	assert_eq!(
-		projected_units(&persisted, "", usize::MAX),
-		projected_units(&body, "", usize::MAX)
+		persisted,
+		format!("{observation}\n{corroboration}\n{fact}\n{other_action}\n{action}\n")
 	);
+	assert_eq!(persisted_units(&persisted, |_| false), persisted);
+	let projected = projected_units(&persisted, usize::MAX);
+	assert_eq!(projected.matches("Continue once.").count(), 1, "{projected}");
+	assert!(projected.contains(&compact_unit(action)), "{projected}");
+	assert_eq!(projected, projected_units(&body, usize::MAX));
 	assert_eq!(
-		persisted_units(&body, "Continue once."),
+		persisted_units(&body, |unit| unit_text(unit) == "Continue once."),
 		format!("{fact}\n{other_action}\n")
 	);
+}
+
+#[tokio::test]
+async fn a_pin_replaces_only_a_unit_that_cites_nothing_but_the_user() {
+	use super::super::tests::{fold_with_pins, pin_item};
+
+	let advice = "write the briefing.";
+	let observation = "the staging endpoint is used";
+	let prerequisite = "Do not publish unless the staging endpoint is used.";
+	let constraint = "Do not touch the main branch.";
+	let policy = "Verification is allowed.";
+	let mut pact = fold_with_pins(
+		"pinned-folded-unit",
+		vec![
+			pin_item(advice, Some("checklist suggestion"), true),
+			pin_item(constraint, None, true),
+			pin_item(prerequisite, Some("constraint"), false),
+			pin_item(&format!(" {policy} "), Some("verification_policy"), false),
+		],
+	)
+	.await;
+	pact.live_tokens = 800;
+	pact.frontier_tokens = 0;
+	let user = pact.pinned.constraints[1]
+		.source
+		.clone()
+		.expect("the request holds the constraint");
+	let task = &pact.pinned.task.text;
+	let mut observed = super::super::tests::packet("b:observed", Provenance::ToolObserved, Lane::Summarize);
+	observed.prompt_content = format!("{advice}\n{observation}\n{constraint}");
+	let source = observed.id.clone();
+	pact.packets.push(observed);
+	let unit = |id, text, refs: &str| {
+		format!("<unit id=\"{id}\" kind=\"observation\" status=\"established\" refs=\"{refs}\">{text}</unit>")
+	};
+	let fact = unit("fact", observation, &source);
+	let corroborated = unit("corroborated", advice, &source);
+	let observed_constraint = unit("observed", constraint, &format!("{user} {source}"));
+	let body = format!(
+		"<folded_state>{fact}{fact}{corroborated}{observed_constraint}{}{}{}</folded_state>",
+		unit("constraint", constraint, &user),
+		unit("policy", &format!("\t{policy} "), &user),
+		unit("task", task, &user)
+	);
+	let summary = render(&pact, &body, "", "fold", None, None);
+	assert_eq!(
+		units(&summary),
+		[fact.as_str(), corroborated.as_str(), observed_constraint.as_str()]
+	);
+	let projected = project(&summary).expect("the persisted units are projected without their internal ids");
+	assert_eq!(
+		units(&projected),
+		[
+			compact_unit(&observed_constraint),
+			compact_unit(&corroborated),
+			compact_unit(&fact)
+		]
+	);
+	assert!(crate::session::estimate_tokens(&projected) <= pact.live_tokens + overhead(&pact, None));
 }
 
 #[test]

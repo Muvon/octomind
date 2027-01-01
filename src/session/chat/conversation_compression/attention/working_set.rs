@@ -824,21 +824,20 @@ pub(super) fn revalidate(packets: &mut [EvidencePacket], source: &[Message], tai
 	}
 }
 
-/// Texts of the pins that carry binding state. Advisory pins are never a
-/// reason to drop a matching line or unit.
-pub(super) fn binding_pin_texts(pinned: &PinnedState) -> impl Iterator<Item = &str> {
-	pinned
-		.constraints
-		.iter()
-		.filter_map(|pin| match pin.label.as_deref().unwrap_or(CONSTRAINT_LABEL) {
-			CONSTRAINT_LABEL | "verification_policy" => Some(pin.text.as_str()),
-			_ => None,
-		})
+/// Pins that carry binding state. Advisory pins never replace a matching
+/// line or unit.
+pub(super) fn binding_pins(pinned: &PinnedState) -> impl Iterator<Item = &PinnedItem> {
+	pinned.constraints.iter().filter(|pin| {
+		matches!(
+			pin.label.as_deref().unwrap_or(CONSTRAINT_LABEL),
+			CONSTRAINT_LABEL | "verification_policy"
+		)
+	})
 }
 
 fn duplicates_pin(line: &str, pinned: &PinnedState) -> bool {
 	let text = line.trim().trim_start_matches("- ").trim_start_matches("constraint: ");
-	binding_pin_texts(pinned).any(|pin| pin.trim() == text)
+	binding_pins(pinned).any(|pin| pin.text.trim() == text)
 }
 
 pub(super) fn live_fragments(packets: &[EvidencePacket]) -> Vec<String> {

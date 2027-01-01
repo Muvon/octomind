@@ -67,6 +67,14 @@ pub(crate) const COMPRESSION_MESSAGE_NAME: &str = "plan_compression";
 pub(super) const EARLIER_REQUESTS_HEADER: &str =
 	"## EARLIER USER REQUESTS (history — already superseded, NOT the active task)\n";
 
+pub(super) const EARLIER_REQUESTS_BYTES: &str = "<!-- earlier-requests-bytes: ";
+
+/// Frame the numbered requests without escaping or altering their text.
+pub(super) fn prepend_live_requests(user_tasks: &str, base_entry: &str) -> String {
+	let bytes = user_tasks.len() + "\n\n".len();
+	format!("{EARLIER_REQUESTS_HEADER}{EARLIER_REQUESTS_BYTES}{bytes} -->\n{user_tasks}\n\n{base_entry}")
+}
+
 /// True if `content` is a synthetic continuation wrapper inserted by a
 /// prior compression cycle (not a real user ask). Mirrors the
 /// skill-message detection pattern used elsewhere in the session.
@@ -571,7 +579,11 @@ pub(super) async fn apply_compression(
 			.map(|(i, msg)| format!("{}. {}", i + 1, msg))
 			.collect::<Vec<_>>()
 			.join("\n");
-		format!("{EARLIER_REQUESTS_HEADER}{user_tasks}\n\n{base_entry}")
+		if pact.is_some_and(|pact| pact.live_enabled()) {
+			prepend_live_requests(&user_tasks, &base_entry)
+		} else {
+			format!("{EARLIER_REQUESTS_HEADER}{user_tasks}\n\n{base_entry}")
+		}
 	};
 
 	// Append the current active plan (if any) to the summary so the model doesn't have

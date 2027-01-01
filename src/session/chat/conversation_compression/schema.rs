@@ -295,7 +295,7 @@ fn render_folded_state(units: &[FoldedUnit]) -> String {
 	out
 }
 
-fn xml_escape(value: &str) -> String {
+pub(super) fn xml_escape(value: &str) -> String {
 	value
 		.replace('&', "&amp;")
 		.replace('<', "&lt;")

@@ -50,6 +50,8 @@ pub(super) fn frontier_budget(live: usize) -> usize {
 const STATE_ATTRIBUTE: &str = "state";
 const FOLDED_OPEN: &str = "<folded_state>\n";
 const FOLDED_CLOSE: &str = "</folded_state>";
+const PINNED_FOLDED_OPEN: &str = "</pinned_state>\n<folded_state>\n";
+const SUMMARY_CLOSE: &str = "</conversation_summary>";
 
 fn attribute<'a>(unit: &'a str, name: &str) -> &'a str {
 	unit.split(&format!("{name}=\""))
@@ -100,10 +102,13 @@ fn unit_text(unit: &str) -> &str {
 /// observations and runtime reference units leave the live view first.
 fn unit_rank(unit: &str) -> (bool, bool, bool) {
 	let kind = attribute(unit, "kind");
+	let status = attribute(unit, "status");
+	let open = matches!(kind, "next_action" | "open_loop") && matches!(status, "pending" | "tentative" | "unknown");
+	// Match continuation selection: recency alone breaks ties among open actions.
 	(
-		kind == "next_action" || kind == "open_loop",
-		matches!(attribute(unit, "status"), "pending" | "failed"),
-		kind == "correction" || kind == "decision",
+		open,
+		!open && matches!(status, "pending" | "failed"),
+		matches!(kind, "correction" | "decision"),
 	)
 }
 
@@ -130,9 +135,9 @@ fn ranked_units(body: &str) -> Vec<&str> {
 /// `state_budget` tokens, ids dropped. Whole units are evicted, never cut into
 /// unsupported half-claims; an evicted unit stays in the persisted summary and
 /// returns to the next fold's input.
-fn projected_units(body: &str, state_budget: usize) -> String {
+fn projected_units(ranked: &[&str], state_budget: usize) -> String {
 	let mut folded = String::new();
-	for unit in ranked_units(body) {
+	for &unit in ranked {
 		if attribute(unit, "kind") == "reference" {
 			continue;
 		}
@@ -160,22 +165,72 @@ fn persisted_units(body: &str, restates_pin: impl Fn(&str) -> bool) -> String {
 	retained.into_iter().rev().map(|unit| format!("{unit}\n")).collect()
 }
 
-/// The provider view: apply the budget when present, and show stable handles even
-/// for governance-only summaries. Unchanged and legacy summaries need no copy.
+/// The provider view: hide the assembly marker and apply the folded-state budget.
 pub(crate) fn project(content: &str) -> Option<String> {
-	let open_tag = &content[..content.find('>')?];
-	let Ok(state_budget) = attribute(open_tag, STATE_ATTRIBUTE).parse::<usize>() else {
-		return folded_refs(content, true);
+	use super::super::apply::{EARLIER_REQUESTS_BYTES, EARLIER_REQUESTS_HEADER};
+	use super::super::knowledge::SUMMARY_TAG_OPEN_PREFIX;
+
+	static HEADER: LazyLock<Regex> =
+		LazyLock::new(|| Regex::new(r#"^<conversation_summary id="[^"<>\n]+"(?: [a-z_]+="[^"<>\n]*")*>\n"#).unwrap());
+	let (frame, marker_end) = match content.strip_prefix(EARLIER_REQUESTS_HEADER) {
+		Some(prefix) => {
+			if let Some(marked) = prefix.strip_prefix(EARLIER_REQUESTS_BYTES) {
+				let (bytes, requests) = marked.split_once(" -->\n")?;
+				let bytes: usize = bytes.parse().ok()?;
+				if !requests.get(..bytes)?.ends_with("\n\n") {
+					return None;
+				}
+				(&requests[bytes..], Some(content.len() - requests.len()))
+			} else {
+				// Older prefixed summaries have no assembly marker.
+				let start = prefix.rmatch_indices(SUMMARY_TAG_OPEN_PREFIX).find_map(|(start, _)| {
+					(prefix[..start].ends_with("\n\n") && HEADER.is_match(&prefix[start..])).then_some(start)
+				})?;
+				(&prefix[start..], None)
+			}
+		}
+		None => (content, None),
 	};
-	let start = content.find(FOLDED_OPEN)? + FOLDED_OPEN.len();
-	let end = content[start..].find(FOLDED_CLOSE)? + start;
-	// Restated pins were removed before persistence. The rendered pinned band
-	// is display text, not an evidence source.
-	let projected = projected_units(&content[start..end], state_budget);
-	if projected == content[start..end] {
+	let header = HEADER.find(frame)?.as_str();
+	let body = &frame[header.len()..];
+	let state = attribute(header, STATE_ATTRIBUTE);
+	let folded = if marker_end.is_some() || header.contains(" pinned_bytes=") {
+		let pinned_bytes: usize = attribute(header, "pinned_bytes").parse().ok()?;
+		let pins = body.get(..pinned_bytes)?;
+		if !pins.starts_with("<pinned_state>\n") || !pins.ends_with("</pinned_state>\n") {
+			return None;
+		}
+		body[pinned_bytes..].strip_prefix(FOLDED_OPEN)?
+	} else if let Some(folded) = body.strip_prefix(FOLDED_OPEN) {
+		folded
+	} else if let Some((_, folded)) = body.split_once(PINNED_FOLDED_OPEN) {
+		folded
+	} else if state.is_empty() {
+		body.split_once(FOLDED_OPEN)?.1
+	} else {
+		return None;
+	};
+	// Unit text and attributes are XML-escaped; only the writer emits the close.
+	let (units, rest) = folded.split_once(FOLDED_CLOSE)?;
+	let projected = match state.parse::<usize>() {
+		Ok(budget) => std::borrow::Cow::Owned(projected_units(&ranked_units(units), budget)),
+		Err(_) if state.is_empty() => select_refs(units, true),
+		Err(_) => return None,
+	};
+	if marker_end.is_none() && projected == units {
 		return None;
 	}
-	Some(format!("{}{}{}", &content[..start], projected, &content[end..]))
+	let start = content.len() - folded.len();
+	let prefix_start = marker_end.unwrap_or(0);
+	let heading = if marker_end.is_some() {
+		EARLIER_REQUESTS_HEADER
+	} else {
+		""
+	};
+	Some(format!(
+		"{heading}{}{projected}{FOLDED_CLOSE}{rest}",
+		&content[prefix_start..start]
+	))
 }
 
 /// The persisted summary: every folded unit, plus the frontier and recall
@@ -191,20 +246,31 @@ pub(super) fn render(
 	let named = pact.named_body(body, archive);
 	let body = named.as_str();
 	let pinned = pact.pinned_band(archive, carried_request);
-	let task = pact.pinned.task.text.as_str();
-	let task_in_summary = (!carried_request.is_some_and(|request| request.trim() == task)).then_some(task);
-	let binding_texts: Vec<_> = working_set::binding_pin_texts(&pact.pinned)
+	let task = &pact.pinned.task;
+	let task_in_summary = (!carried_request.is_some_and(|request| request.trim() == task.text)).then_some(task);
+	let sourced_pins: Vec<_> = working_set::binding_pins(&pact.pinned)
 		.chain(task_in_summary)
+		.filter_map(|pin| {
+			let source = pin.source.as_deref()?;
+			if pact.known_provenance.get(source) != Some(&Provenance::RealUser) {
+				return None;
+			}
+			Some((source, super::super::schema::xml_escape(pin.text.trim())))
+		})
 		.collect();
-	// A unit that cites only the user's own message adds nothing to a pin with
-	// the same text. Any other citation is independent evidence and stays.
+	// Compare canonical refs, not display handles. A pin covers only its
+	// own source, and cannot stand in for corroboration from another block.
 	let restates_pin = |unit: &str| {
 		let text = unit_text(unit).trim();
-		binding_texts.iter().any(|pin| pin.trim() == text)
-			&& attribute(unit, "refs")
-				.split_whitespace()
-				.all(|id| pact.known_provenance.get(id) == Some(&Provenance::RealUser))
+		let refs = attribute(unit, "refs").trim();
+		sourced_pins.iter().any(|(source, pin)| *source == refs && pin == text)
 	};
+	// If the latest open action is already pinned, an older one cannot take its floor.
+	let newest_open_is_pinned = units(body)
+		.into_iter()
+		.rev()
+		.find(|unit| unit_rank(unit).0 && !unit_text(unit).trim().is_empty())
+		.is_some_and(restates_pin);
 	let persisted = persisted_units(body, restates_pin);
 	let guide = archive
 		.map(|bundle| {
@@ -214,9 +280,10 @@ pub(super) fn render(
 			)
 		})
 		.unwrap_or_default();
-	let frame = |folded: &str, frontier: &str, index: &str, state: usize| {
+	let pinned_bytes = pinned.len() + 1;
+	let frame = |folded: &str, frontier: &str, index: &str, state: usize, file: &str| {
 		format!(
-			"<conversation_summary id=\"{compression_id}\" controller=\"pact-v{}\" {STATE_ATTRIBUTE}=\"{state}\">\n{pinned}\n{FOLDED_OPEN}{folded}{FOLDED_CLOSE}\n<active_frontier>\n{frontier}</active_frontier>\n<recall_index>\n{guide}{index}</recall_index>\n</conversation_summary>",
+			"<conversation_summary id=\"{compression_id}\" controller=\"pact-v{}\" {STATE_ATTRIBUTE}=\"{state}\" pinned_bytes=\"{pinned_bytes}\">\n{pinned}\n{FOLDED_OPEN}{folded}{FOLDED_CLOSE}\n<active_frontier>\n{frontier}</active_frontier>\n<recall_index>\n{guide}{index}</recall_index>\n{file}{SUMMARY_CLOSE}",
 			CONTROLLER_VERSION
 		)
 	};
@@ -225,33 +292,10 @@ pub(super) fn render(
 	// Saturating: an unbounded fold carries `usize::MAX` as its live residency.
 	let cap = pact
 		.live_tokens
-		.saturating_add(crate::session::estimate_tokens(&frame("", "", "", 0)));
+		.saturating_add(crate::session::estimate_tokens(&frame("", "", "", 0, "")));
 	let state_share = pact.live_tokens / STATE_SHARE;
-	// Whole units are evicted from the view, never cut into unsupported
-	// half-claims. The sidecar keeps every source findable.
-	let mut state_budget = state_share;
-	// Repeated folds must not halve away an already concise live action just
-	// because the prior render left unused headroom. Preserve that whole atom
-	// when it fits; optional old facts still compete in the smaller share.
-	if let Some(unit) = ranked_units(&persisted)
-		.into_iter()
-		.find(|unit| attribute(unit, "kind") != "reference")
-	{
-		let cost = crate::session::estimate_tokens(&compact_unit(unit));
-		if cost <= pact.live_tokens {
-			state_budget = state_budget.max(cost);
-		}
-	}
-	let projected = projected_units(&persisted, state_budget);
-	let view = |frontier: &str, index: &str| {
-		crate::session::estimate_tokens(&frame(&projected, frontier, index, state_budget))
-	};
-
-	// Allocation already sized the frontier against `frontier_tokens` with the
-	// same state share, so the view exceeds the cap only by what the open
-	// step's first unit took beyond that share. Parts are priced one by one,
-	// as allocation priced them: a tokenizer boundary at a join must not
-	// evict an admitted window.
+	// Price parts the way allocation did: a tokenizer boundary at a join
+	// must not evict an admitted working window.
 	let mut frontier = String::new();
 	let mut frontier_cost = 0;
 	for part in working_set::live_fragments(&pact.packets) {
@@ -262,6 +306,37 @@ pub(super) fn render(
 			frontier_cost += cost;
 		}
 	}
+	let ranked = ranked_units(&persisted);
+	let mut state_budget = state_share;
+	let mut open_action_floor = 0;
+	if let Some(unit) = ranked.iter().find(|unit| attribute(unit, "kind") != "reference") {
+		let cost = crate::session::estimate_tokens(&format!("{}\n", compact_unit(unit)));
+		if cost <= pact.live_tokens {
+			state_budget = state_budget.max(cost);
+			if !newest_open_is_pinned && unit_rank(unit).0 {
+				// Keep the first open action whole across repeated folds, even
+				// when it shares live residency with the working-window floor.
+				open_action_floor = cost;
+			}
+		}
+	}
+
+	// Exact material has priority. Check the complete frame, including join
+	// costs, and persist the resulting unit budget so requests select the
+	// same units. The working windows and first open action alone may exceed
+	// the cap; optional folded state, index entries and file context may not.
+	let projected = loop {
+		let projected = projected_units(&ranked, state_budget);
+		let excess =
+			crate::session::estimate_tokens(&frame(&projected, &frontier, "", state_budget, "")).saturating_sub(cap);
+		if excess == 0 || state_budget == open_action_floor {
+			break projected;
+		}
+		state_budget = crate::session::estimate_tokens(&projected)
+			.saturating_sub(excess)
+			.max(open_action_floor);
+	};
+	let view = |index: &str| crate::session::estimate_tokens(&frame(&projected, &frontier, index, state_budget, ""));
 	// Metadata yields to material already selected for the open step: blocks
 	// the live units cite first, then blocks any persisted unit cites. The full
 	// sidecar remains linked even if no individual entry fits.
@@ -287,7 +362,7 @@ pub(super) fn render(
 			pact.display_block(archive, &packet.id),
 			packet.descriptor.replace('\n', " ")
 		);
-		if crate::session::estimate_tokens(&candidate) <= state_share && view(&frontier, &candidate) <= cap {
+		if crate::session::estimate_tokens(&candidate) <= state_share && view(&candidate) <= cap {
 			index = candidate;
 		}
 	}
@@ -303,16 +378,16 @@ pub(super) fn render(
 			entry.archive_line_end,
 			entry.descriptor.replace('\n', " ")
 		);
-		if crate::session::estimate_tokens(&candidate) <= state_share && view(&frontier, &candidate) <= cap {
+		if crate::session::estimate_tokens(&candidate) <= state_share && view(&candidate) <= cap {
 			index = candidate;
 		}
 	}
-	let mut rendered = frame(&persisted, &frontier, &index, state_budget);
+	let mut file = String::new();
 	if !file_context.is_empty() {
-		let block = format!("<file_context>\n{file_context}\n</file_context>\n</conversation_summary>");
-		let viewed = frame(&projected, &frontier, &index, state_budget).replace("</conversation_summary>", &block);
+		let block = format!("<file_context>\n{file_context}\n</file_context>\n");
+		let viewed = frame(&projected, &frontier, &index, state_budget, &block);
 		if crate::session::estimate_tokens(&viewed) <= cap {
-			rendered = rendered.replace("</conversation_summary>", &block);
+			file = block;
 		} else {
 			crate::log_debug!(
 				"Compression: dropped requested file context ({} tokens) — live state is capped at {} tokens",
@@ -321,7 +396,7 @@ pub(super) fn render(
 			);
 		}
 	}
-	rendered
+	frame(&persisted, &frontier, &index, state_budget, &file)
 }
 
 #[cfg(test)]

@@ -189,10 +189,10 @@ fn persistence_drops_only_identical_units_and_the_view_shows_each_text_once() {
 		format!("{observation}\n{corroboration}\n{fact}\n{other_action}\n{action}\n")
 	);
 	assert_eq!(persisted_units(&persisted, |_| false), persisted);
-	let projected = projected_units(&persisted, usize::MAX);
+	let projected = projected_units(&ranked_units(&persisted), usize::MAX);
 	assert_eq!(projected.matches("Continue once.").count(), 1, "{projected}");
 	assert!(projected.contains(&compact_unit(action)), "{projected}");
-	assert_eq!(projected, projected_units(&body, usize::MAX));
+	assert_eq!(projected, projected_units(&ranked_units(&body), usize::MAX));
 	assert_eq!(
 		persisted_units(&body, |unit| unit_text(unit) == "Continue once."),
 		format!("{fact}\n{other_action}\n")
@@ -200,7 +200,7 @@ fn persistence_drops_only_identical_units_and_the_view_shows_each_text_once() {
 }
 
 #[tokio::test]
-async fn a_pin_replaces_only_a_unit_that_cites_nothing_but_the_user() {
+async fn a_binding_pin_replaces_only_its_own_sourced_restatement() {
 	use super::super::tests::{fold_with_pins, pin_item};
 
 	let advice = "write the briefing.";
@@ -229,33 +229,422 @@ async fn a_pin_replaces_only_a_unit_that_cites_nothing_but_the_user() {
 	observed.prompt_content = format!("{advice}\n{observation}\n{constraint}");
 	let source = observed.id.clone();
 	pact.packets.push(observed);
-	let unit = |id, text, refs: &str| {
+	let prior_user = "b:prior-user";
+	pact.known_provenance.insert(prior_user.into(), Provenance::RealUser);
+	assert!(pact.pinned.constraints[3].source.is_none());
+	let unit = |id: &str, text: &str, refs: &str| {
 		format!("<unit id=\"{id}\" kind=\"observation\" status=\"established\" refs=\"{refs}\">{text}</unit>")
 	};
 	let fact = unit("fact", observation, &source);
 	let corroborated = unit("corroborated", advice, &source);
 	let observed_constraint = unit("observed", constraint, &format!("{user} {source}"));
+	let other_user = unit("earlier", constraint, prior_user);
+	let both_users = unit("both", constraint, &format!("{user} {prior_user}"));
+	let policy_evidence = unit("policy", &format!("\t{policy} "), &user);
+	let task_evidence = unit("task", task, &user);
 	let body = format!(
-		"<folded_state>{fact}{fact}{corroborated}{observed_constraint}{}{}{}</folded_state>",
-		unit("constraint", constraint, &user),
-		unit("policy", &format!("\t{policy} "), &user),
-		unit("task", task, &user)
+		"<folded_state>{fact}{fact}{corroborated}{other_user}{both_users}{observed_constraint}{policy_evidence}{}{task_evidence}</folded_state>",
+		unit("constraint", constraint, &user)
 	);
 	let summary = render(&pact, &body, "", "fold", None, None);
-	assert_eq!(
-		units(&summary),
-		[fact.as_str(), corroborated.as_str(), observed_constraint.as_str()]
-	);
-	let projected = project(&summary).expect("the persisted units are projected without their internal ids");
+	let retained = [
+		fact.as_str(),
+		corroborated.as_str(),
+		other_user.as_str(),
+		both_users.as_str(),
+		observed_constraint.as_str(),
+		policy_evidence.as_str(),
+	];
+	assert_eq!(units(&summary), retained);
+	let projected = view(&summary);
 	assert_eq!(
 		units(&projected),
 		[
+			compact_unit(&policy_evidence),
 			compact_unit(&observed_constraint),
 			compact_unit(&corroborated),
 			compact_unit(&fact)
 		]
 	);
 	assert!(crate::session::estimate_tokens(&projected) <= pact.live_tokens + overhead(&pact, None));
+
+	let carried = render(&pact, &body, "", "fold", None, Some(task));
+	assert_eq!(
+		units(&carried),
+		[retained.as_slice(), &[task_evidence.as_str()]].concat()
+	);
+
+	pact.pinned.constraints.push(PinnedItem {
+		text: r#"Keep <A> & 'B' in "quotes"."#.into(),
+		label: None,
+		source: Some(user.clone()),
+	});
+	let escaped = "Keep &lt;A&gt; &amp; &apos;B&apos; in &quot;quotes&quot;.";
+	let restatement = unit("escaped-pin", escaped, &user);
+	let other_source = unit("escaped-evidence", escaped, prior_user);
+	let literal_entity = "Keep &amp;lt;A&gt; &amp; &apos;B&apos; in &quot;quotes&quot;.";
+	let different_text = unit("literal-entity", literal_entity, &user);
+	let body = format!("<folded_state>{restatement}{other_source}{different_text}</folded_state>");
+	let summary = render(&pact, &body, "", "fold", None, None);
+	assert_eq!(units(&summary), [other_source.as_str(), different_text.as_str()]);
+}
+
+#[test]
+fn optional_observation_fits_after_the_exact_frontier_or_stays_persisted() {
+	use crate::session::estimate_tokens;
+
+	let mut packet = super::super::tests::packet("b:tool", Provenance::ToolObserved, Lane::KeepExact);
+	packet.prompt_content = format!("Exact frontier:{}.", " material".repeat(570));
+	// Keep the index out so the ample render measures the exact fit boundary.
+	packet.descriptor = packet.prompt_content.clone();
+	let mut pact = pact_with(packet);
+	let mut source = super::super::tests::packet("b:evidence", Provenance::ToolObserved, Lane::Summarize);
+	source.descriptor = pact.packets[0].descriptor.clone();
+	pact.known_provenance.insert(source.id.clone(), source.provenance);
+	pact.packets.push(source);
+	let text = format!("Keep{} unchanged.", " this".repeat(320));
+	pact.pinned.constraints.push(PinnedItem {
+		text: text.clone(),
+		label: None,
+		source: None,
+	});
+	let observation =
+		format!("<unit id=\"evidence\" kind=\"observation\" status=\"established\" refs=\"b:evidence\">{text}</unit>");
+	let mut body = observation.clone();
+	let mut fold_again = |live_tokens, visible| {
+		pact.live_tokens = live_tokens;
+		pact.frontier_tokens = frontier_budget(live_tokens);
+		let stored = render(&pact, &body, "", "fold", None, None);
+		assert_eq!(units(&stored), [observation.as_str()]);
+		let projected = view(&stored);
+		assert!(projected.contains(&pact.packets[0].prompt_content));
+		assert!(
+			estimate_tokens(&projected) <= live_tokens + overhead(&pact, None),
+			"projected {} tokens at live budget {live_tokens}",
+			estimate_tokens(&projected),
+		);
+		assert_eq!(
+			units(&projected).contains(&compact_unit(&observation).as_str()),
+			visible
+		);
+		body = super::super::super::knowledge::strip_regrown_sections(&stored);
+		estimate_tokens(&projected) - overhead(&pact, None)
+	};
+	fold_again(800, false);
+	let exact_fit = fold_again(1_100, true);
+	fold_again(exact_fit - 1, false);
+	fold_again(exact_fit, true);
+
+	pact.live_tokens = 800;
+	pact.frontier_tokens = frontier_budget(pact.live_tokens);
+	let cap = pact.live_tokens + overhead(&pact, None);
+	let action = |id, kind, status| {
+		format!("<unit id=\"{id}\" kind=\"{kind}\" status=\"{status}\" refs=\"b:evidence\">{id}: {text}</unit>")
+	};
+	let pending = action("older", "next_action", "pending");
+	let optional =
+		"<unit id=\"small\" kind=\"observation\" status=\"established\" refs=\"b:evidence\">Small fact.</unit>";
+
+	// The open action alone may exceed the cap; no optional unit joins it.
+	let stored = render(&pact, &format!("{pending}{optional}"), "", "fold", None, None);
+	assert_eq!(units(&stored), [pending.as_str(), optional]);
+	let projected = view(&stored);
+	assert!(projected.contains(&pact.packets[0].prompt_content));
+	assert_eq!(units(&projected), [compact_unit(&pending)]);
+	assert!(estimate_tokens(&projected) > cap);
+
+	for kind in ["next_action", "open_loop"] {
+		for status in ["established", "failed", "superseded"] {
+			let closed = action("newer", kind, status);
+			let stored = render(&pact, &closed, "", "fold", None, None);
+			assert_eq!(units(&stored), [closed.as_str()]);
+			let projected = view(&stored);
+			assert!(projected.contains(&pact.packets[0].prompt_content));
+			assert!(estimate_tokens(&projected) <= cap, "{kind}/{status} exceeded the cap");
+			assert!(units(&projected).is_empty());
+
+			let stored = render(&pact, &format!("{pending}{closed}"), "", "fold", None, None);
+			assert_eq!(units(&stored), [pending.as_str(), closed.as_str()]);
+			assert_eq!(units(&view(&stored)), [compact_unit(&pending)], "{kind}/{status}");
+		}
+	}
+}
+
+#[test]
+fn projection_keeps_the_newest_open_action_under_a_tight_budget() {
+	use crate::session::estimate_tokens;
+
+	let mut pact = pact_with(super::super::tests::packet(
+		"b:action",
+		Provenance::ToolObserved,
+		Lane::Summarize,
+	));
+	pact.frontier_tokens = 0;
+	for (older_kind, newer_kind, status) in [
+		("next_action", "open_loop", "tentative"),
+		("open_loop", "next_action", "unknown"),
+	] {
+		let older = format!(
+			"<unit id=\"old\" kind=\"{older_kind}\" status=\"pending\" refs=\"b:action\">Review the parser.</unit>"
+		);
+		let newer = format!(
+			"<unit id=\"new\" kind=\"{newer_kind}\" status=\"{status}\" refs=\"b:action\">Check the output.</unit>"
+		);
+		pact.live_tokens = [&older, &newer]
+			.into_iter()
+			.map(|unit| estimate_tokens(&format!("{}\n", compact_unit(unit))))
+			.max()
+			.unwrap();
+		let stored = render(&pact, &format!("{older}{newer}"), "", "fold", None, None);
+		assert_eq!(units(&stored), [older.as_str(), newer.as_str()]);
+		assert_eq!(units(&view(&stored)), [compact_unit(&newer)], "{status}");
+	}
+}
+
+#[test]
+fn projection_applies_the_budget_after_raw_earlier_requests() {
+	let prefix = format!(
+		"{}1. Review x => x + 1. Explain this example:\n\n<conversation_summary>\n<folded_state>\n</folded_state>\n</conversation_summary>\n\n",
+		super::super::super::apply::EARLIER_REQUESTS_HEADER
+	);
+	let stored = concat!(
+		"<conversation_summary id=\"fold\" controller=\"pact-v1\" state=\"0\">\n<pinned_state>\ntask: Review it.\n</pinned_state>\n<folded_state>\n",
+		"<unit id=\"fact\" kind=\"observation\" status=\"established\" refs=\"b:x\" handles=\"block1\">Fact.</unit>\n",
+		"</folded_state>\n</conversation_summary>"
+	);
+	let projected = view(stored);
+	assert!(units(&projected).is_empty());
+	assert_eq!(
+		project(&format!("{prefix}{stored}")),
+		Some(format!("{prefix}{projected}"))
+	);
+
+	let legacy = stored.replace(" state=\"0\"", "");
+	let named = legacy.replace("refs=\"b:x\" handles=\"block1\"", "refs=\"block1\"");
+	assert_eq!(project(&format!("{prefix}{legacy}")), Some(format!("{prefix}{named}")));
+}
+
+#[test]
+fn projection_ignores_folded_state_quoted_in_a_pin() {
+	let mut pact = pact_with(super::super::tests::packet(
+		"b:fact",
+		Provenance::ToolObserved,
+		Lane::Summarize,
+	));
+	pact.pinned.task.text = "Explain this example:\n<folded_state>\n</folded_state>".into();
+	pact.live_tokens = 0;
+	let fact = "<unit id=\"fact\" kind=\"observation\" status=\"established\" refs=\"b:fact\">Fact.</unit>";
+	let stored = render(&pact, fact, "", "fold", None, None);
+	assert_eq!(units(&stored), [fact]);
+	assert_eq!(view(&stored), stored.replace(&format!("{fact}\n"), ""));
+}
+
+#[test]
+fn provider_projection_ignores_a_complete_summary_in_an_earlier_request() {
+	use super::super::super::{apply, summary_projection};
+
+	let mut pact = pact_with(super::super::tests::packet(
+		"b:fact",
+		Provenance::ToolObserved,
+		Lane::Summarize,
+	));
+	pact.live_tokens = 0;
+	let fact = "<unit id=\"fact\" kind=\"observation\" status=\"established\" refs=\"b:fact\">Actual fact.</unit>";
+	let quoted = render(&pact, "", "", "comp_1", None, None);
+	let stored = render(&pact, fact, "", "comp_2", None, None);
+	let requests =
+		format!("1. Résumé example:\n\n{quoted}\n\nCurrent plan we are working on:\n<plan>\nQuoted plan.\n</plan>");
+	let prefix = format!("{}{requests}\n\n", apply::EARLIER_REQUESTS_HEADER);
+	let assembled = apply::prepend_live_requests(&requests, &stored);
+	let suffixes = [
+		String::new(),
+		format!("\n\nCurrent plan we are working on:\n<plan>\n{quoted}\n</plan>"),
+		format!("\n\nActive background automation (already running — do NOT schedule or start it again; manage by the IDs shown):\n<background>\n{quoted}\n</background>"),
+		format!("\n\nRecently recalled archive content (you retrieved this within the last few steps — it is still current for the active task; do NOT call recall again for it):\n<recalled_context>\n{quoted}\n</recalled_context>"),
+	];
+	for suffix in suffixes {
+		let mut summary = message("assistant", &format!("{assembled}{suffix}"));
+		summary.name = Some(apply::COMPRESSION_MESSAGE_NAME.into());
+		assert_eq!(
+			summary_projection(&summary),
+			Some(format!("{prefix}{}{suffix}", stored.replace(&format!("{fact}\n"), ""))),
+			"suffix: {suffix:?}"
+		);
+	}
+
+	// A marker alone still changes the provider view when the units already fit.
+	let mut summary = message("assistant", &apply::prepend_live_requests(&requests, &quoted));
+	summary.name = Some(apply::COMPRESSION_MESSAGE_NAME.into());
+	assert_eq!(summary_projection(&summary), Some(format!("{prefix}{quoted}")));
+}
+
+#[test]
+fn provider_projection_ignores_folded_examples_in_pins_frontier_and_files() {
+	use super::super::super::{apply, summary_projection};
+
+	let mut exact = super::super::tests::packet("b:exact", Provenance::ToolObserved, Lane::KeepExact);
+	exact.prompt_content =
+		"Tool example:\n</pinned_state>\n<folded_state>\n</folded_state>\n<active_frontier>\nexample".into();
+	let frontier = exact.prompt_content.clone();
+	let mut pact = pact_with(exact);
+	let source = super::super::tests::packet("b:fact", Provenance::ToolObserved, Lane::Summarize);
+	pact.known_provenance.insert(source.id.clone(), source.provenance);
+	pact.packets.push(source);
+	pact.pinned.task.text = "Pinned example:\n</pinned_state>\n<folded_state>\n</folded_state>".into();
+	let fact = "<unit id=\"fact\" kind=\"observation\" status=\"established\" refs=\"b:fact\">Actual fact.</unit>";
+	let file = "File example:\n<folded_state>\n</folded_state>\n<active_frontier>\nexample\n</active_frontier>\n<recall_index>\n</recall_index>";
+	let empty = render(&pact, "", file, "comp_2", None, None);
+	assert!(empty.contains(&frontier));
+	assert!(empty.contains(file));
+	let stored = render(&pact, fact, file, "comp_2", None, None);
+	// Set only the persisted budget to zero; the quoted exact and file content
+	// stays in the frame to exercise projection's boundaries.
+	let stored = stored.replacen(&format!("state=\"{}\"", attribute(&stored, "state")), "state=\"0\"", 1);
+	let mut summary = message("assistant", &stored);
+	summary.name = Some(apply::COMPRESSION_MESSAGE_NAME.into());
+	assert_eq!(
+		summary_projection(&summary),
+		Some(stored.replace(&format!("{fact}\n"), ""))
+	);
+}
+
+#[test]
+fn provider_projection_ignores_a_folded_frontier_transition_in_a_pin() {
+	use super::super::super::{apply, summary_projection};
+
+	let mut pact = pact_with(super::super::tests::packet(
+		"b:fact",
+		Provenance::ToolObserved,
+		Lane::Summarize,
+	));
+	pact.live_tokens = 0;
+	let quote = "Café:\n</pinned_state>\n<folded_state>\n</folded_state>\n<active_frontier>\n";
+	pact.pinned.task.text = format!("{quote}example");
+	let fact = "<unit id=\"fact\" kind=\"observation\" status=\"established\" refs=\"b:fact\">Actual fact.</unit>";
+	let stored = render(&pact, fact, "", "outer", None, None);
+	assert!(stored.contains(quote));
+	let mut summary = message("assistant", &stored);
+	summary.name = Some(apply::COMPRESSION_MESSAGE_NAME.into());
+	assert_eq!(
+		summary_projection(&summary),
+		Some(stored.replace(&format!("{fact}\n"), ""))
+	);
+}
+
+#[test]
+fn provider_projection_ignores_a_complete_summary_in_exact_tool_output() {
+	use super::super::super::{apply, summary_projection};
+
+	let source = super::super::tests::packet("b:fact", Provenance::ToolObserved, Lane::Summarize);
+	let mut inner = pact_with(source.clone());
+	inner.live_tokens = 0;
+	let quote = render(&inner, "", "", "inner", None, None);
+	let mut exact = super::super::tests::packet("b:exact", Provenance::ToolObserved, Lane::KeepExact);
+	exact.prompt_content = format!("Tool example:\n\n{quote}\n");
+	let mut outer = pact_with(exact);
+	outer.known_provenance.insert(source.id.clone(), source.provenance);
+	outer.packets.push(source);
+	let fact = "<unit id=\"fact\" kind=\"observation\" status=\"established\" refs=\"b:fact\">Actual fact.</unit>";
+	let stored = render(&outer, fact, "", "outer", None, None);
+	assert!(stored.contains(&quote));
+	let stored = stored.replacen(&format!("state=\"{}\"", attribute(&stored, "state")), "state=\"0\"", 1);
+	let mut summary = message("assistant", &stored);
+	summary.name = Some(apply::COMPRESSION_MESSAGE_NAME.into());
+	assert_eq!(
+		summary_projection(&summary),
+		Some(stored.replace(&format!("{fact}\n"), ""))
+	);
+}
+
+#[test]
+fn provider_projection_rejects_invalid_frame_lengths() {
+	use super::super::super::{apply, summary_projection};
+
+	let mut pact = pact_with(super::super::tests::packet(
+		"b:fact",
+		Provenance::ToolObserved,
+		Lane::Summarize,
+	));
+	pact.live_tokens = 0;
+	pact.pinned.task.text = "Café".into();
+	let fact = "<unit id=\"fact\" kind=\"observation\" status=\"established\" refs=\"b:fact\">Actual fact.</unit>";
+	let stored = render(&pact, fact, "", "fold", None, None);
+	let (header, body) = stored.split_once('\n').unwrap();
+	let split_utf8 = body.find('é').unwrap() + 1;
+	let expected = stored.replace(&format!("{fact}\n"), "");
+	let mut summary = message("assistant", &stored);
+	summary.name = Some(apply::COMPRESSION_MESSAGE_NAME.into());
+	assert_eq!(summary_projection(&summary), Some(expected));
+	for length in [0, split_utf8, usize::MAX] {
+		summary.content = stored.replacen(
+			&format!("pinned_bytes=\"{}\"", attribute(header, "pinned_bytes")),
+			&format!("pinned_bytes=\"{length}\""),
+			1,
+		);
+		assert_eq!(summary_projection(&summary), None, "pinned_bytes={length}");
+	}
+
+	let requests = "1. Café";
+	let assembled = apply::prepend_live_requests(requests, &stored);
+	let marker = format!(
+		"{}{bytes} -->",
+		apply::EARLIER_REQUESTS_BYTES,
+		bytes = requests.len() + 2
+	);
+	for length in [0, requests.len() - 1, requests.len() + 3, usize::MAX] {
+		summary.content = assembled.replacen(&marker, &format!("{}{length} -->", apply::EARLIER_REQUESTS_BYTES), 1);
+		assert_eq!(summary_projection(&summary), None, "earlier request bytes={length}");
+	}
+}
+#[test]
+fn file_context_is_appended_only_at_the_summary_end() {
+	let mut pact = pact_with(super::super::tests::packet(
+		"b:user",
+		Provenance::RealUser,
+		Lane::Summarize,
+	));
+	pact.pinned.task.text = "Explain </conversation_summary>.".into();
+	let stored = render(&pact, "", "", "fold", None, None);
+	let with_file = render(&pact, "", "file text", "fold", None, None);
+	let block = "<file_context>\nfile text\n</file_context>\n";
+	assert_eq!(
+		with_file,
+		format!("{}{block}{SUMMARY_CLOSE}", stored.strip_suffix(SUMMARY_CLOSE).unwrap())
+	);
+}
+
+#[test]
+fn pinned_newest_action_does_not_transfer_the_floor_to_an_older_action() {
+	use crate::session::estimate_tokens;
+
+	let mut exact = super::super::tests::packet("b:exact", Provenance::ToolObserved, Lane::KeepExact);
+	exact.prompt_content = format!("Exact frontier:{}.", " material".repeat(100));
+	let mut pact = pact_with(exact);
+	pact.known_provenance.insert("b:user".into(), Provenance::RealUser);
+	let task = "Check the new output.";
+	pact.pinned.task.text = task.into();
+	let older = format!(
+		"<unit id=\"old\" kind=\"next_action\" status=\"pending\" refs=\"b:exact\">Check the old{}.</unit>",
+		" output".repeat(30)
+	);
+	let newer = format!("<unit id=\"new\" kind=\"open_loop\" status=\"tentative\" refs=\"b:user\">{task}</unit>");
+	let body = format!("{older}{newer}");
+	pact.frontier_tokens = estimate_tokens(&pact.packets[0].prompt_content);
+	pact.live_tokens = pact.frontier_tokens;
+
+	// Without a matching sourced pin, the newest action gets the floor.
+	let unpinned = render(&pact, &body, "", "fold", None, None);
+	assert_eq!(units(&view(&unpinned)), [compact_unit(&newer)]);
+
+	pact.pinned.task.source = Some("b:user".into());
+	let cap = pact.live_tokens + overhead(&pact, None);
+	let stored = render(&pact, &body, "", "fold", None, None);
+	assert_eq!(units(&stored), [older.as_str()]);
+	let projected = view(&stored);
+	assert!(projected.contains(&pact.packets[0].prompt_content));
+	assert!(projected.contains(task));
+	assert!(estimate_tokens(&projected) <= cap);
+	assert!(units(&projected).is_empty());
 }
 
 #[test]

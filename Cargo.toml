@@ -62,8 +62,8 @@ tui = ["dep:unicode-width", "dep:fuzzy-matcher", "dep:arboard", "dep:viuer", "de
 server = ["dep:tokio-tungstenite"]
 
 [dependencies]
-octolib = { version = "0.64.0", default-features = false, features = ["llm", "websockets", "embeddings", "onnx", "terminal"] }
-rmcp = { version = "3.17.0", default-features = false, features = [
+octolib = { version = "0.64.3", default-features = false, features = ["llm", "websockets", "embeddings", "huggingface", "onnx", "terminal"] }
+rmcp = { version = "3.17.1", default-features = false, features = [
 	"client",                                  # MCP client service (2026-07-28 + legacy lifecycle)
 	"transport-child-process",                 # stdio servers via tokio child process
 	"transport-streamable-http-client-reqwest", # Streamable HTTP client transport
@@ -72,20 +72,20 @@ rmcp = { version = "3.17.0", default-features = false, features = [
 	"skill-digest",                            # sha256_digest + SkillResource::verify for remote skills
 ] }
 
-tokio = { version = "1.55.0", features = ["rt-multi-thread", "macros", "time", "process", "fs", "sync", "signal", "io-std", "net"] }
+tokio = { version = "1.55.1", features = ["rt-multi-thread", "macros", "time", "process", "fs", "sync", "signal", "io-std", "net"] }
 crossterm = "0.29.0"
 indicatif = "0.18.6"
 parking_lot = "0.13.0"
 chrono = { version = "0.4.46", features = ["serde"] }
 serde = { version = "1.0.230", features = ["derive"] }
-uuid = { version = "1.30.0", features = ["v4"] }
-tiktoken-rs = "0.12.1" # Token counter
-reqwest = { version = "0.13.5", features = ["json", "rustls", "gzip"], default-features = false }
+uuid = { version = "1.30.1", features = ["v4"] }
+tiktoken-rs = "0.12.2" # Token counter
+reqwest = { version = "0.13.6", features = ["json", "rustls", "gzip"], default-features = false }
 rustls-webpki = ">=0.103.12"
-flate2 = "1.1"
+flate2 = "1.2"
 zstd = "0.14"
-anyhow = "1.0.105"
-serde_json = "1.0.157"
+anyhow = "1.0.106"
+serde_json = "1.0.158"
 serde_ignored = "0.1"
 clap = { version = "4.6.10", features = ["derive"] }
 clap_complete = "4.6.12"
@@ -97,7 +97,7 @@ tokio-util = { version = "0.7", features = ["rt", "compat"] }
 unicode-width = { version = "0.2", optional = true }
 regex = "1.13.2"
 colored = "3.1.1"
-async-trait = "0.1.92"
+async-trait = "0.1.96"
 termimad = { version = "0.35.5", optional = true }
 # No plist-load/yaml-load: only bundled dumps are used (ThemeSet::load_defaults),
 # and plist pulls quick-xml with open RUSTSEC advisories (2026-0194/0195).
@@ -120,7 +120,7 @@ tokio-tungstenite = { version = "0.30.0", optional = true }
 futures-util = "0.3"
 
 # OAuth 2.1 + PKCE authentication
-oauth2 = { version = "5.0", features = ["reqwest", "rustls-tls"] }
+oauth2 = { version = "5.1", features = ["reqwest", "rustls-tls"] }
 sha2 = "0.11.3"
 hex = "0.4"
 serde_urlencoded = "0.7"

@@ -165,6 +165,37 @@ fn persisted_units(body: &str, restates_pin: impl Fn(&str) -> bool) -> String {
 	retained.into_iter().rev().map(|unit| format!("{unit}\n")).collect()
 }
 
+/// Strip writer trailers from the end so literal closes in their bodies are not delimiters.
+fn legacy_frame_end(mut text: &str) -> Option<&str> {
+	use super::super::apply::{BACKGROUND_SUFFIX, PLAN_SUFFIX, RECALL_SUFFIX};
+
+	for (open, close) in [RECALL_SUFFIX, BACKGROUND_SUFFIX, PLAN_SUFFIX] {
+		if let Some(body) = text.strip_suffix(close) {
+			text = body.rsplit_once(open)?.0;
+		}
+	}
+	text.strip_suffix(SUMMARY_CLOSE).filter(|body| body.ends_with('\n'))
+}
+
+fn folded_body<'a>(header: &str, body: &'a str) -> Option<&'a str> {
+	if header.contains(" pinned_bytes=") {
+		let pinned_bytes: usize = attribute(header, "pinned_bytes").parse().ok()?;
+		let pins = body.get(..pinned_bytes)?;
+		if !pins.starts_with("<pinned_state>\n") || !pins.ends_with("</pinned_state>\n") {
+			return None;
+		}
+		body[pinned_bytes..].strip_prefix(FOLDED_OPEN)
+	} else if let Some(folded) = body.strip_prefix(FOLDED_OPEN) {
+		Some(folded)
+	} else if let Some((_, folded)) = body.split_once(PINNED_FOLDED_OPEN) {
+		Some(folded)
+	} else if attribute(header, STATE_ATTRIBUTE).is_empty() {
+		body.split_once(FOLDED_OPEN).map(|(_, folded)| folded)
+	} else {
+		None
+	}
+}
+
 /// The provider view: hide the assembly marker and apply the folded-state budget.
 pub(crate) fn project(content: &str) -> Option<String> {
 	use super::super::apply::{EARLIER_REQUESTS_BYTES, EARLIER_REQUESTS_HEADER};
@@ -182,9 +213,18 @@ pub(crate) fn project(content: &str) -> Option<String> {
 				}
 				(&requests[bytes..], Some(content.len() - requests.len()))
 			} else {
-				// Older prefixed summaries have no assembly marker.
-				let start = prefix.rmatch_indices(SUMMARY_TAG_OPEN_PREFIX).find_map(|(start, _)| {
-					(prefix[..start].ends_with("\n\n") && HEADER.is_match(&prefix[start..])).then_some(start)
+				let body = legacy_frame_end(prefix)?;
+				let mut end = body.len();
+				let start = body.rmatch_indices(SUMMARY_TAG_OPEN_PREFIX).find_map(|(start, _)| {
+					if !body[..start].ends_with("\n\n") {
+						return None;
+					}
+					let candidate = &body[start..end];
+					let header = HEADER.find(candidate)?.as_str();
+					// A quoted opening tag cannot borrow the next frame's folded band.
+					end = start;
+					let folded = folded_body(header, &candidate[header.len()..])?;
+					folded.contains(FOLDED_CLOSE).then_some(start)
 				})?;
 				(&prefix[start..], None)
 			}
@@ -192,24 +232,11 @@ pub(crate) fn project(content: &str) -> Option<String> {
 		None => (content, None),
 	};
 	let header = HEADER.find(frame)?.as_str();
-	let body = &frame[header.len()..];
-	let state = attribute(header, STATE_ATTRIBUTE);
-	let folded = if marker_end.is_some() || header.contains(" pinned_bytes=") {
-		let pinned_bytes: usize = attribute(header, "pinned_bytes").parse().ok()?;
-		let pins = body.get(..pinned_bytes)?;
-		if !pins.starts_with("<pinned_state>\n") || !pins.ends_with("</pinned_state>\n") {
-			return None;
-		}
-		body[pinned_bytes..].strip_prefix(FOLDED_OPEN)?
-	} else if let Some(folded) = body.strip_prefix(FOLDED_OPEN) {
-		folded
-	} else if let Some((_, folded)) = body.split_once(PINNED_FOLDED_OPEN) {
-		folded
-	} else if state.is_empty() {
-		body.split_once(FOLDED_OPEN)?.1
-	} else {
+	if marker_end.is_some() && !header.contains(" pinned_bytes=") {
 		return None;
-	};
+	}
+	let state = attribute(header, STATE_ATTRIBUTE);
+	let folded = folded_body(header, &frame[header.len()..])?;
 	// Unit text and attributes are XML-escaped; only the writer emits the close.
 	let (units, rest) = folded.split_once(FOLDED_CLOSE)?;
 	let projected = match state.parse::<usize>() {

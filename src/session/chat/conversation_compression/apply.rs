@@ -69,6 +69,16 @@ pub(super) const EARLIER_REQUESTS_HEADER: &str =
 
 pub(super) const EARLIER_REQUESTS_BYTES: &str = "<!-- earlier-requests-bytes: ";
 
+pub(super) const PLAN_SUFFIX: (&str, &str) = ("\n\nCurrent plan we are working on:\n<plan>\n", "\n</plan>");
+pub(super) const BACKGROUND_SUFFIX: (&str, &str) = (
+	"\n\nActive background automation (already running — do NOT schedule or start it again; manage by the IDs shown):\n<background>\n",
+	"\n</background>",
+);
+pub(super) const RECALL_SUFFIX: (&str, &str) = (
+	"\n\nRecently recalled archive content (you retrieved this within the last few steps — it is still current for the active task; do NOT call recall again for it):\n<recalled_context>\n",
+	"\n</recalled_context>",
+);
+
 /// Frame the numbered requests without escaping or altering their text.
 pub(super) fn prepend_live_requests(user_tasks: &str, base_entry: &str) -> String {
 	let bytes = user_tasks.len() + "\n\n".len();
@@ -592,11 +602,10 @@ pub(super) async fn apply_compression(
 	let plan_display = crate::mcp::core::plan::core::get_current_plan_display().await;
 	let plan_active = plan_display.is_ok();
 	let compressed_entry = match plan_display {
-		Ok(plan_display) => format!(
-			"{}\n\nCurrent plan we are working on:\n<plan>\n{}\n</plan>",
-			compressed_entry,
-			plan_display.trim()
-		),
+		Ok(plan_display) => {
+			let (open, close) = PLAN_SUFFIX;
+			format!("{compressed_entry}{open}{}{close}", plan_display.trim())
+		}
 		Err(_) => compressed_entry,
 	};
 
@@ -604,10 +613,10 @@ pub(super) async fn apply_compression(
 	// post-compression model knows they already exist and doesn't re-create
 	// duplicates. Absence of state → no section injected.
 	let compressed_entry = match render_background_state() {
-		Some(state) => format!(
-			"{}\n\nActive background automation (already running — do NOT schedule or start it again; manage by the IDs shown):\n<background>\n{}\n</background>",
-			compressed_entry, state
-		),
+		Some(state) => {
+			let (open, close) = BACKGROUND_SUFFIX;
+			format!("{compressed_entry}{open}{state}{close}")
+		}
 		None => compressed_entry,
 	};
 
@@ -622,11 +631,8 @@ pub(super) async fn apply_compression(
 			"Compression: pinned {} recently recalled block(s) through the fold",
 			recalled_context.len()
 		);
-		format!(
-			"{}\n\nRecently recalled archive content (you retrieved this within the last few steps — it is still current for the active task; do NOT call recall again for it):\n<recalled_context>\n{}\n</recalled_context>",
-			compressed_entry,
-			recalled_context.join("\n---\n")
-		)
+		let (open, close) = RECALL_SUFFIX;
+		format!("{compressed_entry}{open}{}{close}", recalled_context.join("\n---\n"))
 	};
 
 	// A continuation carries the same request; dating it at compaction makes

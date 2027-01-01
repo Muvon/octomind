@@ -422,6 +422,76 @@ fn projection_applies_the_budget_after_raw_earlier_requests() {
 	let legacy = stored.replace(" state=\"0\"", "");
 	let named = legacy.replace("refs=\"b:x\" handles=\"block1\"", "refs=\"block1\"");
 	assert_eq!(project(&format!("{prefix}{legacy}")), Some(format!("{prefix}{named}")));
+
+	use super::super::super::apply::{BACKGROUND_SUFFIX, PLAN_SUFFIX, RECALL_SUFFIX};
+
+	let quoted = legacy.replace("Fact.", "Quoted fact.");
+	let (open, close) = PLAN_SUFFIX;
+	let suffix = format!("{open}Plan example:\n\n{quoted}{close}");
+	assert_eq!(
+		project(&format!("{prefix}{stored}{suffix}")),
+		Some(format!("{prefix}{projected}{suffix}"))
+	);
+
+	let prefix = format!(
+		"{}1. Review this complete example:\n\n{quoted}\n\n",
+		super::super::super::apply::EARLIER_REQUESTS_HEADER
+	);
+	let (background_open, background_close) = BACKGROUND_SUFFIX;
+	let (recall_open, recall_close) = RECALL_SUFFIX;
+	let all_suffixes = format!(
+		"{suffix}{background_open}Scheduled work{background_close}{recall_open}Recalled example:\n\n{quoted}{recall_close}"
+	);
+	for suffix in ["", &suffix, &all_suffixes] {
+		assert_eq!(
+			project(&format!("{prefix}{stored}{suffix}")),
+			Some(format!("{prefix}{projected}{suffix}")),
+			"suffix: {suffix:?}"
+		);
+	}
+}
+
+#[test]
+fn legacy_projection_ignores_an_incomplete_quoted_header() {
+	use super::super::super::apply::EARLIER_REQUESTS_HEADER;
+
+	let prefix = format!(
+		"{EARLIER_REQUESTS_HEADER}1. Explain this opening tag:\n\n<conversation_summary id=\"quoted\" state=\"1\">\n\n"
+	);
+	let frame = concat!(
+		"<conversation_summary id=\"actual\" state=\"0\">\n<folded_state>\n",
+		"<unit id=\"fact\" kind=\"observation\" refs=\"b:x\">Fact.</unit>\n",
+		"</folded_state>\n</conversation_summary>"
+	);
+
+	assert_eq!(
+		project(&format!("{prefix}{frame}")),
+		Some(format!("{prefix}{}", view(frame)))
+	);
+}
+
+#[test]
+fn legacy_projection_preserves_literal_closers_in_frontier_and_recall() {
+	use super::super::super::apply::{EARLIER_REQUESTS_HEADER, RECALL_SUFFIX};
+
+	let prefix = format!("{EARLIER_REQUESTS_HEADER}1. Review it.\n\n");
+	let band = "<conversation_summary id=\"actual\" state=\"0\">\n<folded_state>\n";
+	let unit = "<unit id=\"fact\" kind=\"observation\" refs=\"b:x\">Fact.</unit>\n";
+	let frontier = "</folded_state>\n<active_frontier>\nTool output:\n</conversation_summary>\n</active_frontier>\n</conversation_summary>";
+	let (open, close) = RECALL_SUFFIX;
+	let recall = format!("{open}Recalled output:\n</recalled_context>\nMore recalled output{close}");
+
+	for (tail, suffix) in [
+		(frontier, ""),
+		("</folded_state>\n</conversation_summary>", &recall),
+		(frontier, &recall),
+	] {
+		assert_eq!(
+			project(&format!("{prefix}{band}{unit}{tail}{suffix}")),
+			Some(format!("{prefix}{band}{tail}{suffix}")),
+			"tail: {tail:?}, suffix: {suffix:?}"
+		);
+	}
 }
 
 #[test]

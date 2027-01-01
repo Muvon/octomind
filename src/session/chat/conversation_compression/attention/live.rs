@@ -165,20 +165,70 @@ fn persisted_units(body: &str, restates_pin: impl Fn(&str) -> bool) -> String {
 	retained.into_iter().rev().map(|unit| format!("{unit}\n")).collect()
 }
 
-/// Strip writer trailers from the end so literal closes in their bodies are not delimiters.
-fn legacy_frame_end(mut text: &str) -> Option<&str> {
-	use super::super::apply::{BACKGROUND_SUFFIX, PLAN_SUFFIX, RECALL_SUFFIX};
-
-	for (open, close) in [RECALL_SUFFIX, BACKGROUND_SUFFIX, PLAN_SUFFIX] {
-		if let Some(body) = text.strip_suffix(close) {
-			text = body.rsplit_once(open)?.0;
-		}
-	}
-	text.strip_suffix(SUMMARY_CLOSE).filter(|body| body.ends_with('\n'))
+fn legacy_tail_follows(text: &str, offset: usize, trailers: &[(&str, usize)]) -> bool {
+	offset == text.len()
+		|| trailers
+			.iter()
+			.any(|(open, close)| text.get(offset..*close).is_some_and(|body| body.starts_with(open)))
 }
 
-fn folded_body<'a>(header: &str, body: &'a str) -> Option<&'a str> {
-	if header.contains(" pinned_bytes=") {
+fn legacy_frame_start(text: &str, header: &Regex) -> Option<usize> {
+	use super::super::apply::{BACKGROUND_SUFFIX, PLAN_SUFFIX, RECALL_SUFFIX};
+	use super::super::knowledge::SUMMARY_TAG_OPEN_PREFIX;
+
+	// For each trailer, the last close with a valid tail admits every earlier
+	// matching opener. Index those closes once rather than rescanning per frame.
+	let mut trailers = Vec::with_capacity(3);
+	for (open, close) in [RECALL_SUFFIX, BACKGROUND_SUFFIX, PLAN_SUFFIX] {
+		if let Some((end, _)) = text
+			.rmatch_indices(close)
+			.find(|(end, _)| legacy_tail_follows(text, end + close.len(), &trailers))
+		{
+			trailers.push((open, end));
+		}
+	}
+
+	let mut frame_start = None;
+	let mut header_end = text.len();
+	let mut frame_end = text.len();
+	for (start, _) in text.rmatch_indices(SUMMARY_TAG_OPEN_PREFIX) {
+		if !text[..start].ends_with("\n\n") {
+			continue;
+		}
+		let candidate = &text[start..header_end];
+		let Some(header) = header.find(candidate) else {
+			continue;
+		};
+		// A header cannot borrow the folded band of the next header.
+		header_end = start;
+		let Some((_, folded)) = folded_body(header.as_str(), &candidate[header.end()..]) else {
+			continue;
+		};
+		let Some((_, rest)) = folded.split_once(FOLDED_CLOSE) else {
+			continue;
+		};
+		let tail_start = start + candidate.len() - rest.len();
+		let tail = &text[tail_start..frame_end];
+		frame_end = start;
+		if tail.match_indices(SUMMARY_CLOSE).any(|(end, close)| {
+			tail[..end].ends_with('\n') && legacy_tail_follows(text, tail_start + end + close.len(), &trailers)
+		}) && frame_start.replace(start).is_some()
+		{
+			// Only distinct complete frames make the layout ambiguous.
+			return None;
+		}
+	}
+	frame_start
+}
+
+fn folded_body<'a>(header: &str, body: &'a str) -> Option<(Option<usize>, &'a str)> {
+	let state = attribute(header, STATE_ATTRIBUTE);
+	let budget = if state.is_empty() {
+		None
+	} else {
+		Some(state.parse().ok()?)
+	};
+	let folded = if header.contains(" pinned_bytes=") {
 		let pinned_bytes: usize = attribute(header, "pinned_bytes").parse().ok()?;
 		let pins = body.get(..pinned_bytes)?;
 		if !pins.starts_with("<pinned_state>\n") || !pins.ends_with("</pinned_state>\n") {
@@ -189,17 +239,17 @@ fn folded_body<'a>(header: &str, body: &'a str) -> Option<&'a str> {
 		Some(folded)
 	} else if let Some((_, folded)) = body.split_once(PINNED_FOLDED_OPEN) {
 		Some(folded)
-	} else if attribute(header, STATE_ATTRIBUTE).is_empty() {
+	} else if budget.is_none() {
 		body.split_once(FOLDED_OPEN).map(|(_, folded)| folded)
 	} else {
 		None
-	}
+	}?;
+	Some((budget, folded))
 }
 
 /// The provider view: hide the assembly marker and apply the folded-state budget.
 pub(crate) fn project(content: &str) -> Option<String> {
 	use super::super::apply::{EARLIER_REQUESTS_BYTES, EARLIER_REQUESTS_HEADER};
-	use super::super::knowledge::SUMMARY_TAG_OPEN_PREFIX;
 
 	static HEADER: LazyLock<Regex> =
 		LazyLock::new(|| Regex::new(r#"^<conversation_summary id="[^"<>\n]+"(?: [a-z_]+="[^"<>\n]*")*>\n"#).unwrap());
@@ -213,19 +263,7 @@ pub(crate) fn project(content: &str) -> Option<String> {
 				}
 				(&requests[bytes..], Some(content.len() - requests.len()))
 			} else {
-				let body = legacy_frame_end(prefix)?;
-				let mut end = body.len();
-				let start = body.rmatch_indices(SUMMARY_TAG_OPEN_PREFIX).find_map(|(start, _)| {
-					if !body[..start].ends_with("\n\n") {
-						return None;
-					}
-					let candidate = &body[start..end];
-					let header = HEADER.find(candidate)?.as_str();
-					// A quoted opening tag cannot borrow the next frame's folded band.
-					end = start;
-					let folded = folded_body(header, &candidate[header.len()..])?;
-					folded.contains(FOLDED_CLOSE).then_some(start)
-				})?;
+				let start = legacy_frame_start(prefix, &HEADER)?;
 				(&prefix[start..], None)
 			}
 		}
@@ -235,14 +273,12 @@ pub(crate) fn project(content: &str) -> Option<String> {
 	if marker_end.is_some() && !header.contains(" pinned_bytes=") {
 		return None;
 	}
-	let state = attribute(header, STATE_ATTRIBUTE);
-	let folded = folded_body(header, &frame[header.len()..])?;
+	let (budget, folded) = folded_body(header, &frame[header.len()..])?;
 	// Unit text and attributes are XML-escaped; only the writer emits the close.
 	let (units, rest) = folded.split_once(FOLDED_CLOSE)?;
-	let projected = match state.parse::<usize>() {
-		Ok(budget) => std::borrow::Cow::Owned(projected_units(&ranked_units(units), budget)),
-		Err(_) if state.is_empty() => select_refs(units, true),
-		Err(_) => return None,
+	let projected = match budget {
+		Some(budget) => std::borrow::Cow::Owned(projected_units(&ranked_units(units), budget)),
+		None => select_refs(units, true),
 	};
 	if marker_end.is_none() && projected == units {
 		return None;

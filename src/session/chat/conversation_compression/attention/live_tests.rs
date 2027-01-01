@@ -495,6 +495,75 @@ fn legacy_projection_preserves_literal_closers_in_frontier_and_recall() {
 }
 
 #[test]
+fn legacy_projection_ignores_a_quoted_close_and_recall_opener() {
+	use super::super::super::apply::{EARLIER_REQUESTS_HEADER, RECALL_SUFFIX};
+
+	let (open, close) = RECALL_SUFFIX;
+	let prefix =
+		format!("{EARLIER_REQUESTS_HEADER}1. Explain this fragment:\n</conversation_summary>{open}Example\n\n");
+	let band = "<conversation_summary id=\"actual\" state=\"0\">\n<folded_state>\n";
+	let unit = "<unit id=\"fact\" kind=\"observation\" refs=\"b:x\">Fact.</unit>\n";
+	let tail = format!("</folded_state>\n</conversation_summary>{open}Ordinary recalled content{close}");
+
+	assert_eq!(
+		project(&format!("{prefix}{band}{unit}{tail}")),
+		Some(format!("{prefix}{band}{tail}"))
+	);
+}
+
+#[test]
+fn legacy_projection_only_counts_candidates_with_a_valid_budget() {
+	use super::super::super::apply::{EARLIER_REQUESTS_HEADER, RECALL_SUFFIX};
+
+	let (open, close) = RECALL_SUFFIX;
+	let band = "<conversation_summary id=\"actual\" state=\"0\">\n<folded_state>\n";
+	let unit = "<unit id=\"fact\" kind=\"observation\" refs=\"b:x\">Fact.</unit>\n";
+	let tail = format!("</folded_state>\n</conversation_summary>{open}Ordinary recalled content{close}");
+	let overflow = format!(" state=\"{}0\"", usize::MAX);
+	for (state, ambiguous) in [
+		(" state=\"invalid\"", false),
+		(overflow.as_str(), false),
+		(" state=\"0\"", true),
+		(" state=\"\"", true),
+		("", true),
+	] {
+		let prefix = format!(
+			"{EARLIER_REQUESTS_HEADER}1. Review this example:\n\n<conversation_summary id=\"quoted\"{state}>\n\
+			 <folded_state>\n{unit}</folded_state>\n</conversation_summary>{open}Quoted recall opener\n\n"
+		);
+		let expected = (!ambiguous).then(|| format!("{prefix}{band}{tail}"));
+		assert_eq!(
+			project(&format!("{prefix}{band}{unit}{tail}")),
+			expected,
+			"quoted header attribute: {state:?}"
+		);
+	}
+}
+
+#[test]
+fn legacy_projection_preserves_a_literal_recall_opener() {
+	use super::super::super::apply::{BACKGROUND_SUFFIX, EARLIER_REQUESTS_HEADER, PLAN_SUFFIX, RECALL_SUFFIX};
+
+	let prefix = format!("{EARLIER_REQUESTS_HEADER}1. Review it.\n\n");
+	let band = "<conversation_summary id=\"actual\" state=\"0\">\n<folded_state>\n";
+	let unit = "<unit id=\"fact\" kind=\"observation\" refs=\"b:x\">Fact.</unit>\n";
+	let tail = "</folded_state>\n</conversation_summary>";
+	let (open, close) = RECALL_SUFFIX;
+	let recall = format!("{open}Recalled output:{open}A literal opener\n</recalled_context>\nMore output{close}");
+	let (plan_open, plan_close) = PLAN_SUFFIX;
+	let (background_open, background_close) = BACKGROUND_SUFFIX;
+	let all_trailers = format!("{plan_open}Plan{plan_close}{background_open}Background{background_close}{recall}");
+
+	for suffix in [&recall, &all_trailers] {
+		assert_eq!(
+			project(&format!("{prefix}{band}{unit}{tail}{suffix}")),
+			Some(format!("{prefix}{band}{tail}{suffix}")),
+			"suffix: {suffix:?}"
+		);
+	}
+}
+
+#[test]
 fn projection_ignores_folded_state_quoted_in_a_pin() {
 	let mut pact = pact_with(super::super::tests::packet(
 		"b:fact",

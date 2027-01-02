@@ -35,6 +35,40 @@ fn persist_session_message(session_file: &Path, message: &crate::session::Messag
 	}
 }
 
+/// Write one `/run` marker line to the session log: the event's `details` beside
+/// its type, time and command. Best-effort like message persistence: a failed
+/// append never aborts the command.
+fn log_command_event(
+	session_file: Option<&Path>,
+	event: &str,
+	command_name: &str,
+	details: serde_json::Value,
+) -> Result<()> {
+	let Some(session_file) = session_file else {
+		return Ok(());
+	};
+	let mut entry = serde_json::json!({
+		"type": event,
+		"timestamp": crate::utils::time::now_secs(),
+		"command": command_name
+	});
+	if let (Some(entry), serde_json::Value::Object(details)) = (entry.as_object_mut(), details) {
+		entry.extend(details);
+	}
+	if let Err(e) = crate::session::append_to_session_file(session_file, &serde_json::to_string(&entry)?) {
+		crate::log_debug!("session log append failed: {}", e);
+	}
+	Ok(())
+}
+
+/// Save the session after an output mode changed its messages; a failed save
+/// never fails the command.
+fn save_after_command(chat_session: &mut ChatSession) {
+	if let Err(e) = chat_session.save() {
+		crate::log_debug!("session save failed: {}", e);
+	}
+}
+
 /// Execute a command layer without storing it in the session history
 pub async fn execute_command_layer(
 	command_name: &str,
@@ -59,25 +93,19 @@ pub async fn execute_command_layer(
 	);
 
 	// Log the command execution
-	if let Some(session_file) = &chat_session.session.session_file {
-		let log_entry = serde_json::json!({
-			"type": "COMMAND_EXEC",
-			"timestamp": std::time::SystemTime::now()
-				.duration_since(std::time::UNIX_EPOCH)
-				.unwrap_or_default()
-				.as_secs(),
-			"command": command_name,
+	log_command_event(
+		chat_session.session.session_file.as_deref(),
+		"COMMAND_EXEC",
+		command_name,
+		serde_json::json!({
 			"role": role,
 			"config": {
 				"command": command_config.command,
 				"workdir": command_config.workdir,
 				"input_mode": command_config.input_mode.as_str()
 			}
-		});
-		if let Err(e) = crate::session::append_to_session_file(session_file, &serde_json::to_string(&log_entry)?) {
-			crate::log_debug!("session log append failed: {}", e);
-		}
-	}
+		}),
+	)?;
 
 	// Execute the layer using ACP protocol
 	let command_layer = LayerProcessor::new(command_config.clone());
@@ -86,21 +114,15 @@ pub async fn execute_command_layer(
 	let processed_input = command_layer.prepare_input(provided_input, &chat_session.session);
 
 	// Log the processed input
-	if let Some(session_file) = &chat_session.session.session_file {
-		let log_entry = serde_json::json!({
-			"type": "COMMAND_INPUT",
-			"timestamp": std::time::SystemTime::now()
-			.duration_since(std::time::UNIX_EPOCH)
-			.unwrap_or_default()
-			.as_secs(),
-			"command": command_name,
+	log_command_event(
+		chat_session.session.session_file.as_deref(),
+		"COMMAND_INPUT",
+		command_name,
+		serde_json::json!({
 			"input_length": processed_input.len(),
 			"input_mode": command_config.input_mode.as_str()
-		});
-		if let Err(e) = crate::session::append_to_session_file(session_file, &serde_json::to_string(&log_entry)?) {
-			crate::log_debug!("session log append failed: {}", e);
-		}
-	}
+		}),
+	)?;
 
 	// Execute the layer without affecting the session
 	let result = command_layer
@@ -108,20 +130,14 @@ pub async fn execute_command_layer(
 		.await?;
 
 	// Log the command result
-	if let Some(session_file) = &chat_session.session.session_file {
-		let log_entry = serde_json::json!({
-			"type": "COMMAND_RESULT",
-			"timestamp": std::time::SystemTime::now()
-				.duration_since(std::time::UNIX_EPOCH)
-				.unwrap_or_default()
-				.as_secs(),
-			"command": command_name,
-			"output_length": result.outputs.iter().map(|s| s.len()).sum::<usize>(),
-		});
-		if let Err(e) = crate::session::append_to_session_file(session_file, &serde_json::to_string(&log_entry)?) {
-			crate::log_debug!("session log append failed: {}", e);
-		}
-	}
+	log_command_event(
+		chat_session.session.session_file.as_deref(),
+		"COMMAND_RESULT",
+		command_name,
+		serde_json::json!({
+			"output_length": result.outputs.iter().map(|s| s.len()).sum::<usize>()
+		}),
+	)?;
 
 	// Handle output_mode to determine how this command's output affects the session
 	use crate::session::layers::layer_trait::OutputMode;
@@ -146,50 +162,32 @@ pub async fn execute_command_layer(
 			}
 
 			// Log the append operation for session restoration
-			if let Some(session_file) = &chat_session.session.session_file {
-				let log_entry = serde_json::json!({
-					"type": "OUTPUT_MODE_APPEND",
-					"timestamp": std::time::SystemTime::now()
-						.duration_since(std::time::UNIX_EPOCH)
-						.unwrap_or_default()
-						.as_secs(),
-					"command": command_name,
+			log_command_event(
+				chat_session.session.session_file.as_deref(),
+				"OUTPUT_MODE_APPEND",
+				command_name,
+				serde_json::json!({
 					"content_length": result.outputs.iter().map(|s| s.len()).sum::<usize>()
-				});
-				if let Err(e) =
-					crate::session::append_to_session_file(session_file, &serde_json::to_string(&log_entry)?)
-				{
-					crate::log_debug!("session log append failed: {}", e);
-				}
-			}
+				}),
+			)?;
 
 			// Save session to persist the new message
-			if let Err(e) = chat_session.save() {
-				crate::log_debug!("session save failed: {}", e);
-			}
+			save_after_command(chat_session);
 		}
 		OutputMode::Replace => {
 			// Replace entire session with this command's output
 			println!("{}", "Output mode: replace (replacing session content)".bright_cyan());
 
 			// Log the replace operation for session restoration
-			if let Some(session_file) = &chat_session.session.session_file {
-				let log_entry = serde_json::json!({
-					"type": "OUTPUT_MODE_REPLACE",
-					"timestamp": std::time::SystemTime::now()
-						.duration_since(std::time::UNIX_EPOCH)
-						.unwrap_or_default()
-						.as_secs(),
-					"command": command_name,
+			log_command_event(
+				chat_session.session.session_file.as_deref(),
+				"OUTPUT_MODE_REPLACE",
+				command_name,
+				serde_json::json!({
 					"previous_message_count": chat_session.session.messages.len(),
 					"content_length": result.outputs.iter().map(|s| s.len()).sum::<usize>()
-				});
-				if let Err(e) =
-					crate::session::append_to_session_file(session_file, &serde_json::to_string(&log_entry)?)
-				{
-					crate::log_debug!("session log append failed: {}", e);
-				}
-			}
+				}),
+			)?;
 
 			// Find system message to preserve
 			let system_message = chat_session
@@ -222,10 +220,7 @@ pub async fn execute_command_layer(
 				let output_msg = crate::session::Message {
 					role: command_config.output_role.as_str().to_string(),
 					content: output_text.clone(),
-					timestamp: std::time::SystemTime::now()
-						.duration_since(std::time::UNIX_EPOCH)
-						.unwrap_or_default()
-						.as_secs(),
+					timestamp: crate::utils::time::now_secs(),
 					cached: false,
 					tool_calls: None,
 					tool_call_id: None,
@@ -248,9 +243,7 @@ pub async fn execute_command_layer(
 			}
 
 			// Save session to persist the replacement
-			if let Err(e) = chat_session.save() {
-				crate::log_debug!("session save failed: {}", e);
-			}
+			save_after_command(chat_session);
 		}
 		OutputMode::Last => {
 			// Add only the last command output as assistant message to session
@@ -271,28 +264,18 @@ pub async fn execute_command_layer(
 			}
 
 			// Log the last append operation for session restoration
-			if let Some(session_file) = &chat_session.session.session_file {
-				let log_entry = serde_json::json!({
-					"type": "OUTPUT_MODE_LAST",
-					"timestamp": std::time::SystemTime::now()
-						.duration_since(std::time::UNIX_EPOCH)
-						.unwrap_or_default()
-						.as_secs(),
-					"command": command_name,
+			log_command_event(
+				chat_session.session.session_file.as_deref(),
+				"OUTPUT_MODE_LAST",
+				command_name,
+				serde_json::json!({
 					"content_length": result.outputs.last().map(|s| s.len()).unwrap_or(0),
 					"total_outputs": result.outputs.len()
-				});
-				if let Err(e) =
-					crate::session::append_to_session_file(session_file, &serde_json::to_string(&log_entry)?)
-				{
-					crate::log_debug!("session log append failed: {}", e);
-				}
-			}
+				}),
+			)?;
 
 			// Save session to persist the new message
-			if let Err(e) = chat_session.save() {
-				crate::log_debug!("session save failed: {}", e);
-			}
+			save_after_command(chat_session);
 		}
 		OutputMode::Restart => {
 			// Replace entire session with only the last command output (fresh start)
@@ -302,24 +285,16 @@ pub async fn execute_command_layer(
 			);
 
 			// Log the restart operation for session restoration
-			if let Some(session_file) = &chat_session.session.session_file {
-				let log_entry = serde_json::json!({
-					"type": "OUTPUT_MODE_RESTART",
-					"timestamp": std::time::SystemTime::now()
-						.duration_since(std::time::UNIX_EPOCH)
-						.unwrap_or_default()
-						.as_secs(),
-					"command": command_name,
+			log_command_event(
+				chat_session.session.session_file.as_deref(),
+				"OUTPUT_MODE_RESTART",
+				command_name,
+				serde_json::json!({
 					"previous_message_count": chat_session.session.messages.len(),
 					"content_length": result.outputs.last().map(|s| s.len()).unwrap_or(0),
 					"total_outputs": result.outputs.len()
-				});
-				if let Err(e) =
-					crate::session::append_to_session_file(session_file, &serde_json::to_string(&log_entry)?)
-				{
-					crate::log_debug!("session log append failed: {}", e);
-				}
-			}
+				}),
+			)?;
 
 			// Clear existing messages and replace with only the last command output
 			chat_session.session.messages.clear();
@@ -339,9 +314,7 @@ pub async fn execute_command_layer(
 			}
 
 			// Save session to persist the replacement
-			if let Err(e) = chat_session.save() {
-				crate::log_debug!("session save failed: {}", e);
-			}
+			save_after_command(chat_session);
 		}
 	}
 

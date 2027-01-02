@@ -22,7 +22,6 @@ use crate::session::{get_sessions_dir, Session};
 use anyhow::Result;
 use chrono::{DateTime, Utc};
 use colored::Colorize;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Parameters for chat session initialization
 ///
@@ -405,15 +404,12 @@ impl ChatSession {
 		let model_name = profile.model.clone();
 
 		// Create a new session with initial info
-		let timestamp = SystemTime::now()
-			.duration_since(UNIX_EPOCH)
-			.unwrap_or_default()
-			.as_secs();
+		let timestamp = crate::utils::time::now_secs();
 
 		let session_info = crate::session::SessionInfo {
 			name: params.name.clone(),
 			created_at: timestamp,
-			model: model_name.clone(),
+			model: model_name,
 			role: params.role.clone(),
 			main_cost: Some(0.0),
 			last_cache_checkpoint_time: timestamp,
@@ -426,28 +422,35 @@ impl ChatSession {
 			session_file: None,
 		};
 
+		Self::with_profile(session, params.role, &profile)
+	}
+
+	/// The state every chat session starts from: the profile's limits and
+	/// nothing yet spent, queued or remembered. A caller that loads a session
+	/// overrides only what differs.
+	fn with_profile(session: Session, role: String, profile: &crate::config::ModelProfile) -> Self {
 		Self {
 			session,
 			last_response: String::new(),
 			turn_started_at: None,
 			turn_answers: Vec::new(),
-			model: model_name,
-			role: params.role,
+			model: profile.model.clone(),
+			role,
 			max_tokens: profile.max_tokens,
 			estimated_cost: 0.0,                // Initialize estimated cost as zero
 			spending_threshold_checkpoint: 0.0, // Initialize spending checkpoint
 			request_spending_checkpoint: 0.0,   // Initialize request spending checkpoint
 			spending_stop: None,
 			max_turn_cost: None,
-			meter_noted_cost: 0.0,
-			pending_image: None, // Initialize pending image
-			pending_video: None, // Initialize pending video
+			meter_noted_cost: 0.0, // A session gets a line on its first request
+			pending_image: None,   // Initialize pending image
+			pending_video: None,   // Initialize pending video
 			max_retries: profile.max_retries,
 			retry_timeout: profile.retry_timeout,
 			request_timeout_seconds: profile.request_timeout_seconds,
 			stream_timeout_seconds: profile.stream_timeout_seconds,
 			request_transport: profile.request_transport,
-			was_resumed: false, // This is a new session
+			was_resumed: false,
 			loaded_at: std::time::Instant::now(),
 			initial_status_shown: false, // Initialize status display flag
 			token_count_cache: TokenCountCache::default(),
@@ -649,63 +652,16 @@ impl ChatSession {
 					// Restore runtime state from session.info
 					let spending_checkpoint = session.info.spending_threshold_checkpoint;
 					let mut chat_session = ChatSession {
-						session,
-						last_response: String::new(),
-						turn_started_at: None,
-						turn_answers: Vec::new(),
-						model: restored_model, // Use restored model from session
-						role: role.to_string(),
-						max_tokens: effective_profile.max_tokens,
-						estimated_cost: restored_cost, // FIXED: Use actual cost from session
+						model: restored_model,                              // Use restored model from session
+						estimated_cost: restored_cost,                      // FIXED: Use actual cost from session
 						spending_threshold_checkpoint: spending_checkpoint, // Restore from session.info
-						request_spending_checkpoint: 0.0, // Initialize request spending checkpoint
-						spending_stop: None,
-						max_turn_cost: None,
-						meter_noted_cost: 0.0, // A resumed session gets a line on its first request
-						pending_image: None,   // Initialize pending image
-						pending_video: None,   // Initialize pending video
-						max_retries: effective_profile.max_retries,
-						retry_timeout: effective_profile.retry_timeout,
-						request_timeout_seconds: effective_profile.request_timeout_seconds,
-						stream_timeout_seconds: effective_profile.stream_timeout_seconds,
-						request_transport: effective_profile.request_transport,
-						was_resumed: true, // This session was resumed from file
-						loaded_at: std::time::Instant::now(),
-						initial_status_shown: true, // Don't show status for resumed sessions
-						token_count_cache: TokenCountCache::default(),
-						cached_tools: None, // Initialize tool cache (populated on first use)
+						was_resumed: true,                                  // This session was resumed from file
+						initial_status_shown: true,                         // Don't show status for resumed sessions
 						fold_job: crate::session::chat::conversation_compression::detached::restore_fold(
 							&session_file,
 						)?,
-						prompt_calibration: None,
-						wait_history: Default::default(),
-						usage_history: Default::default(),
-						fold_cooldown_until_call: 0,
-						plan_boundary_pending: false,
-						fold_deferral: None,
-						schema: None,
-						critical_knowledge: Vec::new(), // Will be restored from session log below
-						analysis_findings: Vec::new(),
-						last_sent_messages: Vec::new(),
-						skill_advice: None,
-						used_memory_ids: std::collections::HashSet::new(),
-						reasoning_effort: Some(effective_profile.reasoning_effort),
-						last_self_report: None,
-						completion_gate_eligible: true,
-						gate_deferred: false,
-						time_noted_at: None,
-						last_self_report_reason: None,
-						last_self_report_handoff: None,
-						recalled_refs: Vec::new(),
-						system_prompt_built: false,
-						plugin_notes: Vec::new(),
-						plugin_result_notes: Vec::new(),
-						plugin_continuations: 0,
-						turn_mutated_paths: Default::default(),
-						repeat_guard: Default::default(),
-						plugin_verified: None,
-						acp_config: None,
-						reload_profile: None,
+						// `critical_knowledge` is restored from the session log below.
+						..Self::with_profile(session, role.to_string(), &effective_profile)
 					};
 					// Restore critical knowledge entries from session log
 					if !runtime_state.critical_knowledge.is_empty() {
@@ -1244,14 +1200,7 @@ impl ChatSession {
 		let supports_caching = crate::session::model_supports_caching(&self.session.info.model);
 
 		if supports_caching {
-			let existing: Vec<usize> = self
-				.session
-				.messages
-				.iter()
-				.enumerate()
-				.filter(|(_, m)| m.cached && m.role != "system")
-				.map(|(i, _)| i)
-				.collect();
+			let existing = self.content_marker_indexes();
 
 			if existing.len() >= MAX_CONTENT_MARKERS {
 				// Evict the oldest marker to make room for the compressed block.
@@ -1266,10 +1215,7 @@ impl ChatSession {
 		let compressed_msg = Message {
 			role: "assistant".to_string(),
 			content,
-			timestamp: std::time::SystemTime::now()
-				.duration_since(std::time::UNIX_EPOCH)
-				.unwrap_or_default()
-				.as_secs(),
+			timestamp: crate::utils::time::now_secs(),
 			// The compressed block is the new stable history boundary — cached only
 			// when the model actually supports cache markers.
 			cached: supports_caching,
@@ -1316,14 +1262,7 @@ impl ChatSession {
 
 		if let Some(target_idx) = last_eligible {
 			if !self.session.messages[target_idx].cached {
-				let markers: Vec<usize> = self
-					.session
-					.messages
-					.iter()
-					.enumerate()
-					.filter(|(_, m)| m.cached && m.role != "system")
-					.map(|(i, _)| i)
-					.collect();
+				let markers = self.content_marker_indexes();
 
 				if markers.len() >= MAX_CONTENT_MARKERS {
 					let marker_to_remove = markers
@@ -1429,6 +1368,18 @@ impl ChatSession {
 			println!("{}", "✓ System prompt updated with new role's tools".bright_green());
 		}
 		Ok(())
+	}
+
+	/// Indexes of the messages holding a content cache marker. The system
+	/// message's marker is counted apart from these.
+	fn content_marker_indexes(&self) -> Vec<usize> {
+		self.session
+			.messages
+			.iter()
+			.enumerate()
+			.filter(|(_, m)| m.cached && m.role != "system")
+			.map(|(i, _)| i)
+			.collect()
 	}
 
 	/// UNIFIED TOKEN CALCULATION - SINGLE SOURCE OF TRUTH
@@ -1616,70 +1567,32 @@ impl ChatSession {
 			model: "anthropic/claude-3-5-sonnet".to_string(),
 			..Default::default()
 		};
-		ChatSession {
-			// Tests start from a conversation already sent to the provider.
-			last_sent_messages: messages.clone(),
-			skill_advice: None,
-			session: crate::session::Session {
-				info,
-				messages,
-				session_file: None,
-			},
-			last_response: String::new(),
-			turn_started_at: None,
-			turn_answers: Vec::new(),
-			model: "anthropic/claude-3-5-sonnet".to_string(),
-			role: "core".to_string(),
+		let profile = crate::config::ModelProfile {
+			model: info.model.clone(),
+			reasoning_effort: crate::config::ReasoningEffortConfig::None,
 			max_tokens: 4096,
-			estimated_cost: 0.0,
-			spending_threshold_checkpoint: 0.0,
-			request_spending_checkpoint: 0.0,
-			spending_stop: None,
-			max_turn_cost: None,
-			meter_noted_cost: 0.0,
-			pending_image: None,
-			pending_video: None,
 			max_retries: 0,
 			retry_timeout: 30,
 			request_timeout_seconds: 300,
 			stream_timeout_seconds: 0,
 			request_transport: crate::config::RequestTransportConfig::WebSocket,
-
-			was_resumed: false,
-			loaded_at: std::time::Instant::now(),
-			initial_status_shown: false,
-			token_count_cache: TokenCountCache::default(),
-			cached_tools: None,
-			fold_job: None,
-			prompt_calibration: None,
-			wait_history: Default::default(),
-			usage_history: Default::default(),
-			fold_cooldown_until_call: 0,
-			plan_boundary_pending: false,
-			fold_deferral: None,
-			schema: None,
-			critical_knowledge: Vec::new(),
-			analysis_findings: Vec::new(),
-			used_memory_ids: std::collections::HashSet::new(),
+		};
+		ChatSession {
+			// Tests start from a conversation already sent to the provider.
+			last_sent_messages: messages.clone(),
 			reasoning_effort: None,
-			last_self_report: None,
-			completion_gate_eligible: true,
-			gate_deferred: false,
 			// Tests start with the time already noted, so a turn adds only its own
 			// message; the time-note tests clear this.
 			time_noted_at: Some(chrono::Local::now()),
-			last_self_report_reason: None,
-			last_self_report_handoff: None,
-			recalled_refs: Vec::new(),
-			system_prompt_built: false,
-			plugin_notes: Vec::new(),
-			plugin_result_notes: Vec::new(),
-			plugin_continuations: 0,
-			turn_mutated_paths: Default::default(),
-			repeat_guard: Default::default(),
-			plugin_verified: None,
-			acp_config: None,
-			reload_profile: None,
+			..Self::with_profile(
+				crate::session::Session {
+					info,
+					messages,
+					session_file: None,
+				},
+				"core".to_string(),
+				&profile,
+			)
 		}
 	}
 }

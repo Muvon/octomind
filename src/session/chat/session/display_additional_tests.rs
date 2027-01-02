@@ -345,3 +345,31 @@ async fn test_context_rendering_rich_messages_and_edge_filters() {
 	debug_config.log_level = crate::config::LogLevel::Debug;
 	session.display_session_context_filtered(&debug_config, "all").await;
 }
+
+#[tokio::test]
+async fn the_large_filter_picks_only_messages_far_above_the_median() {
+	let message = |words: usize| crate::session::Message {
+		role: "user".to_string(),
+		content: "word ".repeat(words),
+		..Default::default()
+	};
+	let tokens =
+		|message: &crate::session::Message| crate::session::token_counter::estimate_tokens(&message.content) as f64;
+	assert!(token_spread(&[]).is_none());
+
+	let single = token_spread(&[message(50)]).expect("one message");
+	assert_eq!((single.median, single.std_dev), (tokens(&message(50)), 0.0));
+	assert_eq!(single.threshold, single.median, "an only message is not large");
+
+	let even = token_spread(&[message(10), message(30)]).expect("two messages");
+	assert_eq!(even.median, (tokens(&message(10)) + tokens(&message(30))) / 2.0);
+
+	let mut messages = vec![message(10); 20];
+	messages.push(message(5_000));
+	let spread = token_spread(&messages).expect("messages");
+	assert_eq!(spread.median, tokens(&messages[0]));
+	assert!(tokens(&messages[0]) <= spread.threshold && spread.threshold < tokens(&messages[20]));
+	ChatSession::for_tests(messages)
+		.display_session_context_filtered(&default_config(), "large")
+		.await;
+}

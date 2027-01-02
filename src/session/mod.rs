@@ -100,7 +100,6 @@ pub fn has_pending_handback() -> bool {
 
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct Message {
@@ -142,16 +141,12 @@ fn default_cache_marker() -> bool {
 	false
 }
 
-fn current_timestamp() -> u64 {
-	crate::utils::time::now_secs()
-}
-
 impl Default for Message {
 	fn default() -> Self {
 		Self {
 			role: String::new(),
 			content: String::new(),
-			timestamp: current_timestamp(),
+			timestamp: crate::utils::time::now_secs(),
 			cached: false,
 			cache_ttl: None,
 			tool_call_id: None,
@@ -414,7 +409,7 @@ pub struct SessionInfo {
 	pub current_non_cached_tokens: u64,
 	#[serde(default)]
 	pub current_total_tokens: u64,
-	#[serde(default = "current_timestamp")]
+	#[serde(default = "crate::utils::time::now_secs")]
 	pub last_cache_checkpoint_time: u64,
 	/// Unix seconds of the last request or keepalive ping that read or wrote
 	/// the provider's prompt cache. `None` until one is known.
@@ -597,10 +592,7 @@ pub struct Session {
 impl Session {
 	// Create a new session
 	pub fn new(name: String, model: String) -> Self {
-		let timestamp = SystemTime::now()
-			.duration_since(UNIX_EPOCH)
-			.unwrap_or_default()
-			.as_secs();
+		let timestamp = crate::utils::time::now_secs();
 
 		Self {
 			info: SessionInfo {
@@ -630,10 +622,7 @@ impl Session {
 		Message {
 			role: role.to_string(),
 			content: content.to_string(),
-			timestamp: SystemTime::now()
-				.duration_since(UNIX_EPOCH)
-				.unwrap_or_default()
-				.as_secs(),
+			timestamp: crate::utils::time::now_secs(),
 			cached: false,
 			..Default::default()
 		}
@@ -692,10 +681,7 @@ impl Session {
 			input_tokens,
 			output_tokens,
 			cost,
-			timestamp: SystemTime::now()
-				.duration_since(UNIX_EPOCH)
-				.unwrap_or_default()
-				.as_secs(),
+			timestamp: crate::utils::time::now_secs(),
 			api_time_ms,
 			tool_time_ms,
 			total_time_ms,

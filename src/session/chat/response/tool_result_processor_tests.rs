@@ -172,49 +172,6 @@ fn test_handle_follow_up_cost_tracking_no_usage_is_noop() {
 	assert_eq!(session.session.info.total_cost, 0.0);
 }
 
-#[test]
-fn test_display_rate_limit_info_all_provider_branches() {
-	// Smoke coverage: every branch only logs; the value is exercising all
-	// header-combination paths without panicking.
-	let exchange_with_headers = |provider: &str, headers: std::collections::HashMap<String, String>| {
-		let mut exchange =
-			crate::providers::ProviderExchange::new(serde_json::json!({}), serde_json::json!({}), None, provider);
-		exchange.rate_limit_headers = Some(headers);
-		exchange
-	};
-
-	let mut headers = std::collections::HashMap::new();
-	headers.insert("tokens_remaining".to_string(), "1000".to_string());
-	headers.insert("tokens_limit".to_string(), "2000".to_string());
-	headers.insert("input_tokens_remaining".to_string(), "900".to_string());
-	headers.insert("input_tokens_limit".to_string(), "1000".to_string());
-	headers.insert("output_tokens_remaining".to_string(), "500".to_string());
-	headers.insert("output_tokens_limit".to_string(), "600".to_string());
-	display_rate_limit_info(&exchange_with_headers("anthropic", headers));
-
-	// Partial anthropic headers: only the tokens pair is present
-	let mut partial = std::collections::HashMap::new();
-	partial.insert("tokens_remaining".to_string(), "1".to_string());
-	partial.insert("tokens_limit".to_string(), "2".to_string());
-	display_rate_limit_info(&exchange_with_headers("anthropic", partial));
-
-	let mut openai_headers = std::collections::HashMap::new();
-	openai_headers.insert("requests_remaining".to_string(), "58".to_string());
-	openai_headers.insert("requests_limit".to_string(), "60".to_string());
-	openai_headers.insert("tokens_remaining".to_string(), "1000".to_string());
-	openai_headers.insert("tokens_limit".to_string(), "2000".to_string());
-	openai_headers.insert("request_reset".to_string(), "1h".to_string());
-	display_rate_limit_info(&exchange_with_headers("openai", openai_headers));
-
-	let mut generic_headers = std::collections::HashMap::new();
-	generic_headers.insert("x-rpm".to_string(), "30".to_string());
-	display_rate_limit_info(&exchange_with_headers("groq", generic_headers));
-
-	// No headers at all: early return
-	let plain = crate::providers::ProviderExchange::new(serde_json::json!({}), serde_json::json!({}), None, "test");
-	display_rate_limit_info(&plain);
-}
-
 #[tokio::test]
 async fn test_process_tool_results_cancelled_returns_none() {
 	let (tx, rx) = tokio::sync::watch::channel(false);

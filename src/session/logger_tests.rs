@@ -172,7 +172,7 @@ fn schedule_snapshot_with_empty_entries_is_meaningful() {
 
 #[test]
 fn timestamp_is_unix_epoch_seconds() {
-	let now = get_timestamp();
+	let now = now_secs();
 	// Sanity window: after 2023, before 2100 — catches ms/µs mixups.
 	assert!(now > 1_700_000_000);
 	assert!(now < 4_102_444_800);
@@ -184,7 +184,7 @@ fn run_info(id: &str, status: tap_runs::TapJobStatus) -> tap_runs::TapJobInfo {
 		id: id.to_string(),
 		role: "developer:general".to_string(),
 		workdir: "/tmp".to_string(),
-		started_at: UNIX_EPOCH,
+		started_at: std::time::UNIX_EPOCH,
 		status,
 		error: None,
 		live: tap_runs::TapLiveState::default(),

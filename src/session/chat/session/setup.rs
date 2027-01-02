@@ -25,8 +25,6 @@ use std::time::Duration;
 
 /// Display a random helpful tip for new sessions
 fn display_random_tip() -> String {
-	use std::time::{SystemTime, UNIX_EPOCH};
-
 	let tips = [
 		"octomind run developer starts the tap agent named developer; every tap agent runs by its name",
 		"octomind run with no agent starts the default agent, which hands work to the agent that fits your request",
@@ -65,10 +63,7 @@ fn display_random_tip() -> String {
 	];
 
 	// Generate deterministic but randomized tip based on session start time
-	let now = SystemTime::now()
-		.duration_since(UNIX_EPOCH)
-		.unwrap_or_default()
-		.as_secs();
+	let now = crate::utils::time::now_secs();
 	let index = (now as usize) % tips.len();
 
 	format!("💡 Tip: {}", tips[index])

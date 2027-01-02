@@ -659,10 +659,7 @@ pub(super) async fn apply_compression(
 	// end of the current state.
 	let supports_caching = crate::session::model_supports_caching(&session.session.info.model);
 
-	let now = std::time::SystemTime::now()
-		.duration_since(std::time::UNIX_EPOCH)
-		.unwrap_or_default()
-		.as_secs();
+	let now = crate::utils::time::now_secs();
 
 	// Insert preserved active skills FIRST, between the anchor and the summary.
 	// Skills carry no cache markers — the two-marker budget is reserved for the
@@ -757,10 +754,7 @@ pub(super) async fn apply_compression(
 	// with the metrics; subsequent task compactions (which embed the anchor
 	// in their compressed-knowledge messages) surface it in context.
 	{
-		let now_unix = std::time::SystemTime::now()
-			.duration_since(std::time::UNIX_EPOCH)
-			.unwrap_or_default()
-			.as_secs();
+		let now_unix = crate::utils::time::now_secs();
 		// Reciting one pending step as the goal makes it read as the whole
 		// remaining job. Keep the task as the goal and the frontier only as a
 		// next step; PACT pins current_task to the request.
@@ -808,10 +802,7 @@ pub(super) async fn apply_compression(
 	session.session.info.current_total_tokens = 0;
 
 	// Reset cache checkpoint time
-	session.session.info.last_cache_checkpoint_time = std::time::SystemTime::now()
-		.duration_since(std::time::UNIX_EPOCH)
-		.unwrap_or_default()
-		.as_secs();
+	session.session.info.last_cache_checkpoint_time = crate::utils::time::now_secs();
 
 	let summary_idx = start_idx + 1 + skill_count;
 	align_compression_cache_markers(&mut session.session.messages, start_idx, summary_idx, supports_caching);

@@ -368,3 +368,83 @@ async fn test_execute_command_layer_missing_program_errors() {
 		"input log entry must be written before the spawn failure"
 	);
 }
+
+/// The command events of a session log, in the order they were written.
+#[cfg(unix)]
+fn command_events(log: &str) -> Vec<serde_json::Value> {
+	log.lines()
+		.map(|line| serde_json::from_str::<serde_json::Value>(line).expect("log line is JSON"))
+		.filter(|entry| {
+			entry["type"]
+				.as_str()
+				.is_some_and(|kind| kind.starts_with("COMMAND_") || kind.starts_with("OUTPUT_MODE_"))
+		})
+		.collect()
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn every_output_mode_logs_its_command_events_with_their_details() {
+	const OUTPUT_LENGTH: usize = "FAKE LAYER OUTPUT".len();
+	for (mode, last_event) in [
+		("none", None),
+		(
+			"append",
+			Some(serde_json::json!({"type": "OUTPUT_MODE_APPEND", "content_length": OUTPUT_LENGTH})),
+		),
+		(
+			"replace",
+			Some(serde_json::json!({
+				"type": "OUTPUT_MODE_REPLACE", "previous_message_count": 2, "content_length": OUTPUT_LENGTH
+			})),
+		),
+		(
+			"last",
+			Some(serde_json::json!({
+				"type": "OUTPUT_MODE_LAST", "content_length": OUTPUT_LENGTH, "total_outputs": 1
+			})),
+		),
+		(
+			"restart",
+			Some(serde_json::json!({
+				"type": "OUTPUT_MODE_RESTART", "previous_message_count": 2,
+				"content_length": OUTPUT_LENGTH, "total_outputs": 1
+			})),
+		),
+	] {
+		let dir = tempfile::tempdir().unwrap();
+		let script = write_fake_acp_server(dir.path());
+		let program = format!("/bin/sh {}", script.display());
+		let config = config_with_command(mode, &program);
+		let (mut session, _keep) =
+			session_with_file(vec![message("system", "sys-prompt"), message("user", "question")]);
+		let session_file = session.session.session_file.clone().unwrap();
+		let (_tx, rx) = tokio::sync::watch::channel(false);
+
+		execute_command_layer("fakecmd", "do the thing", &mut session, &config, "assistant", rx)
+			.await
+			.expect("fake ACP command must succeed");
+
+		let mut events = command_events(&read_session_log(&session_file));
+		for event in &mut events {
+			let fields = event.as_object_mut().unwrap();
+			assert!(fields
+				.remove("timestamp")
+				.and_then(|at| at.as_u64())
+				.is_some_and(|at| at > 0));
+			assert_eq!(fields.remove("command"), Some("fakecmd".into()));
+		}
+		let input_length = events[1]["input_length"].clone();
+		assert!(input_length.as_u64().is_some_and(|length| length > 0));
+		let mut expected = vec![
+			serde_json::json!({
+				"type": "COMMAND_EXEC", "role": "assistant",
+				"config": {"command": program, "workdir": ".", "input_mode": "last"}
+			}),
+			serde_json::json!({"type": "COMMAND_INPUT", "input_length": input_length, "input_mode": "last"}),
+			serde_json::json!({"type": "COMMAND_RESULT", "output_length": OUTPUT_LENGTH}),
+		];
+		expected.extend(last_event);
+		assert_eq!(events, expected, "output mode {mode}");
+	}
+}

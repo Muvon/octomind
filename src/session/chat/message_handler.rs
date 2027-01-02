@@ -54,22 +54,10 @@ impl MessageHandler {
 		let assistant_message = crate::session::Message {
 			role: "assistant".to_string(),
 			content: content.to_string(),
-			timestamp: std::time::SystemTime::now()
-				.duration_since(std::time::UNIX_EPOCH)
-				.unwrap_or_default()
-				.as_secs(),
-			cached: false,
-			cache_ttl: None,
-			tool_call_id: None,
-			name: None,
 			tool_calls: original_tool_calls,
 			provider_items: exchange.response.get("output_items").cloned(),
-			images: None,
-			videos: None,
-			thinking: None,
 			id: response_id,
-			script_calls: Vec::new(),
-			tool_result_status: None,
+			..Default::default()
 		};
 
 		// ATOMIC ADD: persist BEFORE pushing to in-memory Vec.

@@ -23,30 +23,19 @@ use colored::*;
 pub fn display_rate_limit_info(exchange: &crate::session::ProviderExchange) {
 	if let Some(ref rate_limit_headers) = exchange.rate_limit_headers {
 		let mut rate_limit_info = Vec::new();
+		// A quota is shown only when the provider sent both numbers.
+		let quota = |label: &str, remaining: &str, limit: &str| {
+			let remaining = rate_limit_headers.get(remaining)?;
+			let limit = rate_limit_headers.get(limit)?;
+			Some(format!("{}: {}/{}", label, remaining, limit))
+		};
 
 		match exchange.provider.as_str() {
 			"anthropic" => {
 				// Anthropic rate limit format
-				if let (Some(tokens_remaining), Some(tokens_limit)) = (
-					rate_limit_headers.get("tokens_remaining"),
-					rate_limit_headers.get("tokens_limit"),
-				) {
-					rate_limit_info.push(format!("Tokens: {}/{}", tokens_remaining, tokens_limit));
-				}
-
-				if let (Some(input_remaining), Some(input_limit)) = (
-					rate_limit_headers.get("input_tokens_remaining"),
-					rate_limit_headers.get("input_tokens_limit"),
-				) {
-					rate_limit_info.push(format!("Input tokens: {}/{}", input_remaining, input_limit));
-				}
-
-				if let (Some(output_remaining), Some(output_limit)) = (
-					rate_limit_headers.get("output_tokens_remaining"),
-					rate_limit_headers.get("output_tokens_limit"),
-				) {
-					rate_limit_info.push(format!("Output tokens: {}/{}", output_remaining, output_limit));
-				}
+				rate_limit_info.extend(quota("Tokens", "tokens_remaining", "tokens_limit"));
+				rate_limit_info.extend(quota("Input tokens", "input_tokens_remaining", "input_tokens_limit"));
+				rate_limit_info.extend(quota("Output tokens", "output_tokens_remaining", "output_tokens_limit"));
 
 				if !rate_limit_info.is_empty() {
 					log_info!("📊 Anthropic rate limits: {}", rate_limit_info.join(" | "));
@@ -54,19 +43,8 @@ pub fn display_rate_limit_info(exchange: &crate::session::ProviderExchange) {
 			}
 			"openai" => {
 				// OpenAI rate limit format
-				if let (Some(requests_remaining), Some(requests_limit)) = (
-					rate_limit_headers.get("requests_remaining"),
-					rate_limit_headers.get("requests_limit"),
-				) {
-					rate_limit_info.push(format!("Requests: {}/{}", requests_remaining, requests_limit));
-				}
-
-				if let (Some(tokens_remaining), Some(tokens_limit)) = (
-					rate_limit_headers.get("tokens_remaining"),
-					rate_limit_headers.get("tokens_limit"),
-				) {
-					rate_limit_info.push(format!("Tokens: {}/{}", tokens_remaining, tokens_limit));
-				}
+				rate_limit_info.extend(quota("Requests", "requests_remaining", "requests_limit"));
+				rate_limit_info.extend(quota("Tokens", "tokens_remaining", "tokens_limit"));
 
 				if let Some(request_reset) = rate_limit_headers.get("request_reset") {
 					rate_limit_info.push(format!("Request reset: {}", request_reset));

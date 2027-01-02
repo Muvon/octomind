@@ -386,10 +386,7 @@ impl CacheManager {
 			// Reset token counters when adding a cache checkpoint
 			session.info.current_non_cached_tokens = 0;
 			session.info.current_total_tokens = 0;
-			session.info.last_cache_checkpoint_time = std::time::SystemTime::now()
-				.duration_since(std::time::UNIX_EPOCH)
-				.unwrap_or_default()
-				.as_secs();
+			session.info.last_cache_checkpoint_time = crate::utils::time::now_secs();
 
 			return Ok(true);
 		}

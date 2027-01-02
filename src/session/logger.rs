@@ -27,9 +27,9 @@ use crate::mcp::core::plan::storage::ExecutionPlan;
 use crate::mcp::orchestration::schedule::storage::ScheduleEntry;
 use crate::session::persistence::append_to_session_file;
 use crate::session::{tap_runs, Message};
+use crate::utils::time::now_secs;
 use anyhow::Result;
 use std::path::PathBuf;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Get the session file path for a specific session.
 pub fn get_session_log_file(session_name: &str) -> Result<PathBuf> {
@@ -47,7 +47,7 @@ pub fn log_restoration_point(session_name: &str, user_message: &str, assistant_r
 	let log_file = get_session_log_file(session_name)?;
 	let entry = serde_json::json!({
 		"type": "RESTORATION_POINT",
-		"timestamp": get_timestamp(),
+		"timestamp": now_secs(),
 		"user_message": user_message,
 		"assistant_response": assistant_response,
 	});
@@ -71,7 +71,7 @@ pub fn log_compression_point(
 	let log_file = get_session_log_file(session_name)?;
 	let entry = serde_json::json!({
 		"type": "COMPRESSION_POINT",
-		"timestamp": get_timestamp(),
+		"timestamp": now_secs(),
 		"compression_type": compression_type,
 		"messages_removed": messages_removed,
 		"tokens_saved": tokens_saved,
@@ -94,7 +94,7 @@ pub fn log_knowledge_entry(session_name: &str, knowledge: &str) -> Result<()> {
 	let log_file = get_session_log_file(session_name)?;
 	let entry = serde_json::json!({
 		"type": "KNOWLEDGE_ENTRY",
-		"timestamp": get_timestamp(),
+		"timestamp": now_secs(),
 		"content": knowledge,
 	});
 	append_to_session_file(&log_file, &serde_json::to_string(&entry)?)
@@ -106,7 +106,7 @@ pub fn log_session_command(session_name: &str, command_line: &str) -> Result<()>
 	let log_file = get_session_log_file(session_name)?;
 	let entry = serde_json::json!({
 		"type": "COMMAND",
-		"timestamp": get_timestamp(),
+		"timestamp": now_secs(),
 		"command": command_line,
 	});
 	append_to_session_file(&log_file, &serde_json::to_string(&entry)?)
@@ -118,7 +118,7 @@ pub fn log_plan_snapshot(session_name: &str, plan: &ExecutionPlan) -> Result<()>
 	let log_file = get_session_log_file(session_name)?;
 	let entry = serde_json::json!({
 		"type": "PLAN_SNAPSHOT",
-		"timestamp": get_timestamp(),
+		"timestamp": now_secs(),
 		"plan": plan,
 	});
 	append_to_session_file(&log_file, &serde_json::to_string(&entry)?)
@@ -130,7 +130,7 @@ pub fn log_plan_cleared(session_name: &str) -> Result<()> {
 	let log_file = get_session_log_file(session_name)?;
 	let entry = serde_json::json!({
 		"type": "PLAN_CLEARED",
-		"timestamp": get_timestamp(),
+		"timestamp": now_secs(),
 	});
 	append_to_session_file(&log_file, &serde_json::to_string(&entry)?)
 }
@@ -142,7 +142,7 @@ pub fn log_schedule_snapshot(session_name: &str, entries: &[ScheduleEntry]) -> R
 	let log_file = get_session_log_file(session_name)?;
 	let entry = serde_json::json!({
 		"type": "SCHEDULE_SNAPSHOT",
-		"timestamp": get_timestamp(),
+		"timestamp": now_secs(),
 		"entries": entries,
 	});
 	append_to_session_file(&log_file, &serde_json::to_string(&entry)?)
@@ -164,7 +164,7 @@ pub fn log_stats_checkpoint(session_file: &std::path::Path, info: &crate::sessio
 	tap_runs::keep_unlogged(&mut info);
 	let entry = serde_json::json!({
 		"type": "STATS",
-		"timestamp": get_timestamp(),
+		"timestamp": now_secs(),
 		// Which model the totals grew under, so use can later be split by model.
 		"model": info.model,
 		"total_cost": info.total_cost,
@@ -185,13 +185,6 @@ pub fn log_stats_checkpoint(session_file: &std::path::Path, info: &crate::sessio
 	append_to_session_file(session_file, &serde_json::to_string(&entry)?)?;
 	tap_runs::mark_logged(&info);
 	Ok(())
-}
-
-fn get_timestamp() -> u64 {
-	SystemTime::now()
-		.duration_since(UNIX_EPOCH)
-		.unwrap_or_default()
-		.as_secs()
 }
 
 #[cfg(test)]

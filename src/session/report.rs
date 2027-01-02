@@ -324,10 +324,7 @@ impl SessionReport {
 				0
 			} else {
 				// Last request still in progress — measure to now
-				let current_timestamp = std::time::SystemTime::now()
-					.duration_since(std::time::UNIX_EPOCH)
-					.unwrap_or_default()
-					.as_secs();
+				let current_timestamp = crate::utils::time::now_secs();
 
 				if current_timestamp > ctx.start_timestamp {
 					(current_timestamp - ctx.start_timestamp) * 1000 // Convert to ms

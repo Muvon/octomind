@@ -183,22 +183,9 @@ fn handle_final_response(
 	let assistant_message = crate::session::Message {
 		role: "assistant".to_string(),
 		content: content.to_string(),
-		timestamp: std::time::SystemTime::now()
-			.duration_since(std::time::UNIX_EPOCH)
-			.unwrap_or_default()
-			.as_secs(),
-		cached: false,
-		cache_ttl: None,
-		tool_call_id: None,
-		name: None,
-		tool_calls: None,
 		provider_items,
-		images: None,
-		videos: None,
-		thinking: None,
 		id: response_id, // CRITICAL: Set the response_id for conversation continuity
-		script_calls: Vec::new(),
-		tool_result_status: None,
+		..Default::default()
 	};
 
 	chat_session.session.messages.push(assistant_message.clone());
@@ -395,22 +382,11 @@ fn add_assistant_message_with_tool_calls(
 	let assistant_message = crate::session::Message {
 		role: "assistant".to_string(),
 		content: current_content.to_string(),
-		timestamp: std::time::SystemTime::now()
-			.duration_since(std::time::UNIX_EPOCH)
-			.unwrap_or_default()
-			.as_secs(),
-		cached: false,
-		cache_ttl: None,
-		tool_call_id: None,
-		name: None,
 		tool_calls: original_tool_calls.clone(),
 		provider_items: current_exchange.response.get("output_items").cloned(),
-		images: None,
-		videos: None,
 		thinking: thinking_value,
 		id: response_id.clone(),
-		script_calls: Vec::new(),
-		tool_result_status: None,
+		..Default::default()
 	};
 
 	// ATOMIC ADD: persist BEFORE pushing to in-memory Vec.

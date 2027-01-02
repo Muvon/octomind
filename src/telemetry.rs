@@ -47,7 +47,7 @@ use std::io::{IsTerminal, Write};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{LazyLock, OnceLock};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 use crate::account;
 
@@ -489,7 +489,7 @@ fn report_panics(crash_file: std::path::PathBuf) {
 				keep_crash(
 					&crash_file,
 					&Crash {
-						ts: now(),
+						ts: crate::utils::time::now_secs(),
 						command: COMMAND.get().cloned().unwrap_or_default(),
 						location: panic_site(at.file(), at.line()),
 						duration_ms: STARTED.elapsed().as_millis() as u64,
@@ -571,13 +571,6 @@ fn enabled() -> bool {
 	ENABLED.load(Ordering::Relaxed)
 }
 
-fn now() -> u64 {
-	SystemTime::now()
-		.duration_since(UNIX_EPOCH)
-		.map(|d| d.as_secs())
-		.unwrap_or(0)
-}
-
 /// Whether the buffer holds as many rows as one request carries: the next row
 /// would be dropped. A caller about to record many rows sends first.
 pub fn buffer_is_full() -> bool {
@@ -612,7 +605,7 @@ pub fn record_start(command: &str, flags: Vec<String>) {
 	let _ = COMMAND.set(command.to_string());
 	push(Event {
 		name: "start",
-		ts: now(),
+		ts: crate::utils::time::now_secs(),
 		command: command.to_string(),
 		flags,
 		plugins: PLUGINS.load(Ordering::Relaxed),
@@ -735,7 +728,7 @@ pub fn record_workflow(end: WorkflowEnd) {
 	let (outcome, error_kind) = outcome_of(end.failure.map(error_kind), false);
 	push(Event {
 		name: "session",
-		ts: now(),
+		ts: crate::utils::time::now_secs(),
 		kind: if end.graph { "workflow_graph" } else { "workflow" }.to_string(),
 		agent: end.name.to_string(),
 		outcome,
@@ -777,7 +770,7 @@ pub fn record_session(end: SessionEnd) {
 	let (outcome, error_kind) = outcome_of(end.failure.map(api_error_kind), end.spending_stop);
 	push(Event {
 		name: "session",
-		ts: now(),
+		ts: crate::utils::time::now_secs(),
 		kind: end.kind.to_string(),
 		agent: info.role.clone(),
 		provider,
@@ -834,7 +827,7 @@ pub fn record_error(command: &str, kind: &'static str) {
 	}
 	push(Event {
 		name: "error",
-		ts: now(),
+		ts: crate::utils::time::now_secs(),
 		command: command.to_string(),
 		outcome: "error",
 		error_kind: kind,

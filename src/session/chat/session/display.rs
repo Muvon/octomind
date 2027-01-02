@@ -23,6 +23,93 @@ use crate::session::chat::tool_display::{
 };
 use colored::*;
 
+/// Sums over the executions of one layer type.
+struct LayerTotals {
+	input_tokens: u64,
+	output_tokens: u64,
+	cost: f64,
+	api_time_ms: u64,
+	tool_time_ms: u64,
+	total_time_ms: u64,
+}
+
+impl LayerTotals {
+	fn from_stats(stats: &[&crate::session::LayerStats]) -> Self {
+		Self {
+			input_tokens: stats.iter().map(|stat| stat.input_tokens).sum(),
+			output_tokens: stats.iter().map(|stat| stat.output_tokens).sum(),
+			cost: stats.iter().fold(0.0, |sum, stat| sum + stat.cost),
+			api_time_ms: stats.iter().map(|stat| stat.api_time_ms).sum(),
+			tool_time_ms: stats.iter().map(|stat| stat.tool_time_ms).sum(),
+			total_time_ms: stats.iter().map(|stat| stat.total_time_ms).sum(),
+		}
+	}
+}
+
+/// A layer type and its executions.
+type LayerGroup<'a> = (String, Vec<&'a crate::session::LayerStats>);
+
+/// Group executions by layer type and split them into `command:` layers and
+/// regular ones: `(commands, regular)`. Groups come in no particular order.
+fn split_layer_groups(stats: &[crate::session::LayerStats]) -> (Vec<LayerGroup<'_>>, Vec<LayerGroup<'_>>) {
+	let mut groups: std::collections::HashMap<String, Vec<&crate::session::LayerStats>> =
+		std::collections::HashMap::new();
+	for stat in stats {
+		groups.entry(stat.layer_type.clone()).or_default().push(stat);
+	}
+	groups
+		.into_iter()
+		.partition(|(layer_type, _)| layer_type.starts_with("command:"))
+}
+
+/// The plain-text lines under one layer or command heading.
+fn push_layer_lines(output: &mut String, stats: &[&crate::session::LayerStats]) {
+	let totals = LayerTotals::from_stats(stats);
+	output.push_str(&format!("  Model: {}\n", stats[0].model));
+	output.push_str(&format!("  Executions: {}\n", stats.len()));
+	output.push_str(&format!(
+		"  Tokens: {} input, {} output\n",
+		format_number(totals.input_tokens),
+		format_number(totals.output_tokens)
+	));
+	output.push_str(&format!("  Cost: ${:.5}\n", totals.cost));
+}
+
+/// Token-count spread of the history. A message above `threshold` counts as large.
+struct TokenSpread {
+	median: f64,
+	std_dev: f64,
+	threshold: f64,
+}
+
+/// Median and standard deviation around it, for robust outlier detection.
+/// `None` for an empty history.
+fn token_spread(messages: &[crate::session::Message]) -> Option<TokenSpread> {
+	if messages.is_empty() {
+		return None;
+	}
+	let token_counts: Vec<f64> = messages
+		.iter()
+		.map(|msg| crate::session::token_counter::estimate_tokens(&msg.content) as f64)
+		.collect();
+	let mut sorted = token_counts.clone();
+	sorted.sort_by(|a, b| a.partial_cmp(b).unwrap());
+	let median = if sorted.len().is_multiple_of(2) {
+		(sorted[sorted.len() / 2 - 1] + sorted[sorted.len() / 2]) / 2.0
+	} else {
+		sorted[sorted.len() / 2]
+	};
+	let variance: f64 =
+		token_counts.iter().map(|tokens| (tokens - median).powi(2)).sum::<f64>() / messages.len() as f64;
+	let std_dev = variance.sqrt();
+	Some(TokenSpread {
+		median,
+		std_dev,
+		// Large means more than 2 standard deviations above the median.
+		threshold: median + (2.0 * std_dev),
+	})
+}
+
 // Render aggregate stats for a slice of layer executions under the current
 // `/info` block — emits model/executions/tokens/cost/time rows on the rail.
 fn render_layer_stats(stats: &[&crate::session::LayerStats]) {
@@ -31,16 +118,7 @@ fn render_layer_stats(stats: &[&crate::session::LayerStats]) {
 	}
 	let kw = key_width(["model", "executions", "tokens", "cost", "time"]);
 	let executions = stats.len();
-	let (mut total_input, mut total_output, mut total_cost) = (0u64, 0u64, 0.0f64);
-	let (mut total_api_time, mut total_tool_time, mut total_layer_time) = (0u64, 0u64, 0u64);
-	for stat in stats {
-		total_input += stat.input_tokens;
-		total_output += stat.output_tokens;
-		total_cost += stat.cost;
-		total_api_time += stat.api_time_ms;
-		total_tool_time += stat.tool_time_ms;
-		total_layer_time += stat.total_time_ms;
-	}
+	let totals = LayerTotals::from_stats(stats);
 	let dot = "·".bright_black();
 	block_row("model", &stats[0].model.bright_white().to_string(), kw);
 	block_row("executions", &executions.to_string(), kw);
@@ -48,14 +126,14 @@ fn render_layer_stats(stats: &[&crate::session::LayerStats]) {
 		"tokens",
 		&format!(
 			"{} in {} {} out",
-			format_number(total_input).bright_white(),
+			format_number(totals.input_tokens).bright_white(),
 			dot,
-			format_number(total_output).bright_white(),
+			format_number(totals.output_tokens).bright_white(),
 		),
 		kw,
 	);
-	block_row("cost", &format!("${:.5}", total_cost), kw);
-	let total_time = total_api_time + total_tool_time + total_layer_time;
+	block_row("cost", &format!("${:.5}", totals.cost), kw);
+	let total_time = totals.api_time_ms + totals.tool_time_ms + totals.total_time_ms;
 	if total_time > 0 {
 		block_row(
 			"time",
@@ -63,11 +141,11 @@ fn render_layer_stats(stats: &[&crate::session::LayerStats]) {
 				"{} {} api {} {} {} tools {} {} total",
 				format_duration(total_time).bright_white(),
 				dot,
-				format_duration(total_api_time).bright_cyan(),
+				format_duration(totals.api_time_ms).bright_cyan(),
 				dot,
-				format_duration(total_tool_time).bright_green(),
+				format_duration(totals.tool_time_ms).bright_green(),
 				dot,
-				format_duration(total_layer_time).bright_magenta(),
+				format_duration(totals.total_time_ms).bright_magenta(),
 			),
 			kw,
 		);
@@ -223,21 +301,7 @@ impl ChatSession {
 
 		// ── layers ─────────────────────────────────────────────────────
 		if !self.session.info.layer_stats.is_empty() {
-			let mut layer_stats: std::collections::HashMap<String, Vec<&crate::session::LayerStats>> =
-				std::collections::HashMap::new();
-			for stat in &self.session.info.layer_stats {
-				layer_stats.entry(stat.layer_type.clone()).or_default().push(stat);
-			}
-			let mut command_layers = Vec::new();
-			let mut regular_layers = Vec::new();
-			for (layer_type, stats) in layer_stats.iter() {
-				if layer_type.starts_with("command:") {
-					command_layers.push((layer_type, stats));
-				} else {
-					regular_layers.push((layer_type, stats));
-				}
-			}
-
+			let (command_layers, regular_layers) = split_layer_groups(&self.session.info.layer_stats);
 			for (layer_type, stats) in regular_layers.iter() {
 				block_section_with("layer", layer_type.as_str());
 				render_layer_stats(stats.as_slice());
@@ -269,59 +333,27 @@ impl ChatSession {
 
 	// Get session information as structured JSON (for WebSocket/API use)
 	pub fn get_session_info_json(&self) -> serde_json::Value {
-		// Group layer stats
-		let mut layer_stats_map: std::collections::HashMap<String, Vec<&crate::session::LayerStats>> =
-			std::collections::HashMap::new();
-
-		for stat in &self.session.info.layer_stats {
-			layer_stats_map.entry(stat.layer_type.clone()).or_default().push(stat);
-		}
-
-		// Separate command layers from regular layers
-		let mut command_layers = Vec::new();
-		let mut regular_layers = Vec::new();
-
-		for (layer_type, stats) in layer_stats_map.iter() {
-			let mut total_input = 0;
-			let mut total_output = 0;
-			let mut total_cost = 0.0;
-			let mut total_api_time = 0;
-			let mut total_tool_time = 0;
-			let mut total_layer_time = 0;
-			let executions = stats.len();
-
-			for stat in stats.iter() {
-				total_input += stat.input_tokens;
-				total_output += stat.output_tokens;
-				total_cost += stat.cost;
-				total_api_time += stat.api_time_ms;
-				total_tool_time += stat.tool_time_ms;
-				total_layer_time += stat.total_time_ms;
-			}
-
-			let layer_data = serde_json::json!({
+		let (command_groups, regular_groups) = split_layer_groups(&self.session.info.layer_stats);
+		let layer_json = |(layer_type, stats): &LayerGroup| {
+			let totals = LayerTotals::from_stats(stats);
+			serde_json::json!({
 				"layer_type": layer_type,
 				"model": stats[0].model,
-				"executions": executions,
+				"executions": stats.len(),
 				"tokens": {
-					"input": total_input,
-					"output": total_output
+					"input": totals.input_tokens,
+					"output": totals.output_tokens
 				},
-				"cost": total_cost,
+				"cost": totals.cost,
 				"time": {
-					"api_ms": total_api_time,
-					"tool_ms": total_tool_time,
-					"total_ms": total_layer_time
+					"api_ms": totals.api_time_ms,
+					"tool_ms": totals.tool_time_ms,
+					"total_ms": totals.total_time_ms
 				}
-			});
-
-			if layer_type.starts_with("command:") {
-				command_layers.push(layer_data);
-			} else {
-				regular_layers.push(layer_data);
-			}
-		}
-
+			})
+		};
+		let command_layers: Vec<serde_json::Value> = command_groups.iter().map(layer_json).collect();
+		let regular_layers: Vec<serde_json::Value> = regular_groups.iter().map(layer_json).collect();
 		let total_tokens = self.session.info.total_tokens();
 
 		let total_time_ms = self.session.info.total_api_time_ms
@@ -453,49 +485,12 @@ impl ChatSession {
 		if !self.session.info.layer_stats.is_empty() {
 			output.push_str("\n─── Layer Statistics ───\n");
 
-			// Group by layer type
-			let mut layer_stats: std::collections::HashMap<String, Vec<&crate::session::LayerStats>> =
-				std::collections::HashMap::new();
-
-			for stat in &self.session.info.layer_stats {
-				layer_stats.entry(stat.layer_type.clone()).or_default().push(stat);
-			}
-
-			// Separate command layers from regular layers
-			let mut command_layers = Vec::new();
-			let mut regular_layers = Vec::new();
-
-			for (layer_type, stats) in layer_stats.iter() {
-				if layer_type.starts_with("command:") {
-					command_layers.push((layer_type, stats));
-				} else {
-					regular_layers.push((layer_type, stats));
-				}
-			}
-
+			let (command_layers, regular_layers) = split_layer_groups(&self.session.info.layer_stats);
 			// Print regular layers first
 			for (layer_type, stats) in regular_layers.iter() {
 				output.push_str(&format!("\nLayer: {}\n", layer_type));
 
-				let mut total_input = 0;
-				let mut total_output = 0;
-				let mut total_cost = 0.0;
-				let executions = stats.len();
-
-				for stat in stats.iter() {
-					total_input += stat.input_tokens;
-					total_output += stat.output_tokens;
-					total_cost += stat.cost;
-				}
-
-				output.push_str(&format!("  Model: {}\n", stats[0].model));
-				output.push_str(&format!("  Executions: {}\n", executions));
-				output.push_str(&format!(
-					"  Tokens: {} input, {} output\n",
-					format_number(total_input),
-					format_number(total_output)
-				));
-				output.push_str(&format!("  Cost: ${:.5}\n", total_cost));
+				push_layer_lines(&mut output, stats);
 			}
 
 			// Print command layers if any
@@ -505,25 +500,7 @@ impl ChatSession {
 					let command_name = layer_type.strip_prefix("command:").unwrap_or(layer_type);
 					output.push_str(&format!("\nCommand: {}\n", command_name));
 
-					let mut total_input = 0;
-					let mut total_output = 0;
-					let mut total_cost = 0.0;
-					let executions = stats.len();
-
-					for stat in stats.iter() {
-						total_input += stat.input_tokens;
-						total_output += stat.output_tokens;
-						total_cost += stat.cost;
-					}
-
-					output.push_str(&format!("  Model: {}\n", stats[0].model));
-					output.push_str(&format!("  Executions: {}\n", executions));
-					output.push_str(&format!(
-						"  Tokens: {} input, {} output\n",
-						format_number(total_input),
-						format_number(total_output)
-					));
-					output.push_str(&format!("  Cost: ${:.5}\n", total_cost));
+					push_layer_lines(&mut output, stats);
 				}
 			}
 		}
@@ -577,51 +554,19 @@ impl ChatSession {
 				.enumerate()
 				.filter(|(_, msg)| msg.role == "tool" || msg.tool_calls.is_some() || msg.tool_call_id.is_some())
 				.collect(),
-			"large" => {
-				// Calculate median and standard deviation for robust outlier detection
-				let mut token_counts: Vec<f64> = self
+			"large" => match token_spread(&self.session.messages) {
+				None => Vec::new(),
+				Some(spread) => self
 					.session
 					.messages
 					.iter()
-					.map(|msg| crate::session::token_counter::estimate_tokens(&msg.content) as f64)
-					.collect();
-
-				if token_counts.is_empty() {
-					Vec::new()
-				} else {
-					// Calculate median
-					token_counts.sort_by(|a, b| a.partial_cmp(b).unwrap());
-					let median = if token_counts.len().is_multiple_of(2) {
-						(token_counts[token_counts.len() / 2 - 1] + token_counts[token_counts.len() / 2]) / 2.0
-					} else {
-						token_counts[token_counts.len() / 2]
-					};
-
-					// Calculate standard deviation
-					let variance: f64 = self
-						.session
-						.messages
-						.iter()
-						.map(|msg| {
-							let tokens = crate::session::token_counter::estimate_tokens(&msg.content) as f64;
-							(tokens - median).powi(2)
-						})
-						.sum::<f64>() / self.session.messages.len() as f64;
-					let std_dev = variance.sqrt();
-
-					// Filter messages > 2 standard deviations from median
-					let threshold = median + (2.0 * std_dev);
-					self.session
-						.messages
-						.iter()
-						.enumerate()
-						.filter(|(_, msg)| {
-							let msg_tokens = crate::session::token_counter::estimate_tokens(&msg.content) as f64;
-							msg_tokens > threshold
-						})
-						.collect()
-				}
-			}
+					.enumerate()
+					.filter(|(_, msg)| {
+						let msg_tokens = crate::session::token_counter::estimate_tokens(&msg.content) as f64;
+						msg_tokens > spread.threshold
+					})
+					.collect(),
+			},
 			_ => {
 				block_line(
 					&"Available filters: all, assistant, user, tool, large"
@@ -665,36 +610,18 @@ impl ChatSession {
 		// Calculate total session tokens for percentage calculation
 		let total_session_tokens = self.session.info.total_tokens();
 		// "large" filter — show median / stddev / threshold stats as a section.
-		if filter == "large" && !self.session.messages.is_empty() {
-			let mut token_counts: Vec<f64> = self
-				.session
-				.messages
-				.iter()
-				.map(|msg| crate::session::token_counter::estimate_tokens(&msg.content) as f64)
-				.collect();
-			token_counts.sort_by(|a, b| a.partial_cmp(b).unwrap());
-			let median = if token_counts.len().is_multiple_of(2) {
-				(token_counts[token_counts.len() / 2 - 1] + token_counts[token_counts.len() / 2]) / 2.0
-			} else {
-				token_counts[token_counts.len() / 2]
-			};
-			let variance: f64 =
-				self.session
-					.messages
-					.iter()
-					.map(|msg| {
-						let tokens = crate::session::token_counter::estimate_tokens(&msg.content) as f64;
-						(tokens - median).powi(2)
-					})
-					.sum::<f64>() / self.session.messages.len() as f64;
-			let std_dev = variance.sqrt();
-			let threshold = median + (2.0 * std_dev);
-
-			block_section("filter (large)");
-			let kw = key_width(["median", "std dev", "threshold"]);
-			block_row("median", &format!("{:.0}", median), kw);
-			block_row("std dev", &format!("{:.0}", std_dev), kw);
-			block_row("threshold", &format!("{:.0} tokens (median + 2σ)", threshold), kw);
+		if filter == "large" {
+			if let Some(spread) = token_spread(&self.session.messages) {
+				block_section("filter (large)");
+				let kw = key_width(["median", "std dev", "threshold"]);
+				block_row("median", &format!("{:.0}", spread.median), kw);
+				block_row("std dev", &format!("{:.0}", spread.std_dev), kw);
+				block_row(
+					"threshold",
+					&format!("{:.0} tokens (median + 2σ)", spread.threshold),
+					kw,
+				);
+			}
 		}
 
 		// Per-message sections — each as `│ #N · ROLE` + indented rows / content.

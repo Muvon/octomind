@@ -827,7 +827,7 @@ fn agent_run(id: &str, status: tap_runs::TapJobStatus, cost: Option<f64>) -> tap
 		id: id.to_string(),
 		role: "developer:general".to_string(),
 		workdir: "/tmp".to_string(),
-		started_at: UNIX_EPOCH,
+		started_at: std::time::UNIX_EPOCH,
 		status,
 		error: None,
 		live: tap_runs::TapLiveState {

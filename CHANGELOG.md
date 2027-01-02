@@ -1,5 +1,50 @@
 # Changelog
 
+## [0.87.0] - 2027-01-02
+
+Configure now offers besydr model setup; WebSocket reconnects, code block rendering, image orientation, and .env quoting are fixed.
+
+### ✨ New Features & Enhancements
+
+- **configure**: offer besydr model setup in configure `ad16ad14`
+
+### 🔧 Improvements & Optimizations
+
+- **deps**: remove unused Candle embedding backend `1fdb1636`
+- **session**: reuse unchanged history token counts `9238408a`
+- **session**: avoid retaining decoded session log frames `942a0049`
+- **image**: fix lint and format errors in the EXIF change `1dc5003d`
+
+### 🐛 Bug Fixes & Stability
+
+- **session**: lock usage reads during journal writes `0cb49777`
+- **attention**: fix legacy frame detection in projections `c44f5e8b`
+- fix legacy summary frame matching in projection `5a598240`
+- **compression**: fix provider projection parsing of folded markers `0999c028`
+- **attention**: keep advisory pins from replacing sourced evidence `f6b58978`
+- **websocket**: allow binding loaded sessions at the request limit `4c81c67a`
+- **websocket**: admit reconnects during OAuth startup `4555fceb`
+- **websocket**: admit reconnects while disconnected turns finish `90f34a90`
+- Fix WebSocket close races and command save stalls `4f1c34d2`
+- **websocket**: release disconnected transports during pending turns `e79979a4`
+- **image**: add EXIF orientation handling in image decoding `1299cfdd`
+- **agent**: quote values saved to .env `b9bd9060`
+- **markdown**: parse fenced code blocks per CommonMark rules `40fef8e6`
+- **chat**: open code blocks only at the start of a line `594d7bca`
+- **chat**: render code blocks whose language has symbols `416f6689`
+
+### 📚 Documentation & Examples
+
+- **integration**: document site removal and public profile pages `f1e2eb03`
+- **integration**: reword the email statement in the login guides `e7973e2c`
+- restructure login intro sentence split in all languages `4f9f7d43`
+- **integration**: add Octomind login guide translations `b9565356`
+- **integration**: add login with octomind integration guide `993c03cf`
+
+### 🔄 Other Changes
+
+4 maintenance, dependency, and tooling updates not listed individually.
+
 ## [0.86.4] - 2026-12-30
 
 Session probe commands now close stdin, and the multilingual README documentation has been refreshed.

@@ -188,6 +188,102 @@ pub(super) fn record_session_telemetry(
 	});
 }
 
+/// Show which run/role/session this process and terminal tab belong to,
+/// including the display title when one was set via /rename.
+pub(super) fn set_run_titles(session_id: &str, role: &str) {
+	let display_title = crate::session::titles::get_session_meta(session_id)
+		.and_then(|m| m.title)
+		.map(|t| format!(" — {}", t))
+		.unwrap_or_default();
+	let title = format!("octomind-run {role} [{session_id}{display_title}]");
+	crate::proctitle::set_process_title(&title);
+	crate::proctitle::set_terminal_title(&title);
+}
+
+/// Forward MCP notifications until the sender is cleared: every message as a
+/// JSON line on stdout, or only warnings and retries on stderr.
+fn spawn_notification_printer(is_jsonl: bool) -> tokio::task::JoinHandle<()> {
+	let (notif_tx, mut notif_rx) = tokio::sync::mpsc::unbounded_channel::<crate::protocol::ServerMessage>();
+	crate::mcp::process::set_notification_sender(None, notif_tx);
+
+	tokio::spawn(async move {
+		while let Some(msg) = notif_rx.recv().await {
+			if is_jsonl {
+				if let Ok(json) = serde_json::to_string(&msg) {
+					println!("{}", json);
+				}
+			} else if let crate::protocol::ServerMessage::McpNotification(n) = msg {
+				if !crate::logging::tracing_setup::is_structured_output_mode() {
+					use colored::Colorize;
+					eprintln!(
+						"{}",
+						format!(
+							"⚠ [{}] {}",
+							n.server,
+							n.params.get("message").and_then(|m| m.as_str()).unwrap_or(&n.method)
+						)
+						.yellow()
+					);
+				}
+			} else if let crate::protocol::ServerMessage::Retry(r) = msg {
+				if !crate::logging::tracing_setup::is_structured_output_mode() {
+					use colored::Colorize;
+					eprintln!("{}", format!("↻ {}", r.message).dimmed());
+				}
+			}
+		}
+	})
+}
+
+/// Run one model turn with the sink of the output mode, forwarding MCP
+/// notifications for as long as it lasts.
+async fn run_api_turn(
+	chat_session: &mut ChatSession,
+	config: &Config,
+	role: &str,
+	operation_rx: tokio::sync::watch::Receiver<bool>,
+) -> Result<()> {
+	let is_jsonl = config.runtime_output_mode.as_deref() == Some("jsonl");
+	let printer = spawn_notification_printer(is_jsonl);
+
+	let result = if is_jsonl {
+		execute_api_call_and_process_response(chat_session, config, role, operation_rx, OutputMode::Jsonl, JsonlSink)
+			.await
+	} else {
+		execute_api_call_and_process_response(
+			chat_session,
+			config,
+			role,
+			operation_rx,
+			OutputMode::NonInteractive,
+			SilentSink,
+		)
+		.await
+	};
+
+	// Stop forwarding notifications and wait for drain to finish
+	crate::mcp::process::clear_notification_sender(None);
+	let _ = printer.await;
+
+	result
+}
+
+/// End a run whose input was a command, with no model turn to follow: save the
+/// session, tell the plugins and record telemetry.
+async fn end_command_run(
+	chat_session: &mut ChatSession,
+	telemetry_kind: &str,
+	resumed: bool,
+	sandbox: bool,
+	mcp_servers: u32,
+) {
+	if let Err(e) = chat_session.save() {
+		crate::log_debug!("session save failed: {}", e);
+	}
+	crate::plugins::lifecycle::session_ended(chat_session, SESSION_END_EXIT).await;
+	record_session_telemetry(chat_session, telemetry_kind, resumed, sandbox, mcp_servers, None);
+}
+
 // Run a single non-interactive session with provided input
 pub async fn run_interactive_session_with_input(
 	args: &super::params::GenericSessionArgs,
@@ -209,13 +305,7 @@ pub async fn run_interactive_session_with_input(
 
 	// Now that the session ID is known, set the process & terminal title so
 	// `ps`/htop and the terminal tab show which run/role/session this is.
-	let display_title = crate::session::titles::get_session_meta(&session_id)
-		.and_then(|m| m.title)
-		.map(|t| format!(" — {}", t))
-		.unwrap_or_default();
-	let title = format!("octomind-run {role} [{session_id}{display_title}]");
-	crate::proctitle::set_process_title(&title);
-	crate::proctitle::set_terminal_title(&title);
+	set_run_titles(&session_id, &role);
 
 	crate::session::context::with_session_id(session_id, async move {
 		// Nobody can answer here: a broken guardrails file must not leave the run unguarded.
@@ -313,11 +403,7 @@ pub async fn run_interactive_session_with_input(
 						input = instructions;
 						// Fall through to normal user-input processing below.
 					} else {
-						if let Err(e) = chat_session.save() {
-							crate::log_debug!("session save failed: {}", e);
-						}
-						crate::plugins::lifecycle::session_ended(&mut chat_session, SESSION_END_EXIT).await;
-						record_session_telemetry(&chat_session, telemetry_kind, resumed, sandbox, mcp_servers, None);
+						end_command_run(&mut chat_session, telemetry_kind, resumed, sandbox, mcp_servers).await;
 						return Ok(());
 					}
 				}
@@ -342,21 +428,13 @@ pub async fn run_interactive_session_with_input(
 							)
 						}
 						// Save session after command execution
-						if let Err(e) = chat_session.save() {
-							crate::log_debug!("session save failed: {}", e);
-						}
-						crate::plugins::lifecycle::session_ended(&mut chat_session, SESSION_END_EXIT).await;
-						record_session_telemetry(&chat_session, telemetry_kind, resumed, sandbox, mcp_servers, None);
+						end_command_run(&mut chat_session, telemetry_kind, resumed, sandbox, mcp_servers).await;
 						return Ok(());
 					}
 					crate::session::chat::session::commands::CommandResult::Handled => {
 						// Command was handled successfully
 						// Save session after command execution
-						if let Err(e) = chat_session.save() {
-							crate::log_debug!("session save failed: {}", e);
-						}
-						crate::plugins::lifecycle::session_ended(&mut chat_session, SESSION_END_EXIT).await;
-						record_session_telemetry(&chat_session, telemetry_kind, resumed, sandbox, mcp_servers, None);
+						end_command_run(&mut chat_session, telemetry_kind, resumed, sandbox, mcp_servers).await;
 						return Ok(());
 					}
 					crate::session::chat::session::commands::CommandResult::HandledWithOutput(mut json_output) => {
@@ -364,11 +442,7 @@ pub async fn run_interactive_session_with_input(
 						// Print it for CLI run command using existing display functions
 						print_command_output(&mut json_output, &mut chat_session, &current_config).await;
 						// Save session after command execution
-						if let Err(e) = chat_session.save() {
-							crate::log_debug!("session save failed: {}", e);
-						}
-						crate::plugins::lifecycle::session_ended(&mut chat_session, SESSION_END_EXIT).await;
-						record_session_telemetry(&chat_session, telemetry_kind, resumed, sandbox, mcp_servers, None);
+						end_command_run(&mut chat_session, telemetry_kind, resumed, sandbox, mcp_servers).await;
 						return Ok(());
 					}
 				}
@@ -409,87 +483,13 @@ pub async fn run_interactive_session_with_input(
 
 			// Execute API call and process response using helper function (non-interactive mode)
 			let user_message_index_for_error = user_message_index;
-			let operation_rx_clone = operation_rx.clone();
 			let model_for_error = chat_session.model.clone();
 			// Capture message count BEFORE API call to detect follow-up failures (post-tool-execution).
 			// On follow-up failure the history already contains valid assistant(tool_calls) +
 			// tool_results — truncating would discard completed tool work.
 			let messages_before_api = chat_session.session.messages.len();
 			chat_session.start_request_spending_tracking();
-			let api_result = if current_config.runtime_output_mode.as_deref() == Some("jsonl") {
-				// For JSONL mode, set up a notification channel so MCP server notifications
-				// are forwarded as structured JSON lines alongside the regular output.
-				let (notif_tx, mut notif_rx) = tokio::sync::mpsc::unbounded_channel::<crate::protocol::ServerMessage>();
-				crate::mcp::process::set_notification_sender(None, notif_tx);
-
-				// Drain notifications to stdout in a background task
-				let drain_handle = tokio::spawn(async move {
-					while let Some(msg) = notif_rx.recv().await {
-						if let Ok(json) = serde_json::to_string(&msg) {
-							println!("{}", json);
-						}
-					}
-				});
-
-				let result = execute_api_call_and_process_response(
-					&mut chat_session,
-					&current_config,
-					&role,
-					operation_rx_clone,
-					OutputMode::Jsonl,
-					JsonlSink,
-				)
-				.await;
-
-				// Stop forwarding notifications and wait for drain to finish
-				crate::mcp::process::clear_notification_sender(None);
-				let _ = drain_handle.await;
-
-				result
-			} else {
-				// Non-interactive run mode: set up notification sender so warnings print to stderr
-				let (notif_tx, mut notif_rx) = tokio::sync::mpsc::unbounded_channel::<crate::protocol::ServerMessage>();
-				crate::mcp::process::set_notification_sender(None, notif_tx);
-
-				let notif_drain = tokio::spawn(async move {
-					while let Some(msg) = notif_rx.recv().await {
-						if let crate::protocol::ServerMessage::McpNotification(n) = msg {
-							if !crate::logging::tracing_setup::is_structured_output_mode() {
-								use colored::Colorize;
-								eprintln!(
-									"{}",
-									format!(
-										"⚠ [{}] {}",
-										n.server,
-										n.params.get("message").and_then(|m| m.as_str()).unwrap_or(&n.method)
-									)
-									.yellow()
-								);
-							}
-						} else if let crate::protocol::ServerMessage::Retry(r) = msg {
-							if !crate::logging::tracing_setup::is_structured_output_mode() {
-								use colored::Colorize;
-								eprintln!("{}", format!("↻ {}", r.message).dimmed());
-							}
-						}
-					}
-				});
-
-				let result = execute_api_call_and_process_response(
-					&mut chat_session,
-					&current_config,
-					&role,
-					operation_rx_clone,
-					OutputMode::NonInteractive,
-					SilentSink,
-				)
-				.await;
-
-				crate::mcp::process::clear_notification_sender(None);
-				let _ = notif_drain.await;
-
-				result
-			};
+			let api_result = run_api_turn(&mut chat_session, &current_config, &role, operation_rx.clone()).await;
 			match api_result {
 				Ok(_) => {
 					// JSONL output is now streamed via callback - no need for batch output
@@ -590,83 +590,13 @@ pub async fn run_interactive_session_with_input(
 				// session log's cost ordering correct.
 				drain_keepalive_into_session(&mut keepalive, &mut chat_session, true).await;
 
-				crate::session::chat::conversation_compression::compact_before_inbox_batch(
-					&mut chat_session,
-					&current_config,
-					&batch,
-					operation_rx.clone(),
-				)
-				.await?;
 				chat_session
 					.add_inbox_batch(batch, &current_config, operation_rx.clone())
 					.await?;
 				chat_session.start_request_spending_tracking();
 				prepare_for_api_call(&mut chat_session, &current_config, operation_rx.clone()).await?;
 
-				let is_jsonl = current_config.runtime_output_mode.as_deref() == Some("jsonl");
-				let output_mode = if is_jsonl {
-					OutputMode::Jsonl
-				} else {
-					OutputMode::NonInteractive
-				};
-
-				// Set up notification forwarding for this inbox message,
-				// matching the pattern used for the initial message processing.
-				let (notif_tx, mut notif_rx) = tokio::sync::mpsc::unbounded_channel::<crate::protocol::ServerMessage>();
-				crate::mcp::process::set_notification_sender(None, notif_tx);
-
-				let drain_handle = tokio::spawn(async move {
-					while let Some(msg) = notif_rx.recv().await {
-						if is_jsonl {
-							if let Ok(json) = serde_json::to_string(&msg) {
-								println!("{}", json);
-							}
-						} else if let crate::protocol::ServerMessage::McpNotification(n) = msg {
-							if !crate::logging::tracing_setup::is_structured_output_mode() {
-								use colored::Colorize;
-								eprintln!(
-									"{}",
-									format!(
-										"⚠ [{}] {}",
-										n.server,
-										n.params.get("message").and_then(|m| m.as_str()).unwrap_or(&n.method)
-									)
-									.yellow()
-								);
-							}
-						} else if let crate::protocol::ServerMessage::Retry(r) = msg {
-							if !crate::logging::tracing_setup::is_structured_output_mode() {
-								use colored::Colorize;
-								eprintln!("{}", format!("↻ {}", r.message).dimmed());
-							}
-						}
-					}
-				});
-
-				let api_result = if is_jsonl {
-					execute_api_call_and_process_response(
-						&mut chat_session,
-						&current_config,
-						&role,
-						operation_rx.clone(),
-						output_mode,
-						JsonlSink,
-					)
-					.await
-				} else {
-					execute_api_call_and_process_response(
-						&mut chat_session,
-						&current_config,
-						&role,
-						operation_rx.clone(),
-						output_mode,
-						SilentSink,
-					)
-					.await
-				};
-
-				crate::mcp::process::clear_notification_sender(None);
-				let _ = drain_handle.await;
+				let api_result = run_api_turn(&mut chat_session, &current_config, &role, operation_rx.clone()).await;
 
 				match api_result {
 					Ok(_) => {

@@ -24,7 +24,7 @@ use super::error_utils::{handle_api_error, handle_followup_api_error};
 use super::layer_processor::run_pipe_if_enabled;
 use super::main_loop::{
 	drain_keepalive_into_session, init_session_runtime, print_command_output, record_session_telemetry,
-	refresh_and_render_reload, session_start_source, telemetry_context, SESSION_END_EXIT,
+	refresh_and_render_reload, session_start_source, set_run_titles, telemetry_context, SESSION_END_EXIT,
 };
 use super::prompt_setup::setup_system_prompt_and_cache;
 use super::setup::setup_and_initialize_session;
@@ -156,14 +156,7 @@ pub async fn run_interactive_session(args: &super::params::GenericSessionArgs, c
 
 	// Now that the session ID is known, set the process & terminal title so
 	// `ps`/htop and the terminal tab show which run/role/session this is.
-	// Include the session's display title when one was set via /rename.
-	let display_title = crate::session::titles::get_session_meta(&session_id)
-		.and_then(|m| m.title)
-		.map(|t| format!(" — {}", t))
-		.unwrap_or_default();
-	let title = format!("octomind-run {role} [{session_id}{display_title}]");
-	crate::proctitle::set_process_title(&title);
-	crate::proctitle::set_terminal_title(&title);
+	set_run_titles(&session_id, &role);
 
 	crate::session::context::with_session_id(session_id, async move {
 		// Before MCP init: an OAuth sign-in during startup goes to this terminal.
@@ -454,10 +447,7 @@ pub async fn run_interactive_session(args: &super::params::GenericSessionArgs, c
 						if let Some(session_file) = &chat_session.session.session_file {
 							let truncation_entry = serde_json::json!({
 								"type": "TRUNCATION_POINT",
-								"timestamp": std::time::SystemTime::now()
-									.duration_since(std::time::UNIX_EPOCH)
-									.unwrap_or_default()
-									.as_secs(),
+								"timestamp": crate::utils::time::now_secs(),
 								"message_count": chat_session.session.messages.len(),
 								"reason": "ctrl_c_cleanup"
 							});

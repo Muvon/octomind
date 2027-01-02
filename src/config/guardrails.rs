@@ -51,6 +51,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
+use tokio::io::AsyncWriteExt;
 
 pub const FILE_PATH: &str = ".agents/guardrails.toml";
 
@@ -260,8 +261,46 @@ fn materialize(source: &Path, content: &[u8]) -> Result<PathBuf> {
 	Ok(copy)
 }
 
+/// Why a rule script produced no output to act on.
+pub(crate) enum ScriptRunError {
+	Spawn(std::io::Error),
+	Wait(std::io::Error),
+	TimedOut,
+}
+
+/// Run a rule script with `input` on stdin and collect its output within `timeout`.
+pub(crate) async fn run_script(
+	cmd: &mut tokio::process::Command,
+	input: Vec<u8>,
+	timeout: Duration,
+) -> Result<std::process::Output, ScriptRunError> {
+	cmd.stdin(std::process::Stdio::piped());
+	cmd.stdout(std::process::Stdio::piped());
+	cmd.stderr(std::process::Stdio::piped());
+
+	// The tree guard lives until the output is collected or the script timed out.
+	let (_tree, mut child) = spawn_script(cmd).await.map_err(ScriptRunError::Spawn)?;
+	// Write the input from a detached task so wait_with_output() below can
+	// drain the child's stdout/stderr concurrently. A blocking write here
+	// deadlocks once the input (a full untruncated tool result, say) exceeds the
+	// ~64KB pipe buffer and the script doesn't drain stdin — and because the
+	// write sits OUTSIDE the timeout, the turn would hang forever.
+	if let Some(mut stdin) = child.stdin.take() {
+		tokio::spawn(async move {
+			let _ = stdin.write_all(&input).await;
+			let _ = stdin.shutdown().await;
+		});
+	}
+
+	let waited = tokio::time::timeout(timeout, child.wait_with_output()).await;
+	match waited {
+		Ok(output) => output.map_err(ScriptRunError::Wait),
+		Err(_) => Err(ScriptRunError::TimedOut),
+	}
+}
+
 /// Spawn a rule script, retrying the transient ETXTBSY of a fresh copy.
-pub(crate) async fn spawn_script(
+async fn spawn_script(
 	cmd: &mut tokio::process::Command,
 ) -> std::io::Result<(crate::process_tree::ProcessTree, tokio::process::Child)> {
 	let mut attempt = 0;

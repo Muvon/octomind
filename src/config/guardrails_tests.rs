@@ -695,3 +695,53 @@ fn loading_a_project_file_with_a_variant_role_filter_keeps_the_rule() {
 	assert_eq!(loaded.pipes.len(), 1);
 	assert_eq!(loaded.pipes[0].roles, ["developer:rust"]);
 }
+
+#[cfg(unix)]
+fn shell(script: &str) -> tokio::process::Command {
+	let mut command = tokio::process::Command::new("/bin/sh");
+	command.args(["-c", script]);
+	command
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn run_script_feeds_stdin_and_collects_both_streams_and_the_exit_code() {
+	let output = run_script(
+		&mut shell("cat; echo problem >&2; exit 3"),
+		b"payload".to_vec(),
+		Duration::from_secs(30),
+	)
+	.await
+	.ok()
+	.expect("the script ran");
+	assert_eq!(output.stdout, b"payload");
+	assert_eq!(output.stderr, b"problem\n");
+	assert_eq!(output.status.code(), Some(3));
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn run_script_survives_input_past_the_pipe_buffer_that_the_script_ignores() {
+	const PAST_PIPE_BUFFER: usize = 1024 * 1024;
+	let output = run_script(
+		&mut shell("echo ignored"),
+		vec![b'x'; PAST_PIPE_BUFFER],
+		Duration::from_secs(30),
+	)
+	.await
+	.ok()
+	.expect("unread input must not block the script");
+	assert!(output.status.success());
+	assert_eq!(output.stdout, b"ignored\n");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn run_script_tells_a_timeout_from_a_failed_spawn() {
+	let timed_out = run_script(&mut shell("exec sleep 30"), Vec::new(), Duration::from_millis(100)).await;
+	assert!(matches!(timed_out, Err(ScriptRunError::TimedOut)));
+
+	let mut missing = tokio::process::Command::new("/nonexistent/octomind-rule-script");
+	let not_spawned = run_script(&mut missing, Vec::new(), Duration::from_secs(30)).await;
+	assert!(matches!(&not_spawned, Err(ScriptRunError::Spawn(error)) if error.kind() == std::io::ErrorKind::NotFound));
+}

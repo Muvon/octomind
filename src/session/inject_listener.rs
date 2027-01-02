@@ -23,15 +23,67 @@
 //! The `octomind send` command connects to this socket, sends a UTF-8 message,
 //! shuts down the write half, and reads back `"ok\n"` or `"error: ...\n"`.
 
-// Unix domain sockets are not available on Windows — the entire implementation
-// is gated to cfg(unix). A no-op stub is provided for other platforms.
+// Each platform module only listens and cleans up what listening left behind:
+// a Unix domain socket on unix, a named pipe on Windows.
+
+use tokio::task::JoinHandle;
+
+use crate::{log_debug, log_error};
+
+/// RAII guard that stops the inject listener and cleans up socket/PID files on drop.
+pub struct InjectListenerGuard {
+	session_name: String,
+	task: JoinHandle<()>,
+}
+
+impl InjectListenerGuard {
+	pub async fn shutdown(&mut self) -> anyhow::Result<()> {
+		abort_and_join(&mut self.task).await
+	}
+}
+
+impl Drop for InjectListenerGuard {
+	fn drop(&mut self) {
+		self.task.abort();
+		imp::cleanup(&self.session_name);
+		log_debug!("Inject listener cleaned up for session '{}'", self.session_name);
+	}
+}
+
+pub fn start_inject_listener(session_name: &str) -> InjectListenerGuard {
+	let session_name = session_name.to_string();
+
+	let handle = tokio::spawn({
+		let name = session_name.clone();
+		async move {
+			if let Err(e) = imp::run_listener(&name).await {
+				log_error!("Inject listener error for session '{}': {}", name, e);
+			}
+		}
+	});
+
+	InjectListenerGuard {
+		session_name,
+		task: handle,
+	}
+}
+
+/// Abort a listener task and wait until it is gone; being cancelled is the
+/// expected outcome, not an error.
+pub(crate) async fn abort_and_join(task: &mut JoinHandle<()>) -> anyhow::Result<()> {
+	task.abort();
+	match task.await {
+		Ok(()) => Ok(()),
+		Err(error) if error.is_cancelled() => Ok(()),
+		Err(error) => Err(error.into()),
+	}
+}
 
 #[cfg(unix)]
 mod imp {
 	use std::path::PathBuf;
 	use tokio::io::{AsyncReadExt, AsyncWriteExt};
 	use tokio::net::UnixListener;
-	use tokio::task::JoinHandle;
 
 	use crate::session::inbox::{push_inbox_message_for_session, InboxMessage, InboxSource};
 	use crate::{log_debug, log_error};
@@ -44,55 +96,16 @@ mod imp {
 		Ok(crate::directories::get_run_dir()?.join(format!("{}.pid", session_name)))
 	}
 
-	/// RAII guard that stops the inject listener and cleans up socket/PID files on drop.
-	pub struct InjectListenerGuard {
-		session_name: String,
-		task: JoinHandle<()>,
-	}
-
-	impl InjectListenerGuard {
-		pub async fn shutdown(&mut self) -> anyhow::Result<()> {
-			self.task.abort();
-			match (&mut self.task).await {
-				Ok(()) => Ok(()),
-				Err(error) if error.is_cancelled() => Ok(()),
-				Err(error) => Err(error.into()),
-			}
+	pub(super) fn cleanup(session_name: &str) {
+		if let Ok(sock) = socket_path(session_name) {
+			let _ = std::fs::remove_file(&sock);
+		}
+		if let Ok(pid) = pid_path(session_name) {
+			let _ = std::fs::remove_file(&pid);
 		}
 	}
 
-	impl Drop for InjectListenerGuard {
-		fn drop(&mut self) {
-			self.task.abort();
-			if let Ok(sock) = socket_path(&self.session_name) {
-				let _ = std::fs::remove_file(&sock);
-			}
-			if let Ok(pid) = pid_path(&self.session_name) {
-				let _ = std::fs::remove_file(&pid);
-			}
-			log_debug!("Inject listener cleaned up for session '{}'", self.session_name);
-		}
-	}
-
-	pub fn start_inject_listener(session_name: &str) -> InjectListenerGuard {
-		let session_name = session_name.to_string();
-
-		let handle = tokio::spawn({
-			let name = session_name.clone();
-			async move {
-				if let Err(e) = run_listener(&name).await {
-					log_error!("Inject listener error for session '{}': {}", name, e);
-				}
-			}
-		});
-
-		InjectListenerGuard {
-			session_name,
-			task: handle,
-		}
-	}
-
-	async fn run_listener(session_name: &str) -> anyhow::Result<()> {
+	pub(super) async fn run_listener(session_name: &str) -> anyhow::Result<()> {
 		let sock = socket_path(session_name)?;
 
 		// Remove stale socket file if it exists (e.g. from a previous crash).
@@ -168,7 +181,6 @@ mod imp {
 mod imp {
 	use tokio::io::{AsyncReadExt, AsyncWriteExt};
 	use tokio::net::windows::named_pipe::ServerOptions;
-	use tokio::task::JoinHandle;
 
 	use crate::session::inbox::{push_inbox_message_for_session, InboxMessage, InboxSource};
 	use crate::{log_debug, log_error};
@@ -178,49 +190,10 @@ mod imp {
 		format!(r"\\.\pipe\octomind-{}", session_name)
 	}
 
-	/// RAII guard that stops the inject listener task on drop.
-	pub struct InjectListenerGuard {
-		session_name: String,
-		task: JoinHandle<()>,
-	}
+	/// A named pipe vanishes with its last handle, so there is nothing to remove.
+	pub(super) fn cleanup(_session_name: &str) {}
 
-	impl InjectListenerGuard {
-		pub async fn shutdown(&mut self) -> anyhow::Result<()> {
-			self.task.abort();
-			match (&mut self.task).await {
-				Ok(()) => Ok(()),
-				Err(error) if error.is_cancelled() => Ok(()),
-				Err(error) => Err(error.into()),
-			}
-		}
-	}
-
-	impl Drop for InjectListenerGuard {
-		fn drop(&mut self) {
-			self.task.abort();
-			log_debug!("Inject listener cleaned up for session '{}'", self.session_name);
-		}
-	}
-
-	pub fn start_inject_listener(session_name: &str) -> InjectListenerGuard {
-		let session_name = session_name.to_string();
-
-		let handle = tokio::spawn({
-			let name = session_name.clone();
-			async move {
-				if let Err(e) = run_listener(&name).await {
-					log_error!("Inject listener error for session '{}': {}", name, e);
-				}
-			}
-		});
-
-		InjectListenerGuard {
-			session_name,
-			task: handle,
-		}
-	}
-
-	async fn run_listener(session_name: &str) -> anyhow::Result<()> {
+	pub(super) async fn run_listener(session_name: &str) -> anyhow::Result<()> {
 		let name = pipe_name(session_name);
 		log_debug!("Inject listener binding named pipe {:?}", name);
 
@@ -275,4 +248,6 @@ mod imp {
 	}
 }
 
-pub use imp::{start_inject_listener, InjectListenerGuard};
+#[cfg(all(test, unix))]
+#[path = "inject_listener_tests.rs"]
+mod tests;

@@ -18,11 +18,10 @@
 //! before the model sees it. Non-zero exit is a hard stop — the message is
 //! not sent to the model.
 
-use crate::config::guardrails::{role_matches, spawn_script, CompiledPipe, PipeWhen};
+use crate::config::guardrails::{role_matches, run_script, CompiledPipe, PipeWhen, ScriptRunError};
 use crate::session::context::SessionId;
 use anyhow::{anyhow, Result};
 use std::time::Duration;
-use tokio::io::AsyncWriteExt;
 
 const PIPE_TIMEOUT_SECS: u64 = 300;
 
@@ -111,13 +110,11 @@ pub async fn run_pipe(
 	cmd.env("PIPE_NAME", &pipe.name);
 	cmd.env("PIPE_RUN_COUNT", run_count.to_string());
 	cmd.env("SESSION_MESSAGE_COUNT", message_count.to_string());
-	cmd.stdin(std::process::Stdio::piped());
-	cmd.stdout(std::process::Stdio::piped());
-	cmd.stderr(std::process::Stdio::piped());
 
-	let (_tree, mut child) = match spawn_script(&mut cmd).await {
-		Ok(c) => c,
-		Err(e) => {
+	let timeout = Duration::from_secs(PIPE_TIMEOUT_SECS);
+	let output = match run_script(&mut cmd, input.as_bytes().to_vec(), timeout).await {
+		Ok(o) => o,
+		Err(ScriptRunError::Spawn(e)) => {
 			return Err(anyhow!(
 				"Pipe '{}' failed to spawn '{}': {}",
 				pipe.name,
@@ -125,25 +122,10 @@ pub async fn run_pipe(
 				e
 			));
 		}
-	};
-
-	// Detached write so wait_with_output() drains stdout/stderr concurrently;
-	// a blocking write deadlocks once `input` exceeds the ~64KB pipe buffer and
-	// the script doesn't drain stdin (the write also sits outside the timeout).
-	if let Some(mut stdin) = child.stdin.take() {
-		let bytes = input.as_bytes().to_vec();
-		tokio::spawn(async move {
-			let _ = stdin.write_all(&bytes).await;
-			let _ = stdin.shutdown().await;
-		});
-	}
-
-	let output = match tokio::time::timeout(Duration::from_secs(PIPE_TIMEOUT_SECS), child.wait_with_output()).await {
-		Ok(Ok(o)) => o,
-		Ok(Err(e)) => {
+		Err(ScriptRunError::Wait(e)) => {
 			return Err(anyhow!("Pipe '{}' wait failed: {}", pipe.name, e));
 		}
-		Err(_) => {
+		Err(ScriptRunError::TimedOut) => {
 			return Err(anyhow!("Pipe '{}' timed out after {}s", pipe.name, PIPE_TIMEOUT_SECS));
 		}
 	};

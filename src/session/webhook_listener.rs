@@ -37,6 +37,7 @@ use tokio::task::JoinHandle;
 
 use crate::config::HookConfig;
 use crate::session::inbox::{push_inbox_message_for_session, InboxMessage, InboxSource};
+use crate::session::inject_listener::abort_and_join;
 use crate::{log_debug, log_error, log_info};
 
 /// Largest request body a hook accepts. Larger bodies get 413 and never reach
@@ -51,12 +52,7 @@ pub struct WebhookListenerGuard {
 
 impl WebhookListenerGuard {
 	pub async fn shutdown(&mut self) -> anyhow::Result<()> {
-		self.task.abort();
-		match (&mut self.task).await {
-			Ok(()) => Ok(()),
-			Err(error) if error.is_cancelled() => Ok(()),
-			Err(error) => Err(error.into()),
-		}
+		abort_and_join(&mut self.task).await
 	}
 }
 

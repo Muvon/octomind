@@ -23,7 +23,8 @@
 //! not a real result and should not trigger validators.
 
 use crate::config::guardrails::{
-	role_matches, spawn_script, target_matches, CompiledHook, CompiledValidator, HookOn, ScriptSnapshot,
+	role_matches, run_script, target_matches, CompiledHook, CompiledValidator, EvolutionBinding, HookOn,
+	ScriptRunError, ScriptSnapshot,
 };
 use crate::mcp::{McpToolCall, McpToolResult};
 use crate::session::context::SessionId;
@@ -31,7 +32,6 @@ use crate::session::inbox::{InboxMessage, InboxSource};
 use serde_json::json;
 use std::path::PathBuf;
 use std::time::Duration;
-use tokio::io::AsyncWriteExt;
 
 const HOOK_TIMEOUT_SECS: u64 = 300;
 
@@ -80,11 +80,9 @@ pub async fn run_hooks(
 				continue;
 			}
 			if let Some(binding) = &hook.evolution {
-				if binding.shadow {
-					crate::session::guardrails::mark_shadow_match(session_id, &binding.id);
+				if skip_as_shadow(session_id, binding) {
 					continue;
 				}
-				crate::session::guardrails::mark_behavior_used(session_id, &binding.id);
 			}
 			let script = hook.script.clone();
 			let snapshot = hook.snapshot.clone();
@@ -114,6 +112,30 @@ pub async fn run_hooks(
 		crate::telemetry::record_count(crate::telemetry::Count::HookNote);
 		crate::session::inbox::push_inbox_message_for_session(session_id, out);
 	}
+}
+
+/// A shadow rule only records that it matched and must not run; any other rule
+/// records that its behavior was used.
+fn skip_as_shadow(session_id: &SessionId, binding: &EvolutionBinding) -> bool {
+	if binding.shadow {
+		crate::session::guardrails::mark_shadow_match(session_id, &binding.id);
+		return true;
+	}
+	crate::session::guardrails::mark_behavior_used(session_id, &binding.id);
+	false
+}
+
+/// What a finished script asks to inject: its trimmed stdout, on a non-zero
+/// exit only. `label` names the script in the stderr log.
+fn script_note(output: &std::process::Output, label: &str) -> Option<String> {
+	if output.status.success() {
+		return None;
+	}
+	let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+	if !output.stderr.is_empty() {
+		crate::log_debug!("{} stderr: {}", label, String::from_utf8_lossy(&output.stderr).trim());
+	}
+	(!stdout.is_empty()).then_some(stdout)
 }
 
 fn hook_matches(
@@ -180,36 +202,18 @@ async fn run_one_hook(
 	cmd.env("OCTOMIND_CAPABILITY", capability.as_deref().unwrap_or(""));
 	cmd.env("OCTOMIND_TOOL", &call.tool_name);
 	cmd.env("OCTOMIND_SUCCESS", if success { "1" } else { "0" });
-	cmd.stdin(std::process::Stdio::piped());
-	cmd.stdout(std::process::Stdio::piped());
-	cmd.stderr(std::process::Stdio::piped());
 
-	let (_tree, mut child) = match spawn_script(&mut cmd).await {
-		Ok(c) => c,
-		Err(e) => {
+	let output = match run_script(&mut cmd, payload_bytes, Duration::from_secs(HOOK_TIMEOUT_SECS)).await {
+		Ok(o) => o,
+		Err(ScriptRunError::Spawn(e)) => {
 			eprintln!("guardrail hook: spawn `{}` failed: {}", script_display, e);
 			return None;
 		}
-	};
-	// Write the payload from a detached task so wait_with_output() below can
-	// drain the child's stdout/stderr concurrently. A blocking write here
-	// deadlocks once the payload (full untruncated tool result) exceeds the
-	// ~64KB pipe buffer and the script doesn't drain stdin — and because the
-	// write sits OUTSIDE the timeout, the turn would hang forever.
-	if let Some(mut stdin) = child.stdin.take() {
-		tokio::spawn(async move {
-			let _ = stdin.write_all(&payload_bytes).await;
-			let _ = stdin.shutdown().await;
-		});
-	}
-
-	let output = match tokio::time::timeout(Duration::from_secs(HOOK_TIMEOUT_SECS), child.wait_with_output()).await {
-		Ok(Ok(o)) => o,
-		Ok(Err(e)) => {
+		Err(ScriptRunError::Wait(e)) => {
 			eprintln!("guardrail hook `{}` wait failed: {}", script_display, e);
 			return None;
 		}
-		Err(_) => {
+		Err(ScriptRunError::TimedOut) => {
 			eprintln!(
 				"guardrail hook `{}` timed out after {}s",
 				script_display, HOOK_TIMEOUT_SECS
@@ -218,20 +222,7 @@ async fn run_one_hook(
 		}
 	};
 
-	if output.status.success() {
-		return None;
-	}
-	let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
-	if !output.stderr.is_empty() {
-		crate::log_debug!(
-			"guardrail hook `{}` stderr: {}",
-			script_display,
-			String::from_utf8_lossy(&output.stderr).trim()
-		);
-	}
-	if stdout.is_empty() {
-		return None;
-	}
+	let stdout = script_note(&output, &format!("guardrail hook `{}`", script_display))?;
 	Some(InboxMessage {
 		source: InboxSource::GuardrailHook { script: script_display },
 		content: stdout,
@@ -297,12 +288,10 @@ pub async fn run_turn_validators(session_id: &SessionId, role: &str, assistant_t
 		// Evolution's rules are gated only after a `match` hit, as before plugins
 		// existed; a plugin's rule without a `match` is a trigger on every message.
 		if let Some(binding) = &v.evolution {
-			if matched || crate::session::guardrails::plugin_of_rule(session_id, &binding.id).is_some() {
-				if binding.shadow {
-					crate::session::guardrails::mark_shadow_match(session_id, &binding.id);
-					continue;
-				}
-				crate::session::guardrails::mark_behavior_used(session_id, &binding.id);
+			if (matched || crate::session::guardrails::plugin_of_rule(session_id, &binding.id).is_some())
+				&& skip_as_shadow(session_id, binding)
+			{
+				continue;
 			}
 		}
 
@@ -395,52 +384,24 @@ async fn run_one_validator(
 	};
 	cmd.env("OCTOMIND_VALIDATOR", &name);
 	cmd.env("OCTOMIND_ROLE", &role);
-	cmd.stdin(std::process::Stdio::piped());
-	cmd.stdout(std::process::Stdio::piped());
-	cmd.stderr(std::process::Stdio::piped());
 
-	let (_tree, mut child) = match spawn_script(&mut cmd).await {
-		Ok(c) => c,
-		Err(e) => {
+	let output = match run_script(&mut cmd, payload_bytes, Duration::from_secs(HOOK_TIMEOUT_SECS)).await {
+		Ok(o) => o,
+		Err(ScriptRunError::Spawn(e)) => {
 			eprintln!("validator `{}`: spawn failed: {}", name, e);
 			return None;
 		}
-	};
-	// Detached write so wait_with_output() drains stdout/stderr concurrently —
-	// see run_one_hook for why a blocking write deadlocks on large payloads.
-	if let Some(mut stdin) = child.stdin.take() {
-		tokio::spawn(async move {
-			let _ = stdin.write_all(&payload_bytes).await;
-			let _ = stdin.shutdown().await;
-		});
-	}
-
-	let output = match tokio::time::timeout(Duration::from_secs(HOOK_TIMEOUT_SECS), child.wait_with_output()).await {
-		Ok(Ok(o)) => o,
-		Ok(Err(e)) => {
+		Err(ScriptRunError::Wait(e)) => {
 			eprintln!("validator `{}` wait failed: {}", name, e);
 			return None;
 		}
-		Err(_) => {
+		Err(ScriptRunError::TimedOut) => {
 			eprintln!("validator `{}` timed out after {}s", name, HOOK_TIMEOUT_SECS);
 			return None;
 		}
 	};
 
-	if output.status.success() {
-		return None;
-	}
-	let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
-	if !output.stderr.is_empty() {
-		crate::log_debug!(
-			"validator `{}` stderr: {}",
-			name,
-			String::from_utf8_lossy(&output.stderr).trim()
-		);
-	}
-	if stdout.is_empty() {
-		return None;
-	}
+	let stdout = script_note(&output, &format!("validator `{}`", name))?;
 	let wrapped = format!("<validation validator=\"{}\">\n{}\n</validation>", name, stdout);
 	Some(InboxMessage {
 		source: InboxSource::GuardValidator { name },

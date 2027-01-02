@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.87.2] - 2027-01-02
+
+### 🔄 Other Changes
+
+2 maintenance, dependency, and tooling updates not listed individually.
+
 ## [0.87.1] - 2027-01-02
 
 ### 🔧 Improvements & Optimizations

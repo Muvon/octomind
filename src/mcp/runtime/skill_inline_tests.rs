@@ -494,3 +494,27 @@ fn frontmatter_handles_crlf_empty_and_exact_delimiters() {
 	assert_eq!(meta.name, "spaced");
 	assert_eq!(strip_frontmatter(trailing_spaces), "body\n");
 }
+
+#[test]
+fn grep_args_split_only_on_a_structural_comma() {
+	for (rule, expected_pattern, expected_path) in [
+		(r"grep([,], *.rs)", "[,]", Some("*.rs")),
+		(r"grep([],], *.rs)", "[],]", Some("*.rs")),
+		(r"grep([^],], *.rs)", "[^],]", Some("*.rs")),
+		(r"grep([^,])", "[^,]", None),
+		(r"grep([\],], *.rs)", r"[\],]", Some("*.rs")),
+		(r"grep(a\,b)", r"a\,b", None),
+		(r"grep((a,b), *.rs)", "(a,b)", Some("*.rs")),
+		(r"grep([({,], *.rs)", "[({,]", Some("*.rs")),
+	] {
+		let checks = parse_rule_line(rule);
+		let [ActivateCheck::Grep { pattern, path }] = checks.as_slice() else {
+			panic!("{rule} is one grep check");
+		};
+		assert_eq!(
+			(pattern.as_str(), path.as_deref()),
+			(expected_pattern, expected_path),
+			"{rule}"
+		);
+	}
+}

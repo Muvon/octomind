@@ -693,18 +693,8 @@ pub async fn execute_mcp_command(
 	call: &crate::mcp::McpToolCall,
 	config: &crate::config::Config,
 ) -> Result<McpToolResult> {
-	let params = &call.parameters;
-
-	// Extract action
-	let action = match params.get("action").and_then(|v| v.as_str()) {
-		Some(a) => a,
-		None => {
-			return Ok(McpToolResult::error(
-				call.tool_name.clone(),
-				call.tool_id.clone(),
-				"Missing required parameter 'action'".to_string(),
-			));
-		}
+	let Some(action) = call.parameters.get("action").and_then(|v| v.as_str()) else {
+		return Ok(call.error("Missing required parameter 'action'"));
 	};
 
 	match action {
@@ -715,14 +705,10 @@ pub async fn execute_mcp_command(
 		"remove" => handle_remove(call).await,
 		"persist" => handle_persist(call, config).await,
 		"unpersist" => handle_unpersist(call).await,
-		_ => Ok(McpToolResult::error(
-			call.tool_name.clone(),
-			call.tool_id.clone(),
-			format!(
-				"Unknown action '{}'. Use: add, enable, disable, remove, list, persist, unpersist",
-				action
-			),
-		)),
+		_ => Ok(call.error(format!(
+			"Unknown action '{}'. Use: add, enable, disable, remove, list, persist, unpersist",
+			action
+		))),
 	}
 }
 
@@ -794,77 +780,45 @@ async fn handle_list(call: &crate::mcp::McpToolCall, config: &crate::config::Con
 		lines.push("No MCP servers configured or registered.".to_string());
 	}
 
-	Ok(McpToolResult::success(
-		call.tool_name.clone(),
-		call.tool_id.clone(),
-		lines.join("\n"),
-	))
+	Ok(call.success(lines.join("\n")))
+}
+
+/// The string items of the array parameter `key`; `None` when there is no such array.
+fn string_list(call: &crate::mcp::McpToolCall, key: &str) -> Option<Vec<String>> {
+	let items = call.parameters.get(key)?.as_array()?;
+	Some(items.iter().filter_map(|v| v.as_str().map(String::from)).collect())
 }
 
 async fn handle_add(call: &crate::mcp::McpToolCall) -> Result<McpToolResult> {
-	let params = &call.parameters;
-
 	// Extract required fields
-	let name = match params.get("name").and_then(|v| v.as_str()) {
-		Some(n) if !n.trim().is_empty() => n.trim().to_string(),
-		_ => {
-			return Ok(McpToolResult::error(
-				call.tool_name.clone(),
-				call.tool_id.clone(),
-				"Missing required parameter 'name'".to_string(),
-			));
-		}
+	let Some(name) = call.str_param("name") else {
+		return Ok(call.error("Missing required parameter 'name'"));
 	};
 
-	let server_name = name.clone();
-
-	let server_type = match params.get("server_type").and_then(|v| v.as_str()) {
-		Some(t) => t,
-		None => {
-			return Ok(McpToolResult::error(
-				call.tool_name.clone(),
-				call.tool_id.clone(),
-				"Missing required parameter 'server_type' (stdio or http)".to_string(),
-			));
-		}
+	let Some(server_type) = call.parameters.get("server_type").and_then(|v| v.as_str()) else {
+		return Ok(call.error("Missing required parameter 'server_type' (stdio or http)"));
 	};
 
 	// Get optional fields
-	let timeout_seconds = params
+	let timeout_seconds = call
+		.parameters
 		.get("timeout_seconds")
 		.and_then(|v| v.as_u64())
 		.unwrap_or(DEFAULT_MCP_TIMEOUT_SECONDS);
 
-	let tools: Vec<String> = params
-		.get("tools")
-		.and_then(|v| v.as_array())
-		.map(|arr| arr.iter().filter_map(|v| v.as_str().map(String::from)).collect())
-		.unwrap_or_default();
+	let tools = string_list(call, "tools").unwrap_or_default();
 
 	// Build server config based on type
 	let server_config = match server_type {
 		"stdio" => {
-			let command = match params.get("command").and_then(|v| v.as_str()) {
-				Some(c) if !c.trim().is_empty() => c.trim().to_string(),
-				_ => {
-					return Ok(McpToolResult::error(
-						call.tool_name.clone(),
-						call.tool_id.clone(),
-						"stdio server requires 'command' parameter".to_string(),
-					));
-				}
+			let Some(command) = call.str_param("command") else {
+				return Ok(call.error("stdio server requires 'command' parameter"));
 			};
 
-			let args: Vec<String> = params
-				.get("args")
-				.and_then(|v| v.as_array())
-				.map(|arr| arr.iter().filter_map(|v| v.as_str().map(String::from)).collect())
-				.unwrap_or_default();
-
 			McpServerConfig::Stdin {
-				name,
-				command,
-				args,
+				name: name.to_string(),
+				command: command.to_string(),
+				args: string_list(call, "args").unwrap_or_default(),
 				timeout_seconds,
 				tools,
 				env: HashMap::new(),
@@ -873,20 +827,13 @@ async fn handle_add(call: &crate::mcp::McpToolCall) -> Result<McpToolResult> {
 			}
 		}
 		"http" => {
-			let url = match params.get("url").and_then(|v| v.as_str()) {
-				Some(u) if !u.trim().is_empty() => u.trim().to_string(),
-				_ => {
-					return Ok(McpToolResult::error(
-						call.tool_name.clone(),
-						call.tool_id.clone(),
-						"http server requires 'url' parameter".to_string(),
-					));
-				}
+			let Some(url) = call.str_param("url") else {
+				return Ok(call.error("http server requires 'url' parameter"));
 			};
 
 			McpServerConfig::Http {
-				name,
-				url,
+				name: name.to_string(),
+				url: url.to_string(),
 				timeout_seconds,
 				tools,
 				headers: HashMap::new(),
@@ -894,141 +841,64 @@ async fn handle_add(call: &crate::mcp::McpToolCall) -> Result<McpToolResult> {
 			}
 		}
 		_ => {
-			return Ok(McpToolResult::error(
-				call.tool_name.clone(),
-				call.tool_id.clone(),
-				"Invalid server_type. Use: stdio or http".to_string(),
-			));
+			return Ok(call.error("Invalid server_type. Use: stdio or http"));
 		}
 	};
 
 	match register_server(server_config) {
-		Ok(()) => Ok(McpToolResult::success(
-			call.tool_name.clone(),
-			call.tool_id.clone(),
-			format!("Server '{}' registered. Use 'enable' to activate it.", server_name),
-		)),
-		Err(e) => Ok(McpToolResult::error(
-			call.tool_name.clone(),
-			call.tool_id.clone(),
-			format!("Failed to register server: {}", e),
-		)),
+		Ok(()) => Ok(call.success(format!("Server '{}' registered. Use 'enable' to activate it.", name))),
+		Err(e) => Ok(call.error(format!("Failed to register server: {}", e))),
 	}
 }
 
 async fn handle_enable(call: &crate::mcp::McpToolCall, config: &crate::config::Config) -> Result<McpToolResult> {
-	let params = &call.parameters;
-
-	let name = match params.get("name").and_then(|v| v.as_str()) {
-		Some(n) if !n.trim().is_empty() => n.trim().to_string(),
-		_ => {
-			return Ok(McpToolResult::error(
-				call.tool_name.clone(),
-				call.tool_id.clone(),
-				"Missing required parameter 'name'".to_string(),
-			));
-		}
+	let Some(name) = call.str_param("name") else {
+		return Ok(call.error("Missing required parameter 'name'"));
 	};
 
-	let filter_tools: Option<Vec<String>> = params
-		.get("tools")
-		.and_then(|v| v.as_array())
-		.map(|arr| arr.iter().filter_map(|v| v.as_str().map(String::from)).collect());
-
-	match enable_server(&name, filter_tools, config).await {
+	match enable_server(name, string_list(call, "tools"), config).await {
 		Ok(functions) => {
 			let func_names: Vec<&str> = functions.iter().map(|f| f.name.as_str()).collect();
-			Ok(McpToolResult::success(
-				call.tool_name.clone(),
-				call.tool_id.clone(),
-				format!(
-					"Server '{}' enabled with {} tools:\n{}",
-					name,
-					func_names.len(),
-					func_names.join(", ")
-				),
-			))
+			Ok(call.success(format!(
+				"Server '{}' enabled with {} tools:\n{}",
+				name,
+				func_names.len(),
+				func_names.join(", ")
+			)))
 		}
-		Err(e) => Ok(McpToolResult::error(
-			call.tool_name.clone(),
-			call.tool_id.clone(),
-			format!("Failed to enable server: {}", e),
-		)),
+		Err(e) => Ok(call.error(format!("Failed to enable server: {}", e))),
 	}
 }
 
 async fn handle_disable(call: &crate::mcp::McpToolCall, config: &crate::config::Config) -> Result<McpToolResult> {
-	let params = &call.parameters;
-
-	let name = match params.get("name").and_then(|v| v.as_str()) {
-		Some(n) if !n.trim().is_empty() => n.trim().to_string(),
-		_ => {
-			return Ok(McpToolResult::error(
-				call.tool_name.clone(),
-				call.tool_id.clone(),
-				"Missing required parameter 'name'".to_string(),
-			));
-		}
+	let Some(name) = call.str_param("name") else {
+		return Ok(call.error("Missing required parameter 'name'"));
 	};
 
-	match disable_server(&name, Some(config)) {
-		Ok(()) => Ok(McpToolResult::success(
-			call.tool_name.clone(),
-			call.tool_id.clone(),
-			format!("Server '{}' disabled.", name),
-		)),
-		Err(e) => Ok(McpToolResult::error(
-			call.tool_name.clone(),
-			call.tool_id.clone(),
-			format!("Failed to disable server: {}", e),
-		)),
+	match disable_server(name, Some(config)) {
+		Ok(()) => Ok(call.success(format!("Server '{}' disabled.", name))),
+		Err(e) => Ok(call.error(format!("Failed to disable server: {}", e))),
 	}
 }
 
 async fn handle_remove(call: &crate::mcp::McpToolCall) -> Result<McpToolResult> {
-	let params = &call.parameters;
-
-	let name = match params.get("name").and_then(|v| v.as_str()) {
-		Some(n) if !n.trim().is_empty() => n.trim().to_string(),
-		_ => {
-			return Ok(McpToolResult::error(
-				call.tool_name.clone(),
-				call.tool_id.clone(),
-				"Missing required parameter 'name'".to_string(),
-			));
-		}
+	let Some(name) = call.str_param("name") else {
+		return Ok(call.error("Missing required parameter 'name'"));
 	};
 
-	if let Some(_removed) = remove_server(&name) {
-		Ok(McpToolResult::success(
-			call.tool_name.clone(),
-			call.tool_id.clone(),
-			format!("Removed server '{}'", name),
-		))
+	if let Some(_removed) = remove_server(name) {
+		Ok(call.success(format!("Removed server '{}'", name)))
 	} else {
-		Ok(McpToolResult::error(
-			call.tool_name.clone(),
-			call.tool_id.clone(),
-			format!("Server '{}' not found in dynamic servers", name),
-		))
+		Ok(call.error(format!("Server '{}' not found in dynamic servers", name)))
 	}
 }
 
 async fn handle_persist(call: &crate::mcp::McpToolCall, config: &crate::config::Config) -> Result<McpToolResult> {
-	let params = &call.parameters;
-
-	let name = match params.get("name").and_then(|v| v.as_str()) {
-		Some(n) if !n.trim().is_empty() => n.trim().to_string(),
-		_ => {
-			return Ok(McpToolResult::error(
-				call.tool_name.clone(),
-				call.tool_id.clone(),
-				"Missing required parameter 'name'".to_string(),
-			));
-		}
+	let Some(name) = call.str_param("name") else {
+		return Ok(call.error("Missing required parameter 'name'"));
 	};
 
-	match persist_server(&name, Some(config)) {
+	match persist_server(name, Some(config)) {
 		Ok(result) => {
 			let msg = match &result.auto_bind {
 				Some(roles) => {
@@ -1047,53 +917,27 @@ async fn handle_persist(call: &crate::mcp::McpToolCall, config: &crate::config::
 					)
 				}
 			};
-			Ok(McpToolResult::success(
-				call.tool_name.clone(),
-				call.tool_id.clone(),
-				msg,
-			))
+			Ok(call.success(msg))
 		}
-		Err(e) => Ok(McpToolResult::error(
-			call.tool_name.clone(),
-			call.tool_id.clone(),
-			format!("Failed to persist server: {}", e),
-		)),
+		Err(e) => Ok(call.error(format!("Failed to persist server: {}", e))),
 	}
 }
 
 async fn handle_unpersist(call: &crate::mcp::McpToolCall) -> Result<McpToolResult> {
-	let params = &call.parameters;
-
-	let name = match params.get("name").and_then(|v| v.as_str()) {
-		Some(n) if !n.trim().is_empty() => n.trim().to_string(),
-		_ => {
-			return Ok(McpToolResult::error(
-				call.tool_name.clone(),
-				call.tool_id.clone(),
-				"Missing required parameter 'name'".to_string(),
-			));
-		}
+	let Some(name) = call.str_param("name") else {
+		return Ok(call.error("Missing required parameter 'name'"));
 	};
 
-	if !is_persisted(&name) {
-		return Ok(McpToolResult::error(
-			call.tool_name.clone(),
-			call.tool_id.clone(),
-			format!("Server '{}' is not persisted", name),
-		));
+	if !is_persisted(name) {
+		return Ok(call.error(format!("Server '{}' is not persisted", name)));
 	}
 
-	match unpersist_server(&name) {
-		Ok(()) => Ok(McpToolResult::success(
-			call.tool_name.clone(),
-			call.tool_id.clone(),
-			format!("Server '{}' unpersisted. It will no longer auto-load on startup.", name),
-		)),
-		Err(e) => Ok(McpToolResult::error(
-			call.tool_name.clone(),
-			call.tool_id.clone(),
-			format!("Failed to unpersist server: {}", e),
-		)),
+	match unpersist_server(name) {
+		Ok(()) => Ok(call.success(format!(
+			"Server '{}' unpersisted. It will no longer auto-load on startup.",
+			name
+		))),
+		Err(e) => Ok(call.error(format!("Failed to unpersist server: {}", e))),
 	}
 }
 

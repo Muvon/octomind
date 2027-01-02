@@ -1340,3 +1340,44 @@ async fn global_allowlist_excludes_servers_before_startup_and_registration() {
 	assert!(build_tool_server_map(&merged).await.is_empty());
 	health_monitor::stop_health_monitor();
 }
+
+#[test]
+fn a_call_answers_with_its_own_tool_and_id() {
+	let call = McpToolCall {
+		tool_name: "plan".to_string(),
+		parameters: json!({}),
+		tool_id: "call-7".to_string(),
+	};
+	for (result, is_error, text) in [
+		(call.success("done"), false, "done"),
+		(call.error("broke"), true, "broke"),
+	] {
+		assert_eq!((result.tool_name.as_str(), result.tool_id.as_str()), ("plan", "call-7"));
+		assert_eq!(result.is_error(), is_error);
+		assert_eq!(result.extract_content(), text);
+	}
+}
+
+#[test]
+fn str_param_trims_and_ignores_absent_blank_and_non_string_values() {
+	let call = tool_call(
+		"plan",
+		json!({"padded": " a b\n", "one": "x", "empty": "", "blank": " \t", "number": 1, "null": null, "list": ["x"]}),
+	);
+	assert_eq!(call.str_param("padded"), Some("a b"));
+	assert_eq!(call.str_param("one"), Some("x"));
+	for key in ["empty", "blank", "number", "null", "list", "absent"] {
+		assert_eq!(call.str_param(key), None, "{key}");
+	}
+	assert_eq!(tool_call("plan", json!(null)).str_param("one"), None);
+}
+
+#[tokio::test]
+async fn the_context_tool_refuses_a_call_without_a_delegation_grant() {
+	let result = core::context::execute(&tool_call("context", json!({"query": "earlier decision"}))).await;
+	assert!(result.is_error());
+	assert_eq!(
+		result.extract_content(),
+		"Authorized delegation context is unavailable."
+	);
+}

@@ -299,20 +299,8 @@ If neither 'when' nor 'every' is provided, the entry defaults to when="idle" (on
 pub async fn execute_schedule_tool(call: &McpToolCall) -> Result<McpToolResult> {
 	let command = match call.parameters.get("command") {
 		Some(Value::String(s)) if !s.trim().is_empty() => s.clone(),
-		Some(_) => {
-			return Ok(McpToolResult::error(
-				call.tool_name.clone(),
-				call.tool_id.clone(),
-				"'command' must be a non-empty string".to_string(),
-			))
-		}
-		None => {
-			return Ok(McpToolResult::error(
-				call.tool_name.clone(),
-				call.tool_id.clone(),
-				"missing required parameter 'command'".to_string(),
-			))
-		}
+		Some(_) => return Ok(call.error("'command' must be a non-empty string")),
+		None => return Ok(call.error("missing required parameter 'command'")),
 	};
 
 	match command.as_str() {
@@ -320,11 +308,7 @@ pub async fn execute_schedule_tool(call: &McpToolCall) -> Result<McpToolResult> 
 		"list" => handle_list(call),
 		"remove" => handle_remove(call),
 		"edit" => handle_edit(call),
-		other => Ok(McpToolResult::error(
-			call.tool_name.clone(),
-			call.tool_id.clone(),
-			format!("unknown command '{}' — use: add, list, remove, edit", other),
-		)),
+		other => Ok(call.error(format!("unknown command '{}' — use: add, list, remove, edit", other))),
 	}
 }
 
@@ -376,23 +360,28 @@ fn parse_action(call: &McpToolCall) -> std::result::Result<Option<ScheduleAction
 	}
 }
 
+/// Save the changed schedule and wake the monitor so it recalculates the next due time.
+fn publish_schedule_change() {
+	persist_schedule_snapshot();
+	if let Some(sid) = crate::session::context::current_session_id() {
+		crate::session::context::notify_schedule_change(&sid);
+	}
+}
+
+/// The entry id `command` works on.
+fn required_id(call: &McpToolCall, command: &str) -> std::result::Result<String, String> {
+	match call.parameters.get("id") {
+		Some(Value::String(id)) if !id.trim().is_empty() => Ok(id.clone()),
+		Some(_) => Err("'id' must be a non-empty string".to_string()),
+		None => Err(format!("missing required parameter 'id' for {command}")),
+	}
+}
+
 fn handle_add(call: &McpToolCall) -> Result<McpToolResult> {
 	let action = match parse_action(call) {
 		Ok(Some(action)) => action,
-		Ok(None) => {
-			return Ok(McpToolResult::error(
-				call.tool_name.clone(),
-				call.tool_id.clone(),
-				"add requires exactly one of 'message' or 'tool_call'".to_string(),
-			))
-		}
-		Err(error) => {
-			return Ok(McpToolResult::error(
-				call.tool_name.clone(),
-				call.tool_id.clone(),
-				error,
-			))
-		}
+		Ok(None) => return Ok(call.error("add requires exactly one of 'message' or 'tool_call'")),
+		Err(error) => return Ok(call.error(error)),
 	};
 	let delivery = match &action {
 		ScheduleAction::Message { .. } => "The message will be injected as a user message.",
@@ -405,29 +394,22 @@ fn handle_add(call: &McpToolCall) -> Result<McpToolResult> {
 		Some(Value::String(s)) if !s.trim().is_empty() => s.clone(),
 		_ => String::new(),
 	};
+	let desc_line = if description.is_empty() {
+		String::new()
+	} else {
+		format!("\nDescription: {}", description)
+	};
 
 	// Raw `when` / `every` strings — both optional. Empty/omitted `when` defaults to "idle".
 	let when_raw = match call.parameters.get("when") {
 		Some(Value::String(s)) if !s.trim().is_empty() => Some(s.trim().to_string()),
-		Some(_) => {
-			return Ok(McpToolResult::error(
-				call.tool_name.clone(),
-				call.tool_id.clone(),
-				"'when' must be a non-empty string".to_string(),
-			))
-		}
+		Some(_) => return Ok(call.error("'when' must be a non-empty string")),
 		None => None,
 	};
 	let every_raw = match call.parameters.get("every") {
 		Some(Value::String(s)) if !s.trim().is_empty() => Some(s.trim().to_string()),
 		None | Some(Value::Null) | Some(Value::String(_)) => None,
-		Some(_) => {
-			return Ok(McpToolResult::error(
-				call.tool_name.clone(),
-				call.tool_id.clone(),
-				"'every' must be a string".to_string(),
-			))
-		}
+		Some(_) => return Ok(call.error("'every' must be a string")),
 	};
 
 	let when_is_idle = when_raw.as_deref().map(str::to_lowercase).as_deref() == Some("idle");
@@ -439,149 +421,79 @@ fn handle_add(call: &McpToolCall) -> Result<McpToolResult> {
 	if idle_mode {
 		// Reject inconsistent mixes: a real time alongside "idle" makes no sense.
 		if when_raw.is_some() && !when_is_idle {
-			return Ok(McpToolResult::error(
-				call.tool_name.clone(),
-				call.tool_id.clone(),
-				"cannot combine a time-based 'when' with idle scheduling — use when=\"idle\" or omit when".to_string(),
-			));
+			return Ok(
+				call.error("cannot combine a time-based 'when' with idle scheduling — use when=\"idle\" or omit when")
+			);
 		}
 		if every_raw.is_some() && !every_is_idle {
-			return Ok(McpToolResult::error(
-				call.tool_name.clone(),
-				call.tool_id.clone(),
-				"cannot combine time-based 'every' with idle scheduling — use every=\"idle\" or omit every".to_string(),
-			));
+			return Ok(
+				call.error("cannot combine time-based 'every' with idle scheduling — use every=\"idle\" or omit every")
+			);
 		}
 
 		let repeating = every_is_idle;
 		let id = match get_store().lock().unwrap().next_id() {
 			Ok(id) => id,
-			Err(e) => {
-				return Ok(McpToolResult::error(
-					call.tool_name.clone(),
-					call.tool_id.clone(),
-					format!("Cannot allocate schedule ID: {e:#}"),
-				))
-			}
+			Err(e) => return Ok(call.error(format!("Cannot allocate schedule ID: {e:#}"))),
 		};
-		let entry = ScheduleEntry::new_idle(id.clone(), description.clone(), action, repeating);
+		let entry = ScheduleEntry::new_idle(id.clone(), description, action, repeating);
 		get_store().lock().unwrap().add(entry);
-		persist_schedule_snapshot();
-		if let Some(sid) = crate::session::context::current_session_id() {
-			crate::session::context::notify_schedule_change(&sid);
-		}
-		let desc_line = if description.is_empty() {
-			String::new()
-		} else {
-			format!("\nDescription: {}", description)
-		};
+		publish_schedule_change();
 		let repeat_line = if repeating {
 			"\nRepeats: every idle".to_string()
 		} else {
 			String::new()
 		};
-		return Ok(McpToolResult::success(
-			call.tool_name.clone(),
-			call.tool_id.clone(),
-			format!(
-				"✅ Scheduled [{}] for next idle{}{}\n\n{}",
-				id, desc_line, repeat_line, delivery
-			),
-		));
+		return Ok(call.success(format!(
+			"✅ Scheduled [{}] for next idle{}{}\n\n{}",
+			id, desc_line, repeat_line, delivery
+		)));
 	}
 
 	// Time mode — `when` is required at this point.
 	let when_str = match when_raw {
 		Some(s) => s,
-		None => {
-			return Ok(McpToolResult::error(
-				call.tool_name.clone(),
-				call.tool_id.clone(),
-				"missing required parameter 'when' for add".to_string(),
-			))
-		}
+		None => return Ok(call.error("missing required parameter 'when' for add")),
 	};
 
 	let trigger_at = match parse_when(&when_str) {
 		Ok(t) => t,
-		Err(e) => {
-			return Ok(McpToolResult::error(
-				call.tool_name.clone(),
-				call.tool_id.clone(),
-				format!("invalid 'when' value: {}", e),
-			))
-		}
+		Err(e) => return Ok(call.error(format!("invalid 'when' value: {}", e))),
 	};
 
 	let interval_secs = match every_raw.as_deref() {
 		Some(s) => match parse_duration_secs(s) {
 			Ok(secs) if secs > 0 => Some(secs),
-			Ok(_) => {
-				return Ok(McpToolResult::error(
-					call.tool_name.clone(),
-					call.tool_id.clone(),
-					"'every' duration must be greater than zero".to_string(),
-				))
-			}
-			Err(e) => {
-				return Ok(McpToolResult::error(
-					call.tool_name.clone(),
-					call.tool_id.clone(),
-					format!("invalid 'every' value: {}", e),
-				))
-			}
+			Ok(_) => return Ok(call.error("'every' duration must be greater than zero")),
+			Err(e) => return Ok(call.error(format!("invalid 'every' value: {}", e))),
 		},
 		None => None,
 	};
 
 	let id = match get_store().lock().unwrap().next_id() {
 		Ok(id) => id,
-		Err(e) => {
-			return Ok(McpToolResult::error(
-				call.tool_name.clone(),
-				call.tool_id.clone(),
-				format!("Cannot allocate schedule ID: {e:#}"),
-			))
-		}
+		Err(e) => return Ok(call.error(format!("Cannot allocate schedule ID: {e:#}"))),
 	};
-	let entry = ScheduleEntry::new(id.clone(), description.clone(), action, trigger_at, interval_secs);
+	let entry = ScheduleEntry::new(id.clone(), description, action, trigger_at, interval_secs);
 	let countdown = entry.countdown();
 	let trigger_fmt = entry.trigger_at.format("%Y-%m-%d %H:%M:%S").to_string();
 
 	get_store().lock().unwrap().add(entry);
-	persist_schedule_snapshot();
-
-	// Wake up the schedule monitor so it recalculates the next due time
-	if let Some(sid) = crate::session::context::current_session_id() {
-		crate::session::context::notify_schedule_change(&sid);
-	}
-	let desc_line = if description.is_empty() {
-		String::new()
-	} else {
-		format!("\nDescription: {}", description)
-	};
+	publish_schedule_change();
 	let repeat_line = match interval_secs {
 		Some(secs) => format!("\nRepeats: every {}", format_interval(secs)),
 		None => String::new(),
 	};
 
-	Ok(McpToolResult::success(
-		call.tool_name.clone(),
-		call.tool_id.clone(),
-		format!(
-			"✅ Scheduled [{}] at {} ({}){}{}\n\n{}",
-			id, trigger_fmt, countdown, desc_line, repeat_line, delivery
-		),
-	))
+	Ok(call.success(format!(
+		"✅ Scheduled [{}] at {} ({}){}{}\n\n{}",
+		id, trigger_fmt, countdown, desc_line, repeat_line, delivery
+	)))
 }
 
 fn handle_list(call: &McpToolCall) -> Result<McpToolResult> {
 	let listing = render_pending_entries().unwrap_or_else(|| "No scheduled entries.".to_string());
-	Ok(McpToolResult::success(
-		call.tool_name.clone(),
-		call.tool_id.clone(),
-		listing,
-	))
+	Ok(call.success(listing))
 }
 
 /// Render all pending schedule entries for the current context in the same
@@ -652,62 +564,24 @@ pub fn render_pending_entries() -> Option<String> {
 }
 
 fn handle_remove(call: &McpToolCall) -> Result<McpToolResult> {
-	let id = match call.parameters.get("id") {
-		Some(Value::String(s)) if !s.trim().is_empty() => s.clone(),
-		Some(_) => {
-			return Ok(McpToolResult::error(
-				call.tool_name.clone(),
-				call.tool_id.clone(),
-				"'id' must be a non-empty string".to_string(),
-			))
-		}
-		None => {
-			return Ok(McpToolResult::error(
-				call.tool_name.clone(),
-				call.tool_id.clone(),
-				"missing required parameter 'id' for remove".to_string(),
-			))
-		}
+	let id = match required_id(call, "remove") {
+		Ok(id) => id,
+		Err(error) => return Ok(call.error(error)),
 	};
 
 	let removed = get_store().lock().unwrap().remove(&id);
 	if removed {
-		persist_schedule_snapshot();
-		// Wake up the schedule monitor so it recalculates the next due time
-		if let Some(sid) = crate::session::context::current_session_id() {
-			crate::session::context::notify_schedule_change(&sid);
-		}
-		Ok(McpToolResult::success(
-			call.tool_name.clone(),
-			call.tool_id.clone(),
-			format!("✅ Removed scheduled entry [{}].", id),
-		))
+		publish_schedule_change();
+		Ok(call.success(format!("✅ Removed scheduled entry [{}].", id)))
 	} else {
-		Ok(McpToolResult::error(
-			call.tool_name.clone(),
-			call.tool_id.clone(),
-			format!("No scheduled entry found with id '{}'.", id),
-		))
+		Ok(call.error(format!("No scheduled entry found with id '{}'.", id)))
 	}
 }
 
 fn handle_edit(call: &McpToolCall) -> Result<McpToolResult> {
-	let id = match call.parameters.get("id") {
-		Some(Value::String(s)) if !s.trim().is_empty() => s.clone(),
-		Some(_) => {
-			return Ok(McpToolResult::error(
-				call.tool_name.clone(),
-				call.tool_id.clone(),
-				"'id' must be a non-empty string".to_string(),
-			))
-		}
-		None => {
-			return Ok(McpToolResult::error(
-				call.tool_name.clone(),
-				call.tool_id.clone(),
-				"missing required parameter 'id' for edit".to_string(),
-			))
-		}
+	let id = match required_id(call, "edit") {
+		Ok(id) => id,
+		Err(error) => return Ok(call.error(error)),
 	};
 
 	let new_when = match call.parameters.get("when") {
@@ -716,32 +590,14 @@ fn handle_edit(call: &McpToolCall) -> Result<McpToolResult> {
 		Some(Value::String(s)) if s.trim().eq_ignore_ascii_case("idle") => Some(WhenUpdate::Idle),
 		Some(Value::String(s)) => match parse_when(s.trim()) {
 			Ok(t) => Some(WhenUpdate::Time(t)),
-			Err(e) => {
-				return Ok(McpToolResult::error(
-					call.tool_name.clone(),
-					call.tool_id.clone(),
-					format!("invalid 'when' value: {}", e),
-				))
-			}
+			Err(e) => return Ok(call.error(format!("invalid 'when' value: {}", e))),
 		},
-		Some(_) => {
-			return Ok(McpToolResult::error(
-				call.tool_name.clone(),
-				call.tool_id.clone(),
-				"'when' must be a string".to_string(),
-			))
-		}
+		Some(_) => return Ok(call.error("'when' must be a string")),
 	};
 
 	let new_action = match parse_action(call) {
 		Ok(action) => action,
-		Err(error) => {
-			return Ok(McpToolResult::error(
-				call.tool_name.clone(),
-				call.tool_id.clone(),
-				error,
-			))
-		}
+		Err(error) => return Ok(call.error(error)),
 	};
 
 	let new_description = match call.parameters.get("description") {
@@ -759,36 +615,14 @@ fn handle_edit(call: &McpToolCall) -> Result<McpToolResult> {
 		Some(Value::String(s)) if s.trim().eq_ignore_ascii_case("idle") => Some(EveryUpdate::Idle),
 		Some(Value::String(s)) => match parse_duration_secs(s.trim()) {
 			Ok(secs) if secs > 0 => Some(EveryUpdate::Seconds(secs)),
-			Ok(_) => {
-				return Ok(McpToolResult::error(
-					call.tool_name.clone(),
-					call.tool_id.clone(),
-					"'every' duration must be greater than zero (use 'none' to clear)".to_string(),
-				))
-			}
-			Err(e) => {
-				return Ok(McpToolResult::error(
-					call.tool_name.clone(),
-					call.tool_id.clone(),
-					format!("invalid 'every' value: {}", e),
-				))
-			}
+			Ok(_) => return Ok(call.error("'every' duration must be greater than zero (use 'none' to clear)")),
+			Err(e) => return Ok(call.error(format!("invalid 'every' value: {}", e))),
 		},
-		Some(_) => {
-			return Ok(McpToolResult::error(
-				call.tool_name.clone(),
-				call.tool_id.clone(),
-				"'every' must be a string".to_string(),
-			))
-		}
+		Some(_) => return Ok(call.error("'every' must be a string")),
 	};
 
 	if new_when.is_none() && new_action.is_none() && new_description.is_none() && new_every.is_none() {
-		return Ok(McpToolResult::error(
-			call.tool_name.clone(),
-			call.tool_id.clone(),
-			"edit requires at least one of: when, message, tool_call, description, every".to_string(),
-		));
+		return Ok(call.error("edit requires at least one of: when, message, tool_call, description, every"));
 	}
 
 	let edited = get_store()
@@ -798,11 +632,7 @@ fn handle_edit(call: &McpToolCall) -> Result<McpToolResult> {
 
 	match edited {
 		Ok(Some(entry)) => {
-			persist_schedule_snapshot();
-			// Wake up the schedule monitor so it recalculates the next due time
-			if let Some(sid) = crate::session::context::current_session_id() {
-				crate::session::context::notify_schedule_change(&sid);
-			}
+			publish_schedule_change();
 
 			let summary = match (entry.trigger_mode, entry.interval_secs) {
 				// Idle entries have no trigger time; their interval is a 0s sentinel.
@@ -822,22 +652,10 @@ fn handle_edit(call: &McpToolCall) -> Result<McpToolResult> {
 				}
 			};
 
-			Ok(McpToolResult::success(
-				call.tool_name.clone(),
-				call.tool_id.clone(),
-				format!("✅ Updated scheduled entry [{}]{}.", id, summary),
-			))
+			Ok(call.success(format!("✅ Updated scheduled entry [{}]{}.", id, summary)))
 		}
-		Ok(None) => Ok(McpToolResult::error(
-			call.tool_name.clone(),
-			call.tool_id.clone(),
-			format!("No scheduled entry found with id '{}'.", id),
-		)),
-		Err(error) => Ok(McpToolResult::error(
-			call.tool_name.clone(),
-			call.tool_id.clone(),
-			error,
-		)),
+		Ok(None) => Ok(call.error(format!("No scheduled entry found with id '{}'.", id))),
+		Err(error) => Ok(call.error(error)),
 	}
 }
 

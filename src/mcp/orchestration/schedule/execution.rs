@@ -148,7 +148,6 @@ async fn execute(
 	config: &Config,
 	cancellation: watch::Receiver<bool>,
 ) -> (McpToolResult, Option<String>) {
-	let error = |message| McpToolResult::error(call.tool_name.clone(), call.tool_id.clone(), message);
 	if !crate::mcp::get_available_functions(config)
 		.await
 		.iter()
@@ -156,7 +155,7 @@ async fn execute(
 		|| crate::mcp::tool_map::get_server_for_tool(&call.tool_name).is_none()
 	{
 		return (
-			error(format!(
+			call.error(format!(
 				"tool '{}' is no longer available in this session",
 				call.tool_name
 			)),
@@ -179,8 +178,8 @@ async fn execute(
 	{
 		Ok((mut results, _)) => results
 			.pop()
-			.unwrap_or_else(|| error("Scheduled tool execution cancelled".to_string())),
-		Err(cause) => error(format!("Scheduled tool execution failed: {cause:#}")),
+			.unwrap_or_else(|| call.error("Scheduled tool execution cancelled")),
+		Err(cause) => call.error(format!("Scheduled tool execution failed: {cause:#}")),
 	};
 	let ToolExecutionContext::Scheduled { tap_run, .. } = context else {
 		unreachable!("scheduled execution retains its context");

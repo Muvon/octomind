@@ -150,22 +150,12 @@ pub fn prewarm_search(catalog: &Catalog) {
 pub async fn execute_search(call: &McpToolCall, config: &Config) -> McpToolResult {
 	let query = match call.parameters.get("query") {
 		Some(Value::String(query)) if !query.trim().is_empty() => query,
-		_ => {
-			return McpToolResult::error(
-				call.tool_name.clone(),
-				call.tool_id.clone(),
-				"query: non-empty string required".to_string(),
-			)
-		}
+		_ => return call.error("query: non-empty string required"),
 	};
 	let (_, catalog) = split(config, crate::mcp::sourced_functions(config).await);
 	match catalog.search(query).await {
-		Ok(found) => McpToolResult::success(call.tool_name.clone(), call.tool_id.clone(), found),
-		Err(error) => McpToolResult::error(
-			call.tool_name.clone(),
-			call.tool_id.clone(),
-			format!("search_tools failed: {error:#}"),
-		),
+		Ok(found) => call.success(found),
+		Err(error) => call.error(format!("search_tools failed: {error:#}")),
 	}
 }
 
@@ -601,7 +591,6 @@ pub async fn execute(
 	config: &Config,
 	cancellation: Option<watch::Receiver<bool>>,
 ) -> McpToolResult {
-	let refuse = |message: String| McpToolResult::error(call.tool_name.clone(), call.tool_id.clone(), message);
 	// The schema admits `script` alone. Any other field comes from an older
 	// call in the context (`input` was the second parameter until text went
 	// into the script as a literal) or is invented; dropped silently, the
@@ -611,26 +600,26 @@ pub async fn execute(
 		.as_object()
 		.and_then(|fields| fields.keys().find(|field| field.as_str() != "script"))
 	{
-		return refuse(format!(
+		return call.error(format!(
 			"{other} is not a parameter of this tool; script is its only parameter"
 		));
 	}
 	let script = match call.parameters.get("script") {
 		Some(Value::String(script)) if !script.trim().is_empty() => script,
-		_ => return refuse("script: non-empty string required".to_string()),
+		_ => return call.error("script: non-empty string required"),
 	};
 	// The guardrails and plugin checks every tool call passes belong to a
 	// session; without one a script's calls would run unchecked.
 	let Some(session_id) = crate::session::context::current_session_id() else {
-		return refuse("scripts run only inside a session".to_string());
+		return call.error("scripts run only inside a session");
 	};
 	let (_, catalog) = split(config, crate::mcp::sourced_functions(config).await);
 	if catalog.is_empty() {
-		return refuse("no tool is available to scripts in this session".to_string());
+		return call.error("no tool is available to scripts in this session");
 	}
 	let checked = match check::check(script, &catalog.declarations()).await {
 		Ok(checked) => checked,
-		Err(problems) => return refuse(rejection(&catalog, &problems)),
+		Err(problems) => return call.error(rejection(&catalog, &problems)),
 	};
 
 	let session = Arc::new(Session {

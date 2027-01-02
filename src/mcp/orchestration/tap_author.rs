@@ -36,8 +36,8 @@ struct Create {
 pub(super) async fn execute(call: &McpToolCall, config: &Config) -> Result<McpToolResult> {
 	let result = author(call, config).await;
 	Ok(match result {
-		Ok(value) => McpToolResult::success(call.tool_name.clone(), call.tool_id.clone(), value.to_string()),
-		Err(error) => McpToolResult::error(call.tool_name.clone(), call.tool_id.clone(), format!("{error:#}")),
+		Ok(value) => call.success(value.to_string()),
+		Err(error) => call.error(format!("{error:#}")),
 	})
 }
 

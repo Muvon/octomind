@@ -379,11 +379,7 @@ async fn execute_tool_with_cancellation(
 				Err(e) => {
 					crate::log_error!("Error executing tool call '{}': {}", call.tool_name, e);
 					// Return a formatted error as the tool result rather than failing
-					Ok(McpToolResult::error(
-						call.tool_name.clone(),
-						call.tool_id.clone(),
-						format!("Error executing tool: {}", e),
-					))
+					Ok(call.error(format!("Error executing tool: {}", e)))
 				}
 			}
 		}

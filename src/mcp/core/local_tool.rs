@@ -236,7 +236,7 @@ pub async fn execute(call: &McpToolCall) -> Result<McpToolResult> {
 			msg.push_str("\n[stdout]\n");
 			msg.push_str(stdout.trim_end());
 		}
-		return Ok(McpToolResult::error(call.tool_name.clone(), call.tool_id.clone(), msg));
+		return Ok(call.error(msg));
 	}
 
 	let mut content = stdout;
@@ -248,11 +248,7 @@ pub async fn execute(call: &McpToolCall) -> Result<McpToolResult> {
 		content.push_str(stderr.trim_end());
 	}
 
-	Ok(McpToolResult::success(
-		call.tool_name.clone(),
-		call.tool_id.clone(),
-		content,
-	))
+	Ok(call.success(content))
 }
 
 // ---------------------------------------------------------------------------

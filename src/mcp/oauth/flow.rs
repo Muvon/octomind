@@ -411,18 +411,12 @@ pub fn token_expires_at(expires_in: u64) -> u64 {
 }
 
 pub fn is_token_expired(expires_at: u64, buffer_seconds: u64) -> bool {
-	let now = SystemTime::now()
-		.duration_since(SystemTime::UNIX_EPOCH)
-		.map(|d| d.as_secs())
-		.unwrap_or(0);
+	let now = crate::utils::time::now_secs();
 	now + buffer_seconds >= expires_at
 }
 
 pub fn seconds_until_expiry(expires_at: u64) -> u64 {
-	let now = SystemTime::now()
-		.duration_since(SystemTime::UNIX_EPOCH)
-		.map(|d| d.as_secs())
-		.unwrap_or(0);
+	let now = crate::utils::time::now_secs();
 	if expires_at > now {
 		expires_at.saturating_sub(now)
 	} else {

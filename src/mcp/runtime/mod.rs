@@ -60,10 +60,6 @@ pub async fn execute_runtime_tool(call: &McpToolCall, config: &Config) -> Result
 			.await
 			.map_err(|e| anyhow::anyhow!("{}", e)),
 		"capability" => crate::mcp::runtime::execute_capability_command(call, config).await,
-		other => Ok(McpToolResult::error(
-			call.tool_name.clone(),
-			call.tool_id.clone(),
-			format!("Tool '{other}' not implemented in runtime server"),
-		)),
+		other => Ok(call.error(format!("Tool '{other}' not implemented in runtime server"))),
 	}
 }

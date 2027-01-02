@@ -270,41 +270,59 @@ fn is_word_char(c: char) -> bool {
 	c.is_alphanumeric() || c == '_'
 }
 
+/// Walks a regex and tells its structural characters from literal ones: a character
+/// that is escaped or inside a class (`[...]`) neither groups nor separates.
+#[derive(Default)]
+struct RegexScan {
+	escaped: bool,
+	in_class: bool,
+	class_start: bool,
+}
+
+impl RegexScan {
+	/// Whether `c`, the next character of the regex, is structural.
+	fn is_structural(&mut self, c: char) -> bool {
+		if self.escaped {
+			self.escaped = false;
+			self.class_start = false;
+			return false;
+		}
+		if c == '\\' {
+			self.escaped = true;
+			self.class_start = false;
+			return false;
+		}
+		if self.in_class {
+			if c == ']' && !self.class_start {
+				self.in_class = false;
+			} else if !(c == '^' && self.class_start) {
+				self.class_start = false;
+			}
+			return false;
+		}
+		if c == '[' {
+			self.in_class = true;
+			self.class_start = true;
+			return false;
+		}
+		true
+	}
+}
+
 /// Split `grep(pattern[, path_glob])` on its last top-level comma, ignoring
 /// commas inside regex quantifiers (`{m,n}`), groups (`(...)`), character
 /// classes (`[...]`), or backslash escapes.
 fn split_grep_args(args: &str) -> Option<(&str, Option<&str>)> {
-	let mut escaped = false;
-	let mut in_class = false;
-	let mut class_start = false;
+	let mut scan = RegexScan::default();
 	let mut paren_depth = 0usize;
 	let mut brace_depth = 0usize;
 	let mut last_comma = None;
 
 	for (idx, c) in args.char_indices() {
-		if escaped {
-			escaped = false;
-			class_start = false;
-			continue;
-		}
-		if c == '\\' {
-			escaped = true;
-			class_start = false;
-			continue;
-		}
-		if in_class {
-			if c == ']' && !class_start {
-				in_class = false;
-			} else if !(c == '^' && class_start) {
-				class_start = false;
-			}
+		if !scan.is_structural(c) {
 			continue;
 		}
 		match c {
-			'[' => {
-				in_class = true;
-				class_start = true;
-			}
 			'(' => paren_depth += 1,
 			')' => paren_depth = paren_depth.saturating_sub(1),
 			'{' => brace_depth += 1,
@@ -410,35 +428,14 @@ pub(crate) fn parse_rule_line(line: &str) -> Vec<ActivateCheck> {
 		// Scan for the paren that CLOSES this check, ignoring escaped parens
 		// (`\(`, `\)`) and parens inside regex character classes (`[()]`) as
 		// well as balanced nested groups (`match(\b(deploy|ship)\b)`).
+		let mut scan = RegexScan::default();
 		let mut depth = 0usize;
-		let mut escaped = false;
-		let mut in_class = false;
-		let mut class_start = false;
 		let mut close = None;
 		for (offset, c) in rest[open..].char_indices() {
-			if escaped {
-				escaped = false;
-				class_start = false;
-				continue;
-			}
-			if c == '\\' {
-				escaped = true;
-				class_start = false;
-				continue;
-			}
-			if in_class {
-				if c == ']' && !class_start {
-					in_class = false;
-				} else if !(c == '^' && class_start) {
-					class_start = false;
-				}
+			if !scan.is_structural(c) {
 				continue;
 			}
 			match c {
-				'[' if depth > 0 => {
-					in_class = true;
-					class_start = true;
-				}
 				'(' => depth += 1,
 				')' => {
 					depth -= 1;
@@ -928,63 +925,19 @@ fn owned_and_local_skills(taps: &[Tap], namespace: Option<&str>) -> Vec<(SkillMe
 
 	// 2. Shared agent skill directories, project before global
 	let workdir = crate::mcp::workdir::get_thread_working_directory();
-	for dir in universal_skill_dirs(&workdir) {
-		let entries = match std::fs::read_dir(&dir) {
-			Ok(e) => e,
-			Err(_) => continue,
-		};
-
-		for entry in entries.flatten() {
-			let skill_dir = entry.path();
-			if !skill_dir.is_dir() {
-				continue;
-			}
-
-			let skill_md = skill_dir.join("SKILL.md");
-			if !skill_md.exists() {
-				continue;
-			}
-
-			let content = match std::fs::read_to_string(&skill_md) {
-				Ok(c) => c,
-				Err(_) => continue,
-			};
-
-			if let Some(meta) = parse_skill_meta(&content) {
-				if seen_names.insert(meta.name.clone()) {
-					skills.push((meta, skill_dir));
-				}
-			}
-		}
-	}
-
+	let shared = universal_skill_dirs(&workdir)
+		.into_iter()
+		.filter_map(|dir| fs::read_dir(dir).ok())
+		.flat_map(|entries| entries.flatten().map(|entry| entry.path()));
 	// 3. Agent Plugins (tap plugins/, .agents/plugins/, ~/.config/agents/plugins/)
-	for plugin in crate::mcp::runtime::plugin::find_plugins() {
-		for skill_dir in crate::mcp::runtime::plugin::skill_dirs(&plugin) {
-			let skill_md = skill_dir.join("SKILL.md");
-			let content = match std::fs::read_to_string(&skill_md) {
-				Ok(c) => c,
-				Err(_) => continue,
-			};
-
-			if let Some(meta) = parse_skill_meta(&content) {
-				if seen_names.insert(meta.name.clone()) {
-					skills.push((meta, skill_dir));
-				}
-			}
-		}
-	}
-
+	let plugins = crate::mcp::runtime::plugin::find_plugins()
+		.into_iter()
+		.flat_map(|plugin| crate::mcp::runtime::plugin::skill_dirs(&plugin));
 	// 4. Skill directories plugins registered — always lowest authority.
-	for skill_dir in super::skill_auto::plugin_skill_dirs() {
-		let skill_md = skill_dir.join("SKILL.md");
-		let Ok(content) = std::fs::read_to_string(&skill_md) else {
-			continue;
-		};
-		if let Some(meta) = parse_skill_meta(&content) {
-			if seen_names.insert(meta.name.clone()) {
-				skills.push((meta, skill_dir));
-			}
+	let registered = super::skill_auto::plugin_skill_dirs();
+	for skill in shared.chain(plugins).chain(registered).filter_map(read_local_skill) {
+		if seen_names.insert(skill.meta.name.clone()) {
+			skills.push((skill.meta, skill.dir));
 		}
 	}
 
@@ -1114,9 +1067,26 @@ pub(super) fn find_tap_skill(name: &str) -> Option<LocalSkill> {
 	skills.next()
 }
 
+/// Whether `name` is a single path component: a lookup by name must not turn into a
+/// path into another skill source.
+fn is_plain_name(name: &str) -> bool {
+	matches!(Path::new(name).components().next(), Some(Component::Normal(component)) if component == name)
+}
+
+/// The skill in `dir`, outside any tap; `None` without a readable, valid SKILL.md.
+fn read_local_skill(dir: PathBuf) -> Option<LocalSkill> {
+	let content = fs::read_to_string(dir.join("SKILL.md")).ok()?;
+	let meta = parse_skill_meta(&content)?;
+	Some(LocalSkill {
+		meta,
+		dir,
+		content,
+		tap_owned: false,
+	})
+}
+
 pub(super) fn find_skill_by_name(name: &str) -> Option<LocalSkill> {
-	// Name-based lookup must not turn into a path into another skill source.
-	if !matches!(Path::new(name).components().next(), Some(Component::Normal(component)) if component == name) {
+	if !is_plain_name(name) {
 		return None;
 	}
 
@@ -1129,80 +1099,24 @@ pub(super) fn find_skill_by_name(name: &str) -> Option<LocalSkill> {
 }
 
 fn find_non_tap_skill(name: &str) -> Option<LocalSkill> {
-	if !matches!(Path::new(name).components().next(), Some(Component::Normal(component)) if component == name) {
+	if !is_plain_name(name) {
 		return None;
 	}
 
 	// 2. Shared agent skill directories, project before global
 	let workdir = crate::mcp::workdir::get_thread_working_directory();
-	for dir in universal_skill_dirs(&workdir) {
-		let skill_dir = dir.join(name);
-		if !skill_dir.is_dir() {
-			continue;
-		}
-
-		let skill_md = skill_dir.join("SKILL.md");
-		let content = match std::fs::read_to_string(&skill_md) {
-			Ok(c) => c,
-			Err(_) => continue,
-		};
-
-		if let Some(meta) = parse_skill_meta(&content) {
-			if meta.name == name {
-				return Some(LocalSkill {
-					meta,
-					dir: skill_dir,
-					content,
-					tap_owned: false,
-				});
-			}
-		}
-	}
-
-	// 3. Plugin skills — lowest priority
-	for plugin in crate::mcp::runtime::plugin::find_plugins() {
-		let skill_dir = plugin.root.join("skills").join(name);
-		if !skill_dir.is_dir() {
-			continue;
-		}
-
-		let skill_md = skill_dir.join("SKILL.md");
-		let content = match std::fs::read_to_string(&skill_md) {
-			Ok(c) => c,
-			Err(_) => continue,
-		};
-
-		if let Some(meta) = parse_skill_meta(&content) {
-			if meta.name == name {
-				return Some(LocalSkill {
-					meta,
-					dir: skill_dir,
-					content,
-					tap_owned: false,
-				});
-			}
-		}
-	}
-
+	let shared = universal_skill_dirs(&workdir).into_iter().map(|dir| dir.join(name));
+	// 3. Plugin skills — lowest priority, scanned only when no shared directory has it
+	let plugins = std::iter::once_with(crate::mcp::runtime::plugin::find_plugins)
+		.flatten()
+		.map(|plugin| plugin.root.join("skills").join(name));
 	// 4. Skill directories plugins registered — never shadow authored sources.
-	for skill_dir in super::skill_auto::plugin_skill_dirs() {
-		let skill_md = skill_dir.join("SKILL.md");
-		let Ok(content) = std::fs::read_to_string(&skill_md) else {
-			continue;
-		};
-		if let Some(meta) = parse_skill_meta(&content) {
-			if meta.name == name {
-				return Some(LocalSkill {
-					meta,
-					dir: skill_dir,
-					content,
-					tap_owned: false,
-				});
-			}
-		}
-	}
-
-	None
+	let registered = std::iter::once_with(super::skill_auto::plugin_skill_dirs).flatten();
+	shared
+		.chain(plugins)
+		.chain(registered)
+		.filter_map(read_local_skill)
+		.find(|skill| skill.meta.name == name)
 }
 
 /// A skill whose instructions a resumed session still holds.
@@ -1409,20 +1323,8 @@ Workflow: list to explore and use to load a skill. Your own tap skills load by b
 pub async fn execute_skill_tool(call: &McpToolCall, config: &Config) -> Result<McpToolResult, String> {
 	let action = match call.parameters.get("action") {
 		Some(Value::String(a)) if !a.trim().is_empty() => a.clone(),
-		Some(_) => {
-			return Ok(McpToolResult::error(
-				call.tool_name.clone(),
-				call.tool_id.clone(),
-				"action must be a string".to_string(),
-			))
-		}
-		None => {
-			return Ok(McpToolResult::error(
-				call.tool_name.clone(),
-				call.tool_id.clone(),
-				"missing required parameter: action".to_string(),
-			))
-		}
+		Some(_) => return Ok(call.error("action must be a string")),
+		None => return Ok(call.error("missing required parameter: action")),
 	};
 
 	match action.as_str() {
@@ -1431,11 +1333,7 @@ pub async fn execute_skill_tool(call: &McpToolCall, config: &Config) -> Result<M
 		"use_manual_silent" => execute_use(call, UseRequest::Command, config).await,
 		"use_silent" => execute_use(call, UseRequest::Preload, config).await,
 		"forget" => execute_forget(call),
-		other => Ok(McpToolResult::error(
-			call.tool_name.clone(),
-			call.tool_id.clone(),
-			format!("unknown action '{}'. Valid actions: list, use, forget", other),
-		)),
+		other => Ok(call.error(format!("unknown action '{}'. Valid actions: list, use, forget", other))),
 	}
 }
 
@@ -1458,13 +1356,7 @@ async fn execute_list(call: &McpToolCall) -> Result<McpToolResult, String> {
 	let local = find_all_skills_with_details();
 	let remote = match remote::list().await {
 		Ok(skills) => skills,
-		Err(error) => {
-			return Ok(McpToolResult::error(
-				call.tool_name.clone(),
-				call.tool_id.clone(),
-				format!("{error:#}"),
-			))
-		}
+		Err(error) => return Ok(call.error(format!("{error:#}"))),
 	};
 	let filtered: Vec<_> = local
 		.iter()
@@ -1491,11 +1383,7 @@ async fn execute_list(call: &McpToolCall) -> Result<McpToolResult, String> {
 		} else {
 			"No skills found. Add tap skills under agents/<namespace>/skills/<name>/SKILL.md for the owning agent namespace.".to_string()
 		};
-		return Ok(McpToolResult::success(
-			call.tool_name.clone(),
-			call.tool_id.clone(),
-			msg,
-		));
+		return Ok(call.success(msg));
 	}
 
 	// Paginate
@@ -1558,11 +1446,7 @@ async fn execute_list(call: &McpToolCall) -> Result<McpToolResult, String> {
 		));
 	}
 
-	Ok(McpToolResult::success(
-		call.tool_name.clone(),
-		call.tool_id.clone(),
-		lines.join("\n"),
-	))
+	Ok(call.success(lines.join("\n")))
 }
 
 /// Resolve the tools a capability grants on a server the role already runs.
@@ -1711,42 +1595,32 @@ pub(super) async fn execute_automatic_use(
 	execute_use(call, UseRequest::Automatic(session), config).await
 }
 
+/// The skill name `use` and `forget` work on.
+fn required_name(call: &McpToolCall) -> Result<String, &'static str> {
+	match call.parameters.get("name") {
+		Some(Value::String(name)) if !name.trim().is_empty() => Ok(name.clone()),
+		Some(_) => Err("name must be a non-empty string"),
+		None => Err("missing required parameter: name"),
+	}
+}
+
 async fn execute_use(call: &McpToolCall, request: UseRequest<'_>, config: &Config) -> Result<McpToolResult, String> {
 	let silent = !matches!(request, UseRequest::Model);
-	let name = match call.parameters.get("name") {
-		Some(Value::String(n)) if !n.trim().is_empty() => n.clone(),
-		Some(_) => {
-			return Ok(McpToolResult::error(
-				call.tool_name.clone(),
-				call.tool_id.clone(),
-				"name must be a non-empty string".to_string(),
-			))
-		}
-		None => {
-			return Ok(McpToolResult::error(
-				call.tool_name.clone(),
-				call.tool_id.clone(),
-				"missing required parameter: name".to_string(),
-			))
-		}
+	let name = match required_name(call) {
+		Ok(name) => name,
+		Err(error) => return Ok(call.error(error)),
 	};
 
 	let session_id = match crate::session::context::current_session_id() {
 		Some(id) => id,
-		None => {
-			return Ok(McpToolResult::error(
-				call.tool_name.clone(),
-				call.tool_id.clone(),
-				"skill use requires an active session".to_string(),
-			))
-		}
+		None => return Ok(call.error("skill use requires an active session")),
 	};
 
 	if !silent {
 		if let Some(reference) = remote::reference(&name) {
 			return Ok(match remote::load(reference, call).await {
-				Ok(content) => McpToolResult::success(call.tool_name.clone(), call.tool_id.clone(), content),
-				Err(error) => McpToolResult::error(call.tool_name.clone(), call.tool_id.clone(), format!("{error:#}")),
+				Ok(content) => call.success(content),
+				Err(error) => call.error(format!("{error:#}")),
 			});
 		}
 	}
@@ -1762,14 +1636,10 @@ async fn execute_use(call: &McpToolCall, request: UseRequest<'_>, config: &Confi
 		foreign_owner,
 	}) = resolve_use(&name, &request)
 	else {
-		return Ok(McpToolResult::error(
-			call.tool_name.clone(),
-			call.tool_id.clone(),
-			format!(
-				"Skill '{}' not found. Use skill(action=\"list\") to see available skills.",
-				name
-			),
-		));
+		return Ok(call.error(format!(
+			"Skill '{}' not found. Use skill(action=\"list\") to see available skills.",
+			name
+		)));
 	};
 
 	// Already active — inform but don't re-inject. A skill whose setup was cancelled
@@ -1779,14 +1649,10 @@ async fn execute_use(call: &McpToolCall, request: UseRequest<'_>, config: &Confi
 		if matches!(request, UseRequest::Automatic(_)) {
 			return Err(format!("skill '{key}' is already active"));
 		}
-		return Ok(McpToolResult::success(
-			call.tool_name.clone(),
-			call.tool_id.clone(),
-			format!(
-				"Skill '{}' is already active in this session. Use forget to remove it first.",
-				key
-			),
-		));
+		return Ok(call.success(format!(
+			"Skill '{}' is already active in this session. Use forget to remove it first.",
+			key
+		)));
 	}
 
 	// Tier 3: append resource catalog (scripts/, references/, assets/). Another
@@ -2012,54 +1878,27 @@ async fn execute_use(call: &McpToolCall, request: UseRequest<'_>, config: &Confi
 		msg.push_str(&tool_warning);
 	}
 
-	Ok(McpToolResult::success(
-		call.tool_name.clone(),
-		call.tool_id.clone(),
-		msg,
-	))
+	Ok(call.success(msg))
 }
 
 fn execute_forget(call: &McpToolCall) -> Result<McpToolResult, String> {
-	let name = match call.parameters.get("name") {
-		Some(Value::String(n)) if !n.trim().is_empty() => n.clone(),
-		Some(_) => {
-			return Ok(McpToolResult::error(
-				call.tool_name.clone(),
-				call.tool_id.clone(),
-				"name must be a non-empty string".to_string(),
-			))
-		}
-		None => {
-			return Ok(McpToolResult::error(
-				call.tool_name.clone(),
-				call.tool_id.clone(),
-				"missing required parameter: name".to_string(),
-			))
-		}
+	let name = match required_name(call) {
+		Ok(name) => name,
+		Err(error) => return Ok(call.error(error)),
 	};
 
 	let session_id = match crate::session::context::current_session_id() {
 		Some(id) => id,
-		None => {
-			return Ok(McpToolResult::error(
-				call.tool_name.clone(),
-				call.tool_id.clone(),
-				"skill forget requires an active session".to_string(),
-			))
-		}
+		None => return Ok(call.error("skill forget requires an active session")),
 	};
 
 	// Active under the bare name, or under the reference another namespace's skill was loaded by.
 	let key = active_key(&name);
 	if !crate::session::context::has_active_skill(&session_id, key) {
-		return Ok(McpToolResult::error(
-			call.tool_name.clone(),
-			call.tool_id.clone(),
-			format!(
-				"Skill '{}' is not currently active. Use skill(action=\"list\") to see active skills.",
-				name
-			),
-		));
+		return Ok(call.error(format!(
+			"Skill '{}' is not currently active. Use skill(action=\"list\") to see active skills.",
+			name
+		)));
 	}
 
 	let offloaded = release_skill(&session_id, key);
@@ -2087,11 +1926,7 @@ fn execute_forget(call: &McpToolCall) -> Result<McpToolResult, String> {
 		)
 	};
 
-	Ok(McpToolResult::success(
-		call.tool_name.clone(),
-		call.tool_id.clone(),
-		msg,
-	))
+	Ok(call.success(msg))
 }
 
 fn release_skill(session_id: &crate::session::context::SessionId, name: &str) -> Vec<String> {

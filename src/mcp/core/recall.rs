@@ -132,11 +132,7 @@ pub async fn execute_recall(call: &McpToolCall) -> Result<McpToolResult> {
 		output.push_str("</recall>\n");
 	}
 
-	Ok(McpToolResult::success(
-		call.tool_name.clone(),
-		call.tool_id.clone(),
-		output,
-	))
+	Ok(call.success(output))
 }
 
 #[cfg(test)]

@@ -392,26 +392,17 @@ fn cap_in_current_domain(domains: &[String]) -> bool {
 }
 
 pub async fn execute_capability_command(call: &McpToolCall, config: &Config) -> Result<McpToolResult> {
-	let action = match call.parameters.get("action").and_then(|v| v.as_str()) {
-		Some(a) if !a.trim().is_empty() => a.trim().to_string(),
-		_ => {
-			return Ok(McpToolResult::error(
-				call.tool_name.clone(),
-				call.tool_id.clone(),
-				"Missing required parameter 'action'".to_string(),
-			));
-		}
+	let Some(action) = call.str_param("action") else {
+		return Ok(call.error("Missing required parameter 'action'"));
 	};
-	match action.as_str() {
+	match action {
 		"list" => handle_list(call, config).await,
 		"enable" => handle_enable(call, config).await,
 		"disable" => handle_disable(call, config).await,
 		"discover" => handle_discover(call, config).await,
-		other => Ok(McpToolResult::error(
-			call.tool_name.clone(),
-			call.tool_id.clone(),
-			format!("Unknown action '{other}'. Use list, enable, disable, or discover."),
-		)),
+		other => Ok(call.error(format!(
+			"Unknown action '{other}'. Use list, enable, disable, or discover."
+		))),
 	}
 }
 
@@ -423,20 +414,12 @@ async fn handle_list(call: &McpToolCall, config: &Config) -> Result<McpToolResul
 	let caps = match crate::agent::registry::list_all_capabilities(&config.capabilities) {
 		Ok(c) => c,
 		Err(e) => {
-			return Ok(McpToolResult::error(
-				call.tool_name.clone(),
-				call.tool_id.clone(),
-				format!("Failed to enumerate capabilities: {e}"),
-			));
+			return Ok(call.error(format!("Failed to enumerate capabilities: {e}")));
 		}
 	};
 	let caps = filter_caps_by_domain(caps);
 	if caps.is_empty() {
-		return Ok(McpToolResult::success(
-			call.tool_name.clone(),
-			call.tool_id.clone(),
-			"No capabilities installed in any tap.".to_string(),
-		));
+		return Ok(call.success("No capabilities installed in any tap."));
 	}
 	let mut output = format!("Installed capabilities ({}):\n", caps.len());
 	for cap in &caps {
@@ -472,11 +455,7 @@ async fn handle_list(call: &McpToolCall, config: &Config) -> Result<McpToolResul
 		));
 	}
 	output.push_str("\nUse capability(action=\"enable\", name=\"<name>\") to activate.");
-	Ok(McpToolResult::success(
-		call.tool_name.clone(),
-		call.tool_id.clone(),
-		output,
-	))
+	Ok(call.success(output))
 }
 
 /// Render the first few triggers of a capability as a comma-separated
@@ -493,33 +472,18 @@ fn triggers_preview(triggers: &[String]) -> String {
 }
 
 async fn handle_enable(call: &McpToolCall, config: &Config) -> Result<McpToolResult> {
-	let name = match call.parameters.get("name").and_then(|v| v.as_str()) {
-		Some(n) if !n.trim().is_empty() => n.trim().to_string(),
-		_ => {
-			return Ok(McpToolResult::error(
-				call.tool_name.clone(),
-				call.tool_id.clone(),
-				"Missing required parameter 'name'".to_string(),
-			));
-		}
+	let Some(name) = call.str_param("name") else {
+		return Ok(call.error("Missing required parameter 'name'"));
 	};
 
-	if is_active(crate::agent::registry::capability_bare_name(&name)) {
-		return Ok(McpToolResult::success(
-			call.tool_name.clone(),
-			call.tool_id.clone(),
-			format!("Capability '{name}' is already active."),
-		));
+	if is_active(crate::agent::registry::capability_bare_name(name)) {
+		return Ok(call.success(format!("Capability '{name}' is already active.")));
 	}
 
-	let resolved = match crate::agent::registry::parse_capability_toml(&name, &config.capabilities) {
+	let resolved = match crate::agent::registry::parse_capability_toml(name, &config.capabilities) {
 		Ok(r) => r,
 		Err(e) => {
-			return Ok(McpToolResult::error(
-				call.tool_name.clone(),
-				call.tool_id.clone(),
-				format!("Capability '{name}' not found: {e}"),
-			));
+			return Ok(call.error(format!("Capability '{name}' not found: {e}")));
 		}
 	};
 
@@ -528,14 +492,10 @@ async fn handle_enable(call: &McpToolCall, config: &Config) -> Result<McpToolRes
 	// at first use because its API key is missing.
 	if !resolved.required_env_keys.is_empty() {
 		if let Err(missing) = check_env_readiness(&resolved.required_env_keys) {
-			return Ok(McpToolResult::error(
-				call.tool_name.clone(),
-				call.tool_id.clone(),
-				format!(
-					"Capability '{name}' requires env vars: {} — set them before activating.",
-					missing.join(", ")
-				),
-			));
+			return Ok(call.error(format!(
+				"Capability '{name}' requires env vars: {} — set them before activating.",
+				missing.join(", ")
+			)));
 		}
 	}
 
@@ -545,16 +505,12 @@ async fn handle_enable(call: &McpToolCall, config: &Config) -> Result<McpToolRes
 	// env-loaded it at boot. Hard-bound — no bypass.
 	if !cap_in_current_domain(&resolved.domains) {
 		let current = crate::session::context::current_session_domain().unwrap_or_else(|| "<unknown>".to_string());
-		return Ok(McpToolResult::error(
-			call.tool_name.clone(),
-			call.tool_id.clone(),
-			format!(
-				"Capability '{name}' is bound to domains {:?}; current domain is '{current}'. \
+		return Ok(call.error(format!(
+			"Capability '{name}' is bound to domains {:?}; current domain is '{current}'. \
 				 Run the matching role (e.g. `octomind run {}:general`) to access it.",
-				resolved.domains,
-				resolved.domains.first().map(String::as_str).unwrap_or("<domain>"),
-			),
-		));
+			resolved.domains,
+			resolved.domains.first().map(String::as_str).unwrap_or("<domain>"),
+		)));
 	}
 
 	// Deps-only capabilities (no MCP servers): activation runs the dep
@@ -564,29 +520,19 @@ async fn handle_enable(call: &McpToolCall, config: &Config) -> Result<McpToolRes
 	// deps) remain an error.
 	if resolved.mcp_servers.is_empty() {
 		if resolved.deps.is_empty() {
-			return Ok(McpToolResult::error(
-				call.tool_name.clone(),
-				call.tool_id.clone(),
-				format!("Capability '{name}' has no [[mcp.servers]] and no [deps] — nothing to activate."),
-			));
+			return Ok(call.error(format!(
+				"Capability '{name}' has no [[mcp.servers]] and no [deps] — nothing to activate."
+			)));
 		}
 		evict_lru_if_full(config);
 		if let Err(e) = crate::agent::deps::run_dep_entries(&resolved.deps, &resolved.tap_root, None).await {
-			return Ok(McpToolResult::error(
-				call.tool_name.clone(),
-				call.tool_id.clone(),
-				format!("Failed to install deps for capability '{name}': {e:#}"),
-			));
+			return Ok(call.error(format!("Failed to install deps for capability '{name}': {e:#}")));
 		}
 		mark_active(&resolved.name, Vec::new(), config.mcp.code_mode);
-		return Ok(McpToolResult::success(
-			call.tool_name.clone(),
-			call.tool_id.clone(),
-			format!(
-				"Capability '{name}' enabled. Installed deps: {}",
-				resolved.deps.join(", ")
-			),
-		));
+		return Ok(call.success(format!(
+			"Capability '{name}' enabled. Installed deps: {}",
+			resolved.deps.join(", ")
+		)));
 	}
 
 	// Make room before activating — drops the LRU active capability if
@@ -662,11 +608,9 @@ async fn handle_enable(call: &McpToolCall, config: &Config) -> Result<McpToolRes
 		// Fully dynamic — register + enable.
 		if !crate::mcp::runtime::dynamic::is_dynamic(&server_name) {
 			if let Err(e) = crate::mcp::runtime::dynamic::register_server(server.clone()) {
-				return Ok(McpToolResult::error(
-					call.tool_name.clone(),
-					call.tool_id.clone(),
-					format!("Failed to register server '{server_name}' for capability '{name}': {e}"),
-				));
+				return Ok(call.error(format!(
+					"Failed to register server '{server_name}' for capability '{name}': {e}"
+				)));
 			}
 		}
 
@@ -679,21 +623,17 @@ async fn handle_enable(call: &McpToolCall, config: &Config) -> Result<McpToolRes
 			}
 			Err(e) => {
 				mark_missed(&resolved.name, &server_name);
-				return Ok(McpToolResult::error(
-					call.tool_name.clone(),
-					call.tool_id.clone(),
-					format!("Failed to enable server '{server_name}' for capability '{name}': {e}"),
-				));
+				return Ok(call.error(format!(
+					"Failed to enable server '{server_name}' for capability '{name}': {e}"
+				)));
 			}
 		}
 	}
 
 	if activated_tools.is_empty() && !config.global_allowed_tools().is_empty() {
-		return Ok(McpToolResult::error(
-			call.tool_name.clone(),
-			call.tool_id.clone(),
-			format!("Capability '{name}' activated no tools under the global mcp.allowed_tools allowlist"),
-		));
+		return Ok(call.error(format!(
+			"Capability '{name}' activated no tools under the global mcp.allowed_tools allowlist"
+		)));
 	}
 
 	// Publish overlay entries so the next config merge picks up this
@@ -727,32 +667,18 @@ async fn handle_enable(call: &McpToolCall, config: &Config) -> Result<McpToolRes
 		activated_servers.join(", "),
 		tools_summary
 	);
-	Ok(McpToolResult::success(
-		call.tool_name.clone(),
-		call.tool_id.clone(),
-		msg,
-	))
+	Ok(call.success(msg))
 }
 
 async fn handle_disable(call: &McpToolCall, config: &Config) -> Result<McpToolResult> {
-	let name = match call.parameters.get("name").and_then(|v| v.as_str()) {
-		Some(n) if !n.trim().is_empty() => crate::agent::registry::capability_bare_name(n.trim()).to_string(),
-		_ => {
-			return Ok(McpToolResult::error(
-				call.tool_name.clone(),
-				call.tool_id.clone(),
-				"Missing required parameter 'name'".to_string(),
-			));
-		}
+	let Some(name) = call.str_param("name") else {
+		return Ok(call.error("Missing required parameter 'name'"));
 	};
+	let name = crate::agent::registry::capability_bare_name(name).to_string();
 
 	forget_missed(&name);
 	if !is_active(&name) {
-		return Ok(McpToolResult::success(
-			call.tool_name.clone(),
-			call.tool_id.clone(),
-			format!("Capability '{name}' is not active."),
-		));
+		return Ok(call.success(format!("Capability '{name}' is not active.")));
 	}
 
 	// Compute the disable plan under one write lock so refcounts are
@@ -789,11 +715,7 @@ async fn handle_disable(call: &McpToolCall, config: &Config) -> Result<McpToolRe
 		None => {
 			// Race: someone else evicted between is_active check and the
 			// write-lock above. Treat as no-op.
-			return Ok(McpToolResult::success(
-				call.tool_name.clone(),
-				call.tool_id.clone(),
-				format!("Capability '{name}' is not active."),
-			));
+			return Ok(call.success(format!("Capability '{name}' is not active.")));
 		}
 	};
 
@@ -819,30 +741,22 @@ async fn handle_disable(call: &McpToolCall, config: &Config) -> Result<McpToolRe
 			// servers are restored by the user retrying enable (enable
 			// re-applies overlay + tools).
 			registry().write().unwrap().insert(name.clone(), original_state);
-			return Ok(McpToolResult::error(
-				call.tool_name.clone(),
-				call.tool_id.clone(),
-				format!("Failed to disable server '{srv}' for capability '{name}': {e}"),
-			));
+			return Ok(call.error(format!("Failed to disable server '{srv}' for capability '{name}': {e}")));
 		}
 		if *kill {
 			disabled_servers.push(srv.clone());
 		}
 	}
 
-	Ok(McpToolResult::success(
-		call.tool_name.clone(),
-		call.tool_id.clone(),
-		format!(
-			"Capability '{name}' disabled. Fully shut down {} server(s): {}",
-			disabled_servers.len(),
-			if disabled_servers.is_empty() {
-				"(none — all servers still in use by other active capabilities)".to_string()
-			} else {
-				disabled_servers.join(", ")
-			}
-		),
-	))
+	Ok(call.success(format!(
+		"Capability '{name}' disabled. Fully shut down {} server(s): {}",
+		disabled_servers.len(),
+		if disabled_servers.is_empty() {
+			"(none — all servers still in use by other active capabilities)".to_string()
+		} else {
+			disabled_servers.join(", ")
+		}
+	)))
 }
 
 // ---------------------------------------------------------------------------
@@ -1497,64 +1411,41 @@ async fn activate_capability_inline(name: &str, config: &Config) -> Result<Vec<S
 }
 
 async fn handle_discover(call: &McpToolCall, config: &Config) -> Result<McpToolResult> {
-	let intent = match call.parameters.get("intent").and_then(|v| v.as_str()) {
-		Some(i) if !i.trim().is_empty() => i.trim().to_string(),
-		_ => {
-			return Ok(McpToolResult::error(
-				call.tool_name.clone(),
-				call.tool_id.clone(),
-				"Missing required parameter 'intent'".to_string(),
-			));
-		}
+	let Some(intent) = call.str_param("intent") else {
+		return Ok(call.error("Missing required parameter 'intent'"));
 	};
 
 	let caps = match crate::agent::registry::list_all_capabilities(&config.capabilities) {
 		Ok(c) => c,
 		Err(e) => {
-			return Ok(McpToolResult::error(
-				call.tool_name.clone(),
-				call.tool_id.clone(),
-				format!("Failed to enumerate capabilities: {e}"),
-			));
+			return Ok(call.error(format!("Failed to enumerate capabilities: {e}")));
 		}
 	};
 	let caps = filter_caps_by_domain(caps);
 
 	if caps.is_empty() {
-		return Ok(McpToolResult::success(
-			call.tool_name.clone(),
-			call.tool_id.clone(),
-			"No capabilities installed in any tap.".to_string(),
-		));
+		return Ok(call.success("No capabilities installed in any tap."));
 	}
 
 	// Embedding-only — same scoring pipeline as auto-activation, just with
 	// the threshold/margin gate replaced by "return top 5". No keyword
 	// fallback: capability authors give us hand-authored triggers, the
 	// SOTA path runs always.
-	let scored = match score_caps_by_triggers(&intent, &caps).await {
+	let scored = match score_caps_by_triggers(intent, &caps).await {
 		Ok(s) => s,
 		Err(e) => {
-			return Ok(McpToolResult::error(
-				call.tool_name.clone(),
-				call.tool_id.clone(),
-				format!(
-					"Capability discover requires the embedding model. Init failed: {e}. \
+			return Ok(call.error(format!(
+				"Capability discover requires the embedding model. Init failed: {e}. \
 					 If the model is still downloading, retry in a moment."
-				),
-			));
+			)));
 		}
 	};
 
 	let top: Vec<_> = scored.into_iter().take(5).collect();
 	if top.is_empty() {
-		return Ok(McpToolResult::success(
-			call.tool_name.clone(),
-			call.tool_id.clone(),
-			format!(
-				"No capabilities matched intent '{intent}'. Try `capability list` to see all installed capabilities."
-			),
-		));
+		return Ok(call.success(format!(
+			"No capabilities matched intent '{intent}'. Try `capability list` to see all installed capabilities."
+		)));
 	}
 
 	let mut output = format!("Capabilities matching '{intent}':\n");
@@ -1569,11 +1460,7 @@ async fn handle_discover(call: &McpToolCall, config: &Config) -> Result<McpToolR
 		));
 	}
 	output.push_str("\nUse capability(action=\"enable\", name=\"<name>\") to activate.");
-	Ok(McpToolResult::success(
-		call.tool_name.clone(),
-		call.tool_id.clone(),
-		output,
-	))
+	Ok(call.success(output))
 }
 
 /// Score every capability by mean-of-top-K cosine over its triggers —

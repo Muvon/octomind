@@ -191,15 +191,7 @@ pub async fn execute_tools_parallel(
 		crate::telemetry::record_tool(&current_tool_calls[0].tool_name);
 		if let Some(message) = blocks.into_iter().next().flatten() {
 			let call = &current_tool_calls[0];
-			return Ok((
-				vec![crate::mcp::McpToolResult::error(
-					call.tool_name.clone(),
-					call.tool_id.clone(),
-					message,
-				)],
-				0,
-				None,
-			));
+			return Ok((vec![call.error(message)], 0, None));
 		}
 		let (result, elapsed_ms) = execute_tap_capability_inline(&current_tool_calls[0], chat_session, config).await;
 		// Hard cap first: plugins see (and may replace) what the agent would
@@ -258,18 +250,11 @@ async fn execute_tap_capability_inline(
 	config: &Config,
 ) -> (crate::mcp::McpToolResult, u64) {
 	let started = std::time::Instant::now();
-	let prompt = match call.parameters.get("prompt").and_then(|v| v.as_str()) {
-		Some(p) if !p.trim().is_empty() => p.trim().to_string(),
-		_ => {
-			return (
-				crate::mcp::McpToolResult::error(
-					call.tool_name.clone(),
-					call.tool_id.clone(),
-					"Missing required parameter 'prompt'.".to_string(),
-				),
-				started.elapsed().as_millis() as u64,
-			);
-		}
+	let Some(prompt) = call.str_param("prompt") else {
+		return (
+			call.error("Missing required parameter 'prompt'."),
+			started.elapsed().as_millis() as u64,
+		);
 	};
 
 	let session_id = crate::session::context::current_session_id();
@@ -280,9 +265,9 @@ async fn execute_tap_capability_inline(
 	let capabilities_before = crate::mcp::runtime::capability::list_active_names();
 
 	let workdir = crate::mcp::workdir::get_thread_working_directory();
-	crate::mcp::runtime::skill_auto::activate_for_inline_tap(&prompt, &workdir, chat_session, config).await;
+	crate::mcp::runtime::skill_auto::activate_for_inline_tap(prompt, &workdir, chat_session, config).await;
 	let mut activated_capabilities =
-		crate::mcp::runtime::capability::auto_activate_capabilities_for_intent(&prompt, config).await;
+		crate::mcp::runtime::capability::auto_activate_capabilities_for_intent(prompt, config).await;
 
 	let activated_skills = session_id
 		.as_ref()
@@ -304,9 +289,7 @@ async fn execute_tap_capability_inline(
 		"Skill/capability auto-activation completed."
 	};
 
-	let result = crate::mcp::McpToolResult::success(
-		call.tool_name.clone(),
-		call.tool_id.clone(),
+	let result = call.success(
 		serde_json::json!({
 			"activated_skills": activated_skills,
 			"activated_capabilities": activated_capabilities,
@@ -533,10 +516,7 @@ async fn execute_tools_with_context(
 			return Ok((Vec::new(), 0));
 		}
 		let content = async_calls::wait_answer(&wait_session, held.seconds, held.end == HoldEnd::User);
-		wait_answers.push(Some((
-			McpToolResult::success(call.tool_name.clone(), call.tool_id.clone(), content),
-			held.seconds * 1000,
-		)));
+		wait_answers.push(Some((call.success(content), held.seconds * 1000)));
 	}
 
 	// Guardrails run sequentially over the ordered batch before any tool is

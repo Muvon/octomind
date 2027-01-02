@@ -210,30 +210,24 @@ On Unix, the deadline kills the watcher and every process it started."#.to_strin
 pub async fn execute_monitor_tool(call: &McpToolCall) -> Result<McpToolResult> {
 	let action = match non_empty_string(&call.parameters, "action") {
 		Ok(value) => value,
-		Err(message) => return Ok(tool_error(call, message)),
+		Err(message) => return Ok(call.error(message)),
 	};
 
 	match action.as_str() {
 		"start" => handle_start(call).await,
 		"list" => Ok(handle_list(call)),
 		"stop" => Ok(handle_stop(call)),
-		other => Ok(tool_error(
-			call,
-			format!("unknown action '{other}' — use: start, list, stop"),
-		)),
+		other => Ok(call.error(format!("unknown action '{other}' — use: start, list, stop"))),
 	}
 }
 
 async fn handle_start(call: &McpToolCall) -> Result<McpToolResult> {
 	let Some(session_id) = crate::session::context::current_session_id() else {
-		return Ok(tool_error(
-			call,
-			"monitor requires an active session context".to_string(),
-		));
+		return Ok(call.error("monitor requires an active session context"));
 	};
 	let command = match non_empty_string(&call.parameters, "command") {
 		Ok(value) => value,
-		Err(message) => return Ok(tool_error(call, message)),
+		Err(message) => return Ok(call.error(message)),
 	};
 	let flush_interval_secs = match bounded_usize(
 		&call.parameters,
@@ -243,7 +237,7 @@ async fn handle_start(call: &McpToolCall) -> Result<McpToolResult> {
 		MAX_FLUSH_INTERVAL_SECS as usize,
 	) {
 		Ok(value) => value as u64,
-		Err(message) => return Ok(tool_error(call, message)),
+		Err(message) => return Ok(call.error(message)),
 	};
 	let max_batch_bytes = match bounded_usize(
 		&call.parameters,
@@ -253,7 +247,7 @@ async fn handle_start(call: &McpToolCall) -> Result<McpToolResult> {
 		MAX_MAX_BATCH_BYTES,
 	) {
 		Ok(value) => value,
-		Err(message) => return Ok(tool_error(call, message)),
+		Err(message) => return Ok(call.error(message)),
 	};
 	let timeout_ms = match bounded_usize(
 		&call.parameters,
@@ -263,27 +257,27 @@ async fn handle_start(call: &McpToolCall) -> Result<McpToolResult> {
 		MAX_TIMEOUT_MS,
 	) {
 		Ok(value) => value as u64,
-		Err(message) => return Ok(tool_error(call, message)),
+		Err(message) => return Ok(call.error(message)),
 	};
 	let persistent = match optional_bool(&call.parameters, "persistent", false) {
 		Ok(value) => value,
-		Err(message) => return Ok(tool_error(call, message)),
+		Err(message) => return Ok(call.error(message)),
 	};
 
 	let base_workdir = crate::mcp::get_thread_working_directory();
 	let workdir = match optional_string(&call.parameters, "working_directory") {
 		Ok(Some(value)) => resolve_from(&base_workdir, Path::new(&value)),
 		Ok(None) => base_workdir,
-		Err(message) => return Ok(tool_error(call, message)),
+		Err(message) => return Ok(call.error(message)),
 	};
 	let workdir = match validate_workdir(&workdir) {
 		Ok(path) => path,
-		Err(message) => return Ok(tool_error(call, message)),
+		Err(message) => return Ok(call.error(message)),
 	};
 	let description = match optional_string(&call.parameters, "description") {
 		Ok(Some(value)) if !value.trim().is_empty() => value,
 		Ok(_) => "monitor".to_string(),
-		Err(message) => return Ok(tool_error(call, message)),
+		Err(message) => return Ok(call.error(message)),
 	};
 
 	let spec = MonitorSpec {
@@ -296,21 +290,17 @@ async fn handle_start(call: &McpToolCall) -> Result<McpToolResult> {
 	};
 	let id = match start_monitor(session_id, spec, Duration::from_secs(flush_interval_secs)).await {
 		Ok(id) => id,
-		Err(error) => return Ok(tool_error(call, format!("failed to start monitor: {error}"))),
+		Err(error) => return Ok(call.error(format!("failed to start monitor: {error}"))),
 	};
 
-	Ok(McpToolResult::success(
-		call.tool_name.clone(),
-		call.tool_id.clone(),
-		format!(
+	Ok(call.success(format!(
 			"Started monitor [{id}]. Output will be accumulated and injected no more often than every {flush_interval_secs}s. Use action='stop' with this id when monitoring is no longer needed."
-		),
-	))
+		)))
 }
 
 fn handle_list(call: &McpToolCall) -> McpToolResult {
 	let Some(session_id) = crate::session::context::current_session_id() else {
-		return tool_error(call, "monitor requires an active session context".to_string());
+		return call.error("monitor requires an active session context");
 	};
 	let sections: Vec<String> = [
 		render_running_monitors(&session_id),
@@ -324,7 +314,7 @@ fn handle_list(call: &McpToolCall) -> McpToolResult {
 	} else {
 		sections.join("\n\n")
 	};
-	McpToolResult::success(call.tool_name.clone(), call.tool_id.clone(), listing)
+	call.success(listing)
 }
 
 /// Constant on purpose: the loop detector needs repeated listings to look identical.
@@ -397,27 +387,21 @@ pub(crate) fn status_for_session(session_id: &SessionId) -> Vec<MonitorInfo> {
 
 fn handle_stop(call: &McpToolCall) -> McpToolResult {
 	let Some(session_id) = crate::session::context::current_session_id() else {
-		return tool_error(call, "monitor requires an active session context".to_string());
+		return call.error("monitor requires an active session context");
 	};
 	let id = match non_empty_string(&call.parameters, "id") {
 		Ok(value) => value,
-		Err(message) => return tool_error(call, message),
+		Err(message) => return call.error(message),
 	};
 	if cancel_monitor(&session_id, &id) {
-		return McpToolResult::success(
-			call.tool_name.clone(),
-			call.tool_id.clone(),
-			format!("Stopping monitor [{id}]."),
-		);
+		return call.success(format!("Stopping monitor [{id}]."));
 	}
 	if crate::session::background_jobs::stop_task_for_session(&session_id, &id) {
-		return McpToolResult::success(
-			call.tool_name.clone(),
-			call.tool_id.clone(),
-			format!("Stopping background task [{id}]; its outcome arrives when it ends."),
-		);
+		return call.success(format!(
+			"Stopping background task [{id}]; its outcome arrives when it ends."
+		));
 	}
-	tool_error(call, format!("no monitor or background task '{id}' found"))
+	call.error(format!("no monitor or background task '{id}' found"))
 }
 
 #[derive(Debug)]
@@ -821,10 +805,6 @@ fn bounded_usize(
 		return Err(format!("'{key}' must be between {minimum} and {maximum}"));
 	}
 	Ok(parsed)
-}
-
-fn tool_error(call: &McpToolCall, message: String) -> McpToolResult {
-	McpToolResult::error(call.tool_name.clone(), call.tool_id.clone(), message)
 }
 
 #[cfg(test)]

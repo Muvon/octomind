@@ -209,10 +209,7 @@ pub async fn get_valid_token(server_name: &str, buffer_seconds: u64) -> TokenRes
 		}
 	};
 
-	let now = std::time::SystemTime::now()
-		.duration_since(std::time::UNIX_EPOCH)
-		.map(|d| d.as_secs())
-		.unwrap_or(0);
+	let now = crate::utils::time::now_secs();
 
 	// Token is invalid only if it has an expiration AND is expired
 	// Non-expiring tokens (expires_at == 0) like GitHub tokens are always valid

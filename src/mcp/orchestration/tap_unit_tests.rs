@@ -1075,3 +1075,47 @@ async fn a_readonly_run_reports_its_mode_in_the_started_payload() {
 	);
 	tap_runs::clear_for_session(&session_id);
 }
+
+/// The workflow child is the test binary itself, which rejects the arguments, so
+/// the run fails right after it started: its failure must still be handed back.
+#[tokio::test]
+#[serial]
+async fn workflow_with_input_starts_a_run_and_hands_its_failure_back() {
+	let guard = SharedDataDir::new();
+	let wf_dir = guard
+		.path()
+		.join("taps")
+		.join("muvon")
+		.join("octomind-tap")
+		.join("workflows");
+	std::fs::create_dir_all(&wf_dir).expect("workflows dir");
+	std::fs::write(
+		wf_dir.join("run-probe.toml"),
+		"description = \"probe\"\n[[steps]]\nname = \"s\"\nrole = \"developer\"\nprompt = \"Do:\\n{{input}}\"\n",
+	)
+	.expect("write workflow");
+	let session_id = "__tapunit_workflow_run".to_string();
+
+	crate::session::context::with_session_id(session_id.clone(), async {
+		crate::session::inbox::init_inbox_for_session();
+		let started = execute_tap_command(
+			&tap_call(json!({"action": "workflow", "name": "run-probe", "input": "the task"})),
+			&unit_config(),
+		)
+		.await
+		.expect("dispatch");
+		assert!(!started.is_error(), "{}", started.extract_content());
+		let payload: serde_json::Value = serde_json::from_str(&started.extract_content()).expect("json payload");
+		assert_eq!(payload["workflow"], "run-probe");
+		let id = payload["id"].as_str().expect("id").to_string();
+		assert_eq!(tap_runs::find_job(&id).expect("registered").role, "workflow:run-probe");
+
+		assert_eq!(wait_terminal_status(&id).await, TapJobStatus::Failed);
+		let handback = crate::session::inbox::try_pop_inbox_message().expect("the failure is handed back");
+		assert!(handback.content.contains(&id), "{}", handback.content);
+		assert!(handback.content.contains("failed"), "{}", handback.content);
+	})
+	.await;
+	tap_runs::clear_for_session(&session_id);
+	crate::session::inbox::clear_inbox_for_session(&session_id);
+}

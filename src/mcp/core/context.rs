@@ -58,26 +58,24 @@ fn default_limit() -> usize {
 }
 
 pub(crate) async fn execute(call: &McpToolCall) -> McpToolResult {
-	let error = |message| McpToolResult::error(call.tool_name.clone(), call.tool_id.clone(), message);
 	let Some(grant) = delegation_context::current_grant() else {
-		return error("Authorized delegation context is unavailable.".to_owned());
+		return call.error("Authorized delegation context is unavailable.");
 	};
 	let search: Search = match serde_json::from_value(call.parameters.clone()) {
 		Ok(search) => search,
-		Err(failure) => return error(format!("Invalid context search: {failure}")),
+		Err(failure) => return call.error(format!("Invalid context search: {failure}")),
 	};
 	let query = search.query.trim().to_owned();
 	if query.is_empty() || query.len() > MAX_QUERY_BYTES || !(1..=MAX_LIMIT).contains(&search.limit) {
-		return error(
-			"context requires a non-empty query within its byte limit and a limit within the advertised range."
-				.to_owned(),
+		return call.error(
+			"context requires a non-empty query within its byte limit and a limit within the advertised range.",
 		);
 	}
 	match delegation_context::search(grant, query, search.scope, search.limit).await {
 		Ok(result) => match serde_json::to_string(&result) {
-			Ok(text) => McpToolResult::success(call.tool_name.clone(), call.tool_id.clone(), text),
-			Err(failure) => error(format!("Delegation search result could not be encoded: {failure}")),
+			Ok(text) => call.success(text),
+			Err(failure) => call.error(format!("Delegation search result could not be encoded: {failure}")),
 		},
-		Err(failure) => error(format!("Authorized delegation context unavailable: {failure}")),
+		Err(failure) => call.error(format!("Authorized delegation context unavailable: {failure}")),
 	}
 }

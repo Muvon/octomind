@@ -88,6 +88,27 @@ pub struct McpToolCall {
 	pub tool_id: String,
 }
 
+impl McpToolCall {
+	/// A successful text result answering this call.
+	pub fn success(&self, content: impl Into<String>) -> McpToolResult {
+		McpToolResult::success(self.tool_name.clone(), self.tool_id.clone(), content.into())
+	}
+
+	/// An error result answering this call.
+	pub fn error(&self, message: impl Into<String>) -> McpToolResult {
+		McpToolResult::error(self.tool_name.clone(), self.tool_id.clone(), message.into())
+	}
+
+	/// The string parameter `key`, trimmed; `None` when it is absent, blank or not a string.
+	pub fn str_param(&self, key: &str) -> Option<&str> {
+		self.parameters
+			.get(key)
+			.and_then(Value::as_str)
+			.map(str::trim)
+			.filter(|value| !value.is_empty())
+	}
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct McpToolResult {
 	pub tool_name: String,
@@ -803,14 +824,10 @@ fn read_only_refusal(call: &McpToolCall) -> Option<McpToolResult> {
 		return None;
 	}
 	crate::log_debug!("read-only session refused tool '{}'", call.tool_name);
-	Some(McpToolResult::error(
-		call.tool_name.clone(),
-		call.tool_id.clone(),
-		format!(
-			"This session is read-only: tool '{}' is not available because it is not marked read-only.",
-			call.tool_name
-		),
-	))
+	Some(call.error(format!(
+		"This session is read-only: tool '{}' is not available because it is not marked read-only.",
+		call.tool_name
+	)))
 }
 
 // Helper function to filter tools based on patterns
@@ -1032,7 +1049,7 @@ async fn route_builtin_tool(
 					r.tool_id = call.tool_id.clone();
 					Ok(r)
 				}
-				Err(msg) => Ok(McpToolResult::error(call.tool_name.clone(), call.tool_id.clone(), msg)),
+				Err(msg) => Ok(call.error(msg)),
 			}
 		}
 		"orchestration" => {
@@ -1058,7 +1075,7 @@ async fn route_builtin_tool(
 					r.tool_id = call.tool_id.clone();
 					Ok(r)
 				}
-				Err(msg) => Ok(McpToolResult::error(call.tool_name.clone(), call.tool_id.clone(), msg)),
+				Err(msg) => Ok(call.error(msg)),
 			}
 		}
 		"runtime" => {
@@ -1070,7 +1087,7 @@ async fn route_builtin_tool(
 					r.tool_id = call.tool_id.clone();
 					Ok(r)
 				}
-				Err(msg) => Ok(McpToolResult::error(call.tool_name.clone(), call.tool_id.clone(), msg)),
+				Err(msg) => Ok(call.error(msg)),
 			}
 		}
 		"local" => {
@@ -1079,11 +1096,7 @@ async fn route_builtin_tool(
 					r.tool_id = call.tool_id.clone();
 					r
 				}
-				Err(e) => McpToolResult::error(
-					call.tool_name.clone(),
-					call.tool_id.clone(),
-					format!("local tool '{}' failed: {}", call.tool_name, e),
-				),
+				Err(e) => call.error(format!("local tool '{}' failed: {}", call.tool_name, e)),
 			};
 			Ok(result)
 		}
@@ -1111,11 +1124,7 @@ async fn execute_tool_without_cancellation(
 					}))
 		});
 		if !allowed {
-			return Ok(McpToolResult::error(
-				call.tool_name.clone(),
-				call.tool_id.clone(),
-				"Tool not granted to this authored role".into(),
-			));
+			return Ok(call.error("Tool not granted to this authored role"));
 		}
 	}
 	if let Some(target_server) = destination {
@@ -1139,11 +1148,10 @@ async fn execute_tool_without_cancellation(
 			{
 				let is_config_server = config.mcp.servers.iter().any(|s| s.name() == target_server.name());
 				if !is_config_server {
-					return Ok(McpToolResult::error(
-						call.tool_name.clone(),
-						call.tool_id.clone(),
-						format!("Tool '{}' not found (belongs to another session)", call.tool_name),
-					));
+					return Ok(call.error(format!(
+						"Tool '{}' not found (belongs to another session)",
+						call.tool_name
+					)));
 				}
 			}
 		}

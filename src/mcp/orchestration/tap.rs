@@ -149,17 +149,10 @@ Actions:
 // ---------------------------------------------------------------------------
 
 pub async fn execute_tap_command(call: &McpToolCall, config: &Config) -> Result<McpToolResult> {
-	let action = match call.parameters.get("action").and_then(|v| v.as_str()) {
-		Some(a) if !a.trim().is_empty() => a.trim().to_string(),
-		_ => {
-			return Ok(McpToolResult::error(
-				call.tool_name.clone(),
-				call.tool_id.clone(),
-				"Missing required parameter 'action'".to_string(),
-			));
-		}
+	let Some(action) = call.str_param("action") else {
+		return Ok(call.error("Missing required parameter 'action'"));
 	};
-	match action.as_str() {
+	match action {
 		"list" => handle_list(call).await,
 		"run" => handle_run(call, config).await,
 		"create" | "persist" | "unpersist" => super::tap_author::execute(call, config).await,
@@ -167,11 +160,9 @@ pub async fn execute_tap_command(call: &McpToolCall, config: &Config) -> Result<
 		"send" => handle_send(call),
 		"capability" => handle_capability(call, config).await,
 		"workflow" => handle_workflow(call).await,
-		other => Ok(McpToolResult::error(
-			call.tool_name.clone(),
-			call.tool_id.clone(),
-			format!("Unknown action '{other}'. Use run, list, stop, send, capability, workflow, create, persist, or unpersist."),
-		)),
+		other => Ok(call.error(format!(
+			"Unknown action '{other}'. Use run, list, stop, send, capability, workflow, create, persist, or unpersist."
+		))),
 	}
 }
 
@@ -182,16 +173,10 @@ pub async fn execute_tap_command(call: &McpToolCall, config: &Config) -> Result<
 async fn handle_list(call: &McpToolCall) -> Result<McpToolResult> {
 	let jobs = tap_runs::list_jobs();
 	if jobs.is_empty() {
-		return Ok(McpToolResult::success(
-			call.tool_name.clone(),
-			call.tool_id.clone(),
-			"No tap-runs in this session.".to_string(),
-		));
+		return Ok(call.success("No tap-runs in this session."));
 	}
 	let entries: Vec<serde_json::Value> = jobs.iter().map(format_job_info).collect();
-	Ok(McpToolResult::success(
-		call.tool_name.clone(),
-		call.tool_id.clone(),
+	Ok(call.success(
 		json!({
 			"count": entries.len(),
 			"runs": entries,
@@ -200,23 +185,52 @@ async fn handle_list(call: &McpToolCall) -> Result<McpToolResult> {
 	))
 }
 
+/// Register a run that starts now; returns its shared status and its stop signal.
+fn register_run(
+	id: &str,
+	role: &str,
+	workdir: &str,
+	mode: SessionMode,
+) -> (Arc<RwLock<TapJobStatus>>, watch::Receiver<bool>) {
+	let status = Arc::new(RwLock::new(TapJobStatus::Running));
+	let (cancel_tx, cancel_rx) = watch::channel(false);
+	tap_runs::register_job(TapJob {
+		id: id.to_string(),
+		role: role.to_string(),
+		workdir: workdir.to_string(),
+		mode,
+		started_at: SystemTime::now(),
+		status: Arc::clone(&status),
+		error: None,
+		cancel_tx,
+		live: Arc::new(RwLock::new(TapLiveState::default())),
+	});
+	(status, cancel_rx)
+}
+
+/// Run `work` in the background, under the current session when there is one.
+fn spawn_in_session(work: impl std::future::Future<Output = ()> + Send + 'static) {
+	match crate::session::context::current_session_id() {
+		Some(session_id) => tokio::spawn(crate::session::context::with_session_id(session_id, work)),
+		None => tokio::spawn(work),
+	};
+}
+
+/// Publish the failure of a run whose agent never started, and answer the call with it.
+fn fail_run(call: &McpToolCall, id: &str, status: &RwLock<TapJobStatus>, error: String) -> McpToolResult {
+	if let Err(finish_error) = tap_runs::finish_run(id, status, TapJobStatus::Failed, Some(error.clone())) {
+		crate::log_error!("Tap run {}: failed to publish terminal status: {}", id, finish_error);
+	}
+	call.error(error)
+}
+
 /// `workflow`: list tap workflows, show one's definition, or run one as a
 /// background tap-run whose result is handed back through the inbox like a
 /// agent reply.
 async fn handle_workflow(call: &McpToolCall) -> Result<McpToolResult> {
-	let param = |key: &str| {
-		call.parameters
-			.get(key)
-			.and_then(|v| v.as_str())
-			.map(str::trim)
-			.filter(|s| !s.is_empty())
-			.map(str::to_string)
-	};
-	let Some(name) = param("name") else {
+	let Some(name) = call.str_param("name") else {
 		let workflows = crate::workflow::spawn::list_tap_workflows()?;
-		return Ok(McpToolResult::success(
-			call.tool_name.clone(),
-			call.tool_id.clone(),
+		return Ok(call.success(
 			json!({
 				"count": workflows.len(),
 				"workflows": workflows,
@@ -225,13 +239,11 @@ async fn handle_workflow(call: &McpToolCall) -> Result<McpToolResult> {
 			.to_string(),
 		));
 	};
-	let Some(input) = param("input") else {
+	let Some(input) = call.str_param("input") else {
 		// Name without input = show the definition, so the caller can see
 		// where `{{input}}` lands before composing it.
-		return Ok(match crate::agent::taps::fetch_workflow(&name) {
-			Ok((definition, source_tap)) => McpToolResult::success(
-				call.tool_name.clone(),
-				call.tool_id.clone(),
+		return Ok(match crate::agent::taps::fetch_workflow(name) {
+			Ok((definition, source_tap)) => call.success(
 				json!({
 					"name": name,
 					"source_tap": source_tap,
@@ -240,84 +252,53 @@ async fn handle_workflow(call: &McpToolCall) -> Result<McpToolResult> {
 				})
 				.to_string(),
 			),
-			Err(e) => McpToolResult::error(call.tool_name.clone(), call.tool_id.clone(), format!("{e:#}")),
+			Err(e) => call.error(format!("{e:#}")),
 		});
 	};
 
 	let role = format!("workflow:{name}");
 	let id = match tap_runs::generate_id(&role) {
 		Ok(id) => id,
-		Err(e) => {
-			return Ok(McpToolResult::error(
-				call.tool_name.clone(),
-				call.tool_id.clone(),
-				format!("Cannot allocate run ID: {e:#}"),
-			))
-		}
+		Err(e) => return Ok(call.error(format!("Cannot allocate run ID: {e:#}"))),
 	};
 	let workdir = crate::mcp::get_thread_working_directory().to_string_lossy().to_string();
-	let status = Arc::new(RwLock::new(TapJobStatus::Running));
-	let (cancel_tx, mut cancel_rx) = watch::channel(false);
-	tap_runs::register_job(TapJob {
-		id: id.clone(),
-		role: role.clone(),
-		workdir: workdir.clone(),
-		mode: SessionMode::default(),
-		started_at: SystemTime::now(),
-		status: Arc::clone(&status),
-		error: None,
-		cancel_tx,
-		live: Arc::new(RwLock::new(TapLiveState::default())),
-	});
+	let (status, mut cancel_rx) = register_run(&id, &role, &workdir, SessionMode::default());
 
 	let id_owned = id.clone();
-	let name_owned = name.clone();
-	let status_bg = Arc::clone(&status);
-	let session_id = crate::session::context::current_session_id();
-	tokio::spawn(async move {
-		let run = async move {
-			// A latched `stop` drops the runner future, which kills the child.
-			let cancelled = async {
-				loop {
-					if *cancel_rx.borrow() {
-						break;
-					}
-					if cancel_rx.changed().await.is_err() {
-						std::future::pending::<()>().await;
-					}
+	let name_owned = name.to_string();
+	let input = input.to_string();
+	spawn_in_session(async move {
+		// A latched `stop` drops the runner future, which kills the child.
+		let cancelled = async {
+			loop {
+				if *cancel_rx.borrow() {
+					break;
 				}
-			};
-			let outcome = tokio::select! {
-				r = crate::workflow::spawn::run_tap_workflow(&name_owned, &input) => Some(r),
-				_ = cancelled => None,
-			};
-			let (terminal, content) = workflow_handback(&name_owned, &id_owned, outcome);
-			if let Err(error) = tap_runs::finish_run_with_handback(&id_owned, &status_bg, terminal, None, Some(content))
-			{
-				crate::log_error!(
-					"Tap workflow {}: failed to publish terminal status: {}",
-					id_owned,
-					error
-				);
+				if cancel_rx.changed().await.is_err() {
+					std::future::pending::<()>().await;
+				}
 			}
 		};
-		if let Some(sid) = session_id {
-			crate::session::context::with_session_id(sid, run).await;
-		} else {
-			run.await;
+		let outcome = tokio::select! {
+			r = crate::workflow::spawn::run_tap_workflow(&name_owned, &input) => Some(r),
+			_ = cancelled => None,
+		};
+		let (terminal, content) = workflow_handback(&name_owned, &id_owned, outcome);
+		if let Err(error) = tap_runs::finish_run_with_handback(&id_owned, &status, terminal, None, Some(content)) {
+			crate::log_error!(
+				"Tap workflow {}: failed to publish terminal status: {}",
+				id_owned,
+				error
+			);
 		}
 	});
-	Ok(McpToolResult::success(
-		call.tool_name.clone(),
-		call.tool_id.clone(),
-		json!({
+	Ok(call.success(json!({
 			"id": id,
 			"workflow": name,
 			"workdir": workdir,
 			"message": "Workflow started. Its result will be injected as a user message when ready; `stop` with this id cancels it.",
 		})
-		.to_string(),
-	))
+		.to_string()))
 }
 
 /// The handback a finished tap workflow leaves in the inbox. Also banks what the
@@ -353,47 +334,27 @@ fn workflow_handback(
 }
 
 async fn handle_stop(call: &McpToolCall) -> Result<McpToolResult> {
-	let session = match call.parameters.get("session").and_then(|v| v.as_str()) {
-		Some(s) if !s.trim().is_empty() => s.trim().to_string(),
-		_ => {
-			return Ok(McpToolResult::error(
-				call.tool_name.clone(),
-				call.tool_id.clone(),
-				"Missing required parameter 'session' (run id).".to_string(),
-			));
-		}
+	let Some(session) = call.str_param("session") else {
+		return Ok(call.error("Missing required parameter 'session' (run id)."));
 	};
-	match tap_runs::cancel_job(&session) {
-		Some(status) => Ok(McpToolResult::success(
-			call.tool_name.clone(),
-			call.tool_id.clone(),
+	match tap_runs::cancel_job(session) {
+		Some(status) => Ok(call.success(
 			json!({
 				"id": session,
 				"status": status.as_str(),
 			})
 			.to_string(),
 		)),
-		None => Ok(McpToolResult::error(
-			call.tool_name.clone(),
-			call.tool_id.clone(),
-			format!("No tap-run with id '{session}' in this session."),
-		)),
+		None => Ok(call.error(format!("No tap-run with id '{session}' in this session."))),
 	}
 }
 
 async fn handle_capability(call: &McpToolCall, config: &Config) -> Result<McpToolResult> {
-	let prompt = match call.parameters.get("prompt").and_then(|v| v.as_str()) {
-		Some(p) if !p.trim().is_empty() => p.trim().to_string(),
-		_ => {
-			return Ok(McpToolResult::error(
-				call.tool_name.clone(),
-				call.tool_id.clone(),
-				"Missing required parameter 'prompt'.".to_string(),
-			));
-		}
+	let Some(prompt) = call.str_param("prompt") else {
+		return Ok(call.error("Missing required parameter 'prompt'."));
 	};
 
-	let activated = crate::mcp::runtime::capability::auto_activate_capabilities_for_intent(&prompt, config).await;
+	let activated = crate::mcp::runtime::capability::auto_activate_capabilities_for_intent(prompt, config).await;
 
 	let content = if activated.is_empty() {
 		json!({
@@ -409,83 +370,46 @@ async fn handle_capability(call: &McpToolCall, config: &Config) -> Result<McpToo
 		.to_string()
 	};
 
-	Ok(McpToolResult::success(
-		call.tool_name.clone(),
-		call.tool_id.clone(),
-		content,
-	))
+	Ok(call.success(content))
 }
 
 fn handle_send(call: &McpToolCall) -> Result<McpToolResult> {
-	let error = |message: String| McpToolResult::error(call.tool_name.clone(), call.tool_id.clone(), message);
-	let session = match call.parameters.get("session") {
-		Some(serde_json::Value::String(session)) if !session.trim().is_empty() => session.trim(),
-		_ => return Ok(error("session: non-empty string required".into())),
+	let Some(session) = call.str_param("session") else {
+		return Ok(call.error("session: non-empty string required"));
 	};
 	let prompt = match call.parameters.get("prompt") {
 		Some(serde_json::Value::String(prompt)) if !prompt.trim().is_empty() => prompt.clone(),
-		_ => return Ok(error("prompt: non-empty string required".into())),
+		_ => return Ok(call.error("prompt: non-empty string required")),
 	};
 	if let Err(failure) = tap_runs::send_prompt(session, prompt) {
-		return Ok(error(failure.to_string()));
+		return Ok(call.error(failure.to_string()));
 	}
-	Ok(McpToolResult::success(
-		call.tool_name.clone(),
-		call.tool_id.clone(),
+	Ok(call.success(
 		json!({"id": session, "message": "Prompt queued for the running agent's next available turn."}).to_string(),
 	))
 }
 
 async fn handle_run(call: &McpToolCall, config: &Config) -> Result<McpToolResult> {
 	use crate::session::delegation_context as delegation;
-	let mut prompt = match call.parameters.get("prompt").and_then(|v| v.as_str()) {
-		Some(p) if !p.trim().is_empty() => p.trim().to_string(),
-		_ => {
-			return Ok(McpToolResult::error(
-				call.tool_name.clone(),
-				call.tool_id.clone(),
-				"Missing required parameter 'prompt'.".to_string(),
-			));
-		}
+	let Some(prompt) = call.str_param("prompt") else {
+		return Ok(call.error("Missing required parameter 'prompt'."));
 	};
-	let session = call
-		.parameters
-		.get("session")
-		.and_then(|v| v.as_str())
-		.map(|s| s.trim().to_string())
-		.filter(|s| !s.is_empty());
-	let role_param = call
-		.parameters
-		.get("role")
-		.and_then(|v| v.as_str())
-		.map(|s| s.trim().to_string())
-		.filter(|s| !s.is_empty());
-	let workdir_param = call
-		.parameters
-		.get("workdir")
-		.and_then(|v| v.as_str())
-		.map(|s| s.trim().to_string())
-		.filter(|s| !s.is_empty());
+	let mut prompt = prompt.to_string();
+	let session = call.str_param("session").map(str::to_string);
+	let role_param = call.str_param("role").map(str::to_string);
+	let workdir_param = call.str_param("workdir").map(str::to_string);
 	let model = match call.parameters.get("model") {
 		None => None,
 		Some(serde_json::Value::String(name)) => {
 			let mut profile = config.model_profile.clone();
 			profile.model = name.clone();
 			if let Err(error) = profile.validate("tap run model") {
-				return Ok(McpToolResult::error(
-					call.tool_name.clone(),
-					call.tool_id.clone(),
-					error.to_string(),
-				));
+				return Ok(call.error(error.to_string()));
 			}
 			Some(name.clone())
 		}
 		Some(_) => {
-			return Ok(McpToolResult::error(
-				call.tool_name.clone(),
-				call.tool_id.clone(),
-				"model: string required".into(),
-			));
+			return Ok(call.error("model: string required"));
 		}
 	};
 	let effort = match call.parameters.get("effort") {
@@ -494,30 +418,18 @@ async fn handle_run(call: &McpToolCall, config: &Config) -> Result<McpToolResult
 			Some(effort) => Some(effort),
 			None => {
 				let levels = crate::config::ReasoningEffortConfig::ALL.map(|level| level.as_str());
-				return Ok(McpToolResult::error(
-					call.tool_name.clone(),
-					call.tool_id.clone(),
-					format!("effort: one of {}", levels.join(", ")),
-				));
+				return Ok(call.error(format!("effort: one of {}", levels.join(", "))));
 			}
 		},
 		Some(_) => {
-			return Ok(McpToolResult::error(
-				call.tool_name.clone(),
-				call.tool_id.clone(),
-				"effort: string required".into(),
-			));
+			return Ok(call.error("effort: string required"));
 		}
 	};
 	let readonly = match call.parameters.get("readonly") {
 		None => false,
 		Some(serde_json::Value::Bool(readonly)) => *readonly,
 		Some(_) => {
-			return Ok(McpToolResult::error(
-				call.tool_name.clone(),
-				call.tool_id.clone(),
-				"readonly: boolean required".to_string(),
-			));
+			return Ok(call.error("readonly: boolean required"));
 		}
 	};
 	// Default workdir is the parent session's current cwd. Use the thread-local
@@ -533,22 +445,14 @@ async fn handle_run(call: &McpToolCall, config: &Config) -> Result<McpToolResult
 		// A run keeps the mode it started with: asking for read-only on a writable run is
 		// refused instead of resumed writable.
 		if readonly && tap_runs::find_job(&sid).is_some_and(|job| !job.mode.readonly) {
-			return Ok(McpToolResult::error(
-				call.tool_name.clone(),
-				call.tool_id.clone(),
-				format!(
-					"Run {sid} was started writable and cannot be resumed read-only: start a new run with `readonly` set."
-				),
-			));
+			return Ok(call.error(format!(
+				"Run {sid} was started writable and cannot be resumed read-only: start a new run with `readonly` set."
+			)));
 		}
 		let claim = match tap_runs::resume_run(&sid) {
 			Ok(claim) => claim,
 			Err(error) => {
-				return Ok(McpToolResult::error(
-					call.tool_name.clone(),
-					call.tool_id.clone(),
-					error.to_string(),
-				));
+				return Ok(call.error(error.to_string()));
 			}
 		};
 		(
@@ -565,11 +469,7 @@ async fn handle_run(call: &McpToolCall, config: &Config) -> Result<McpToolResult
 		let agent = match super::tap_route::route_task(&prompt, role_param.as_deref(), config).await {
 			Ok(agent) => agent,
 			Err(error) => {
-				return Ok(McpToolResult::error(
-					call.tool_name.clone(),
-					call.tool_id.clone(),
-					error,
-				));
+				return Ok(call.error(error));
 			}
 		};
 		let mode = SessionMode {
@@ -580,34 +480,12 @@ async fn handle_run(call: &McpToolCall, config: &Config) -> Result<McpToolResult
 		let workdir = workdir_param.unwrap_or(cwd_default);
 		let id = match tap_runs::generate_id(&role) {
 			Ok(id) => id,
-			Err(e) => {
-				return Ok(McpToolResult::error(
-					call.tool_name.clone(),
-					call.tool_id.clone(),
-					format!("Cannot allocate run ID: {e:#}"),
-				))
-			}
+			Err(e) => return Ok(call.error(format!("Cannot allocate run ID: {e:#}"))),
 		};
 		if let Err(error) = agent.manifest.pin(&id) {
-			return Ok(McpToolResult::error(
-				call.tool_name.clone(),
-				call.tool_id.clone(),
-				format!("Cannot pin tap manifest: {error:#}"),
-			));
+			return Ok(call.error(format!("Cannot pin tap manifest: {error:#}")));
 		}
-		let status = Arc::new(RwLock::new(TapJobStatus::Running));
-		let (cancel_tx, cancel_rx) = watch::channel(false);
-		tap_runs::register_job(TapJob {
-			id: id.clone(),
-			role: role.clone(),
-			workdir: workdir.clone(),
-			mode,
-			started_at: SystemTime::now(),
-			status: Arc::clone(&status),
-			error: None,
-			cancel_tx,
-			live: Arc::new(RwLock::new(TapLiveState::default())),
-		});
+		let (status, cancel_rx) = register_run(&id, &role, &workdir, mode);
 		if let Err(error) = tap_runs::with_run_events(|events, parent| events.begin(parent, &id, &role)) {
 			crate::log_error!("Tap run {}: failed to start event stream: {}", id, error);
 		}
@@ -630,15 +508,7 @@ async fn handle_run(call: &McpToolCall, config: &Config) -> Result<McpToolResult
 			Ok(has_session) => has_session,
 			Err(error) => {
 				let error = format!("Cannot look up the session of run {id}: {error:#}");
-				if let Err(finish_error) = tap_runs::finish_run(&id, &status, TapJobStatus::Failed, Some(error.clone()))
-				{
-					crate::log_error!("Tap run {}: failed to publish terminal status: {}", id, finish_error);
-				}
-				return Ok(McpToolResult::error(
-					call.tool_name.clone(),
-					call.tool_id.clone(),
-					error,
-				));
+				return Ok(fail_run(call, &id, &status, error));
 			}
 		}
 	};
@@ -668,17 +538,7 @@ async fn handle_run(call: &McpToolCall, config: &Config) -> Result<McpToolResult
 	})();
 	let context_grant = match context_grant {
 		Ok(grant) => grant,
-		Err(error) => {
-			if let Err(finish_error) = tap_runs::finish_run(&id, &status, TapJobStatus::Failed, Some(error.to_string()))
-			{
-				crate::log_error!("Tap run {}: failed to publish terminal status: {}", id, finish_error);
-			}
-			return Ok(McpToolResult::error(
-				call.tool_name.clone(),
-				call.tool_id.clone(),
-				error.to_string(),
-			));
-		}
+		Err(error) => return Ok(fail_run(call, &id, &status, error.to_string())),
 	};
 
 	// Resolve the path to the currently-running octomind binary so the
@@ -688,14 +548,7 @@ async fn handle_run(call: &McpToolCall, config: &Config) -> Result<McpToolResult
 		Err(e) => {
 			let error = format!("Failed to locate octomind binary: {e:#}");
 			crate::log_error!("Tap run {} ({}) failed: {}", id, role, error);
-			if let Err(error) = tap_runs::finish_run(&id, &status, TapJobStatus::Failed, Some(error.clone())) {
-				crate::log_error!("Tap run {}: failed to publish terminal status: {}", id, error);
-			}
-			return Ok(McpToolResult::error(
-				call.tool_name.clone(),
-				call.tool_id.clone(),
-				error,
-			));
+			return Ok(fail_run(call, &id, &status, error));
 		}
 	};
 	// --name binds the manifest; only an explicit continuation may load its transcript.
@@ -728,81 +581,59 @@ async fn handle_run(call: &McpToolCall, config: &Config) -> Result<McpToolResult
 		.transpose()
 	{
 		Ok(prompts) => prompts,
-		Err(error) => {
-			if let Err(finish_error) = tap_runs::finish_run(&id, &status, TapJobStatus::Failed, Some(error.to_string()))
-			{
-				crate::log_error!("Tap run {}: failed to publish terminal status: {}", id, finish_error);
-			}
-			return Ok(McpToolResult::error(
-				call.tool_name.clone(),
-				call.tool_id.clone(),
-				error.to_string(),
-			));
-		}
+		Err(error) => return Ok(fail_run(call, &id, &status, error.to_string())),
 	};
 
 	let id_owned = id.clone();
 	let role_owned = role.clone();
-	let status_bg = Arc::clone(&status);
 	let grant_id = context_grant.as_ref().map(|grant| grant.id);
-	tokio::spawn(async move {
-		let run = async move {
-			let _active_grant = context_grant;
-			let arg_refs: Vec<&str> = acp_args.iter().map(|s| s.as_str()).collect();
-			let outcome = run_acp_command(
-				&exe,
-				&arg_refs,
-				&prompt,
-				&workdir_path,
-				cancel_rx,
-				prompts.map(|prompts| tap_runs::TapRunInput {
-					id: &id_owned,
-					prompts,
-					context_grant: grant_id,
-				}),
-				true,
-			)
-			.await;
-			let error = outcome
-				.as_ref()
-				.err()
-				.filter(|e| !crate::session::cancellation::is_cancelled(e))
-				.map(|e| format!("{e:#}"));
-			if let Some(error) = &error {
-				crate::log_error!("Tap run {} ({}) failed: {}", id_owned, role_owned, error);
-			}
-			let (terminal, content) = match outcome {
-				Ok(text) => (
-					TapJobStatus::Done,
-					format!(
-						"[Tap-run '{id_owned}' ({role_owned}) completed]\n\n{}",
-						crate::session::inbox::strip_invented_reminders(&text)
-					),
+	spawn_in_session(async move {
+		let _active_grant = context_grant;
+		let arg_refs: Vec<&str> = acp_args.iter().map(|s| s.as_str()).collect();
+		let outcome = run_acp_command(
+			&exe,
+			&arg_refs,
+			&prompt,
+			&workdir_path,
+			cancel_rx,
+			prompts.map(|prompts| tap_runs::TapRunInput {
+				id: &id_owned,
+				prompts,
+				context_grant: grant_id,
+			}),
+			true,
+		)
+		.await;
+		let error = outcome
+			.as_ref()
+			.err()
+			.filter(|e| !crate::session::cancellation::is_cancelled(e))
+			.map(|e| format!("{e:#}"));
+		if let Some(error) = &error {
+			crate::log_error!("Tap run {} ({}) failed: {}", id_owned, role_owned, error);
+		}
+		let (terminal, content) = match outcome {
+			Ok(text) => (
+				TapJobStatus::Done,
+				format!(
+					"[Tap-run '{id_owned}' ({role_owned}) completed]\n\n{}",
+					crate::session::inbox::strip_invented_reminders(&text)
 				),
-				Err(e) if crate::session::cancellation::is_cancelled(&e) => (
-					TapJobStatus::Cancelled,
-					format!("[Tap-run '{id_owned}' ({role_owned}) cancelled]"),
-				),
-				Err(e) => (
-					TapJobStatus::Failed,
-					format!("[Tap-run '{id_owned}' ({role_owned}) failed]\n\n{e:#}"),
-				),
-			};
-			if let Err(error) =
-				tap_runs::finish_run_with_handback(&id_owned, &status_bg, terminal, error, Some(content))
-			{
-				crate::log_error!("Tap run {}: failed to publish terminal status: {}", id_owned, error);
-			}
+			),
+			Err(e) if crate::session::cancellation::is_cancelled(&e) => (
+				TapJobStatus::Cancelled,
+				format!("[Tap-run '{id_owned}' ({role_owned}) cancelled]"),
+			),
+			Err(e) => (
+				TapJobStatus::Failed,
+				format!("[Tap-run '{id_owned}' ({role_owned}) failed]\n\n{e:#}"),
+			),
 		};
-		if let Some(sid) = session_id {
-			crate::session::context::with_session_id(sid, run).await;
-		} else {
-			run.await;
+		if let Err(error) = tap_runs::finish_run_with_handback(&id_owned, &status, terminal, error, Some(content)) {
+			crate::log_error!("Tap run {}: failed to publish terminal status: {}", id_owned, error);
 		}
 	});
-	Ok(McpToolResult::success(
-		call.tool_name.clone(),
-		call.tool_id.clone(),
+	Ok(call.success(
 		{
 			let mut started = json!({
 				"id": id,

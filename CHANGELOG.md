@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.87.1] - 2027-01-02
+
+### 🔧 Improvements & Optimizations
+
+- **acp**: refactor ACP session setup into shared helpers `3c69fa4a`
+- **session**: share run loop helpers between session modes `f81649d4`
+- **websocket**: share websocket turn and command handling `eb8365e9`
+- **session**: deduplicate session display and timing helpers `d4e20e1d`
+- **session**: wait for change time to advance in rewrite test `840f3331`
+- **session**: share one run_script helper across script runners `a2a473c2`
+- **mcp**: use shared call helpers for mcp tool replies `978f3916`
+
 ## [0.87.0] - 2027-01-02
 
 Configure now offers besydr model setup; WebSocket reconnects, code block rendering, image orientation, and .env quoting are fixed.

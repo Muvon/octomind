@@ -536,9 +536,16 @@ fn usage_history_checks_same_size_rewrites_before_read_and_append() {
 	let mut file = std::fs::OpenOptions::new().write(true).open(&log).unwrap();
 	let before = file.metadata().unwrap();
 	file.write_all(&replacement).unwrap();
-	file.set_modified(before.modified().unwrap()).unwrap();
 	file.sync_data().unwrap();
-	let after = file.metadata().unwrap();
+	// Change times advance in kernel clock ticks: a rewrite within the tick of
+	// the first write keeps its stamp, so touch the file until the tick passes.
+	let after = loop {
+		file.set_modified(before.modified().unwrap()).unwrap();
+		let after = file.metadata().unwrap();
+		if (after.ctime(), after.ctime_nsec()) != (before.ctime(), before.ctime_nsec()) {
+			break after;
+		}
+	};
 	assert_eq!(after.modified().unwrap(), before.modified().unwrap());
 	assert_eq!(
 		(after.dev(), after.ino(), after.len()),

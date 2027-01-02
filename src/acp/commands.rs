@@ -113,16 +113,7 @@ pub async fn execute_command(
 	crate::mcp::set_session_working_directory(session_cwd.clone());
 
 	// Get cancellation handle
-	let operation_rx = {
-		let mut cancellations = cancellations.borrow_mut();
-		if let Some(c) = cancellations.get_mut(&request.session_id) {
-			c.new_operation()
-		} else {
-			let c = SessionCancellation::new();
-			cancellations.insert(request.session_id.clone(), c);
-			cancellations.get_mut(&request.session_id).unwrap().new_operation()
-		}
-	};
+	let operation_rx = super::agent::new_operation(cancellations, &request.session_id);
 
 	// Build the full command string
 	let full_command = if request.args.is_empty() {

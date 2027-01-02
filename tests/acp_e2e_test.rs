@@ -278,6 +278,76 @@ impl AcpClient {
 			notifications.push(msg);
 		}
 	}
+
+	/// The text of every chunk of `kind` the agent sends on its own, up to the
+	/// first one that contains `text`.
+	async fn chunks_until(&mut self, kind: &str, text: &str) -> Vec<String> {
+		let mut chunks = Vec::new();
+		tokio::time::timeout(Duration::from_secs(60), async {
+			while !chunks.last().is_some_and(|chunk: &String| chunk.contains(text)) {
+				let mut line = String::new();
+				let read = self.reader.read_line(&mut line).await.expect("read line");
+				assert!(read > 0, "agent closed stdout before {kind} with {text}");
+				let message: serde_json::Value = serde_json::from_str(&line).expect("notification JSON");
+				chunks.extend(chunk_text(&message, kind));
+			}
+		})
+		.await
+		.unwrap_or_else(|_| panic!("no {kind} with {text}; agent stderr tail:\n{}", self.stderr_dump()));
+		chunks
+	}
+}
+
+/// The text of a `session/update` message of the given kind.
+fn chunk_text(message: &serde_json::Value, kind: &str) -> Option<String> {
+	let update = &message["params"]["update"];
+	(update["sessionUpdate"] == kind).then(|| update["content"]["text"].as_str().unwrap_or_default().to_string())
+}
+
+/// What the client sees when a turn is not a plain prompt: the `/done` status
+/// ahead of the answer to its instructions, and the injected message ahead of the
+/// answer of a turn the agent starts on its own.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn test_acp_done_status_and_injected_message_reach_the_client() {
+	use serde_json::json;
+
+	let (stub_url, _) = spawn_openai_stub(None).await;
+	let home = tempfile::tempdir().expect("temp home");
+	write_sandbox_config(home.path());
+	let mut client = AcpClient::spawn(home.path(), &stub_url).await;
+	client
+		.request("initialize", json!({"protocolVersion": 1, "clientCapabilities": {}}))
+		.await;
+	let (session, _) = client
+		.request("session/new", json!({"cwd": home.path(), "mcpServers": []}))
+		.await;
+	let prompt = |text: &str| json!({"sessionId": session["sessionId"], "prompt": [{"type": "text", "text": text}]});
+
+	for (input, answered) in [("/done", false), ("/done continue with this", true)] {
+		let (result, updates) = client.request("session/prompt", prompt(input)).await;
+		assert_eq!(result["stopReason"], "end_turn", "{input}");
+		let chunks: Vec<String> = updates
+			.iter()
+			.filter_map(|update| chunk_text(update, "agent_message_chunk"))
+			.collect();
+		assert_eq!(
+			chunks.first().map(String::as_str),
+			Some("ℹ️ Nothing to compress."),
+			"{input}"
+		);
+		assert_eq!(chunks[1..].concat().contains(MARKER), answered, "{input}: {chunks:?}");
+	}
+
+	let schedule = prompt("/schedule add when=\"in 1s\" message=\"inbox ping\"");
+	client.request("session/prompt", schedule).await;
+	let injected = client.chunks_until("user_message_chunk", "inbox ping").await;
+	assert!(
+		injected
+			.last()
+			.is_some_and(|chunk| chunk.starts_with("[schedule ") && chunk.ends_with("] inbox ping")),
+		"{injected:?}"
+	);
+	client.chunks_until("agent_message_chunk", MARKER).await;
 }
 
 #[tokio::test]

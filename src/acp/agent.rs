@@ -446,6 +446,135 @@ impl OctomindAgent {
 			..Default::default()
 		}
 	}
+
+	/// This session's config: the agent's, with the client's MCP servers merged
+	/// in. `self.config` is never mutated — injected servers are scoped to the
+	/// session only.
+	fn session_config_snapshot(&self, servers: &[McpServer]) -> agent_client_protocol::Result<Config> {
+		let base = request_config(&self.config.borrow(), None, &self.role);
+		if base.authored_grants.is_some() && !servers.is_empty() {
+			return Err(invalid_params("Authored roles cannot accept injected MCP servers"));
+		}
+		Ok(build_config_with_injected_servers(&base, &self.role, servers))
+	}
+
+	/// Start any newly injected servers and register their tools in the tool map.
+	/// Idempotent: already-running servers and already-registered tools are
+	/// skipped via config-hash and is_server_already_running_with_config checks.
+	async fn initialize_session_mcp(
+		&self,
+		scope: Option<&String>,
+		config: &Config,
+	) -> agent_client_protocol::Result<()> {
+		in_scope(scope, crate::mcp::initialize_mcp_for_role(&self.role, config))
+			.await
+			.map_err(internal_error)
+	}
+
+	/// Session-scoped services (inbox, job manager, skill pool, mode) come up before anything
+	/// reads the session's tools, so they never see a session whose mode is not recorded yet.
+	async fn init_session_scope(
+		&self,
+		session_id: &str,
+		readonly: bool,
+		session_role: &str,
+		config_for_role: &Config,
+		scope: Option<&String>,
+		oauth: Option<(url::Url, ConnectionTo<Client>)>,
+	) -> anyhow::Result<()> {
+		// The session's own flag covers both `acp --readonly` and a stored read-only session.
+		let mode = crate::session::context::SessionMode {
+			readonly,
+			copy: self.mode.copy,
+		};
+		crate::session::context::with_session_id(session_id.to_string(), async {
+			crate::session::context::init_session_services(session_role, mode);
+			let oauth_enabled = oauth.is_some();
+			if let Some((uri, conn)) = oauth {
+				self.oauth.install(session_id, uri, conn);
+			}
+			crate::config::set_thread_config(config_for_role);
+			// The tools were mapped for the agent's role, under the scope when hosted. A
+			// session that came out with another role or another id maps them again.
+			if oauth_enabled || session_role != self.role || scope.is_some_and(|scope| *scope != session_id) {
+				crate::mcp::initialize_mcp_for_role(session_role, config_for_role).await?;
+			}
+			Ok::<_, anyhow::Error>(())
+		})
+		.await
+	}
+
+	/// Put a set-up session into service under the ACP `session_id`, which for a
+	/// loaded session is the one the client asked for, not necessarily its own.
+	async fn activate_session(
+		&self,
+		session_id: &str,
+		mut chat_session: ChatSession,
+		session_cwd: PathBuf,
+		mut config_snapshot: Config,
+		config_for_role: &Config,
+		start_reason: &str,
+	) {
+		let actual_session_id = chat_session.session.info.name.clone();
+		if let Err(error) =
+			crate::plugins::lifecycle::session_started(&mut chat_session, config_for_role, start_reason).await
+		{
+			log_error!("ACP: plugin session start failed: {:#}", error);
+		}
+		crate::mcp::elicitation::set_answerer(&actual_session_id, self.elicitation_support.get().answerer());
+
+		config_snapshot
+			.runtime_output_mode
+			.clone_from(&config_for_role.runtime_output_mode);
+		chat_session.acp_config = Some(Box::new(config_snapshot));
+		self.sessions
+			.borrow_mut()
+			.insert(session_id.to_string(), (chat_session, session_cwd));
+		self.cancellations
+			.borrow_mut()
+			.insert(session_id.to_string(), SessionCancellation::new());
+
+		// Load env skills after session is stored (needs &mut ChatSession).
+		// Extract from map, load, put back — can't hold RefCell borrow across await.
+		{
+			let entry = self.sessions.borrow_mut().remove(session_id);
+			if let Some((mut session, cwd)) = entry {
+				crate::session::context::with_session_id(actual_session_id, async {
+					crate::mcp::runtime::skill_auto::load_env_skills(&mut session, config_for_role).await;
+					crate::mcp::runtime::capability::load_env_capabilities(config_for_role, None).await;
+				})
+				.await;
+				self.sessions
+					.borrow_mut()
+					.insert(session_id.to_string(), (session, cwd));
+			}
+		}
+
+		let conn = self.conn.borrow().clone();
+		send_available_commands(conn, session_id).await;
+
+		// Spawn independent background task that monitors schedules/inbox
+		// and processes messages automatically without waiting for user prompts.
+		self.spawn_inbox_monitor(session_id.to_string());
+	}
+
+	/// Take the session out of the map for exclusive access. The caller holds
+	/// its lock and puts it back.
+	fn take_session(&self, session_id: &str) -> agent_client_protocol::Result<(ChatSession, PathBuf)> {
+		self.sessions
+			.borrow_mut()
+			.remove(session_id)
+			.ok_or_else(|| session_not_found(session_id))
+	}
+
+	fn save_and_put_back(&self, session_id: &str, mut chat_session: ChatSession, session_cwd: PathBuf) {
+		if let Err(e) = chat_session.save() {
+			log_debug!("session save failed: {}", e);
+		}
+		self.sessions
+			.borrow_mut()
+			.insert(session_id.to_string(), (chat_session, session_cwd));
+	}
 }
 
 /// Run `work` under the session id `scope` when there is one. A hosted agent knows the
@@ -457,6 +586,70 @@ async fn in_scope<T>(scope: Option<&String>, work: impl std::future::Future<Outp
 		Some(scope) => crate::session::context::with_session_id(scope.clone(), work).await,
 		None => work.await,
 	}
+}
+
+/// A failure on our side, carrying its message to the client.
+fn internal_error(error: impl std::fmt::Display) -> agent_client_protocol::Error {
+	agent_client_protocol::Error::internal_error().data(error.to_string())
+}
+
+/// A request the client has to change, carrying the reason.
+fn invalid_params(error: impl std::fmt::Display) -> agent_client_protocol::Error {
+	agent_client_protocol::Error::invalid_params().data(error.to_string())
+}
+
+fn session_not_found(session_id: &str) -> agent_client_protocol::Error {
+	invalid_params(format!("session not found: {session_id}"))
+}
+
+/// Start a new cancellable operation for the session. Dropping the previous
+/// sender is what closes the receivers of earlier operations.
+pub(super) fn new_operation(
+	cancellations: &RefCell<HashMap<String, SessionCancellation>>,
+	session_id: &str,
+) -> tokio::sync::watch::Receiver<bool> {
+	cancellations
+		.borrow_mut()
+		.entry(session_id.to_string())
+		.or_default()
+		.new_operation()
+}
+
+/// Create the chat session under `scope` and hand its id to the host.
+/// Returns it with the role's config and the role it came out with.
+async fn create_chat_session(
+	scope: Option<&String>,
+	session_args: &GenericSessionArgs,
+	config: &Config,
+) -> agent_client_protocol::Result<(ChatSession, Config, String)> {
+	let (chat_session, config_for_role, session_role, _, _) =
+		in_scope(scope, setup_and_initialize_session(session_args, config, false))
+			.await
+			.map_err(internal_error)?;
+	super::hosted::adopt_session(&chat_session.session.info.name);
+	Ok((chat_session, config_for_role, session_role))
+}
+
+/// Plugins connect before the system prompt is built: its status-line
+/// instruction lists the fields they registered, read in the session's scope.
+async fn connect_plugins_and_build_prompt(
+	session_id: &str,
+	chat_session: &mut ChatSession,
+	config_for_role: &Config,
+	session_role: &str,
+) -> anyhow::Result<()> {
+	crate::plugins::lifecycle::connect(
+		session_id,
+		session_role,
+		&crate::mcp::get_thread_working_directory(),
+		config_for_role,
+	)
+	.await;
+	crate::session::context::with_session_id(
+		session_id.to_string(),
+		setup_system_prompt_and_cache(chat_session, config_for_role, session_role, false),
+	)
+	.await
 }
 
 // Keep the session's MCP overlay, but honor the agent-wide /loglevel command.
@@ -863,6 +1056,44 @@ fn intercept_elicitation(
 	None
 }
 
+/// Send one `session/update` that carries no `_meta`. `failure` heads the log
+/// line, so a lost update still says which one it was.
+fn send_update(
+	conn: Option<&ConnectionTo<Client>>,
+	session_id: impl Into<std::sync::Arc<str>>,
+	update: SessionUpdate,
+	failure: &str,
+) {
+	let Some(conn) = conn else {
+		return;
+	};
+	let notification = SessionNotification::new(session_id.into(), update);
+	if let Err(e) = conn.send_notification(notification) {
+		log_error!("{}: {}", failure, e);
+	}
+}
+
+/// Stream a turn's server messages to the client while the API call runs. The
+/// task ends when every sender of `messages` is gone.
+fn spawn_update_forwarder(
+	mut messages: mpsc::UnboundedReceiver<ServerMessage>,
+	conn: Option<ConnectionTo<Client>>,
+	session_id: std::sync::Arc<str>,
+	support: ElicitationSupport,
+	failure: &'static str,
+) -> tokio::task::JoinHandle<()> {
+	tokio::task::spawn_local(async move {
+		while let Some(msg) = messages.recv().await {
+			let Some(msg) = intercept_elicitation(msg, conn.as_ref(), support) else {
+				continue;
+			};
+			if let Some(update) = translate_server_message_to_acp(msg) {
+				send_update(conn.as_ref(), session_id.clone(), update, failure);
+			}
+		}
+	})
+}
+
 #[cfg(test)]
 #[path = "agent_tests.rs"]
 mod tests;
@@ -926,10 +1157,12 @@ async fn send_available_commands(conn: Option<ConnectionTo<Client>>, session_id:
 		let mut commands = build_available_commands();
 		commands.extend(super::commands::plugin_available_commands(session_id));
 		let update = SessionUpdate::AvailableCommandsUpdate(AvailableCommandsUpdate::new(commands));
-		let notif = SessionNotification::new(std::sync::Arc::<str>::from(session_id), update);
-		if let Err(e) = conn.send_notification(notif) {
-			log_error!("ACP: failed to send available_commands_update: {}", e);
-		}
+		send_update(
+			Some(&conn),
+			session_id,
+			update,
+			"ACP: failed to send available_commands_update",
+		);
 	}
 }
 
@@ -1035,41 +1268,24 @@ impl OctomindAgent {
 							handle.finish(&mut chat_session, true).await;
 						}
 
-						let op_rx = cancellations
-							.borrow_mut()
-							.entry(session_id.clone())
-							.or_default()
-							.new_operation();
+						let op_rx = new_operation(&cancellations, &session_id);
 
 						// Tell the client what's about to drive the AI, before we kick off
 						// the API call. Rendered as a user-side chunk so the client UI shows
 						// the injected message in the conversation, prefixed with its source.
-						let conn_client = conn.borrow().as_ref().cloned();
-						if let Some(c) = conn_client {
-							for inbox_msg in &batch {
-								let sid_arc: std::sync::Arc<str> = session_id.as_str().into();
-								let text = format!("[{}] {}", inbox_msg.source.display_label(), inbox_msg.content);
-								let update = SessionUpdate::UserMessageChunk(ContentChunk::new(text.into()));
-								let notif = SessionNotification::new(sid_arc, update);
-								if let Err(e) = c.send_notification(notif) {
-									log_error!("ACP monitor: failed to send injected-message notification: {}", e);
-								}
-							}
+						for inbox_msg in &batch {
+							let text = format!("[{}] {}", inbox_msg.source.display_label(), inbox_msg.content);
+							send_update(
+								conn.borrow().as_ref(),
+								session_id.as_str(),
+								SessionUpdate::UserMessageChunk(ContentChunk::new(text.into())),
+								"ACP monitor: failed to send injected-message notification",
+							);
 						}
 
-						if let Err(e) = async {
-							crate::session::chat::conversation_compression::compact_before_inbox_batch(
-								&mut chat_session,
-								&config_for_role,
-								&batch,
-								op_rx.clone(),
-							)
-							.await?;
-							chat_session
-								.add_inbox_batch(batch, &config_for_role, op_rx.clone())
-								.await
-						}
-						.await
+						if let Err(e) = chat_session
+							.add_inbox_batch(batch, &config_for_role, op_rx.clone())
+							.await
 						{
 							log_error!("ACP monitor: failed to add inbox message: {}", e);
 							sessions
@@ -1097,28 +1313,18 @@ impl OctomindAgent {
 						}
 
 						// Stream results to the ACP client via a forwarding task.
-						let (ws_tx, mut ws_rx) = tokio::sync::mpsc::unbounded_channel::<ServerMessage>();
+						let (ws_tx, ws_rx) = tokio::sync::mpsc::unbounded_channel::<ServerMessage>();
 						let ws_sink = WebSocketSink::new(ws_tx.clone());
 
 						crate::mcp::process::set_notification_sender(Some(session_id.clone()), ws_tx);
 
-						let sid_arc: std::sync::Arc<str> = session_id.as_str().into();
-						let conn_for_fwd = conn.borrow().as_ref().cloned();
-						let forward_task = tokio::task::spawn_local(async move {
-							while let Some(msg) = ws_rx.recv().await {
-								let Some(msg) = intercept_elicitation(msg, conn_for_fwd.as_ref(), support) else {
-									continue;
-								};
-								if let (Some(update), Some(c)) =
-									(translate_server_message_to_acp(msg), conn_for_fwd.as_ref())
-								{
-									let notif = SessionNotification::new(sid_arc.clone(), update);
-									if let Err(e) = c.send_notification(notif) {
-										log_error!("ACP monitor: failed to send notification: {}", e);
-									}
-								}
-							}
-						});
+						let forward_task = spawn_update_forwarder(
+							ws_rx,
+							conn.borrow().as_ref().cloned(),
+							session_id.as_str().into(),
+							support,
+							"ACP monitor: failed to send notification",
+						);
 
 						let role = chat_session.role.clone();
 						let result = crate::session::accounting::background(execute_api_call_and_process_response(
@@ -1135,15 +1341,13 @@ impl OctomindAgent {
 						let _ = forward_task.await;
 						notify_usage(conn.borrow().as_ref(), &session_id, &mut chat_session);
 						if let Some(stop) = chat_session.spending_stop {
-							if let Some(c) = conn.borrow().as_ref().cloned() {
-								let text = format!("Stopped: {stop} spending threshold reached");
-								let update = SessionUpdate::AgentMessageChunk(ContentChunk::new(text.into()));
-								let notif =
-									SessionNotification::new(std::sync::Arc::<str>::from(session_id.as_str()), update);
-								if let Err(e) = c.send_notification(notif) {
-									log_error!("ACP monitor: failed to send spending stop: {}", e);
-								}
-							}
+							let text = format!("Stopped: {stop} spending threshold reached");
+							send_update(
+								conn.borrow().as_ref(),
+								session_id.as_str(),
+								SessionUpdate::AgentMessageChunk(ContentChunk::new(text.into())),
+								"ACP monitor: failed to send spending stop",
+							);
 						}
 						if let Err(error) = chat_session.save() {
 							log_error!("ACP monitor: failed to save session: {}", error);
@@ -1281,9 +1485,7 @@ impl OctomindAgent {
 				agent_client_protocol::Error::invalid_params().data(format!("unknown auth method: {}", args.method_id))
 			);
 		}
-		let start = crate::account::start_login()
-			.await
-			.map_err(|e| agent_client_protocol::Error::internal_error().data(e.to_string()))?;
+		let start = crate::account::start_login().await.map_err(internal_error)?;
 		// The confirm URL carries the code, so the browser is the whole UI here.
 		let confirm_url = crate::account::panel_url(&start.verification_url_complete);
 		open::that(&confirm_url).map_err(|e| {
@@ -1293,9 +1495,8 @@ impl OctomindAgent {
 		})?;
 		let claim = crate::account::poll_login(&start.device_code, std::time::Duration::from_secs(start.interval))
 			.await
-			.map_err(|e| agent_client_protocol::Error::internal_error().data(e.to_string()))?;
-		crate::account::finish_login(&claim)
-			.map_err(|e| agent_client_protocol::Error::internal_error().data(e.to_string()))?;
+			.map_err(internal_error)?;
+		crate::account::finish_login(&claim).map_err(internal_error)?;
 		log_info!("ACP: signed in to Octomind, key {}", claim.key_name);
 		Ok(AuthenticateResponse::default())
 	}
@@ -1327,136 +1528,58 @@ impl OctomindAgent {
 			.and_then(|meta| meta.get(crate::session::delegation_context::ACP_META))
 			.map(|value| serde_json::from_value::<String>(value.clone()))
 			.transpose()
-			.map_err(|error| agent_client_protocol::Error::invalid_params().data(error.to_string()))?;
+			.map_err(invalid_params)?;
 
-		// Build a per-session config snapshot with injected servers merged in.
-		// self.config is never mutated — injected servers are scoped to this session only.
-		let base = request_config(&self.config.borrow(), None, &self.role);
-		if base.authored_grants.is_some() && !args.mcp_servers.is_empty() {
-			return Err(agent_client_protocol::Error::invalid_params()
-				.data("Authored roles cannot accept injected MCP servers"));
-		}
-		let mut config_snapshot = build_config_with_injected_servers(&base, &self.role, &args.mcp_servers);
+		let config_snapshot = self.session_config_snapshot(&args.mcp_servers)?;
 
-		// Start any newly injected servers and register their tools in the tool map.
-		// initialize_mcp_for_role is idempotent: already-running servers and already-registered
-		// tools are skipped via config-hash and is_server_already_running_with_config checks.
 		let scope = super::hosted::scope();
 		if oauth.is_none() {
-			in_scope(
-				scope.as_ref(),
-				crate::mcp::initialize_mcp_for_role(&self.role, &config_snapshot),
-			)
-			.await
-			.map_err(|e| agent_client_protocol::Error::internal_error().data(e.to_string()))?;
+			self.initialize_session_mcp(scope.as_ref(), &config_snapshot).await?;
 		}
 
 		let session_args = self.build_new_session_args();
-		let (mut chat_session, config_for_role, session_role, _, _) = in_scope(
-			scope.as_ref(),
-			setup_and_initialize_session(&session_args, &config_snapshot, false),
-		)
-		.await
-		.map_err(|e| agent_client_protocol::Error::internal_error().data(e.to_string()))?;
+		let (mut chat_session, config_for_role, session_role) =
+			create_chat_session(scope.as_ref(), &session_args, &config_snapshot).await?;
 
 		let session_id = chat_session.session.info.name.clone();
-		super::hosted::adopt_session(&session_id);
 		if let Some(grant) = delegation_grant {
-			let grant = uuid::Uuid::parse_str(&grant)
-				.map_err(|error| agent_client_protocol::Error::invalid_params().data(error.to_string()))?;
-			crate::session::delegation_context::bind(&session_id, &session_cwd, grant)
-				.map_err(|error| agent_client_protocol::Error::invalid_params().data(error.to_string()))?;
+			let grant = uuid::Uuid::parse_str(&grant).map_err(invalid_params)?;
+			crate::session::delegation_context::bind(&session_id, &session_cwd, grant).map_err(invalid_params)?;
 		}
 		if let Some((parent_session_id, inherited)) = plugin_parentage {
 			crate::plugins::lifecycle::set_parentage(&session_id, &parent_session_id, inherited);
 		}
-		// Session-scoped services (inbox, job manager, skill pool, mode) come up before anything
-		// reads the session's tools, so they never see a session whose mode is not recorded yet.
-		let role_for_pool = session_role.clone();
-		// The session's own flag covers both `acp --readonly` and a stored read-only session.
-		let mode = crate::session::context::SessionMode {
-			readonly: chat_session.session.info.readonly,
-			copy: self.mode.copy,
-		};
-		crate::session::context::with_session_id(session_id.clone(), async {
-			crate::session::context::init_session_services(&role_for_pool, mode);
-			let oauth_enabled = oauth.is_some();
-			if let Some((uri, conn)) = oauth {
-				self.oauth.install(&session_id, uri, conn);
-			}
-			crate::config::set_thread_config(&config_for_role);
-			// The tools were mapped for the agent's role, under the scope when hosted. A
-			// session that came out with another role or another id maps them again.
-			if oauth_enabled || role_for_pool != self.role || scope.as_ref().is_some_and(|scope| *scope != session_id) {
-				crate::mcp::initialize_mcp_for_role(&role_for_pool, &config_for_role).await?;
-			}
-			Ok::<_, anyhow::Error>(())
-		})
-		.await
-		.map_err(|e| {
-			crate::mcp::oauth::browser::clear_session(&session_id);
-			agent_client_protocol::Error::internal_error().data(e.to_string())
-		})?;
-		// Plugins connect before the system prompt is built: its status-line
-		// instruction lists the fields they registered, read in the session's scope.
-		crate::plugins::lifecycle::connect(
+		self.init_session_scope(
 			&session_id,
+			chat_session.session.info.readonly,
 			&session_role,
-			&crate::mcp::get_thread_working_directory(),
 			&config_for_role,
-		)
-		.await;
-		crate::session::context::with_session_id(
-			session_id.clone(),
-			setup_system_prompt_and_cache(&mut chat_session, &config_for_role, &session_role, false),
+			scope.as_ref(),
+			oauth,
 		)
 		.await
 		.map_err(|e| {
 			crate::mcp::oauth::browser::clear_session(&session_id);
-			crate::session::delegation_context::clear_for_session(&session_id);
-			agent_client_protocol::Error::internal_error().data(e.to_string())
+			internal_error(e)
 		})?;
+		connect_plugins_and_build_prompt(&session_id, &mut chat_session, &config_for_role, &session_role)
+			.await
+			.map_err(|e| {
+				crate::mcp::oauth::browser::clear_session(&session_id);
+				crate::session::delegation_context::clear_for_session(&session_id);
+				internal_error(e)
+			})?;
 		log_debug!("ACP: new_session created: {}", session_id);
 
-		if let Err(error) =
-			crate::plugins::lifecycle::session_started(&mut chat_session, &config_for_role, "startup").await
-		{
-			log_error!("ACP: plugin session start failed: {:#}", error);
-		}
-		crate::mcp::elicitation::set_answerer(&session_id, self.elicitation_support.get().answerer());
-
-		config_snapshot
-			.runtime_output_mode
-			.clone_from(&config_for_role.runtime_output_mode);
-		chat_session.acp_config = Some(Box::new(config_snapshot));
-		self.sessions
-			.borrow_mut()
-			.insert(session_id.clone(), (chat_session, session_cwd));
-		self.cancellations
-			.borrow_mut()
-			.insert(session_id.clone(), SessionCancellation::new());
-
-		// Load env skills after session is stored (needs &mut ChatSession).
-		// Extract from map, load, put back — can't hold RefCell borrow across await.
-		{
-			let entry = self.sessions.borrow_mut().remove(&session_id);
-			if let Some((mut session, cwd)) = entry {
-				let sid = session_id.clone();
-				crate::session::context::with_session_id(sid, async {
-					crate::mcp::runtime::skill_auto::load_env_skills(&mut session, &config_for_role).await;
-					crate::mcp::runtime::capability::load_env_capabilities(&config_for_role, None).await;
-				})
-				.await;
-				self.sessions.borrow_mut().insert(session_id.clone(), (session, cwd));
-			}
-		}
-
-		let conn = self.conn.borrow().clone();
-		send_available_commands(conn, &session_id).await;
-
-		// Spawn independent background task that monitors schedules/inbox
-		// and processes messages automatically without waiting for user prompts.
-		self.spawn_inbox_monitor(session_id.clone());
+		self.activate_session(
+			&session_id,
+			chat_session,
+			session_cwd,
+			config_snapshot,
+			&config_for_role,
+			"startup",
+		)
+		.await;
 
 		Ok(NewSessionResponse::new(session_id).meta(Meta::new()))
 	}
@@ -1495,9 +1618,9 @@ impl OctomindAgent {
 			// removes this session from the map while it runs.
 			let (cwd, request_config) = {
 				let sessions = self.sessions.borrow();
-				let (chat_session, cwd) = sessions.get(&session_id).ok_or_else(|| {
-					agent_client_protocol::Error::invalid_params().data(format!("session not found: {session_id}"))
-				})?;
+				let (chat_session, cwd) = sessions
+					.get(&session_id)
+					.ok_or_else(|| session_not_found(&session_id))?;
 				(
 					cwd.clone(),
 					request_config(
@@ -1528,20 +1651,9 @@ impl OctomindAgent {
 				None
 			};
 			if input.trim() == crate::session::chat::DONE_COMMAND || done_instructions.is_some() {
-				let (mut chat_session, session_cwd) = match self.sessions.borrow_mut().remove(&session_id) {
-					Some(s) => s,
-					None => {
-						return Err(agent_client_protocol::Error::invalid_params()
-							.data(format!("session not found: {session_id}")));
-					}
-				};
+				let (mut chat_session, session_cwd) = self.take_session(&session_id)?;
 				crate::mcp::set_session_working_directory(session_cwd.clone());
-				let operation_rx = self
-					.cancellations
-					.borrow_mut()
-					.entry(session_id.clone())
-					.or_default()
-					.new_operation();
+				let operation_rx = new_operation(&self.cancellations, &session_id);
 				let config_for_role = request_config.get_merged_config_for_role(&chat_session.role);
 				let notice = chat_session.adopt_reload(&config_for_role).notice_text();
 				notify_reload(self.conn.borrow().as_ref(), &session_id, notice);
@@ -1567,40 +1679,26 @@ impl OctomindAgent {
 				notify_usage(self.conn.borrow().as_ref(), &session_id, &mut chat_session);
 				if let Some(instructions) = done_instructions {
 					// Send compression status then fall through to user-message processing.
-					let conn = self.conn.borrow().clone();
-					if let Some(conn) = conn {
-						let update = SessionUpdate::AgentMessageChunk(ContentChunk::new(status_text.into()));
-						let notif = SessionNotification::new(std::sync::Arc::<str>::from(session_id.as_str()), update);
-						if let Err(e) = conn.send_notification(notif) {
-							crate::log_error!("ACP: failed to send /done status: {}", e);
-						}
-					}
+					send_update(
+						self.conn.borrow().as_ref(),
+						session_id.as_str(),
+						SessionUpdate::AgentMessageChunk(ContentChunk::new(status_text.into())),
+						"ACP: failed to send /done status",
+					);
 					// Put session back so the user-message code path can remove it again.
-					if let Err(e) = chat_session.save() {
-						crate::log_debug!("session save failed: {}", e);
-					}
-					self.sessions
-						.borrow_mut()
-						.insert(session_id.clone(), (chat_session, session_cwd));
+					self.save_and_put_back(&session_id, chat_session, session_cwd);
 					// Rewrite input to the trailing instructions so the user-message
 					// block below processes them as the new prompt.
 					input = instructions;
 				} else {
 					// Plain /done: compress, send status, return.
-					if let Err(e) = chat_session.save() {
-						crate::log_debug!("session save failed: {}", e);
-					}
-					self.sessions
-						.borrow_mut()
-						.insert(session_id.clone(), (chat_session, session_cwd));
-					let conn = self.conn.borrow().clone();
-					if let Some(conn) = conn {
-						let update = SessionUpdate::AgentMessageChunk(ContentChunk::new(status_text.into()));
-						let notif = SessionNotification::new(std::sync::Arc::<str>::from(session_id.as_str()), update);
-						if let Err(e) = conn.send_notification(notif) {
-							crate::log_error!("ACP: failed to send /done status: {}", e);
-						}
-					}
+					self.save_and_put_back(&session_id, chat_session, session_cwd);
+					send_update(
+						self.conn.borrow().as_ref(),
+						session_id.as_str(),
+						SessionUpdate::AgentMessageChunk(ContentChunk::new(status_text.into())),
+						"ACP: failed to send /done status",
+					);
 					return Ok(PromptResponse::new(StopReason::EndTurn));
 				}
 			}
@@ -1609,22 +1707,11 @@ impl OctomindAgent {
 			// Intercept them here before the AI pipeline, execute via process_command,
 			// and stream the result back as an AgentMessageChunk.
 			if input.trim_start().starts_with('/') {
-				let (mut chat_session, session_cwd) = match self.sessions.borrow_mut().remove(&session_id) {
-					Some(s) => s,
-					None => {
-						return Err(agent_client_protocol::Error::invalid_params()
-							.data(format!("session not found: {session_id}")));
-					}
-				};
+				let (mut chat_session, session_cwd) = self.take_session(&session_id)?;
 
 				crate::mcp::set_session_working_directory(session_cwd.clone());
 
-				let operation_rx = self
-					.cancellations
-					.borrow_mut()
-					.entry(session_id.clone())
-					.or_default()
-					.new_operation();
+				let operation_rx = new_operation(&self.cancellations, &session_id);
 
 				let mut config = request_config;
 				let previous_log_level = config.runtime_log_level.clone();
@@ -1685,27 +1772,18 @@ impl OctomindAgent {
 					Err(e) => format!("Command failed: {e}"),
 				};
 
-				let conn = self.conn.borrow().clone();
-				if let Some(conn) = conn {
-					let update = SessionUpdate::AgentMessageChunk(ContentChunk::new(text.into()));
-					let notif = SessionNotification::new(std::sync::Arc::<str>::from(session_id.as_str()), update);
-					if let Err(e) = conn.send_notification(notif) {
-						log_error!("ACP: failed to send command result: {}", e);
-					}
-				}
+				send_update(
+					self.conn.borrow().as_ref(),
+					session_id.as_str(),
+					SessionUpdate::AgentMessageChunk(ContentChunk::new(text.into())),
+					"ACP: failed to send command result",
+				);
 
 				return Ok(PromptResponse::new(StopReason::EndTurn));
 			}
 
 			// Take session out of map for exclusive access
-			let (mut chat_session, session_cwd) = match self.sessions.borrow_mut().remove(&session_id) {
-				Some(s) => s,
-				None => {
-					return Err(
-						agent_client_protocol::Error::invalid_params().data(format!("session not found: {session_id}"))
-					);
-				}
-			};
+			let (mut chat_session, session_cwd) = self.take_session(&session_id)?;
 
 			// Restore this session's working directory for tool calls
 			crate::mcp::set_session_working_directory(session_cwd.clone());
@@ -1761,36 +1839,18 @@ impl OctomindAgent {
 						log_debug!("ACP pre-user: processing inbox message from {:?}", inbox_msg.source);
 						// Surface the injected message to the client as a user-side chunk so
 						// the user sees what triggered the AI's upcoming response.
-						let conn_client = self.conn.borrow().as_ref().cloned();
-						if let Some(c) = conn_client {
-							let sid_arc: std::sync::Arc<str> = session_id.as_str().into();
-							let text = format!("[{}] {}", inbox_msg.source.display_label(), inbox_msg.content);
-							let update = SessionUpdate::UserMessageChunk(ContentChunk::new(text.into()));
-							let notif = SessionNotification::new(sid_arc, update);
-							if let Err(e) = c.send_notification(notif) {
-								log_error!("ACP: failed to send injected-message notification: {}", e);
-							}
-						}
+						let text = format!("[{}] {}", inbox_msg.source.display_label(), inbox_msg.content);
+						send_update(
+							self.conn.borrow().as_ref(),
+							session_id.as_str(),
+							SessionUpdate::UserMessageChunk(ContentChunk::new(text.into())),
+							"ACP: failed to send injected-message notification",
+						);
 					}
-					let op_rx = self
-						.cancellations
-						.borrow_mut()
-						.entry(session_id.to_string())
-						.or_default()
-						.new_operation();
-					if let Err(e) = async {
-						crate::session::chat::conversation_compression::compact_before_inbox_batch(
-							&mut chat_session,
-							&config_for_role,
-							&batch,
-							op_rx.clone(),
-						)
-						.await?;
-						chat_session
-							.add_inbox_batch(batch, &config_for_role, op_rx.clone())
-							.await
-					}
-					.await
+					let op_rx = new_operation(&self.cancellations, &session_id);
+					if let Err(e) = chat_session
+						.add_inbox_batch(batch, &config_for_role, op_rx.clone())
+						.await
 					{
 						log_error!("ACP: failed to add inbox message: {}", e);
 						continue;
@@ -1805,28 +1865,17 @@ impl OctomindAgent {
 					// Stream the AI's response to this inbox message back to the client,
 					// just like a normal user prompt. Without this forwarding the
 					// receiver would drop and all chunks would silently disappear.
-					let (ws_tx, mut ws_rx) = tokio::sync::mpsc::unbounded_channel::<ServerMessage>();
+					let (ws_tx, ws_rx) = tokio::sync::mpsc::unbounded_channel::<ServerMessage>();
 					let sink = WebSocketSink::new(ws_tx.clone());
 					crate::mcp::process::set_notification_sender(Some(session_id.to_string()), ws_tx);
 
-					let sid_arc: std::sync::Arc<str> = session_id.as_str().into();
-					let conn_for_fwd = self.conn.borrow().as_ref().cloned();
-					let support = self.elicitation_support.get();
-					let forward_task = tokio::task::spawn_local(async move {
-						while let Some(msg) = ws_rx.recv().await {
-							let Some(msg) = intercept_elicitation(msg, conn_for_fwd.as_ref(), support) else {
-								continue;
-							};
-							if let (Some(update), Some(c)) =
-								(translate_server_message_to_acp(msg), conn_for_fwd.as_ref())
-							{
-								let notif = SessionNotification::new(sid_arc.clone(), update);
-								if let Err(e) = c.send_notification(notif) {
-									log_error!("ACP pre-user: failed to send notification: {}", e);
-								}
-							}
-						}
-					});
+					let forward_task = spawn_update_forwarder(
+						ws_rx,
+						self.conn.borrow().as_ref().cloned(),
+						session_id.as_str().into(),
+						self.elicitation_support.get(),
+						"ACP pre-user: failed to send notification",
+					);
 
 					let result = execute_api_call_and_process_response(
 						&mut chat_session,
@@ -1856,12 +1905,7 @@ impl OctomindAgent {
 
 			// Create the main call's cancellation receiver NOW — after the inbox
 			// drain, so it points at the live watch channel (see note above).
-			let operation_rx = self
-				.cancellations
-				.borrow_mut()
-				.entry(session_id.to_string())
-				.or_default()
-				.new_operation();
+			let operation_rx = new_operation(&self.cancellations, &session_id);
 
 			// Pipe pre-processing (runs matching [[pipe]] from guardrails before the main model).
 			// On error we MUST re-insert chat_session before returning — otherwise the
@@ -1884,7 +1928,7 @@ impl OctomindAgent {
 					self.sessions
 						.borrow_mut()
 						.insert(session_id.clone(), (chat_session, session_cwd));
-					return Err(agent_client_protocol::Error::internal_error().data(e.to_string()));
+					return Err(internal_error(e));
 				}
 			};
 
@@ -1897,16 +1941,14 @@ impl OctomindAgent {
 						.borrow_mut()
 						.insert(session_id.clone(), (chat_session, session_cwd));
 					if !e.is::<crate::plugins::PromptBlocked>() {
-						return Err(agent_client_protocol::Error::internal_error().data(e.to_string()));
+						return Err(internal_error(e));
 					}
-					let conn = self.conn.borrow().clone();
-					if let Some(conn) = conn {
-						let update = SessionUpdate::AgentMessageChunk(ContentChunk::new(e.to_string().into()));
-						let notif = SessionNotification::new(std::sync::Arc::<str>::from(session_id.as_str()), update);
-						if let Err(send_error) = conn.send_notification(notif) {
-							log_error!("ACP: failed to send the refused prompt's message: {}", send_error);
-						}
-					}
+					send_update(
+						self.conn.borrow().as_ref(),
+						session_id.as_str(),
+						SessionUpdate::AgentMessageChunk(ContentChunk::new(e.to_string().into())),
+						"ACP: failed to send the refused prompt's message",
+					);
 					return Ok(PromptResponse::new(StopReason::Refusal));
 				}
 			};
@@ -1931,13 +1973,13 @@ impl OctomindAgent {
 				if crate::session::cancellation::is_cancelled(&e) {
 					return Ok(PromptResponse::new(StopReason::Cancelled));
 				}
-				return Err(agent_client_protocol::Error::internal_error().data(e.to_string()));
+				return Err(internal_error(e));
 			}
 			if let Err(e) = chat_session.add_user_message_with_attachments(&processed_input, images, videos) {
 				self.sessions
 					.borrow_mut()
 					.insert(session_id.clone(), (chat_session, session_cwd));
-				return Err(agent_client_protocol::Error::internal_error().data(e.to_string()));
+				return Err(internal_error(e));
 			}
 
 			chat_session.skill_advice = advice;
@@ -1949,7 +1991,7 @@ impl OctomindAgent {
 				self.sessions
 					.borrow_mut()
 					.insert(session_id.clone(), (chat_session, session_cwd));
-				return Err(agent_client_protocol::Error::internal_error().data(e.to_string()));
+				return Err(internal_error(e));
 			}
 
 			// Channel-based sink: session pipeline emits ServerMessages, we forward them as ACP notifications
@@ -2027,11 +2069,13 @@ impl OctomindAgent {
 						}
 						_ => None,
 					};
-					if let (Some(update), Some(conn)) = (update, conn_for_task.as_ref()) {
-						let notif = SessionNotification::new(session_id_for_task.clone(), update);
-						if let Err(e) = conn.send_notification(notif) {
-							log_error!("ACP: failed to send session notification: {}", e);
-						}
+					if let Some(update) = update {
+						send_update(
+							conn_for_task.as_ref(),
+							session_id_for_task.clone(),
+							update,
+							"ACP: failed to send session notification",
+						);
 					}
 				}
 			});
@@ -2060,15 +2104,13 @@ impl OctomindAgent {
 			let spending_stop = chat_session.spending_stop;
 
 			if let Some(stop) = spending_stop {
-				let conn = self.conn.borrow().clone();
-				if let Some(conn) = conn {
-					let text = format!("Stopped: {stop} spending threshold reached");
-					let update = SessionUpdate::AgentMessageChunk(ContentChunk::new(text.into()));
-					let notif = SessionNotification::new(std::sync::Arc::<str>::from(session_id.as_str()), update);
-					if let Err(e) = conn.send_notification(notif) {
-						log_error!("ACP: failed to send spending stop: {}", e);
-					}
-				}
+				let text = format!("Stopped: {stop} spending threshold reached");
+				send_update(
+					self.conn.borrow().as_ref(),
+					session_id.as_str(),
+					SessionUpdate::AgentMessageChunk(ContentChunk::new(text.into())),
+					"ACP: failed to send spending stop",
+				);
 			}
 
 			// Report this turn's verification verdict to the parent on the same
@@ -2184,107 +2226,40 @@ impl OctomindAgent {
 		crate::mcp::set_session_working_directory(args.cwd.clone());
 		let session_cwd = args.cwd.clone();
 
-		// Build a per-session config snapshot with injected servers merged in.
-		// self.config is never mutated — injected servers are scoped to this session only.
-		let base = request_config(&self.config.borrow(), None, &self.role);
-		if base.authored_grants.is_some() && !args.mcp_servers.is_empty() {
-			return Err(agent_client_protocol::Error::invalid_params()
-				.data("Authored roles cannot accept injected MCP servers"));
-		}
-		let mut config_snapshot = build_config_with_injected_servers(&base, &self.role, &args.mcp_servers);
+		let config_snapshot = self.session_config_snapshot(&args.mcp_servers)?;
 		// The client names the session it wants, so a hosted agent sets it up under that id.
 		let scope = super::hosted::scope().map(|_| session_id.clone());
-		in_scope(
-			scope.as_ref(),
-			crate::mcp::initialize_mcp_for_role(&self.role, &config_snapshot),
-		)
-		.await
-		.map_err(|e| agent_client_protocol::Error::internal_error().data(e.to_string()))?;
+		self.initialize_session_mcp(scope.as_ref(), &config_snapshot).await?;
 
 		// Resume the existing session from disk by its ID
 		let session_args = self.build_load_session_args(session_id.clone());
-		let (mut chat_session, config_for_role, session_role, _, _) = in_scope(
-			scope.as_ref(),
-			setup_and_initialize_session(&session_args, &config_snapshot, false),
-		)
-		.await
-		.map_err(|e| agent_client_protocol::Error::internal_error().data(e.to_string()))?;
+		let (mut chat_session, config_for_role, session_role) =
+			create_chat_session(scope.as_ref(), &session_args, &config_snapshot).await?;
 
 		let actual_session_id = chat_session.session.info.name.clone();
-		super::hosted::adopt_session(&actual_session_id);
-		// Session-scoped services (inbox, job manager, skill pool, mode) come up before anything
-		// reads the session's tools, so they never see a session whose mode is not recorded yet.
-		let role_for_pool = session_role.clone();
-		// The session's own flag covers both `acp --readonly` and a stored read-only session.
-		let mode = crate::session::context::SessionMode {
-			readonly: chat_session.session.info.readonly,
-			copy: self.mode.copy,
-		};
-		crate::session::context::with_session_id(actual_session_id.clone(), async {
-			crate::session::context::init_session_services(&role_for_pool, mode);
-			crate::config::set_thread_config(&config_for_role);
-			// As in `new_session`: another role or another id than set up for maps the tools again.
-			if role_for_pool != self.role || scope.as_ref().is_some_and(|scope| *scope != actual_session_id) {
-				crate::mcp::initialize_mcp_for_role(&role_for_pool, &config_for_role).await?;
-			}
-			Ok::<_, anyhow::Error>(())
-		})
-		.await
-		.map_err(|e| agent_client_protocol::Error::internal_error().data(e.to_string()))?;
-		// Plugins connect before the system prompt is rebuilt: its status-line
-		// instruction lists the fields they registered, read in the session's scope.
-		crate::plugins::lifecycle::connect(
+		self.init_session_scope(
 			&actual_session_id,
+			chat_session.session.info.readonly,
 			&session_role,
-			&crate::mcp::get_thread_working_directory(),
 			&config_for_role,
+			scope.as_ref(),
+			None,
+		)
+		.await
+		.map_err(internal_error)?;
+		connect_plugins_and_build_prompt(&actual_session_id, &mut chat_session, &config_for_role, &session_role)
+			.await
+			.map_err(internal_error)?;
+
+		self.activate_session(
+			&session_id,
+			chat_session,
+			session_cwd,
+			config_snapshot,
+			&config_for_role,
+			"resume",
 		)
 		.await;
-		crate::session::context::with_session_id(
-			actual_session_id.clone(),
-			setup_system_prompt_and_cache(&mut chat_session, &config_for_role, &session_role, false),
-		)
-		.await
-		.map_err(|e| agent_client_protocol::Error::internal_error().data(e.to_string()))?;
-
-		if let Err(error) =
-			crate::plugins::lifecycle::session_started(&mut chat_session, &config_for_role, "resume").await
-		{
-			log_error!("ACP: plugin session start failed: {:#}", error);
-		}
-		crate::mcp::elicitation::set_answerer(&actual_session_id, self.elicitation_support.get().answerer());
-
-		config_snapshot
-			.runtime_output_mode
-			.clone_from(&config_for_role.runtime_output_mode);
-		chat_session.acp_config = Some(Box::new(config_snapshot));
-		self.sessions
-			.borrow_mut()
-			.insert(session_id.clone(), (chat_session, session_cwd));
-		self.cancellations
-			.borrow_mut()
-			.insert(session_id.clone(), SessionCancellation::new());
-
-		// Load env skills after session is stored
-		{
-			let entry = self.sessions.borrow_mut().remove(&session_id);
-			if let Some((mut session, cwd)) = entry {
-				let sid = actual_session_id.clone();
-				crate::session::context::with_session_id(sid, async {
-					crate::mcp::runtime::skill_auto::load_env_skills(&mut session, &config_for_role).await;
-					crate::mcp::runtime::capability::load_env_capabilities(&config_for_role, None).await;
-				})
-				.await;
-				self.sessions.borrow_mut().insert(session_id.clone(), (session, cwd));
-			}
-		}
-
-		let conn = self.conn.borrow().clone();
-		send_available_commands(conn, &session_id).await;
-
-		// Spawn independent background task that monitors schedules/inbox
-		// and processes messages automatically without waiting for user prompts.
-		self.spawn_inbox_monitor(session_id.clone());
 
 		Ok(LoadSessionResponse::new())
 	}

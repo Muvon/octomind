@@ -1190,19 +1190,9 @@ async fn process_client_message(
 
 			// Acquire per-session lock to prevent concurrent access
 			let lock = get_or_create_session_lock(&session_id, &ctx.server.session_locks).await;
-			let guard = match lock_for_client(&lock, &ctx.server, &session_id).await {
-				Some(guard) => guard,
-				None => {
-					let error = ServerMessage::error_for_request(
-						format!(
-							"Session '{}' is busy processing another request. Please wait.",
-							session_id
-						),
-						msg.request_id.clone(),
-					);
-					send_message(ws_sender, &error).await?;
-					return Ok(());
-				}
+			let Some(guard) = lock_or_report_busy(&lock, &ctx.server, &session_id, &msg.request_id, ws_sender).await?
+			else {
+				return Ok(());
 			};
 
 			let result = crate::session::context::with_session_id(session_id.clone(), async {
@@ -1227,19 +1217,9 @@ async fn process_client_message(
 
 			// Acquire per-session lock to prevent concurrent access
 			let lock = get_or_create_session_lock(&session_id, &ctx.server.session_locks).await;
-			let guard = match lock_for_client(&lock, &ctx.server, &session_id).await {
-				Some(guard) => guard,
-				None => {
-					let error = ServerMessage::error_for_request(
-						format!(
-							"Session '{}' is busy processing another request. Please wait.",
-							session_id
-						),
-						msg.request_id.clone(),
-					);
-					send_message(ws_sender, &error).await?;
-					return Ok(());
-				}
+			let Some(guard) = lock_or_report_busy(&lock, &ctx.server, &session_id, &msg.request_id, ws_sender).await?
+			else {
+				return Ok(());
 			};
 
 			let result = crate::session::context::with_session_id(session_id.clone(), async {
@@ -1423,6 +1403,29 @@ async fn lock_for_client<'a>(
 	Some(lock.lock().await)
 }
 
+/// [`lock_for_client`] for a client frame: a refused frame is answered with the
+/// busy error here, so the caller only has to stop.
+async fn lock_or_report_busy<'a>(
+	lock: &'a Mutex<()>,
+	server: &ServerState,
+	session_id: &str,
+	request_id: &Option<String>,
+	ws_sender: &WsSender,
+) -> Result<Option<tokio::sync::MutexGuard<'a, ()>>> {
+	if let Some(guard) = lock_for_client(lock, server, session_id).await {
+		return Ok(Some(guard));
+	}
+	let error = ServerMessage::error_for_request(
+		format!(
+			"Session '{}' is busy processing another request. Please wait.",
+			session_id
+		),
+		request_id.clone(),
+	);
+	send_message(ws_sender, &error).await?;
+	Ok(None)
+}
+
 /// Re-fire the session's inbox wake-up once a client frame has released the
 /// session lock. A handback that lands while the frame runs wakes the monitor,
 /// which fails `try_lock` and parks again; the turn's own wake-up
@@ -1483,6 +1486,42 @@ impl Drop for MonitorGuard {
 			self.monitors.lock().unwrap().remove(&self.session_id);
 		}
 	}
+}
+
+/// The frame that tells the client which inbox message is about to drive the AI.
+fn injected_frame(inbox_msg: &crate::session::inbox::InboxMessage, session_id: &str) -> ServerMessage {
+	ServerMessage::Injected(crate::protocol::InjectedPayload {
+		source_kind: inbox_msg.source.display_kind().to_string(),
+		source_label: inbox_msg.source.display_label(),
+		content: inbox_msg.content.clone(),
+		session_id: session_id.to_string(),
+	})
+}
+
+/// End a monitor turn that failed before its model call: close it for the
+/// clients and put the session back. Returns whether a cancel caused it, which
+/// stops the monitor's drain.
+async fn abandon_injected_turn(
+	server: &ServerState,
+	stream: &SessionStream,
+	mut chat_session: ChatSession,
+	session_id: &str,
+	cancellation: &SessionCancellation,
+	failed_step: &str,
+	failure: anyhow::Error,
+) -> bool {
+	log_error!("WS monitor: {}: {}", failed_step, failure);
+	let cancelled = cancellation.is_cancelled();
+	let error = format!("Error processing injected message: {}", failure);
+	if let Err(e) = close_unanswered_turn(&mut chat_session, session_id, stream, cancelled, error, None, false) {
+		log_error!("WS monitor: failed to emit a frame of session {}: {}", session_id, e);
+	}
+	server
+		.sessions
+		.lock()
+		.await
+		.insert(session_id.to_string(), chat_session);
+	cancelled
 }
 
 /// Start the session's background monitor unless it has one. Called the first
@@ -1585,44 +1624,24 @@ fn ensure_session_monitor(server: &ServerState, session_id: &str) {
 					// Notify the client what's about to drive the AI, before we kick off
 					// the API call. Mirrors `display_injected_input` in CLI mode.
 					for inbox_msg in &batch {
-						emit(&ServerMessage::Injected(crate::protocol::InjectedPayload {
-							source_kind: inbox_msg.source.display_kind().to_string(),
-							source_label: inbox_msg.source.display_label(),
-							content: inbox_msg.content.clone(),
-							session_id: session_id.clone(),
-						}));
+						emit(&injected_frame(inbox_msg, &session_id));
 					}
 
-					if let Err(e) = async {
-						crate::session::chat::conversation_compression::compact_before_inbox_batch(
-							&mut chat_session,
-							&config_for_role,
-							&batch,
-							op_rx.clone(),
-						)
-						.await?;
-						chat_session
-							.add_inbox_batch(batch, &config_for_role, op_rx.clone())
-							.await
-					}
-					.await
+					if let Err(e) = chat_session
+						.add_inbox_batch(batch, &config_for_role, op_rx.clone())
+						.await
 					{
-						log_error!("WS monitor: failed to add inbox message: {}", e);
-						let cancelled = cancellation.is_cancelled();
-						let error = format!("Error processing injected message: {}", e);
-						if let Err(e) = close_unanswered_turn(
-							&mut chat_session,
-							&session_id,
+						if abandon_injected_turn(
+							&server,
 							&stream,
-							cancelled,
-							error,
-							None,
-							false,
-						) {
-							log_error!("WS monitor: failed to emit a frame of session {}: {}", session_id, e);
-						}
-						server.sessions.lock().await.insert(session_id.clone(), chat_session);
-						if cancelled {
+							chat_session,
+							&session_id,
+							&cancellation,
+							"failed to add inbox message",
+							e,
+						)
+						.await
+						{
 							return;
 						}
 						continue;
@@ -1637,22 +1656,17 @@ fn ensure_session_monitor(server: &ServerState, session_id: &str) {
 					))
 					.await
 					{
-						log_error!("WS monitor: failed to prepare API call: {}", e);
-						let cancelled = cancellation.is_cancelled();
-						let error = format!("Error processing injected message: {}", e);
-						if let Err(e) = close_unanswered_turn(
-							&mut chat_session,
-							&session_id,
+						if abandon_injected_turn(
+							&server,
 							&stream,
-							cancelled,
-							error,
-							None,
-							false,
-						) {
-							log_error!("WS monitor: failed to emit a frame of session {}: {}", session_id, e);
-						}
-						server.sessions.lock().await.insert(session_id.clone(), chat_session);
-						if cancelled {
+							chat_session,
+							&session_id,
+							&cancellation,
+							"failed to prepare API call",
+							e,
+						)
+						.await
+						{
 							return;
 						}
 						continue;
@@ -2467,6 +2481,25 @@ async fn save_command_session(mut session: ChatSession) -> Result<(ChatSession, 
 	.await?)
 }
 
+/// End a command that failed: save and put the session back, then answer with
+/// the failure, or with the save's own error when that failed too.
+async fn report_command_failure(
+	server: &ServerState,
+	stream: &SessionStream,
+	session_id: String,
+	chat_session: ChatSession,
+	error: ServerMessage,
+) -> Result<()> {
+	let (chat_session, save_result) = save_command_session(chat_session).await?;
+	server.restart_keepalive(&chat_session, stream).await;
+	server.sessions.lock().await.insert(session_id, chat_session);
+	if let Err(save_err) = save_result {
+		stream.emit(&ServerMessage::error(format!("Failed to save session: {}", save_err)))?;
+		return Ok(());
+	}
+	stream.emit(&error)
+}
+
 /// Handle a "command" type message: execute a session command (e.g. /info, /model, /mcp list).
 /// Requires session_id and command. Args are optional.
 /// The command is assembled into the CLI slash-command format and routed through process_command.
@@ -2511,32 +2544,17 @@ async fn handle_command_message(msg: CommandMessage, ws_sender: &WsSender, serve
 	// because the CLI intercepts it before routing. We handle it here directly.
 	if command_name == "done" {
 		use crate::session::chat::session::commands::{handle_done, DoneOutcome};
-		let status_msg = match handle_done(&mut chat_session, &config_for_role, operation_rx).await {
-			Ok(DoneOutcome::Compressed) => "Conversation compressed".to_string(),
-			Ok(DoneOutcome::NothingToCompress) => "Nothing to compress".to_string(),
-			Ok(DoneOutcome::Failed(e)) => {
-				let error = ServerMessage::error(format!("Compression failed: {}", e));
-				let (chat_session, save_result) = save_command_session(chat_session).await?;
-				server.restart_keepalive(&chat_session, &stream).await;
-				server.sessions.lock().await.insert(session_id, chat_session);
-				if let Err(save_err) = save_result {
-					stream.emit(&ServerMessage::error(format!("Failed to save session: {}", save_err)))?;
-					return Ok(());
-				}
-				stream.emit(&error)?;
-				return Ok(());
-			}
-			Err(e) => {
-				let error = ServerMessage::error(format!("Compression failed: {}", e));
-				let (chat_session, save_result) = save_command_session(chat_session).await?;
-				server.restart_keepalive(&chat_session, &stream).await;
-				server.sessions.lock().await.insert(session_id, chat_session);
-				if let Err(save_err) = save_result {
-					stream.emit(&ServerMessage::error(format!("Failed to save session: {}", save_err)))?;
-					return Ok(());
-				}
-				stream.emit(&error)?;
-				return Ok(());
+		let outcome = match handle_done(&mut chat_session, &config_for_role, operation_rx).await {
+			Ok(DoneOutcome::Compressed) => Ok("Conversation compressed".to_string()),
+			Ok(DoneOutcome::NothingToCompress) => Ok("Nothing to compress".to_string()),
+			Ok(DoneOutcome::Failed(reason)) => Err(reason),
+			Err(e) => Err(e.to_string()),
+		};
+		let status_msg = match outcome {
+			Ok(status_msg) => status_msg,
+			Err(reason) => {
+				let error = ServerMessage::error(format!("Compression failed: {}", reason));
+				return report_command_failure(server, &stream, session_id, chat_session, error).await;
 			}
 		};
 		// Send compression status as a command result (data-carrying) so clients finalize
@@ -2605,15 +2623,7 @@ async fn handle_command_message(msg: CommandMessage, ws_sender: &WsSender, serve
 		Ok(result) => result,
 		Err(e) => {
 			let error = ServerMessage::error(format!("Command failed: {}", e));
-			let (chat_session, save_result) = save_command_session(chat_session).await?;
-			server.restart_keepalive(&chat_session, &stream).await;
-			server.sessions.lock().await.insert(session_id, chat_session);
-			if let Err(save_err) = save_result {
-				stream.emit(&ServerMessage::error(format!("Failed to save session: {}", save_err)))?;
-				return Ok(());
-			}
-			stream.emit(&error)?;
-			return Ok(());
+			return report_command_failure(server, &stream, session_id, chat_session, error).await;
 		}
 	};
 
@@ -2919,27 +2929,12 @@ async fn run_user_turn(
 					inbox_msg.source
 				);
 				// Tell the client what's being injected before the AI responds to it.
-				stream.emit(&ServerMessage::Injected(crate::protocol::InjectedPayload {
-					source_kind: inbox_msg.source.display_kind().to_string(),
-					source_label: inbox_msg.source.display_label(),
-					content: inbox_msg.content.clone(),
-					session_id: session_id.clone(),
-				}))?;
+				stream.emit(&injected_frame(inbox_msg, &session_id))?;
 			}
 			let op_rx = operation_rx.clone();
-			if let Err(e) = async {
-				crate::session::chat::conversation_compression::compact_before_inbox_batch(
-					&mut chat_session,
-					&config_for_role,
-					&batch,
-					op_rx.clone(),
-				)
-				.await?;
-				chat_session
-					.add_inbox_batch(batch, &config_for_role, op_rx.clone())
-					.await
-			}
-			.await
+			if let Err(e) = chat_session
+				.add_inbox_batch(batch, &config_for_role, op_rx.clone())
+				.await
 			{
 				log_error!("WebSocket pre-user: failed to add inbox message: {}", e);
 				// A requested stop ends the frame; any other failure closes this

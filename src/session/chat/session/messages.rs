@@ -558,13 +558,21 @@ impl ChatSession {
 	/// Append a drained inbox batch as ONE externally-triggered turn: the head
 	/// carries the turn semantics, the rest ride along so the model answers
 	/// everything that was ready in a single call instead of one turn each.
-	/// Background job results are shaped first, like any tool result.
+	/// A batch that opens a user turn first folds a conversation whose cache has
+	/// expired. Background job results are then shaped like any tool result.
 	pub async fn add_inbox_batch(
 		&mut self,
 		mut batch: Vec<InboxMessage>,
 		config: &Config,
-		_operation_cancelled: tokio::sync::watch::Receiver<bool>,
+		operation_cancelled: tokio::sync::watch::Receiver<bool>,
 	) -> Result<()> {
+		crate::session::chat::conversation_compression::compact_before_inbox_batch(
+			self,
+			config,
+			&batch,
+			operation_cancelled,
+		)
+		.await?;
 		shape_background_deliveries(&mut batch, self, config).await?;
 		// The typed results of async tool calls go in first, as the tool results they are.
 		let late =
@@ -657,10 +665,7 @@ impl ChatSession {
 		let tool_message = crate::session::Message {
 			role: "tool".to_string(),
 			content: content.to_string(),
-			timestamp: std::time::SystemTime::now()
-				.duration_since(std::time::UNIX_EPOCH)
-				.unwrap_or_default()
-				.as_secs(),
+			timestamp: crate::utils::time::now_secs(),
 			cached: false,
 			tool_call_id: Some(tool_call_id.to_string()),
 			name: Some(tool_name.to_string()),
@@ -797,10 +802,7 @@ impl ChatSession {
 				);
 
 				// Update session duration
-				let current_time = std::time::SystemTime::now()
-					.duration_since(std::time::UNIX_EPOCH)
-					.unwrap_or_default()
-					.as_secs();
+				let current_time = crate::utils::time::now_secs();
 				let start_time = self.session.info.created_at;
 				self.session.info.duration_seconds = current_time - start_time;
 			}

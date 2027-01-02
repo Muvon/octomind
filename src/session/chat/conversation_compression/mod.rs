@@ -472,9 +472,9 @@ pub async fn compact_if_cache_expired(
 	}
 }
 
-/// Idle compaction ahead of `ChatSession::add_inbox_batch`: only a batch that
+/// Idle compaction that `ChatSession::add_inbox_batch` starts with: only a batch that
 /// becomes a real user message follows a user-visible gap worth folding for.
-pub async fn compact_before_inbox_batch(
+pub(crate) async fn compact_before_inbox_batch(
 	session: &mut ChatSession,
 	config: &Config,
 	batch: &[crate::session::inbox::InboxMessage],
